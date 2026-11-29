@@ -53,7 +53,7 @@ export default async function Home() {
       <section className="border-b border-line bg-surface">
         <Container className="grid items-center gap-10 py-14 sm:py-20 lg:grid-cols-2">
           <div>
-            <p className="type-eyebrow mb-4">Free during early access</p>
+            <p className="type-eyebrow mb-4">Free to start</p>
             <h1 className="type-hero">From research idea to publication.</h1>
             <p className="type-lead mt-5 max-w-xl">
               Design protocols, search the literature, manage references and PDFs, write your paper and generate study documents in one workspace.

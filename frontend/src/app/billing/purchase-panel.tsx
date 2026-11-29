@@ -65,7 +65,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
 
   /** Why a plan cannot be bought right now, or null when it can. The database applies the same rules (billing_create_payment). */
   const blocker = (c: PlanCard): string | null => {
-    if (!c.purchasable) return "Not yet open for purchase.";
+    if (!c.purchasable) return "Not available yet.";
     if (managed && !cancelled) return c.key === currentPlanKey ? "Your plan renews automatically, so there is nothing to buy." : "To change plan, cancel the renewal of your current plan first.";
     if (onPaid && rank(c.key) < rank(currentPlanKey)) return nextRenewal ? `A downgrade can be bought once your current plan ends on ${nextRenewal}.` : "A downgrade can be bought once your current plan ends.";
     if (c.key === currentPlanKey && !canRenewNow) return nextRenewal ? `Your plan is paid until ${nextRenewal}.${autoRenews ? "" : ` You can renew in the last ${windowDays} days.`}` : "Your plan is already paid for.";

@@ -16,7 +16,6 @@ const COLUMNS = [
   {
     title: "Learn",
     links: [
-      { href: "/resources", label: "Resources" },
       { href: "/docs", label: "Documentation" },
       { href: "/how-it-works", label: "How it works" },
       { href: "/examples", label: "Examples" },
@@ -53,7 +52,7 @@ export function SiteFooter() {
         ))}
       </Container>
       <div className="type-caption border-t border-line px-4 py-4 text-center sm:px-6">
-        &copy; {new Date().getFullYear()} ToProt. ToProt does not provide medical or legal advice, and has no regulatory certification or institutional endorsement.
+        &copy; {new Date().getFullYear()} ToProt. ToProt does not provide medical or legal advice.
       </div>
     </footer>
   );

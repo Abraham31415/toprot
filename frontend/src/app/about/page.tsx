@@ -32,7 +32,7 @@ export default function AboutPage() {
         </ul>
         <h2>Where it stands</h2>
         <p>
-          ToProt is in early access. Features and prices may change as we learn what researchers need. See the{" "}
+          Features and prices may change as we learn what researchers need. See the{" "}
           <a href="/features">features page</a> for the current list.
         </p>
       </Prose>

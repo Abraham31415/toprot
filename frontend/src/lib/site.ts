@@ -2,7 +2,7 @@
 // actually built. Marketing pages read feature status from here so the site never advertises
 // a capability that does not exist.
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://toprot.vercel.app").replace(/\/$/, "");
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.toprot.org").replace(/\/$/, "");
 export const SITE_NAME = "ToProt";
 export const SITE_TITLE = "ToProt | Research Protocol & Study Design Platform";
 export const SITE_DESCRIPTION =
@@ -17,8 +17,8 @@ export const PRIMARY_NAV = [
   { href: "/tools", label: "Research Tools" },
   { href: "/literature", label: "Literature" },
   { href: "/pricing", label: "Pricing" },
-  { href: "/resources", label: "Resources" },
 ] as const;
+// "Resources" returns to this list (and the footer) once at least one guide is published.
 
 /** Secondary pages, kept one click away in the "More" menu (and in the footer). */
 export const MORE_NAV = [
@@ -163,4 +163,4 @@ export const FEATURES: Feature[] = [
   },
 ];
 
-export const LEGAL_LAST_UPDATED = "11 November 2026";
+export const LEGAL_LAST_UPDATED = "29 November 2026";
