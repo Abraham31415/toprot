@@ -1,0 +1,81 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { strFromU8, unzipSync } from "fflate";
+
+const requireProject = vi.fn();
+vi.mock("@/lib/collab/access", () => ({ requireProject: (...a: unknown[]) => requireProject(...a) }));
+
+const ID = "11111111-1111-4111-8111-111111111111";
+const VID = "22222222-2222-4222-8222-222222222222";
+
+type Rows = Record<string, unknown>;
+function fakeSupabase(t: { study?: Rows | null; refs?: Rows[]; linked?: Rows[]; versions?: Rows[]; outputs?: Rows[]; files?: Record<string, Uint8Array> }) {
+  const chain = (data: unknown) => {
+    const c: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in", "order", "limit"]) c[m] = () => c;
+    c.single = async () => ({ data, error: null });
+    (c as { then: unknown }).then = (res: (v: unknown) => unknown) => res({ data, error: null });
+    return c;
+  };
+  return {
+    from: (table: string) => chain(
+      table === "studies" ? t.study : table === "study_references" ? t.refs ?? [] : table === "protocol_versions" ? t.versions ?? [] : table === "generated_outputs" ? t.outputs ?? [] : [],
+    ),
+    rpc: () => Promise.resolve({ data: t.linked ?? [], error: null }),
+    storage: { from: () => ({ download: async (p: string) => (t.files?.[p] ? { data: new Blob([t.files[p] as BlobPart]), error: null } : { data: null, error: { message: "missing" } }) }) },
+  };
+}
+
+const call = async (id = ID) => {
+  const { GET } = await import("../route");
+  return GET(new Request("http://x/api") as never, { params: Promise.resolve({ id }) });
+};
+
+beforeEach(() => { requireProject.mockReset(); vi.resetModules(); });
+
+describe("GET /api/studies/[id]/package", () => {
+  it("rejects a bad id without touching the database", async () => {
+    expect((await call("nope")).status).toBe(404);
+    expect(requireProject).not.toHaveBeenCalled();
+  });
+  it("passes through the access refusal", async () => {
+    requireProject.mockResolvedValue({ ok: false, error: "Sign in to continue.", status: 401 });
+    const r = await call();
+    expect(r.status).toBe(401);
+    expect((await r.json()).error).toMatch(/sign in/i);
+  });
+  it("says so when there is nothing to include", async () => {
+    requireProject.mockResolvedValue({ ok: true, supabase: fakeSupabase({ study: { id: ID, title: "T" } }) });
+    expect((await call()).status).toBe(409);
+  });
+  it("zips references and the latest document of each type", async () => {
+    const supabase = fakeSupabase({
+      study: { id: ID, title: "Cataract study" },
+      refs: [{ title: "A paper", authors: ["Smith J"], year: 2020, journal: "J", doi: "10.1/x" }],
+      versions: [{ id: VID, version_number: 2 }],
+      outputs: [
+        { protocol_version_id: VID, output_type: "data_dictionary", file_path: "new.docx", file_format: "docx", generated_at: "2026-02-01" },
+        { protocol_version_id: VID, output_type: "data_dictionary", file_path: "old.docx", file_format: "docx", generated_at: "2026-01-01" },
+      ],
+      files: { "new.docx": new Uint8Array([9, 9]), "old.docx": new Uint8Array([1]) },
+    });
+    requireProject.mockResolvedValue({ ok: true, supabase });
+    const r = await call();
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("application/zip");
+    expect(r.headers.get("content-disposition")).toContain("Cataract_study_package.zip");
+    const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(["README.txt", "protocol/data_dictionary.docx", "references/references.bib", "references/references.ris"]);
+    expect(Array.from(files["protocol/data_dictionary.docx"])).toEqual([9, 9]);
+    expect(strFromU8(files["references/references.ris"])).toContain("A paper");
+  });
+  it("leaves out a document it cannot read and says so", async () => {
+    const supabase = fakeSupabase({
+      study: { id: ID, title: "T" }, refs: [{ title: "P", authors: [], year: 2020 }], versions: [{ id: VID, version_number: 1 }],
+      outputs: [{ protocol_version_id: VID, output_type: "consent_form", file_path: "gone.docx", file_format: "docx", generated_at: "2026-01-01" }],
+    });
+    requireProject.mockResolvedValue({ ok: true, supabase });
+    const files = unzipSync(new Uint8Array(await (await call()).arrayBuffer()));
+    expect(files["protocol/consent_form.docx"]).toBeUndefined();
+    expect(strFromU8(files["README.txt"])).toMatch(/Consent form could not be read/);
+  });
+});
