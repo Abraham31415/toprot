@@ -52,7 +52,7 @@ export function SiteFooter() {
         ))}
       </Container>
       <div className="type-caption border-t border-line px-4 py-4 text-center sm:px-6">
-        &copy; {new Date().getFullYear()} ToProt. ToProt does not provide medical or legal advice.
+        &copy; {new Date().getFullYear()} ToProt.
       </div>
     </footer>
   );
