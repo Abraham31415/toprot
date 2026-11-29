@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
 
 const requireProject = vi.fn();
+vi.mock("@/lib/datastudio/server", () => ({
+  projectLimits: async () => ({ exports: ["csv", "python"] }),
+  usage: async () => undefined,
+  audit: async () => undefined,
+  loadVersionData: async () => ({ variables: [], columns: [] }),
+}));
 vi.mock("@/lib/collab/access", () => ({ requireProject: (...a: unknown[]) => requireProject(...a) }));
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -11,7 +17,7 @@ type Rows = Record<string, unknown>;
 function fakeSupabase(t: { study?: Rows | null; refs?: Rows[]; linked?: Rows[]; versions?: Rows[]; outputs?: Rows[]; files?: Record<string, Uint8Array> }) {
   const chain = (data: unknown) => {
     const c: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "order", "limit"]) c[m] = () => c;
+    for (const m of ["select", "eq", "is", "in", "order", "limit"]) c[m] = () => c;
     c.single = async () => ({ data, error: null });
     (c as { then: unknown }).then = (res: (v: unknown) => unknown) => res({ data, error: null });
     return c;
@@ -25,9 +31,9 @@ function fakeSupabase(t: { study?: Rows | null; refs?: Rows[]; linked?: Rows[]; 
   };
 }
 
-const call = async (id = ID) => {
+const call = async (id = ID, query = "") => {
   const { GET } = await import("../route");
-  return GET(new Request("http://x/api") as never, { params: Promise.resolve({ id }) });
+  return GET(new Request(`http://x/api${query}`) as never, { params: Promise.resolve({ id }) });
 };
 
 beforeEach(() => { requireProject.mockReset(); vi.resetModules(); });
@@ -67,6 +73,27 @@ describe("GET /api/studies/[id]/package", () => {
     expect(Object.keys(files).sort()).toEqual(["README.txt", "protocol/data_dictionary.docx", "references/references.bib", "references/references.ris"]);
     expect(Array.from(files["protocol/data_dictionary.docx"])).toEqual([9, 9]);
     expect(strFromU8(files["references/references.ris"])).toContain("A paper");
+  });
+  it("adds Data Studio files, and datasets only with data=1", async () => {
+    const result = { method: "describe", title: "Age", methodsText: "", n: { used: 1, excluded: 0, total: 1 }, tables: [{ title: "T", columns: ["a"], rows: [[1]] }], assumptions: [], warnings: [], charts: [] };
+    const mk = () => {
+      const base = fakeSupabase({ study: { id: ID, title: "T" } });
+      const from = (table: string) => {
+        if (table === "ds_datasets") return rowsChain([{ id: "d1", name: "Data", current_version_id: "v1" }]);
+        if (table === "ds_analyses") return rowsChain([{ id: "a1", dataset_id: "d1", version_id: "v1", method: "describe", title: "Age", config: { variables: ["age"] }, result }]);
+        if (table === "ds_versions") return rowsChain([{ id: "v1", dataset_id: "d1", version_no: 1, checksum: "c".repeat(64), operations: [], storage_path: "p" }]);
+        return base.from(table);
+      };
+      return { ...base, from };
+    };
+    const rowsChain = (data: unknown) => { const c: Record<string, unknown> = {}; for (const m of ["select", "eq", "is", "in", "order", "limit"]) c[m] = () => c; (c as { then: unknown }).then = (res: (v: unknown) => unknown) => res({ data, error: null }); return c; };
+    requireProject.mockResolvedValue({ ok: true, userId: "u", supabase: mk() });
+    const r0 = await call(ID, ""); if (r0.status !== 200) throw new Error(r0.status + " " + (await r0.text()));
+    const plain = unzipSync(new Uint8Array(await r0.arrayBuffer()));
+    expect(Object.keys(plain).filter((k) => k.startsWith("data/"))).toEqual([]);
+    expect(Object.keys(plain)).toContain("analyses/01_Age.csv");
+    const withData = unzipSync(new Uint8Array(await (await call(ID, "?data=1")).arrayBuffer()));
+    expect(Object.keys(withData)).toContain("data/Data_v1.csv");
   });
   it("leaves out a document it cannot read and says so", async () => {
     const supabase = fakeSupabase({

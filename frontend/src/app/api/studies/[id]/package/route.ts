@@ -7,6 +7,8 @@ import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeRis } from "@/lib/refs/ris";
 import { OUTPUT_LABELS, type OutputType } from "@/lib/protocol/outputs";
 import { buildZip, safeSegment, type PackageEntry } from "@/lib/package/build";
+import { collectDataStudio } from "@/lib/package/datastudio";
+import { audit, loadVersionData, projectLimits, usage, type VersionRow } from "@/lib/datastudio/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +26,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404, headers: NO_STORE });
   const access = await requireProject(id, "read");
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status, headers: NO_STORE });
-  const { supabase } = access;
+  const { supabase, userId } = access;
+  const includeData = new URL(req.url).searchParams.get("data") === "1";
 
   const entries: PackageEntry[] = [];
   const notes: string[] = [];
@@ -79,18 +82,48 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     notes.push("This study has no protocol version yet, so there are no protocol documents.");
   }
 
+  // Data Studio: saved analyses always; the datasets themselves only when asked for. A failure here never blocks the rest.
+  try {
+    const limits = await projectLimits(id);
+    const ds = await collectDataStudio({
+      db: supabase as never,
+      studyId: id,
+      includeData,
+      exports: limits.exports,
+      loadData: (v) => loadVersionData(v as unknown as VersionRow),
+      record: async (format, what) => {
+        await usage(id, userId, "export", { method: `${format}:${what}`.slice(0, 60) });
+        await audit(id, userId, "ds_export", { format, what });
+      },
+    });
+    entries.push(...ds.entries);
+    notes.push(...ds.notes);
+  } catch (err) {
+    console.error(JSON.stringify({ evt: "package_datastudio_failed", err: err instanceof Error ? err.message.slice(0, 200) : "unknown" }));
+    notes.push("Data Studio files could not be read and were left out.");
+  }
+
   if (!entries.length) {
     return NextResponse.json({ error: "There is nothing to include yet. Save references or generate a protocol document first." }, { status: 409, headers: NO_STORE });
   }
 
   const zip = buildZip({ studyTitle: title, entries, notes });
   const name = `${safeSegment(title, "study", 60)}_package.zip`;
-  return new NextResponse(zip as BodyInit, {
+  // Sent as a stream in small pieces: a single large buffer can hit the platform's response size limit.
+  const CHUNK = 64 * 1024;
+  let offset = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (offset >= zip.byteLength) { controller.close(); return; }
+      controller.enqueue(zip.subarray(offset, offset + CHUNK));
+      offset += CHUNK;
+    },
+  });
+  return new NextResponse(body, {
     status: 200,
     headers: {
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${name}"`,
-      "Content-Length": String(zip.byteLength),
       ...NO_STORE,
     },
   });
