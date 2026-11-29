@@ -63,7 +63,7 @@ export default async function PricingPage() {
                     badge={c.key === "free" ? undefined : !c.purchasable ? <StatusIndicator status="neutral" compact>Coming soon</StatusIndicator>
                       : onSale ? <StatusIndicator status="success" compact>Available</StatusIndicator> : <StatusIndicator status="warning" compact>Payments not open yet</StatusIndicator>}
                     cta={cta(c, onSale)}
-                    footnote={c.key === "free" ? c.renewal + "." : <>{c.renewal}. {!c.purchasable ? "Not yet open for purchase: checkout opens once payments for this plan have been set up and tested." : onSale ? (c.audience === "team" ? "The team owner subscribes from the team's billing page." : provider.autoRenews ? "Billed monthly and renewed automatically until you cancel." : "Each month is a separate payment; nothing renews automatically.") : "Paid plans cannot be bought yet. Create a free account and you can upgrade once payments open."}</>}
+                    footnote={c.key === "free" ? c.renewal + "." : <>{c.renewal}. {!c.purchasable ? "Not available yet." : onSale ? (c.audience === "team" ? "The team owner subscribes from the team's billing page." : provider.autoRenews ? "Billed monthly and renewed automatically until you cancel." : "Each month is a separate payment; nothing renews automatically.") : "Paid plans cannot be bought yet. Create a free account and you can upgrade once payments open."}</>}
                   />
                 ))}
               </div>
