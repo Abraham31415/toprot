@@ -56,8 +56,8 @@ export function planCards(catalog: Catalog, team: TeamTerms): PlanCard[] {
 export type ComparisonTable = { columns: string[]; rows: { group: string; label: string; values: (string | boolean)[] }[] };
 
 /** The full plan comparison: price, AI credits, projects, Data Studio statistics and collaboration. Columns follow planCards(). */
-export function comparisonTable(catalog: Catalog, team: TeamTerms): ComparisonTable {
-  const cards = planCards(catalog, team);
+export function comparisonTable(catalog: Catalog, team: TeamTerms, opts: { hideUnavailable?: boolean } = {}): ComparisonTable {
+  const cards = planCards(catalog, team).filter((c) => !opts.hideUnavailable || c.key === "free" || c.purchasable);
   const at = (k: PlanKey) => cards.find((c) => c.key === k);
   const pick = (f: (c: PlanCard) => string | boolean) => PLAN_KEYS.filter((k) => at(k)).map((k) => f(at(k)!));
   const stats = planComparison();
