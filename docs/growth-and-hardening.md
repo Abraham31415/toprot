@@ -19,8 +19,19 @@
 ## Security
 
 - Headers on every route: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`. The `X-Powered-By` header is off. A full script-source CSP (with nonces) is a larger change and is not done.
-- Secrets: the browser only ever receives the public Supabase URL and anon key. The service-role key, payment keys, webhook secrets and AI keys are read on the server only. Row Level Security protects all user data, and the three storage buckets (PDFs, figures, protocol outputs) are private with owner-based policies, size limits and allowed file types.
+- Secrets: the browser only ever receives the public Supabase URL and anon key. The service-role key, payment keys, webhook secrets, AI keys and the document service address and secret are read on the server only. Row Level Security protects all user data, and the three storage buckets (PDFs, figures, protocol outputs) are private with owner-based policies, size limits and allowed file types.
 - Public routes (`/api/literature/*`, `/api/csl/*`, `/api/health`) have a per-IP limit (`src/lib/rate-limit.ts`). It is best-effort and per server instance, backed by edge caching. Per-user limits for AI and payments are in the database. `/api/health` returns only "up or down", never configuration or error text.
+
+## Document service
+
+The FastAPI service on Render (`service/`) generates protocol documents and runs the sample size engine. Only the frontend's server calls it.
+
+- **Shared secret.** Every request except `GET /health` must carry `X-Toprot-Service-Key: <DOC_SERVICE_SECRET>` (`service/app/auth.py`, constant-time comparison). Missing or wrong key: 401. Secret not set on the service (or shorter than 16 characters): 503 for every request, so a missing setting fails closed. `DOC_SERVICE_ALLOW_UNAUTHENTICATED=1` turns the check off for local development only; never set it on Render.
+- **Server-only settings.** The frontend reads `DOC_SERVICE_URL` and `DOC_SERVICE_SECRET` in `frontend/src/lib/doc-service.ts`, used by the document and deviation report server actions, the sample size engine and `/api/health`. Neither is `NEXT_PUBLIC`, so neither reaches the browser. `NEXT_PUBLIC_DOC_SERVICE_URL` is still read as a fallback, with a warning in the logs, so the deploy that ships this keeps working; delete it from Vercel once `DOC_SERVICE_URL` is set.
+- **Setting it up.** Generate one secret (for example `python -c "import secrets; print(secrets.token_urlsafe(36))"`). In Render set `DOC_SERVICE_SECRET` to it and redeploy. In Vercel (Production) set `DOC_SERVICE_SECRET` to the same value and `DOC_SERVICE_URL` to the service address, then redeploy. Order matters: if Render gets the secret first, document generation fails until Vercel has it too, so set both within a few minutes, or set Vercel first (an extra header is ignored by the old service).
+- **ALLOWED_ORIGINS** (Render): `https://www.toprot.org,https://toprot.org`. Browsers never call the service, so this only narrows what a browser would let another site read. Local default: `http://localhost:3010`.
+- **Paid Render plan.** The free plan sleeps after 15 minutes without traffic and takes up to a minute to wake, which shows up as a slow first document or a "may be waking up" health result. For launch use **Starter or above** (always on). `render.yaml` still says `plan: free`, so the Blueprint does not change billing by itself; change the plan in the Render dashboard (or set `plan: starter` in `render.yaml`) when you are ready to pay for it.
+- Tests: `service/tests/test_auth.py` (`pip install -r service/requirements-dev.txt`, then `python -m pytest service/tests`), `frontend/src/lib/__tests__/doc-service.test.ts`.
 
 ## Performance and reliability
 
