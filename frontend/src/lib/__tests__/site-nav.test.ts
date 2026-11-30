@@ -14,3 +14,10 @@ describe("Resources in the navigation", () => {
     expect(PRIMARY_NAV.map((l) => l.href)).not.toContain("/resources");
   });
 });
+
+describe("the build-time guide check in next.config.ts", () => {
+  it("finds the published guides in content/guides", async () => {
+    const { default: config } = await import("../../../next.config");
+    expect(config.env?.NEXT_PUBLIC_HAS_PUBLISHED_GUIDES).toBe("1");
+  });
+});
