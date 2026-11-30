@@ -28,29 +28,29 @@ function mapCreateError(created: { code?: string; renew_from?: string; renews_on
   return MESSAGES[created.code ?? ""] ?? MESSAGES.invalid_request;
 }
 
-export async function startCheckout(kind: "subscription" | "pack", productKey: string, currency: string): Promise<{ url?: string; error?: string }> {
+export async function startCheckout(kind: "subscription" | "pack", productKey: string, currency: string, interval: "month" | "year" = "month"): Promise<{ url?: string; error?: string }> {
   const ready = providerReady();
   if (!ready.ok) return { error: ready.message };
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user?.email) return { error: "Sign in to continue." };
-  if (!["subscription", "pack"].includes(kind) || !/^[a-z][a-z0-9_]{1,30}$/.test(productKey) || !/^[A-Z]{3}$/.test(currency)) return { error: MESSAGES.invalid_request };
+  if (!["subscription", "pack"].includes(kind) || !/^[a-z][a-z0-9_]{1,30}$/.test(productKey) || !/^[A-Z]{3}$/.test(currency) || !["month", "year"].includes(interval) || (kind === "pack" && interval !== "month")) return { error: MESSAGES.invalid_request };
   const admin = createAdminClient();
 
   if (ready.provider === "dodo") {
     const cfg = loadDodoConfig()!;
     if (currency !== "USD") return { error: "Payments are in US dollars." };
-    const { data: prod } = await admin.from("billing_provider_products").select("product_id").eq("provider", "dodo").eq("kind", kind === "subscription" ? "plan" : "pack").eq("product_key", productKey).maybeSingle();
+    const { data: prod } = await admin.from("billing_provider_products").select("product_id").eq("provider", "dodo").eq("kind", kind === "pack" ? "pack" : interval === "year" ? "plan_annual" : "plan").eq("product_key", productKey).maybeSingle();
     if (!prod?.product_id) return { error: "That item is not available for purchase yet." };
     const txRef = newDodoTxRef();
-    const { data, error } = await admin.rpc("billing_create_payment", { p_user: user.id, p_kind: kind, p_product: productKey, p_currency: currency, p_tx_ref: txRef, p_provider: "dodo" });
+    const { data, error } = await admin.rpc("billing_create_payment", { p_user: user.id, p_kind: kind, p_product: productKey, p_currency: currency, p_tx_ref: txRef, p_provider: "dodo", p_interval: interval });
     if (error) return { error: "Could not start the payment. Please try again." };
     const created = data as { ok: boolean; code?: string; renew_from?: string; renews_on?: string; available_from?: string };
     if (!created.ok) return { error: mapCreateError(created) };
     try {
       const { link, sessionId } = await dodoCreateCheckout(cfg, {
         productId: prod.product_id as string, returnUrl: `${SITE_URL}/billing/return?tx_ref=${txRef}`, email: user.email,
-        metadata: { toprot_tx_ref: txRef, toprot_kind: kind, toprot_product: productKey },
+        metadata: { toprot_tx_ref: txRef, toprot_kind: kind, toprot_product: productKey, toprot_interval: interval },
       });
       await admin.from("payments").update({ meta: { checkout_session_id: sessionId } }).eq("tx_ref", txRef);
       return { url: link };
@@ -66,18 +66,19 @@ export async function startCheckout(kind: "subscription" | "pack", productKey: s
   const flwReady = checkoutReady(cfg);
   if (!flwReady.ok || !cfg) return { error: flwReady.ok ? "Payments are not switched on yet." : flwReady.message };
   const txRef = newTxRef();
-  const { data, error } = await admin.rpc("billing_create_payment", { p_user: user.id, p_kind: kind, p_product: productKey, p_currency: currency, p_tx_ref: txRef, p_provider: "flutterwave" });
+  const { data, error } = await admin.rpc("billing_create_payment", { p_user: user.id, p_kind: kind, p_product: productKey, p_currency: currency, p_tx_ref: txRef, p_provider: "flutterwave", p_interval: interval });
   if (error) return { error: "Could not start the payment. Please try again." };
   const created = data as { ok: boolean; code?: string; amount?: number; renew_from?: string; renews_on?: string; available_from?: string };
   if (!created.ok) return { error: mapCreateError(created) };
   let title = "Toprot";
-  let description = kind === "subscription" ? "Toprot subscription, one month" : "Toprot AI credits";
+  const term = interval === "year" ? "one year" : "one month";
+  let description = kind === "subscription" ? `Toprot subscription, ${term}` : "Toprot AI credits";
   if (kind === "pack") {
     const { data: pack } = await admin.from("credit_packs").select("name").eq("pack_key", productKey).maybeSingle();
     if (pack?.name) description = `Toprot AI credits: ${pack.name}`;
   } else {
     const { data: plan } = await admin.from("plans").select("name").eq("plan_key", productKey).maybeSingle();
-    if (plan?.name) { title = plan.name as string; description = `${plan.name}, one month`; }
+    if (plan?.name) { title = plan.name as string; description = `${plan.name}, ${term}`; }
   }
   try {
     const { link } = await flwCreateCheckout(cfg, {

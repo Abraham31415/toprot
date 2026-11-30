@@ -37,6 +37,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [cancelled, setCancelled] = useState(false);
+  const [interval, setBillingInterval] = useState<"month" | "year">("month");
   const [, start] = useTransition();
   const priceIn = (prices: { currency: string; amount: number }[]) => prices.find((p) => p.currency === currency);
   const onPaid = currentPlanKey !== "free";
@@ -57,7 +58,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
 
   const go = (kind: "subscription" | "pack", key: string) => start(async () => {
     setError(null); setBusy(`${kind}:${key}`);
-    const r = await startCheckout(kind, key, currency);
+    const r = await startCheckout(kind, key, currency, kind === "pack" ? "month" : interval);
     if (r.url) { window.location.assign(r.url); return; }
     setBusy(null);
     setError(r.error ?? "Something went wrong.");
@@ -74,6 +75,8 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
   // Plans that cannot be bought yet are not shown.
   const individual = cards.filter((c) => c.audience === "individual" && (c.key === "free" || c.purchasable));
   const team = cards.find((c) => c.audience === "team" && c.purchasable);
+  const hasAnnual = individual.some((c) => catalog.plans.find((p) => p.key === c.key)?.annualPrices?.some((x) => x.currency === currency));
+  const yearly = interval === "year" && hasAnnual;
 
   return (
     <section aria-labelledby="buy-h" className="mt-8">
@@ -89,13 +92,25 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
         )}
       </div>
 
+      {hasAnnual && (
+        <div role="radiogroup" aria-label="Billing period" className="mt-4 inline-flex rounded-md border border-navy/25 bg-white p-0.5 text-sm">
+          {(["month", "year"] as const).map((v) => (
+            <button key={v} type="button" role="radio" aria-checked={interval === v} onClick={() => setBillingInterval(v)}
+              className={`rounded px-3 py-1.5 font-medium ${interval === v ? "bg-cobalt text-white" : "text-navy/75 hover:text-navy"}`}>
+              {v === "month" ? "Monthly" : "Annual"}
+            </button>
+          ))}
+        </div>
+      )}
+      {yearly && <p className="mt-2 text-xs text-navy/65">Annual plans are paid once a year. Your AI credits still arrive every month and reset each month.</p>}
+
       {!ready && <p role="status" className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{readyMessage} You can see the plans below, but they cannot be bought yet.</p>}
       {error && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
 
       <div className={`mt-4 grid gap-4 ${individual.length >= 3 ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
         {individual.map((c) => {
           const plan = catalog.plans.find((p) => p.key === c.key);
-          const price = c.key === "free" || !plan ? null : priceIn(plan.prices);
+          const price = c.key === "free" || !plan ? null : priceIn(yearly ? plan.annualPrices ?? [] : plan.prices);
           const mine = c.key === currentPlanKey;
           const why = c.key === "free" ? null : blocker(c);
           const up = rank(c.key) > rank(currentPlanKey);
@@ -107,7 +122,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
               </div>
               {c.key === "free"
                 ? <p className="mt-2 text-3xl font-semibold text-navy">{formatMoney(0, currency)}<span className="ml-1 text-sm font-normal text-navy/60">forever</span></p>
-                : price ? <p className="mt-2 text-3xl font-semibold text-navy">{formatMoney(price.amount, price.currency)}<span className="ml-1 text-sm font-normal text-navy/60">per month</span></p>
+                : price ? <p className="mt-2 text-3xl font-semibold text-navy">{formatMoney(price.amount, price.currency)}<span className="ml-1 text-sm font-normal text-navy/60">{yearly ? "per year" : "per month"}</span></p>
                 : <p className="mt-2 text-sm text-navy/65">Not available in {currency}.</p>}
               <p className="mt-1 text-sm text-navy/70">{c.tagline}</p>
               <ul className="mt-4 space-y-2 text-sm text-navy/80">
@@ -118,7 +133,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
                 <div className="mt-auto pt-4">
                   <div className="flex flex-wrap items-center gap-3">
                     <button type="button" className={mine || up ? primary : secondary} disabled={!ready || !price || !!why || !!busy} onClick={() => go("subscription", c.key)}>
-                      {busy === `subscription:${c.key}` ? "Opening checkout..." : mine ? (autoRenews ? "Resubscribe" : "Renew for one month") : up ? `${onPaid ? "Upgrade to" : "Subscribe to"} ${short(c.name)}` : `Switch to ${short(c.name)}`}
+                      {busy === `subscription:${c.key}` ? "Opening checkout..." : mine ? (autoRenews ? "Resubscribe" : yearly ? "Renew for one year" : "Renew for one month") : up ? `${onPaid ? "Upgrade to" : "Subscribe to"} ${short(c.name)}` : `Switch to ${short(c.name)}`}
                     </button>
                     {mine && canCancel && !cancelled && <button type="button" className={secondary} disabled={!!busy} onClick={cancel}>{busy === "cancel" ? "Cancelling..." : "Cancel renewal"}</button>}
                     {mine && cancelled && <span role="status" className="text-sm text-teal-ink">Renewal cancelled. Your plan stays active until the end of the paid period.</span>}

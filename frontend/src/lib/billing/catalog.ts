@@ -7,6 +7,8 @@ export type Price = { currency: string; amount: number };
 export type PlanView = {
   key: string; name: string; tagline: string; isPaid: boolean; monthlyCredits: number; introCredits: number;
   maxProjects: number | null; aiFeatures: string[]; bullets: string[]; prices: Price[];
+  /** Prices for a year paid up front (billing_prices kind plan_annual). Credits are still granted monthly. */
+  annualPrices: Price[];
   /** False while the plan is switched off for checkout (plans.active). Only listed with includeInactive. */
   active: boolean;
   /** "individual" (a personal subscription) or "team" (bought by a team owner for the team). */
@@ -36,7 +38,7 @@ export async function loadCatalog(db: SupabaseClient, opts: { includeInactive?: 
     plans: ((plans ?? []) as Row[]).map((p) => ({
       key: String(p.plan_key), name: String(p.name), tagline: String(p.tagline ?? ""), isPaid: p.is_paid === true,
       monthlyCredits: Number(p.monthly_credits), introCredits: Number(p.intro_credits), maxProjects: p.max_projects === null ? null : Number(p.max_projects),
-      aiFeatures: (p.ai_features as string[]) ?? [], bullets: (p.bullets as string[]) ?? [], prices: prices(priceRows, "plan", String(p.plan_key)),
+      aiFeatures: (p.ai_features as string[]) ?? [], bullets: (p.bullets as string[]) ?? [], prices: prices(priceRows, "plan", String(p.plan_key)), annualPrices: prices(priceRows, "plan_annual", String(p.plan_key)),
       active: p.active !== false, audience: p.audience === "team" ? "team" : "individual", sort: Number(p.sort ?? 0),
     })),
     packs: ((packs ?? []) as Row[]).map((p) => ({ key: String(p.pack_key), name: String(p.name), credits: Number(p.credits), expiryDays: Number(p.expiry_days), prices: prices(priceRows, "pack", String(p.pack_key)) })),

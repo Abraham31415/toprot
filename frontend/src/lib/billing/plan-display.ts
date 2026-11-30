@@ -10,6 +10,8 @@ export type PlanCard = {
   key: PlanKey; name: string; tagline: string;
   /** "$7.99", or "-" when no USD price is set. */
   price: string; period: string;
+  /** "US$79.90 per year", or null when the plan has no annual price. */
+  annual: string | null;
   credits: string; renewal: string; projects: string; statistics: string;
   collaboration: string | null; seats: string | null;
   /** Bullet text stored with the plan in the database. */
@@ -20,6 +22,7 @@ export type PlanCard = {
 };
 
 const usd = (p: PlanView) => p.prices.find((x) => x.currency === "USD") ?? null;
+const usdAnnual = (p: PlanView) => (p.annualPrices ?? []).find((x) => x.currency === "USD") ?? null;
 const num = (n: number) => n.toLocaleString("en-US");
 
 export function planCard(p: PlanView, catalog: Catalog, team: TeamTerms): PlanCard {
@@ -31,6 +34,7 @@ export function planCard(p: PlanView, catalog: Catalog, team: TeamTerms): PlanCa
     key, name: p.name, tagline: p.tagline, bullets: p.bullets, purchasable: p.active, audience: p.audience,
     price: p.isPaid ? (price ? formatMoney(price.amount, price.currency) : "-") : formatMoney(0, "USD"),
     period: p.isPaid ? (isTeam ? `per month for ${team.baseSeats} seats` : "per month") : "forever",
+    annual: p.isPaid && usdAnnual(p) ? `${formatMoney(usdAnnual(p)!.amount, "USD")} per year` : null,
     credits: !p.isPaid
       ? `${num(p.introCredits)} one-time introductory AI credits`
       : isTeam
@@ -40,7 +44,7 @@ export function planCard(p: PlanView, catalog: Catalog, team: TeamTerms): PlanCa
       ? "Introductory credits are given once per account and do not reset"
       : isTeam
         ? "Shared credits go to the team pool each paid period; unused ones expire at the end of the period"
-        : "Credits renew with each paid billing period; unused ones expire at the end of the period",
+        : "Credits reset each month, also on annual billing, and unused ones do not roll over. Plan credits are used before purchased credits",
     projects: p.maxProjects === null ? (isTeam ? "Unlimited team projects (fair use)" : "Unlimited projects") : `Up to ${num(p.maxProjects)} projects`,
     statistics: key in PLAN_METHOD_TIER ? TIER_SUMMARY[PLAN_METHOD_TIER[key]] : "",
     collaboration: isTeam ? "Shared projects, datasets and reports, team workspaces, role-based permissions and team administration" : null,
@@ -66,6 +70,7 @@ export function comparisonTable(catalog: Catalog, team: TeamTerms, opts: { hideU
     columns: cards.map((c) => c.name),
     rows: [
       { group: "Price", label: "Monthly price (USD)", values: pick((c) => c.key === "free" ? "Free" : `${c.price}${c.key === "team" ? ` for ${team.baseSeats} seats` : ""}`) },
+      { group: "Price", label: "Annual price (USD)", values: pick((c) => c.key === "free" ? false : c.annual ?? false) },
       { group: "Price", label: "Extra seats", values: pick((c) => c.seats ?? false) },
       { group: "AI credits", label: "Included AI credits", values: pick((c) => c.credits) },
       { group: "AI credits", label: "Renewal", values: pick((c) => c.renewal) },

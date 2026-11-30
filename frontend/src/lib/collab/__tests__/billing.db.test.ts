@@ -8,7 +8,7 @@ import { makeHelpers, type Person } from "./helpers";
 let db: AdminDb;
 const { person, project, as } = makeHelpers(() => db);
 // Shared credits per paid period, in milli-credits (20261128090000): 7,500 for 3 seats, +2,000 per extra paid seat.
-const GRANT3 = 7_500_000, GRANT4 = 9_500_000;
+const GRANT3 = 9_000_000, GRANT4 = 11_000_000;
 let feature = ""; let model = ""; let proFeature = ""; let proModel = ""; let unit = 0; // unit: credits (milli) held by a 20,000 micro-USD request
 
 beforeAll(async () => {
@@ -58,13 +58,13 @@ describe("team subscription payments", () => {
     expect((await db.rpc<any>("team_create_payment", { p_actor: o.id, p_team: t, p_seats: 3, p_currency: "EUR", p_tx_ref: ref(), p_provider: "dodo" })).code).toBe("invalid_request");
   });
 
-  it("prices seats from the database: 25 for 3 seats, 6 for each extra seat", async () => {
+  it("prices seats from the database: 29.99 for 3 seats, 6 for each extra seat", async () => {
     await enableBilling();
     const o = await person("Owner"); const t = await newTeam(o);
-    expect(Number((await pay(o, t, 3)).amount)).toBe(25);
-    expect(Number((await pay(o, t, 6)).amount)).toBe(43);
+    expect(Number((await pay(o, t, 3)).amount)).toBeCloseTo(29.99, 2);
+    expect(Number((await pay(o, t, 6)).amount)).toBeCloseTo(47.99, 2);
     await db.pool.query("update public.billing_prices set amount = 30 where product_key = 'team_seat'");
-    try { expect(Number((await pay(o, t, 4)).amount)).toBe(55); } finally { await db.pool.query("update public.billing_prices set amount = 6 where product_key = 'team_seat'"); }
+    try { expect(Number((await pay(o, t, 4)).amount)).toBeCloseTo(59.99, 2); } finally { await db.pool.query("update public.billing_prices set amount = 6 where product_key = 'team_seat'"); }
   });
 
   it("activates only after a verified payment, exactly once, and credits the pool once", async () => {
@@ -124,9 +124,9 @@ describe("renewals, failures, cancellation, refunds", () => {
     const before = (await db.pool.query("select current_period_end e from public.team_subscriptions where team_id = $1", [team])).rows[0].e as Date;
     const r = await db.rpc<any>("team_start_renewal_payment", { p_provider: "dodo", p_provider_subscription_id: "sub_r1", p_provider_payment_id: "pay_renew_1" });
     expect(r.ok).toBe(true);
-    expect(Number((await db.pool.query("select amount from public.payments where tx_ref = $1", [r.tx_ref])).rows[0].amount)).toBe(31);
+    expect(Number((await db.pool.query("select amount from public.payments where tx_ref = $1", [r.tx_ref])).rows[0].amount)).toBeCloseTo(35.99, 2);
     expect((await db.rpc<any>("team_start_renewal_payment", { p_provider: "dodo", p_provider_subscription_id: "sub_r1", p_provider_payment_id: "pay_renew_1" })).existing).toBe(false); // not yet fulfilled with a transaction id
-    await fulfil(r.tx_ref, 31, { p_provider_txn: "pay_renew_1" });
+    await fulfil(r.tx_ref, 35.99, { p_provider_txn: "pay_renew_1" });
     const after = (await db.pool.query("select current_period_end e from public.team_subscriptions where team_id = $1", [team])).rows[0].e as Date;
     expect(after.getTime()).toBeGreaterThan(before.getTime() + 25 * 86400_000);
     expect((await db.pool.query("select balance_mcr::int b from public.team_credit_pools where team_id = $1", [team])).rows[0].b).toBe(GRANT4); // a new billing period of credits; the unused ones from the last period expire

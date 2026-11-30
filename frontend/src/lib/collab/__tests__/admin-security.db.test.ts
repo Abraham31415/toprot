@@ -76,8 +76,8 @@ describe("admin functions", () => {
     expect(failed.some((f) => f.email.startsWith("f***@") && f.delivery === "failed")).toBe(true);
     const fin = await db.rpc<any>("admin_team_financials", { p_actor: admin, ...range() });
     expect(fin).toMatchObject({ active_subscriptions: 1, paid_seats: 4 });
-    expect(fin.mrr_estimate_usd).toBe(31); // 25 + 1 extra seat at 6, an estimate from stored prices
-    expect(fin.payments.team_subscription).toMatchObject({ count: 1, usd: 31 });
+    expect(fin.mrr_estimate_usd).toBeCloseTo(35.99, 2); // 29.99 + 1 extra seat at 6, an estimate from stored prices
+    expect(fin.payments.team_subscription).toMatchObject({ count: 1, usd: 35.99 });
     const all = JSON.stringify([ov, teams, detail, failed, fin, await db.rpc("admin_investigate_person", { p_actor: admin, p_email: owner.email, p_reason: "checking access report" })]);
     for (const secret of ["SECRET TITLE", "SECRET QUESTION", "SECRET NOTE", "SECRET COMMENT", "SECRET MESSAGE", "TEAM SECRET"]) expect(all).not.toContain(secret);
     expect(detail.projects[0].ref).toBe(tp.slice(0, 8));
@@ -91,7 +91,7 @@ describe("admin functions", () => {
     await db.rpcFails("admin_team_credit_grant", { p_actor: admin, p_team: team, p_credits: 10, p_reason: "short" }, "reason_required");
     await db.rpcFails("admin_team_credit_grant", { p_actor: admin, p_team: team, p_credits: 999999, p_reason: "goodwill gesture for outage" }, "credits_out_of_range");
     await db.rpc("admin_team_credit_grant", { p_actor: admin, p_team: team, p_credits: 100, p_reason: "goodwill gesture for outage" });
-    expect((await db.pool.query("select balance_mcr::int b from public.team_credit_pools where team_id = $1", [team])).rows[0].b).toBe(9_600_000); // 9,500 shared credits for 4 paid seats (20261128090000) + the 100 granted
+    expect((await db.pool.query("select balance_mcr::int b from public.team_credit_pools where team_id = $1", [team])).rows[0].b).toBe(11_100_000); // 11,000 shared credits for 4 paid seats (9,000 base from 20261201090000 + 2,000) + the 100 granted
     await db.rpc("admin_team_pool_set", { p_actor: admin, p_team: team, p_enabled: false, p_reason: "suspected abuse of the pool" });
     const actions = (await db.pool.query("select action, reason from public.admin_audit_log where actor_id = $1 order by id", [admin])).rows;
     expect(actions.map((a: any) => a.action)).toEqual(expect.arrayContaining(["collab.investigate", "team.view", "team.credit_grant", "team.pool_set"]));
