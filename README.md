@@ -41,4 +41,6 @@ cd service
 %LOCALAPPDATA%\ToProt-venv\service\Scripts\python.exe -m uvicorn app.main:app --reload --port 8001
 ```
 
-Runs on http://localhost:8001. Health check: `GET /health`.
+Runs on http://localhost:8001. Health check: `GET /health`. Every other route needs the shared secret header (see
+`docs/growth-and-hardening.md`, "Document service"): set the same `DOC_SERVICE_SECRET` for the service and in `frontend/.env.local`, or
+set `DOC_SERVICE_ALLOW_UNAUTHENTICATED=1` for the service while developing locally.
