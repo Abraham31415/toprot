@@ -5,7 +5,7 @@ import { comparisonTable, planCards, teamTerms } from "../plan-display";
 // The catalog as the final configuration migration (20261128090000) seeds it. The database test (plans-final.db.test.ts) checks the
 // database holds these values; this test checks what the pricing and billing pages show for them.
 const plan = (p: Partial<PlanView> & Pick<PlanView, "key" | "name">): PlanView => ({
-  tagline: "", isPaid: true, monthlyCredits: 0, introCredits: 0, maxProjects: null, aiFeatures: [], bullets: [], prices: [], active: true, audience: "individual", sort: 0, ...p,
+  tagline: "", isPaid: true, monthlyCredits: 0, introCredits: 0, maxProjects: null, aiFeatures: [], bullets: [], prices: [], annualPrices: [], active: true, audience: "individual", sort: 0, ...p,
 });
 const catalog: Catalog = {
   plans: [
@@ -37,7 +37,8 @@ describe("pricing display", () => {
     expect(tm.credits).toBe("7,500 shared AI credits each month, plus 2,000 for each extra paid seat");
     expect(tm.seats).toBe("Extra seats US$6.00 per seat per month");
     expect(tm.collaboration).toMatch(/Shared projects, datasets and reports, team workspaces, role-based permissions and team administration/);
-    for (const c of [pro, adv, tm]) expect(c.renewal).toMatch(/unused ones expire at the end of the period/);
+    for (const c of [pro, adv]) expect(c.renewal).toMatch(/reset each month.*do not roll over/);
+    expect(tm.renewal).toMatch(/unused ones expire at the end of the period/);
   });
 
   it("describes Data Studio access from the statistical entitlements", () => {

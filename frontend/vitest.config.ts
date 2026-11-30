@@ -8,5 +8,7 @@ export default defineConfig({
     // DB tests share one scratch Postgres database; run files one at a time.
     fileParallelism: false,
     testTimeout: 30_000,
+    // Database suites build a scratch database from every migration in beforeAll; on a slow or busy machine that takes over 10 s.
+    hookTimeout: 60_000,
   },
 });

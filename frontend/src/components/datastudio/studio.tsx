@@ -190,7 +190,7 @@ export function DataStudio(props: {
               {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} />}
               {view === "variables" && <VariableView key={`${versionId}-${ops.length}`} dataset={data} editable={editable} onOps={addOps} />}
               {view === "profile" && <ProfileView dataset={data} datasetName={props.datasetName} canExport={(f) => canExport(f, "dictionary")} />}
-              {view === "clean" && (editable ? <CleanPanel dataset={data} onAdd={(o) => addOps([o])} combine={<Combine studyId={studyId} datasetId={datasetId} datasets={props.datasets} busy={!!ops.length} onDone={async (t) => { setMsg({ kind: "ok", text: t }); router.refresh(); await load(); }} onError={(t) => setMsg({ kind: "error", text: t })} />} /> : <p className="type-support">Cleaning needs editor access to the current version.</p>)}
+              {view === "clean" && (editable ? <CleanPanel dataset={data} onAdd={(o) => addOps([o])} combine={limits && !limits.can_combine ? <p className="type-caption rounded-control border border-line p-2">Merging and appending datasets is part of Pro and above.</p> : <Combine studyId={studyId} datasetId={datasetId} datasets={props.datasets} busy={!!ops.length} onDone={async (t) => { setMsg({ kind: "ok", text: t }); router.refresh(); await load(); }} onError={(t) => setMsg({ kind: "error", text: t })} />} /> : <p className="type-support">Cleaning needs editor access to the current version.</p>)}
               {view === "history" && (
                 <div className="space-y-4">
                   {ops.length > 0 && (

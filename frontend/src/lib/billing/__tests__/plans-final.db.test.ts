@@ -58,20 +58,20 @@ describe("plan configuration", () => {
     expect(plans.free).toMatchObject({ is_paid: false, intro_credits: 150, monthly_credits: 0, max_projects: 3, audience: "individual", tier_rank: 0 });
     expect(plans.pro).toMatchObject({ is_paid: true, monthly_credits: 2000, max_projects: 25, active: true, audience: "individual", tier_rank: 1 });
     expect(plans.advanced).toMatchObject({ is_paid: true, monthly_credits: 5000, max_projects: 50, audience: "individual", tier_rank: 2 });
-    expect(plans.team).toMatchObject({ is_paid: true, monthly_credits: 7500, max_projects: null, audience: "team", tier_rank: 3 });
+    expect(plans.team).toMatchObject({ is_paid: true, monthly_credits: 9000, max_projects: null, audience: "team", tier_rank: 3 });
     // Checkout for the new paid plans stays off until the provider products are mapped and verified.
     expect(plans.advanced.active).toBe(false);
     expect(plans.team.active).toBe(false);
     expect(n((await db.pool.query("select value_num from public.billing_settings where key = 'teams_billing_enabled'")).rows[0].value_num)).toBe(0);
 
-    const prices = Object.fromEntries((await db.pool.query("select product_key, amount::text a from public.billing_prices where currency = 'USD' and active")).rows.map((r) => [r.product_key, r.a]));
-    expect(prices).toMatchObject({ pro: "7.99", advanced: "15.99", team: "25.00", team_seat: "6.00", credits_2000: "4.99", credits_5000: "9.99", credits_10000: "16.99" });
+    const prices = Object.fromEntries((await db.pool.query("select product_key, amount::text a from public.billing_prices where currency = 'USD' and active and kind in ('plan', 'pack')")).rows.map((r) => [r.product_key, r.a]));
+    expect(prices).toMatchObject({ pro: "7.99", advanced: "15.99", team: "29.99", team_seat: "6.00", mini_500: "2.99", standard_2000: "9.99", boost_5000: "22.99", power_10000: "42.99" });
     expect((await db.pool.query("select credits, expiry_days from public.credit_packs where active order by credits")).rows).toEqual([
-      { credits: 2000, expiry_days: 365 }, { credits: 5000, expiry_days: 365 }, { credits: 10000, expiry_days: 365 }]);
+      { credits: 500, expiry_days: 365 }, { credits: 2000, expiry_days: 365 }, { credits: 5000, expiry_days: 365 }, { credits: 10000, expiry_days: 365 }]);
     const settings = Object.fromEntries((await db.pool.query("select key, value_num from public.billing_settings where key in ('team_base_paid_seats', 'team_seat_monthly_credits')")).rows.map((r) => [r.key, n(r.value_num)]));
     expect(settings).toEqual({ team_base_paid_seats: 3, team_seat_monthly_credits: 2000 });
-    expect(n(await db.rpc("team_monthly_allowance_mcr", { p_seats: 3 }))).toBe(7500 * K);
-    expect(n(await db.rpc("team_monthly_allowance_mcr", { p_seats: 5 }))).toBe(11500 * K);
+    expect(n(await db.rpc("team_monthly_allowance_mcr", { p_seats: 3 }))).toBe(9000 * K);
+    expect(n(await db.rpc("team_monthly_allowance_mcr", { p_seats: 5 }))).toBe(13000 * K);
   });
 
   it("sets the Data Studio quotas and gives Advanced and Team every method", async () => {
@@ -80,9 +80,9 @@ describe("plan configuration", () => {
     expect(n(ds.advanced.max_upload_bytes)).toBe(50 * 1048576);
     expect(n(ds.advanced.max_project_storage_bytes)).toBe(1024 * 1048576);
     expect(ds.advanced.exports).toEqual(["csv", "svg", "png", "python"]);
-    expect(ds.team.max_analyses_per_day).toBeGreaterThanOrEqual(3000);
-    expect(ds.team).toMatchObject({ max_datasets_per_project: 100, method_tier: "advanced" });
-    expect(n(ds.team.max_project_storage_bytes)).toBe(2048 * 1048576);
+    expect(ds.team.max_analyses_per_day).toBe(ds.advanced.max_analyses_per_day); // Team limits equal Advanced (20261202090000)
+    expect(ds.team).toMatchObject({ max_datasets_per_project: 50, method_tier: "advanced" });
+    expect(n(ds.team.max_project_storage_bytes)).toBe(1024 * 1048576);
     expect(ds.free).toMatchObject({ max_datasets_per_project: 3, max_rows: 5000, method_tier: "basic" });
     expect(ds.pro).toMatchObject({ max_datasets_per_project: 25, max_rows: 100000, method_tier: "standard" });
     for (const [plan, tier] of Object.entries(PLAN_METHOD_TIER)) expect(ds[plan].method_tier).toBe(tier);
@@ -169,9 +169,9 @@ describe("personal AI credits", () => {
 
   it("keeps purchased credits separate from plan credits, with their own 365-day expiry", async () => {
     const u = await h.person("Packs");
-    expect((await create(u.id, "pack", "credits_2000")).code).toBe("subscription_required");
+    expect((await create(u.id, "pack", "standard_2000")).code).toBe("subscription_required");
     await buy(u.id, "subscription", "pro");
-    await buy(u.id, "pack", "credits_5000");
+    await buy(u.id, "pack", "boost_5000");
     const lot = (await db.pool.query("select credits_mcr::bigint c, round(extract(epoch from expires_at - now()) / 86400) d from public.ai_credit_lots where user_id = $1", [u.id])).rows[0];
     expect(n(lot.c)).toBe(5000 * K);
     expect(n(lot.d)).toBe(365);
@@ -231,14 +231,14 @@ describe("Team shared credits", () => {
     return p;
   }
 
-  it("gives the base plan 7,500 shared credits and each extra paid seat 2,000 more, to the pool and never to members", async () => {
+  it("gives the base plan 9,000 shared credits and each extra paid seat 2,000 more, to the pool and never to members", async () => {
     await withActive(["team"], async () => {
       const o = await h.person("TeamBase");
       const t = await newTeam(o);
       const p = await teamBuy(o, t, 3);
-      expect(n(p.amount)).toBe(25);
-      expect(n((await pool(t)).b)).toBe(7500 * K);
-      expect(n((await pool(t)).g)).toBe(7500 * K);
+      expect(n(p.amount)).toBe(29.99);
+      expect(n((await pool(t)).b)).toBe(9000 * K);
+      expect(n((await pool(t)).g)).toBe(9000 * K);
       // Personal credits are untouched: the owner is still on Free with 150 introductory credits.
       expect(await db.rpc("billing_user_plan", { p_user: o.id })).toBe("free");
       expect(n((await headroom(o.id)).allowance_mcr)).toBe(150 * K);
@@ -246,10 +246,10 @@ describe("Team shared credits", () => {
       const o2 = await h.person("TeamFive");
       const t2 = await newTeam(o2, "Bigger lab");
       const p2 = await teamBuy(o2, t2, 5);
-      expect(n(p2.amount)).toBe(37);
-      expect(n((await pool(t2)).b)).toBe(11500 * K);
+      expect(n(p2.amount)).toBeCloseTo(41.99, 2);
+      expect(n((await pool(t2)).b)).toBe(13000 * K);
       const ov = await db.rpc<any>("team_billing_overview", { p_actor: o2.id, p_team: t2 });
-      expect(ov.allowance).toMatchObject({ paid_seats: 5, extra_seats: 2, monthly_allowance_mcr: 11500 * K, extra_seat_credits_mcr: 4000 * K });
+      expect(ov.allowance).toMatchObject({ paid_seats: 5, extra_seats: 2, monthly_allowance_mcr: 13000 * K, extra_seat_credits_mcr: 4000 * K });
     });
   });
 
@@ -259,19 +259,19 @@ describe("Team shared credits", () => {
       const t = await newTeam(o);
       await teamBuy(o, t, 3);
       const unpaid = await addSeats(o, t, 2);
-      expect(n((await pool(t)).b)).toBe(7500 * K);
+      expect(n((await pool(t)).b)).toBe(9000 * K);
       expect((await fulfil(unpaid.tx_ref, unpaid.amount, "failed")).status).toBe("failed");
-      expect(n((await pool(t)).b)).toBe(7500 * K);
+      expect(n((await pool(t)).b)).toBe(9000 * K);
       const paid = await addSeats(o, t, 2);
       expect(n(paid.amount)).toBe(12);
       expect((await fulfil(paid.tx_ref, paid.amount)).ok).toBe(true);
       expect((await fulfil(paid.tx_ref, paid.amount)).duplicate).toBe(true);
-      expect(n((await pool(t)).b)).toBe(11500 * K);
+      expect(n((await pool(t)).b)).toBe(13000 * K);
       expect((await db.pool.query("select paid_seats from public.team_subscriptions where team_id = $1", [t])).rows[0].paid_seats).toBe(5);
       // A refund of the seats takes their credits back out of the pool.
       const payId = (await db.pool.query("select id from public.payments where tx_ref = $1", [paid.tx_ref])).rows[0].id;
       expect((await db.rpc<any>("billing_refund_payment", { p_payment: payId, p_reason: "test" })).ok).toBe(true);
-      expect(n((await pool(t)).b)).toBe(7500 * K);
+      expect(n((await pool(t)).b)).toBe(9000 * K);
       expect((await db.pool.query("select paid_seats from public.team_subscriptions where team_id = $1", [t])).rows[0].paid_seats).toBe(3);
     });
   });
@@ -281,18 +281,18 @@ describe("Team shared credits", () => {
       const o = await h.person("TeamExpiry");
       const t = await newTeam(o);
       await teamBuy(o, t, 3);
-      const pack = await db.rpc<any>("team_create_pack_payment", { p_actor: o.id, p_team: t, p_pack: "credits_2000", p_currency: "USD", p_tx_ref: ref(), p_provider: "dodo" });
+      const pack = await db.rpc<any>("team_create_pack_payment", { p_actor: o.id, p_team: t, p_pack: "standard_2000", p_currency: "USD", p_tx_ref: ref(), p_provider: "dodo" });
       expect((await fulfil(pack.tx_ref, pack.amount)).ok).toBe(true);
-      expect(n((await pool(t)).b)).toBe(9500 * K);
+      expect(n((await pool(t)).b)).toBe(11000 * K);
       // Usage spends the period's shared grant first.
       await db.pool.query("update public.team_credit_pools set balance_mcr = balance_mcr - 1000000 where team_id = $1", [t]);
       await db.pool.query("insert into public.team_credit_transactions (team_id, kind, amount_mcr, note) values ($1, 'usage', -1000000, 'test')", [t]);
-      expect(n((await pool(t)).g)).toBe(6500 * K);
-      // A renewal: the unused 6,500 expires and a fresh 7,500 arrives; the 2,000 purchased credits stay.
+      expect(n((await pool(t)).g)).toBe(8000 * K);
+      // A renewal: the unused 8,000 expires and a fresh 9,000 arrives; the 2,000 purchased credits stay.
       await teamBuy(o, t, 3);
-      expect(n((await pool(t)).b)).toBe(9500 * K);
-      expect(n((await pool(t)).g)).toBe(7500 * K);
-      expect((await db.pool.query("select amount_mcr::bigint a from public.team_credit_transactions where team_id = $1 and kind = 'expiry'", [t])).rows.map((r) => n(r.a))).toEqual([-6500 * K]);
+      expect(n((await pool(t)).b)).toBe(11000 * K);
+      expect(n((await pool(t)).g)).toBe(9000 * K);
+      expect((await db.pool.query("select amount_mcr::bigint a from public.team_credit_transactions where team_id = $1 and kind = 'expiry'", [t])).rows.map((r) => n(r.a))).toEqual([-8000 * K]);
       // No renewal: the daily sweep expires the grant once the period is over.
       await db.pool.query("update public.team_credit_pools set period_end = now() - interval '1 second' where team_id = $1", [t]);
       await db.rpc("team_billing_sweep");
@@ -316,7 +316,7 @@ describe("Team shared credits", () => {
       // Browser roles cannot call the pool functions at all.
       await expect(h.asWrite(o.id, "select public.team_pool_expire_period($1)", [t])).rejects.toThrow(/permission denied/);
       await expect(h.asWrite(o.id, "select public.team_monthly_allowance_mcr(3)")).rejects.toThrow(/permission denied/);
-      expect(n((await pool(t)).b)).toBe(7500 * K);
+      expect(n((await pool(t)).b)).toBe(9000 * K);
     });
   });
 });

@@ -10,7 +10,38 @@ import { ENGINE_VERSION, DataError, nRows, type Dataset } from "./types";
 export type Limits = {
   plan: string; max_datasets_per_project: number; max_rows: number; max_columns: number; max_upload_bytes: number;
   max_project_storage_bytes: number; max_versions_per_dataset: number; max_analyses_per_day: number; method_tier: Tier; exports: string[];
+  /** Total Data Studio storage for the account that governs the project: the owner's projects, or a team's shared total. */
+  max_account_storage_bytes: number;
+  /** Merging and appending datasets (Pro and above). */
+  can_combine: boolean;
 };
+
+export type StorageUsage = { scope: "personal" | "team"; project_bytes: number; account_bytes: number };
+
+const mb = (b: number) => b / 1048576;
+const sizeText = (b: number) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(b % 1073741824 === 0 ? 0 : 1)} GB` : `${mb(b).toFixed(b % 1048576 === 0 ? 0 : 1)} MB`);
+
+/**
+ * Whether `extraBytes` more can be stored, given what the project and its account already use. Returns the reason it cannot, or null.
+ * Pure, so the limits can be tested at their exact edges.
+ */
+export function storageVerdict(u: StorageUsage, limits: Pick<Limits, "max_project_storage_bytes" | "max_account_storage_bytes">, extraBytes: number): string | null {
+  if (u.project_bytes + extraBytes > limits.max_project_storage_bytes) {
+    return `This project's Data Studio storage is full (${sizeText(u.project_bytes)} of ${sizeText(limits.max_project_storage_bytes)}). Delete old datasets or upgrade the plan.`;
+  }
+  if (u.account_bytes + extraBytes > limits.max_account_storage_bytes) {
+    const whose = u.scope === "team" ? "Your team's" : "Your account's";
+    return `${whose} Data Studio storage is full (${sizeText(u.account_bytes)} of ${sizeText(limits.max_account_storage_bytes)} across all projects). Delete datasets you no longer need, or upgrade the plan.`;
+  }
+  return null;
+}
+
+export async function storageUsage(studyId: string): Promise<StorageUsage> {
+  const { data, error } = await admin().rpc("ds_storage_usage", { p_study: studyId });
+  if (error || !data) throw new DataError("Data Studio storage could not be checked. Try again shortly.");
+  const u = data as { scope: string; project_bytes: number | string; account_bytes: number | string };
+  return { scope: u.scope === "team" ? "team" : "personal", project_bytes: Number(u.project_bytes), account_bytes: Number(u.account_bytes) };
+}
 
 export type VersionRow = {
   id: string; dataset_id: string; study_id: string; version_no: number; parent_version_id: string | null; storage_path: string; checksum: string;
@@ -71,9 +102,8 @@ export async function checkSize(studyId: string, d: Dataset, limits: Limits, ext
   if (nRows(d) * d.variables.length > MAX_CELLS) throw new DataError(`The dataset has ${(nRows(d) * d.variables.length).toLocaleString("en-GB")} cells; Data Studio handles up to ${MAX_CELLS.toLocaleString("en-GB")} (rows × variables) per dataset. Keep only the variables you need, or split the data.`);
   if (nRows(d) > limits.max_rows) throw new DataError(`The result has ${nRows(d).toLocaleString("en-GB")} rows; this project's plan allows ${limits.max_rows.toLocaleString("en-GB")}.`);
   if (d.variables.length > limits.max_columns) throw new DataError(`The result has ${d.variables.length} variables; this project's plan allows ${limits.max_columns}.`);
-  const { data } = await admin().rpc("ds_project_bytes", { p_study: studyId });
-  const used = Number(data ?? 0);
-  if (used + extraBytes > limits.max_project_storage_bytes) throw new DataError(`This project's Data Studio storage is full (${(used / 1048576).toFixed(1)} of ${(limits.max_project_storage_bytes / 1048576).toFixed(0)} MB). Delete old datasets or upgrade the plan.`);
+  const why = storageVerdict(await storageUsage(studyId), limits, extraBytes);
+  if (why) throw new DataError(why);
 }
 
 /** Encodes and stores a new immutable version, then makes it current. Returns the new version row. */
