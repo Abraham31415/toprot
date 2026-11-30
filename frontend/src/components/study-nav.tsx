@@ -12,6 +12,7 @@ const TABS = [
   { slug: "review", label: "Review" },
   { slug: "discussion", label: "Discussion" },
   { slug: "deviation-report", label: "Final report" },
+  { slug: "package", label: "Publication package" },
 ] as const;
 
 export function StudyNav({ studyId, active }: { studyId: string; active: (typeof TABS)[number]["slug"] }) {

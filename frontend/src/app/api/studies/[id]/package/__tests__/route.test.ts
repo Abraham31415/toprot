@@ -14,7 +14,7 @@ const ID = "11111111-1111-4111-8111-111111111111";
 const VID = "22222222-2222-4222-8222-222222222222";
 
 type Rows = Record<string, unknown>;
-function fakeSupabase(t: { study?: Rows | null; refs?: Rows[]; linked?: Rows[]; versions?: Rows[]; outputs?: Rows[]; files?: Record<string, Uint8Array> }) {
+function fakeSupabase(t: { study?: Rows | null; refs?: Rows[]; linked?: Rows[]; versions?: Rows[]; outputs?: Rows[]; manuscripts?: Rows[]; files?: Record<string, Uint8Array> }) {
   const chain = (data: unknown) => {
     const c: Record<string, unknown> = {};
     for (const m of ["select", "eq", "is", "in", "order", "limit"]) c[m] = () => c;
@@ -24,7 +24,7 @@ function fakeSupabase(t: { study?: Rows | null; refs?: Rows[]; linked?: Rows[]; 
   };
   return {
     from: (table: string) => chain(
-      table === "studies" ? t.study : table === "study_references" ? t.refs ?? [] : table === "protocol_versions" ? t.versions ?? [] : table === "generated_outputs" ? t.outputs ?? [] : [],
+      table === "studies" ? t.study : table === "study_references" ? t.refs ?? [] : table === "protocol_versions" ? t.versions ?? [] : table === "generated_outputs" ? t.outputs ?? [] : table === "manuscripts" ? t.manuscripts ?? [] : [],
     ),
     rpc: () => Promise.resolve({ data: t.linked ?? [], error: null }),
     storage: { from: () => ({ download: async (p: string) => (t.files?.[p] ? { data: new Blob([t.files[p] as BlobPart]), error: null } : { data: null, error: { message: "missing" } }) }) },
@@ -104,5 +104,20 @@ describe("GET /api/studies/[id]/package", () => {
     const files = unzipSync(new Uint8Array(await (await call()).arrayBuffer()));
     expect(files["protocol/consent_form.docx"]).toBeUndefined();
     expect(strFromU8(files["README.txt"])).toMatch(/Consent form could not be read/);
+  });
+  it("adds each manuscript as a Word file with its saved citation style", async () => {
+    const RID = "33333333-3333-4333-8333-333333333333";
+    const content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "As shown " }, { type: "citation", attrs: { items: [{ id: RID }] } }] }] };
+    const supabase = fakeSupabase({
+      study: { id: ID, title: "T" },
+      refs: [{ id: RID, title: "Trachoma survey", authors: ["Achieng M"], year: 2019, journal: "J" }],
+      manuscripts: [{ id: "m1", title: "Draft one", style_id: "ieee", content }],
+    });
+    requireProject.mockResolvedValue({ ok: true, supabase });
+    const files = unzipSync(new Uint8Array(await (await call()).arrayBuffer()));
+    const xml = strFromU8(unzipSync(files["manuscripts/Draft_one.docx"])["word/document.xml"]);
+    expect(xml).toContain("[1]");
+    expect(xml).toContain("Trachoma survey");
+    expect(strFromU8(files["README.txt"])).toContain("manuscripts/Draft_one.docx");
   });
 });

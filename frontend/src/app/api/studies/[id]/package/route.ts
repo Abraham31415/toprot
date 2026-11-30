@@ -2,12 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { limitRequest } from "@/lib/rate-limit";
-import { rowToRef, type RefRow } from "@/lib/refs/convert";
+import { rowToRef, toCslItem, type RefRow } from "@/lib/refs/convert";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeRis } from "@/lib/refs/ris";
 import { OUTPUT_LABELS, type OutputType } from "@/lib/protocol/outputs";
 import { buildZip, safeSegment, type PackageEntry } from "@/lib/package/build";
 import { collectDataStudio } from "@/lib/package/datastudio";
+import { collectManuscripts, MAX_MANUSCRIPTS, type ManuscriptRow } from "@/lib/package/manuscripts";
+import { loadStyleServer } from "@/lib/csl/load-server";
 import { audit, loadVersionData, projectLimits, usage, type VersionRow } from "@/lib/datastudio/server";
 
 export const runtime = "nodejs";
@@ -48,6 +50,30 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     entries.push({ path: "references/references.bib", data: writeBibtex(refs), description: `References in BibTeX format (${refs.length})` });
   } else {
     notes.push("This study has no saved references.");
+  }
+
+  // Manuscripts as Word files, formatted with each manuscript's saved citation style. Linked references are cited by their link id.
+  try {
+    const { data: ms } = await supabase
+      .from("manuscripts").select("id, title, style_id, content").eq("study_id", id).order("updated_at", { ascending: false }).limit(MAX_MANUSCRIPTS + 1);
+    const items = [
+      ...((own ?? []) as (RefRow & { id: string })[]).map((r) => toCslItem(rowToRef(r), r.id)),
+      ...((linked ?? []) as (RefRow & { link_id: string })[]).map((r) => toCslItem(rowToRef(r), r.link_id)),
+    ];
+    const out = await collectManuscripts({
+      manuscripts: (ms ?? []) as ManuscriptRow[],
+      items,
+      loadStyle: (sid) => loadStyleServer(sid),
+      loadFigure: async (p) => {
+        const { data: blob, error } = await supabase.storage.from("manuscript-figures").download(p);
+        return error || !blob ? null : new Uint8Array(await blob.arrayBuffer());
+      },
+    });
+    entries.push(...out.entries);
+    notes.push(...out.notes);
+  } catch (err) {
+    console.error(JSON.stringify({ evt: "package_manuscripts_failed", err: err instanceof Error ? err.message.slice(0, 200) : "unknown" }));
+    notes.push("Manuscripts could not be read and were left out.");
   }
 
   // The most recent generated document of each type, across all protocol versions of the study.
@@ -104,7 +130,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   if (!entries.length) {
-    return NextResponse.json({ error: "There is nothing to include yet. Save references or generate a protocol document first." }, { status: 409, headers: NO_STORE });
+    return NextResponse.json({ error: "There is nothing to include yet. Save references, write a manuscript or generate a protocol document first." }, { status: 409, headers: NO_STORE });
   }
 
   const zip = buildZip({ studyTitle: title, entries, notes });
