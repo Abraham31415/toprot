@@ -120,4 +120,25 @@ describe("GET /api/studies/[id]/package", () => {
     expect(xml).toContain("Trachoma survey");
     expect(strFromU8(files["README.txt"])).toContain("manuscripts/Draft_one.docx");
   });
+  it("streams a package over 5 MB in small chunks, intact", async () => {
+    const big = new Uint8Array(6 * 1024 * 1024);
+    for (let i = 0; i < big.length; i += 65536) crypto.getRandomValues(big.subarray(i, i + 65536)); // random bytes do not compress
+    const supabase = fakeSupabase({
+      study: { id: ID, title: "Big" }, versions: [{ id: VID, version_number: 1 }],
+      outputs: [{ protocol_version_id: VID, output_type: "data_dictionary", file_path: "big.docx", file_format: "docx", generated_at: "2026-01-01" }],
+      files: { "big.docx": big },
+    });
+    requireProject.mockResolvedValue({ ok: true, supabase });
+    const r = await call();
+    expect(r.status).toBe(200);
+    const reader = r.body!.getReader();
+    const parts: Uint8Array[] = [];
+    for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); }
+    expect(Math.max(...parts.map((p) => p.byteLength))).toBeLessThanOrEqual(64 * 1024);
+    const total = parts.reduce((n, p) => n + p.byteLength, 0);
+    expect(total).toBeGreaterThan(5 * 1024 * 1024);
+    const all = new Uint8Array(total); let o = 0; for (const p of parts) { all.set(p, o); o += p.byteLength; }
+    const files = unzipSync(all);
+    expect(files["protocol/data_dictionary.docx"].byteLength).toBe(big.byteLength);
+  });
 });
