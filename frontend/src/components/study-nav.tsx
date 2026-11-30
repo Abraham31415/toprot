@@ -5,6 +5,7 @@ const TABS = [
   { slug: "references", label: "References" },
   { slug: "writing", label: "Writing" },
   { slug: "checklists", label: "Checklists" },
+  { slug: "consistency", label: "Consistency" },
   { slug: "data", label: "Data Studio" },
   { slug: "calculations", label: "Calculations" },
   { slug: "milestones", label: "Milestones" },
