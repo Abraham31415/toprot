@@ -33,6 +33,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/admin/guides": ["./content/guides/**/*"],
     "/resources/preview/[slug]": ["./content/guides/**/*"],
+    // The publication package formats manuscripts on the server with the bundled citation styles and locales.
+    "/api/studies/[id]/package": ["./public/csl/**/*"],
   },
 };
 
