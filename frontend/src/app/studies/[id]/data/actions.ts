@@ -10,7 +10,7 @@ import { checkMethodAccess } from "@/lib/datastudio/entitlements";
 import { runAnalysis } from "@/lib/datastudio/engine/run";
 import { parseFile, formatOf, type ImportOptions } from "@/lib/datastudio/parse";
 import { applyAll, appendDatasets, mergeDatasets, OperationSchema, type Operation } from "@/lib/datastudio/transform";
-import { admin, audit, getVersion, loadVersionData, projectLimits, usage, writeVersion, type Limits, type VersionRow } from "@/lib/datastudio/server";
+import { admin, audit, getVersion, loadVersionData, projectLimits, storageUsage, storageVerdict, usage, writeVersion, type Limits, type VersionRow } from "@/lib/datastudio/server";
 import { ENGINE_VERSION, DataError, type Dataset } from "@/lib/datastudio/types";
 
 // Every action: (1) authenticates from the session cookie, (2) checks the project role on the server (lib/collab/access.ts, backed by the
@@ -51,6 +51,9 @@ export async function prepareUpload(studyId: string, filename: string, size: num
     formatOf(filename);
     const limits = await projectLimits(studyId);
     if (!(size > 0) || size > limits.max_upload_bytes) throw new DataError(`Files can be up to ${(limits.max_upload_bytes / 1048576).toFixed(0)} MB on this project's plan.`);
+    // Refuse early when storage is already full. The stored size is only known after parsing, so the import checks it again exactly.
+    const full = storageVerdict(await storageUsage(studyId), limits, 1);
+    if (full) throw new DataError(full);
     const ext = filename.toLowerCase().split(".").pop();
     return { ok: true, data: { path: `${studyId}/${a.userId}/${crypto.randomUUID()}.${ext}` } };
   } catch (e) { return fail(e); }
@@ -183,11 +186,13 @@ export async function combineDatasets(studyId: string, targetId: string, sourceI
   try {
     const a = await writer(studyId);
     if (targetId === sourceId) throw new DataError("Choose a different dataset to combine with.");
+    const limits = await projectLimits(studyId);
+    if (!limits.can_combine) throw new DataError("Merging and appending datasets is part of Pro and above. Upgrade this project's plan to combine datasets.");
     const tv = await getVersion(studyId, targetId), sv = await getVersion(studyId, sourceId);
     const [td, sd] = await Promise.all([loadVersionData(tv), loadVersionData(sv)]);
     const r = how === "append" ? appendDatasets(td, sd) : mergeDatasets(td, sd, keys, how);
     const { data: src } = await admin().from("ds_datasets").select("name").eq("id", sourceId).single();
-    const v = await writeVersion({ studyId, datasetId: targetId, userId: a.userId, data: r.dataset, parent: tv, operations: [], description: `${how === "append" ? "Appended" : "Merged"} "${src?.name ?? "dataset"}" version ${sv.version_no}. ${r.summary}`, limits: await projectLimits(studyId) });
+    const v = await writeVersion({ studyId, datasetId: targetId, userId: a.userId, data: r.dataset, parent: tv, operations: [], description: `${how === "append" ? "Appended" : "Merged"} "${src?.name ?? "dataset"}" version ${sv.version_no}. ${r.summary}`, limits });
     await audit(studyId, a.userId, "ds_combine", { target: targetId, source: sourceId, sourceVersion: sv.id, how });
     revalidatePath(path(studyId));
     return { ok: true, data: { versionNo: v.version_no, summary: r.summary } };
