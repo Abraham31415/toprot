@@ -11,14 +11,20 @@ export const SITE_DESCRIPTION =
 // Optional public contact address. Left unset until the owner chooses one; pages degrade gracefully.
 export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "";
 
-/** The few links that matter most, always visible. */
-export const PRIMARY_NAV = [
+/** True when at least one research guide is published (set at build time in next.config.ts). */
+export const HAS_PUBLISHED_GUIDES = process.env.NEXT_PUBLIC_HAS_PUBLISHED_GUIDES === "1";
+
+type NavLink = { readonly href: string; readonly label: string };
+const RESOURCES: NavLink[] = HAS_PUBLISHED_GUIDES ? [{ href: "/resources", label: "Resources" }] : [];
+
+/** The few links that matter most, always visible. "Resources" appears only once a guide is published. */
+export const PRIMARY_NAV: readonly NavLink[] = [
   { href: "/features", label: "Features" },
   { href: "/tools", label: "Research Tools" },
   { href: "/literature", label: "Literature" },
+  ...RESOURCES,
   { href: "/pricing", label: "Pricing" },
-] as const;
-// "Resources" returns to this list (and the footer) once at least one guide is published.
+];
 
 /** Secondary pages, kept one click away in the "More" menu (and in the footer). */
 export const MORE_NAV = [

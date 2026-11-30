@@ -49,7 +49,7 @@ describe("configuration and provider selection", () => {
 });
 
 describe("createCheckout", () => {
-  const input = { productId: "pdt_abc", returnUrl: "https://toprot.vercel.app/billing/return?tx_ref=toprot-x", email: "a@b.org", metadata: { toprot_tx_ref: "toprot-x" } };
+  const input = { productId: "pdt_abc", returnUrl: "https://www.toprot.org/billing/return?tx_ref=toprot-x", email: "a@b.org", metadata: { toprot_tx_ref: "toprot-x" } };
   it("posts the order with our key, locks USD, and returns the hosted link", async () => {
     const { f, calls } = fetchOf(json({ session_id: "cks_1", checkout_url: "https://test.checkout.dodopayments.com/session/cks_1" }));
     const r = await createCheckout(CFG, input, f);
