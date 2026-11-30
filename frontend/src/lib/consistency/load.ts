@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CHECKLISTS } from "@/lib/checklists/data";
 import { citedIds, type Doc } from "@/lib/writing/doc";
+import { linkedAnalysisIds } from "@/lib/writing/linked-table";
 import type { ConsistencyInput, DatasetInfo, ProtocolVar } from "./report";
 
 // Gathers the consistency report's inputs with the reader's own database client, so row level security decides what is compared.
@@ -12,7 +13,7 @@ export async function loadConsistencyInput(db: SupabaseClient, studyId: string):
     db.from("protocol_versions").select("id, version_number, status, study_design, calculated_sample_size, significance_level, statistical_methods, primary_analysis")
       .eq("study_id", studyId).order("version_number", { ascending: false }).limit(1).maybeSingle(),
     db.from("ds_datasets").select("id, name, current_version_id").eq("study_id", studyId).is("deleted_at", null),
-    db.from("ds_analyses").select("method, config, dataset_id").eq("study_id", studyId).eq("status", "completed").limit(2000),
+    db.from("ds_analyses").select("id, method, config, dataset_id").eq("study_id", studyId).eq("status", "completed").limit(2000),
     db.from("manuscripts").select("id, title, content").eq("study_id", studyId).limit(100),
     db.from("study_references").select("id").eq("study_id", studyId),
     db.rpc("study_linked_references", { p_study: studyId }),
@@ -53,7 +54,8 @@ export async function loadConsistencyInput(db: SupabaseClient, studyId: string):
       const conf = Number((a.config as Row | null)?.conf);
       return { method: String(a.method), conf: Number.isFinite(conf) && conf > 0 && conf < 1 ? conf : null, dataset: String(a.dataset_id) };
     }),
-    manuscripts: ((ms ?? []) as Row[]).map((m) => ({ id: m.id as string, title: String(m.title), citedIds: citedIds(m.content as Doc) })),
+    manuscripts: ((ms ?? []) as Row[]).map((m) => ({ id: m.id as string, title: String(m.title), citedIds: citedIds(m.content as Doc), linkedAnalysisIds: linkedAnalysisIds(m.content as Doc) })),
+    analysisIds: ((an ?? []) as Row[]).map((a) => String(a.id)),
     referenceIds: [...((refs ?? []) as Row[]).map((r) => r.id as string), ...(((linked ?? []) as Row[]).map((r) => r.link_id as string))],
     checklists: CHECKLISTS.filter((c) => counts.has(c.id)).map((c) => ({ id: c.id, name: c.name, total: c.items.length, ...counts.get(c.id)! })),
   };

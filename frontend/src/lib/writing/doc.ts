@@ -55,6 +55,12 @@ function cleanAttrs(node: DocNode, manuscriptId: string | null): Record<string, 
       return out;
     }
     case "codeBlock": return { language: str(a.language, 40) ?? null };
+    case "table": {
+      // A table copied from a saved Data Studio analysis remembers its source, so it can be updated later (lib/writing/linked-table.ts).
+      if (a.linkedAnalysis == null) return undefined;
+      if (typeof a.linkedAnalysis !== "string" || !UUID.test(a.linkedAnalysis)) throw new DocError("A linked table points to an unknown analysis.");
+      return { linkedAnalysis: a.linkedAnalysis, linkedTable: int(a.linkedTable, 0, 50, 0) };
+    }
     case "figure": {
       const path = typeof a.path === "string" ? a.path : "";
       if (!FIGURE_PATH.test(path)) throw new DocError("A figure points to an image that is not allowed.");

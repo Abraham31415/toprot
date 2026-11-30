@@ -159,3 +159,37 @@ export async function deleteManuscript(studyId: string, id: string): Promise<{ e
   revalidatePath("/writing");
   return {};
 }
+
+// --- Linked tables from Data Studio -----------------------------------------------------------------------------------------------
+
+export type LinkableAnalysis = { id: string; title: string; method: string; dataset: string; version: number; createdAt: string; tables: string[] };
+export type LinkedTableData = { title: string; columns: string[]; rows: (string | number | null)[][]; kinds?: string[]; notes?: string[]; analysisTitle: string; version: number };
+
+/** Saved analyses of this study whose result tables can be placed in a manuscript. Read access is enough. */
+export async function listLinkableTables(studyId: string): Promise<{ analyses?: LinkableAnalysis[]; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const { data, error } = await a.supabase.from("ds_analyses")
+    .select("id, title, method, created_at, result, dataset_id, ds_datasets!inner(name, deleted_at), ds_versions!inner(version_no)")
+    .eq("study_id", studyId).eq("status", "completed").is("ds_datasets.deleted_at", null).order("created_at", { ascending: false }).limit(200);
+  if (error) return { error: "Could not load saved analyses." };
+  return {
+    analyses: (data ?? []).map((r) => {
+      const res = r.result as { tables?: { title: string }[] } | null;
+      const ds = r.ds_datasets as unknown as { name: string }, v = r.ds_versions as unknown as { version_no: number };
+      return { id: r.id as string, title: r.title as string, method: r.method as string, dataset: ds?.name ?? "", version: v?.version_no ?? 0, createdAt: r.created_at as string, tables: (res?.tables ?? []).map((t) => t.title) };
+    }).filter((x) => x.tables.length),
+  };
+}
+
+/** One result table of a saved analysis, exactly as stored. Formatting happens in the editor with the chosen reporting style. */
+export async function getLinkedTable(studyId: string, analysisId: string, tableIndex: number): Promise<{ table?: LinkedTableData; error?: string }> {
+  if (!isUuid(studyId) || !isUuid(analysisId) || !Number.isInteger(tableIndex) || tableIndex < 0 || tableIndex > 50) return { error: "Unknown table." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const { data } = await a.supabase.from("ds_analyses").select("title, result, status, ds_versions!inner(version_no)").eq("id", analysisId).eq("study_id", studyId).maybeSingle();
+  const t = (data?.result as { tables?: LinkedTableData[] } | null)?.tables?.[tableIndex];
+  if (!data || data.status !== "completed" || !t) return { error: "That analysis or table no longer exists in Data Studio." };
+  return { table: { title: t.title, columns: t.columns, rows: t.rows, kinds: t.kinds, notes: t.notes, analysisTitle: data.title as string, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0 } };
+}
