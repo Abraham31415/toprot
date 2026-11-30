@@ -41,8 +41,10 @@ export default async function PricingPage() {
   // Offer a purchase only when real payments are on. With test keys the checkout works only for test cards, so the page says payments are not open yet.
   const onSale = acceptingRealPayments();
   const provider = providerInfo();
-  const cards = loaded ? planCards(loaded.catalog, loaded.team) : [];
-  const table = loaded ? comparisonTable(loaded.catalog, loaded.team) : null;
+  // Plans that cannot be bought yet are not shown on the public page.
+  const cards = loaded ? planCards(loaded.catalog, loaded.team).filter((c) => c.key === "free" || c.purchasable) : [];
+  const table = loaded ? comparisonTable(loaded.catalog, loaded.team, { hideUnavailable: true }) : null;
+  const hasTeam = cards.some((c) => c.audience === "team");
   const catalog = loaded?.catalog;
 
   return (
@@ -55,7 +57,7 @@ export default async function PricingPage() {
         <>
           <Section spacing="sm">
             <Container width="wide">
-              <div className="grid items-stretch gap-5 md:grid-cols-2 xl:grid-cols-4">
+              <div className={`grid items-stretch gap-5 md:grid-cols-2 ${cards.length >= 4 ? "xl:grid-cols-4" : cards.length === 3 ? "xl:grid-cols-3" : ""}`}>
                 {cards.map((c) => (
                   <PricingCard
                     key={c.key} highlighted={c.key === "pro"} name={c.name} price={c.price} period={c.period} description={c.tagline}
@@ -63,19 +65,19 @@ export default async function PricingPage() {
                     badge={c.key === "free" ? undefined : !c.purchasable ? <StatusIndicator status="neutral" compact>Coming soon</StatusIndicator>
                       : onSale ? <StatusIndicator status="success" compact>Available</StatusIndicator> : <StatusIndicator status="warning" compact>Payments not open yet</StatusIndicator>}
                     cta={cta(c, onSale)}
-                    footnote={c.key === "free" ? c.renewal + "." : <>{c.renewal}. {!c.purchasable ? "Not yet open for purchase: checkout opens once payments for this plan have been set up and tested." : onSale ? (c.audience === "team" ? "The team owner subscribes from the team's billing page." : provider.autoRenews ? "Billed monthly and renewed automatically until you cancel." : "Each month is a separate payment; nothing renews automatically.") : "Paid plans cannot be bought yet. Create a free account and you can upgrade once payments open."}</>}
+                    footnote={c.key === "free" ? c.renewal + "." : <>{c.renewal}. {!c.purchasable ? "Not available yet." : onSale ? (c.audience === "team" ? "The team owner subscribes from the team's billing page." : provider.autoRenews ? "Billed monthly and renewed automatically until you cancel." : "Each month is a separate payment; nothing renews automatically.") : "Paid plans cannot be bought yet. Create a free account and you can upgrade once payments open."}</>}
                   />
                 ))}
               </div>
-              <p className="type-support mt-5 text-center">Personal and team plans are separate. A Teams subscription pays for the team&apos;s seats and shared credit pool; it does not give each member personal credits, and members keep their own personal plan for their own projects.</p>
+              {hasTeam && <p className="type-support mt-5 text-center">Personal and team plans are separate. A Teams subscription pays for the team&apos;s seats and shared credit pool; it does not give each member personal credits, and members keep their own personal plan for their own projects.</p>}
             </Container>
           </Section>
 
           <Section tone="soft">
             <Container width="wide">
-              <SectionHeader title="Compare plans" lead="Statistical methods depend on the plan that covers the project. Teams has every statistical method in Advanced and adds collaboration." />
+              <SectionHeader title="Compare plans" lead="Statistical methods depend on the plan that covers the project." />
               <div className="mt-6">
-                <FeatureComparison caption="Free, Pro, Advanced and Teams plans compared" columns={table.columns} highlightColumn={1} rows={table.rows} />
+                <FeatureComparison caption="Plans compared" columns={table.columns} highlightColumn={1} rows={table.rows} />
               </div>
             </Container>
           </Section>

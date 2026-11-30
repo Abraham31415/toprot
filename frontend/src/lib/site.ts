@@ -17,8 +17,8 @@ export const PRIMARY_NAV = [
   { href: "/tools", label: "Research Tools" },
   { href: "/literature", label: "Literature" },
   { href: "/pricing", label: "Pricing" },
-  { href: "/resources", label: "Resources" },
 ] as const;
+// "Resources" returns to this list (and the footer) once at least one guide is published.
 
 /** Secondary pages, kept one click away in the "More" menu (and in the footer). */
 export const MORE_NAV = [
@@ -163,4 +163,4 @@ export const FEATURES: Feature[] = [
   },
 ];
 
-export const LEGAL_LAST_UPDATED = "11 November 2026";
+export const LEGAL_LAST_UPDATED = "29 November 2026";

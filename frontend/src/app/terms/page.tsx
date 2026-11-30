@@ -4,7 +4,7 @@ import { LEGAL_LAST_UPDATED } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: "The terms for using ToProt during early access.",
+  description: "The terms for using ToProt.",
   alternates: { canonical: "/terms" },
 };
 
@@ -14,7 +14,7 @@ export default function TermsPage() {
       <PageHeading
         eyebrow="Legal"
         title="Terms of Service"
-        lead={`Last updated ${LEGAL_LAST_UPDATED}. ToProt is in early access and these terms may change.`}
+        lead={`Last updated ${LEGAL_LAST_UPDATED}. These terms may change.`}
       />
       <Prose>
         <h2>Using ToProt</h2>
@@ -44,7 +44,7 @@ export default function TermsPage() {
         </ul>
         <h2>Availability</h2>
         <p>
-          The service is provided as is during early access, and features may change or be withdrawn. See the{" "}
+          The service is provided as is, and features may change or be withdrawn. See the{" "}
           <a href="/privacy">privacy policy</a> for how data is handled.
         </p>
       </Prose>

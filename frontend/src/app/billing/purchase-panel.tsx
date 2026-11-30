@@ -65,14 +65,15 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
 
   /** Why a plan cannot be bought right now, or null when it can. The database applies the same rules (billing_create_payment). */
   const blocker = (c: PlanCard): string | null => {
-    if (!c.purchasable) return "Not yet open for purchase.";
+    if (!c.purchasable) return "Not available yet.";
     if (managed && !cancelled) return c.key === currentPlanKey ? "Your plan renews automatically, so there is nothing to buy." : "To change plan, cancel the renewal of your current plan first.";
     if (onPaid && rank(c.key) < rank(currentPlanKey)) return nextRenewal ? `A downgrade can be bought once your current plan ends on ${nextRenewal}.` : "A downgrade can be bought once your current plan ends.";
     if (c.key === currentPlanKey && !canRenewNow) return nextRenewal ? `Your plan is paid until ${nextRenewal}.${autoRenews ? "" : ` You can renew in the last ${windowDays} days.`}` : "Your plan is already paid for.";
     return null;
   };
-  const individual = cards.filter((c) => c.audience === "individual");
-  const team = cards.find((c) => c.audience === "team");
+  // Plans that cannot be bought yet are not shown.
+  const individual = cards.filter((c) => c.audience === "individual" && (c.key === "free" || c.purchasable));
+  const team = cards.find((c) => c.audience === "team" && c.purchasable);
 
   return (
     <section aria-labelledby="buy-h" className="mt-8">
@@ -91,7 +92,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
       {!ready && <p role="status" className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{readyMessage} You can see the plans below, but they cannot be bought yet.</p>}
       {error && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
 
-      <div className="mt-4 grid gap-4 md:grid-cols-3">
+      <div className={`mt-4 grid gap-4 ${individual.length >= 3 ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
         {individual.map((c) => {
           const plan = catalog.plans.find((p) => p.key === c.key);
           const price = c.key === "free" || !plan ? null : priceIn(plan.prices);
