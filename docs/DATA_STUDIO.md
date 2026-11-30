@@ -146,17 +146,28 @@ role-based permissions, team administration), not exclusive access to statistica
 
 | | Free | Pro | Advanced | Team |
 |---|---|---|---|---|
-| Datasets per project | 3 | 25 | 50 | 100 |
-| Rows / variables | 5,000 / 100 | 100,000 / 500 | 250,000 / 1,000 | 100,000 / 500 |
+| Datasets per project | 3 | 25 | 50 | 50 |
+| Rows / variables | 5,000 / 100 | 100,000 / 500 | 250,000 / 1,000 | 250,000 / 1,000 |
 | Cells per dataset (all plans, fixed in code) | 3,000,000 | 3,000,000 | 3,000,000 | 3,000,000 |
-| Upload size | 5 MB | 25 MB | 50 MB | 25 MB |
-| Project storage | 25 MB | 500 MB | 1 GB | 2 GB |
+| Upload size | 5 MB | 25 MB | 50 MB | 50 MB |
+| Project storage | 25 MB | 500 MB | 1 GB | 1 GB |
+| Account storage (all projects) | 250 MB | 5 GB | 20 GB | 50 GB shared by the team |
+| Merge and append datasets | no | yes | yes | yes |
 | Versions per dataset | 20 | 200 | 500 | 500 |
-| Analyses per person per project per day | 60 | 600 | 1,500 | 3,000 |
+| Analyses per person per project per day | 60 | 600 | 1,500 | 1,500 |
 | Method tier | basic | standard | advanced | advanced |
 | Methods | descriptives, Table 1, frequencies, normality, crosstabs, t-tests, one-way ANOVA, nonparametric tests, correlation | + linear, logistic, multinomial and ordinal regression, Poisson/negative binomial/gamma GLMs, factorial ANOVA and ANCOVA, epidemiology 2x2, age standardisation and SMR, diagnostic accuracy, ROC, kappa, **reliability (alpha, ICC), Bland-Altman**, Friedman, McNemar, Cochran's Q, partial correlation, bootstrap CIs, permutation tests | every method: + survival (Kaplan-Meier, log-rank, Cox), Mantel-Haenszel, PCA | same as Advanced |
 | Exports | CSV | CSV, SVG, PNG, Python | CSV, SVG, PNG, Python | CSV, SVG, PNG, Python |
 | AI analyst | no | yes (AI credits) | yes (AI credits) | yes (AI credits) |
+
+**Team limits equal Advanced** (`20261202090000_ds_account_storage.sql`), except that the account storage total is 50 GB shared by the team.
+
+**Account storage.** Every import and every saved version (cleaning, restore, merge, append) is checked against two totals: the project's
+storage and the account's. The account is whoever's plan governs the project: an active team's projects count against the team's shared
+total, and every other project counts against its owner's total. Deleted datasets do not count. `ds_storage_usage(study)` returns both
+numbers; the Data Studio page shows them, and `prepareUpload` refuses an upload early when the account is already full.
+**Merge and append** are refused by the `combineDatasets` server action on plans without `ds_plan_limits.can_combine` (Free), before any
+data is read; the browser hides the panel too.
 
 **Where entitlements live.** `frontend/src/lib/datastudio/entitlements.ts` is the single place that compares tiers: `canUseMethod` (browser
 locks), `checkMethodAccess` (the `runAnalysisAction` server action, before any data is loaded or metered), `upgradePrompt`, and

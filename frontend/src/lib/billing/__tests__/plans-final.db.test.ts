@@ -80,9 +80,9 @@ describe("plan configuration", () => {
     expect(n(ds.advanced.max_upload_bytes)).toBe(50 * 1048576);
     expect(n(ds.advanced.max_project_storage_bytes)).toBe(1024 * 1048576);
     expect(ds.advanced.exports).toEqual(["csv", "svg", "png", "python"]);
-    expect(ds.team.max_analyses_per_day).toBeGreaterThanOrEqual(3000);
-    expect(ds.team).toMatchObject({ max_datasets_per_project: 100, method_tier: "advanced" });
-    expect(n(ds.team.max_project_storage_bytes)).toBe(2048 * 1048576);
+    expect(ds.team.max_analyses_per_day).toBe(ds.advanced.max_analyses_per_day); // Team limits equal Advanced (20261202090000)
+    expect(ds.team).toMatchObject({ max_datasets_per_project: 50, method_tier: "advanced" });
+    expect(n(ds.team.max_project_storage_bytes)).toBe(1024 * 1048576);
     expect(ds.free).toMatchObject({ max_datasets_per_project: 3, max_rows: 5000, method_tier: "basic" });
     expect(ds.pro).toMatchObject({ max_datasets_per_project: 25, max_rows: 100000, method_tier: "standard" });
     for (const [plan, tier] of Object.entries(PLAN_METHOD_TIER)) expect(ds[plan].method_tier).toBe(tier);
