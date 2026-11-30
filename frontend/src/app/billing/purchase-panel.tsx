@@ -66,13 +66,12 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
 
   /** Why a plan cannot be bought right now, or null when it can. The database applies the same rules (billing_create_payment). */
   const blocker = (c: PlanCard): string | null => {
-    if (!c.purchasable) return "Not available yet.";
     if (managed && !cancelled) return c.key === currentPlanKey ? "Your plan renews automatically, so there is nothing to buy." : "To change plan, cancel the renewal of your current plan first.";
     if (onPaid && rank(c.key) < rank(currentPlanKey)) return nextRenewal ? `A downgrade can be bought once your current plan ends on ${nextRenewal}.` : "A downgrade can be bought once your current plan ends.";
     if (c.key === currentPlanKey && !canRenewNow) return nextRenewal ? `Your plan is paid until ${nextRenewal}.${autoRenews ? "" : ` You can renew in the last ${windowDays} days.`}` : "Your plan is already paid for.";
     return null;
   };
-  // Plans that cannot be bought yet are not shown.
+  // Plans that cannot be bought yet are not shown at all, so everything below is purchasable.
   const individual = cards.filter((c) => c.audience === "individual" && (c.key === "free" || c.purchasable));
   const team = cards.find((c) => c.audience === "team" && c.purchasable);
   const hasAnnual = individual.some((c) => catalog.plans.find((p) => p.key === c.key)?.annualPrices?.some((x) => x.currency === currency));
@@ -118,7 +117,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
             <div key={c.key} className={`flex flex-col rounded-xl bg-white p-5 ${mine ? "border-2 border-teal" : c.key === "pro" && !onPaid ? "border-2 border-cobalt" : "border border-line"}`}>
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold text-navy">{c.name}</h3>
-                {mine ? <Badge tone="good">Your plan</Badge> : !c.purchasable && c.key !== "free" ? <Badge>Coming soon</Badge> : c.key === "pro" && !onPaid ? <Badge tone="gold">Recommended</Badge> : null}
+                {mine ? <Badge tone="good">Your plan</Badge> : c.key === "pro" && !onPaid ? <Badge tone="gold">Recommended</Badge> : null}
               </div>
               {c.key === "free"
                 ? <p className="mt-2 text-3xl font-semibold text-navy">{formatMoney(0, currency)}<span className="ml-1 text-sm font-normal text-navy/60">forever</span></p>
@@ -150,7 +149,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
       {team && (
         <div className="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line bg-white p-5">
           <div className="max-w-2xl">
-            <div className="flex items-center gap-2"><h3 className="text-base font-semibold text-navy">{team.name}</h3>{!team.purchasable && <Badge>Coming soon</Badge>}</div>
+            <div className="flex items-center gap-2"><h3 className="text-base font-semibold text-navy">{team.name}</h3></div>
             <p className="mt-1 text-sm text-navy/75">{team.price} {team.period}. {team.seats}. {team.credits}. {team.collaboration}. Every Data Studio method, the same as Advanced.</p>
             <p className="mt-1 text-xs text-navy/60">A team owner subscribes for the team from the team&apos;s billing page. It does not change your personal plan or your personal credits.</p>
           </div>

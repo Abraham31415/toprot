@@ -12,9 +12,9 @@ describe("page tracking helpers", () => {
     for (const p of ["/admin/users", "/api/e", "/_next/x", "/auth/callback", "/logout", "/suspended", "//evil.com", "https://evil.com", "pricing", "", 5, null]) expect(normalizePath(p as never)).toBeNull();
   });
   it("keeps only a plain site name from the referrer, and ignores ToProt itself", () => {
-    expect(referrerHost("https://www.google.com/search?q=secret+term", "toprot.vercel.app")).toBe("google.com");
-    expect(referrerHost("https://toprot.vercel.app/pricing", "toprot.vercel.app")).toBeNull();
-    expect(referrerHost("not a url", "toprot.vercel.app")).toBeNull();
+    expect(referrerHost("https://www.google.com/search?q=secret+term", "www.toprot.org")).toBe("google.com");
+    expect(referrerHost("https://www.toprot.org/pricing", "www.toprot.org")).toBeNull();
+    expect(referrerHost("not a url", "www.toprot.org")).toBeNull();
     expect(referrerHost(undefined, "x")).toBeNull();
   });
   it("accepts short plain campaign labels and drops anything else", () => {
