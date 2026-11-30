@@ -3,28 +3,70 @@
 Code: `frontend/src/lib/billing/`, `frontend/src/app/billing/`, `frontend/src/app/api/billing/`, `frontend/src/app/admin/billing/`.
 Schema: `supabase/migrations/20261115090000_billing_plans_payments.sql` (extends `20261109120000_ai_usage_credits.sql`).
 
-## Plans (final configuration, `20261128090000_subscription_plans_final.sql`)
+## Plans and prices (launch configuration, `20261201090000_pricing_credits_annual.sql`)
 
-| Plan | Price (USD/month) | AI credits | Projects | Data Studio methods | Checkout |
-|---|---:|---|---|---|---|
-| Free | 0 | 150 once per account (never reset or re-granted) | 3 | basic | n/a |
-| Pro | 7.99 | 2,000 per paid billing period | 25 | standard | on |
-| Advanced | 15.99 | 5,000 per paid billing period | 50 | advanced (all) | **off** until set up (below) |
-| Team | 25.00 for 3 paid seats, +6.00 per extra seat | 7,500 shared per paid period +2,000 per extra paid seat, to the team pool | unlimited team projects (fair-use `team_limits`) | advanced (all) | **off** until set up |
+| Plan | Monthly (USD) | Annual (USD) | AI credits | Projects | Checkout |
+|---|---:|---:|---|---|---|
+| Free | 0 | n/a | 150 once per account (never reset or re-granted) | 3 | n/a |
+| Pro | 7.99 | 79.90 | 2,000 a month | 25 | **on** |
+| Advanced | 15.99 | 159.90 | 5,000 a month | 50 | **off** |
+| Team | 29.99 for 3 seats | 299.90 | 9,000 shared a month, +2,000 per extra paid seat | unlimited team projects (fair use) | **off** |
 
-Credit packs (any active paid personal subscriber): 2,000 for $4.99, 5,000 for $9.99, 10,000 for $16.99, each expiring 365 days after purchase.
+Credit packs, for active paid subscribers only (`packs_require_subscription = 1`), each lasting 365 days from purchase:
 
-- Unused plan credits expire at the end of their billing period (a new period starts a new allowance). This now also applies to a team's shared grant (`team_credit_pools.period_grant_mcr`, expired on renewal or by the daily `team_billing_sweep`). Purchased credits keep their own expiry. Pool balances that existed before the migration are kept and never expire.
-- Team credits go only to the team pool, never to members. A personal plan and its credits are separate; members opt in to pool funding as before. `plans.audience = 'team'` stops the Team plan being bought as a personal subscription.
-- Upgrades start at once and the new month starts after the time already paid for. A downgrade (`tier_rank` lower than the active plan) is refused with `downgrade_at_period_end` until the paid period ends. Changing a plan that the provider renews automatically first needs its renewal cancelled (`already_subscribed`), as before.
-- Added Team seats are paid in full and add 2,000 shared credits each once the payment is verified; refunding the seats takes those credits back.
+| Pack | Credits | Price (USD) | Per 1,000 credits |
+|---|---:|---:|---:|
+| Mini | 500 | 2.99 | 5.98 |
+| Standard | 2,000 | 9.99 | 5.00 |
+| Boost | 5,000 | 22.99 | 4.60 |
+| Power | 10,000 | 42.99 | 4.30 |
+
+Every pack credit costs more than any plan credit (the dearest plan credit is Pro monthly at 4.00 per 1,000). A database test checks this from the rows, so a later price change that breaks it fails CI. The retired packs (`credits_2000`, `credits_5000`, `credits_10000`) are switched off, not deleted, because past payments refer to them.
+
+Extra Team seats keep the existing $6.00 per seat and 2,000 shared credits per seat each month (the brief did not set them).
+
+### Credit rules
+
+- **Monthly credits reset each month with no rollover**, on monthly and annual billing alike.
+- **Monthly credits are spent first**, then purchased credits (earliest expiry first).
+- **Purchased credits last 12 months** (365 days) and do not depend on a subscription. They stay usable after the subscription ends; the person then spends Free's introductory credits (if any are left) first, then the purchased ones.
+- Team credits go only to the team pool, never to members. Unused shared grant credits expire at the end of each period; purchased team credits keep their own expiry.
+- Upgrades start at once and the new paid time starts after the time already paid for. A downgrade waits until the paid period ends (`downgrade_at_period_end`).
+
+### Annual billing: period logic
+
+- A subscription has one **paid period**: one month, or one year when `ai_subscriptions.billing_interval = 'year'`. Each payment records its interval in `payments.billing_interval`, and the price comes from `billing_prices` rows of kind `plan` (monthly) or `plan_annual` (yearly) for the same plan key.
+- AI credits are granted per **monthly slice** of the paid period. `billing_credit_slice(start, end, now)` returns the slice containing `now`: from `start + n months` to `start + (n + 1) months`, cut at the period end. Month ends follow Postgres calendar arithmetic (31 January, then 28 February, then 31 March).
+- `ai_entitlement` returns the current slice, so the first AI call in a new slice opens a fresh `ai_credit_periods` row with that month's allowance. The previous slice's leftover is never read again, which is the no-rollover rule. A monthly subscription is a single slice, so its behaviour is unchanged.
+- Renewals (`billing_start_renewal_payment`) bill the subscription's own interval at the stored price. Refunds work as before.
+- Team annual checkout is **not built**. The `plan_annual` price row for `team` exists so the price lives in the database, but team billing (`team_apply_payment`) still sells monthly periods only. Team is off sale; add annual team periods before switching it on, if wanted.
+
+### Dodo products to create (test mode first, then live)
+
+| Dodo product | Type | Price | Map as (`kind`, `product_key`) |
+|---|---|---:|---|
+| Toprot Pro | subscription, monthly | 7.99 | `plan`, `pro` (existing product, update the price if needed) |
+| Toprot Pro (annual) | subscription, yearly | 79.90 | `plan_annual`, `pro` |
+| Mini: 500 credits | one-time | 2.99 | `pack`, `mini_500` |
+| Standard: 2,000 credits | one-time | 9.99 | `pack`, `standard_2000` |
+| Boost: 5,000 credits | one-time | 22.99 | `pack`, `boost_5000` |
+| Power: 10,000 credits | one-time | 42.99 | `pack`, `power_10000` |
+
+Later, when Advanced and Team go on sale: Advanced monthly 15.99 (`plan`, `advanced`), Advanced annual 159.90 (`plan_annual`, `advanced`), Team monthly 29.99 (`plan`, `team`) and the extra seat at 6.00 (`plan`, `team_seat`).
+
+```sql
+insert into billing_provider_products (provider, kind, product_key, product_id) values
+  ('dodo', 'plan_annual', 'pro', 'pdt_...'),
+  ('dodo', 'pack', 'mini_500', 'pdt_...'), ('dodo', 'pack', 'standard_2000', 'pdt_...'),
+  ('dodo', 'pack', 'boost_5000', 'pdt_...'), ('dodo', 'pack', 'power_10000', 'pdt_...')
+on conflict (provider, kind, product_key) do update set product_id = excluded.product_id;
+```
 
 ### Switching on Advanced and Team checkout (not done; needs the provider)
 
-1. In Dodo create a **monthly subscription product at $15.99** (Advanced), a **monthly subscription at $25.00** (Teams base) and the **extra-seat product at $6.00 per seat** used by the team checkout.
-2. Map them: `insert into billing_provider_products (provider, kind, product_key, product_id) values ('dodo', 'plan', 'advanced', 'pdt_...'), ('dodo', 'plan', 'team', 'pdt_...'), ('dodo', 'plan', 'team_seat', 'pdt_...');`
-3. Make one test-mode purchase of each and confirm it verifies and grants the right credits (5,000 personal; 7,500 + 2,000 per extra seat shared).
-4. Then: `update plans set active = true where plan_key = 'advanced';` and, for Teams, `update billing_settings set value_num = 1 where key = 'teams_billing_enabled'; update plans set active = true where plan_key = 'team';`
+1. Create and map the products above.
+2. Make one test-mode purchase of each and confirm it verifies and grants the right credits.
+3. Then: `update plans set active = true where plan_key = 'advanced';` and, for Teams, `update billing_settings set value_num = 1 where key = 'teams_billing_enabled'; update plans set active = true where plan_key = 'team';`
 
 ## How it works
 
@@ -41,15 +83,8 @@ Schema: `supabase/migrations/20261116090000_billing_provider_dodo.sql`. Dodo is 
 Setup, in test mode first:
 
 1. Apply the Dodo migration in Supabase.
-2. In Dodo (Test Mode) create 4 products: Pro as a **monthly subscription at $7.99**, and three **one-time** products at $4.99, $9.99 and $16.99 (the 2,000, 5,000 and 10,000 credit packs). Prices must match the database; a payment below the stored price is rejected.
-3. Map them (the `pdt_` ids are not secret):
-   ```sql
-   insert into billing_provider_products (provider, kind, product_key, product_id) values
-     ('dodo', 'plan', 'pro', 'pdt_...'),
-     ('dodo', 'pack', 'credits_2000', 'pdt_...'),
-     ('dodo', 'pack', 'credits_5000', 'pdt_...'),
-     ('dodo', 'pack', 'credits_10000', 'pdt_...');
-   ```
+2. In Dodo (Test Mode) create the products in "Dodo products to create" above. Prices must match the database; a payment below the stored price is rejected.
+3. Map them with the SQL above (the `pdt_` ids are not secret).
 4. In Dodo, Developer > Webhooks: add `https://www.toprot.org/api/billing/dodo-webhook`, subscribe to payment and subscription events, and copy the signing secret.
 5. In Vercel set `DODO_PAYMENTS_API_KEY` (test key), `DODO_PAYMENTS_WEBHOOK_SECRET` (`whsec_...`) and `CRON_SECRET`, then redeploy.
 6. Make a test purchase. The plan or credits appear only after the backend has re-fetched the payment from Dodo and checked product, amount and currency. A repeated webhook changes nothing.

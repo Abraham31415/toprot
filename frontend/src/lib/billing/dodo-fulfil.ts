@@ -18,8 +18,9 @@ export type DodoOutcome =
 type Fetch = typeof fetch;
 const TX_REF = /^toprot-[0-9a-f-]{36}$/;
 
-async function expectedProductId(db: SupabaseClient, kind: string, productKey: string): Promise<string | null> {
-  const { data } = await db.from("billing_provider_products").select("product_id").eq("provider", "dodo").eq("kind", ["subscription", "team_subscription", "team_seats"].includes(kind) ? "plan" : "pack").eq("product_key", productKey).maybeSingle();
+async function expectedProductId(db: SupabaseClient, kind: string, productKey: string, interval = "month"): Promise<string | null> {
+  const plan = ["subscription", "team_subscription", "team_seats"].includes(kind);
+  const { data } = await db.from("billing_provider_products").select("product_id").eq("provider", "dodo").eq("kind", !plan ? "pack" : kind === "subscription" && interval === "year" ? "plan_annual" : "plan").eq("product_key", productKey).maybeSingle();
   return (data?.product_id as string | undefined) ?? null;
 }
 
@@ -47,13 +48,13 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
     txRef = r.tx_ref;
   }
 
-  const { data: order } = await db.from("payments").select("kind, product_key").eq("tx_ref", txRef).maybeSingle();
+  const { data: order } = await db.from("payments").select("kind, product_key, billing_interval").eq("tx_ref", txRef).maybeSingle();
   if (!order) return { outcome: "ignored" };
 
   if (p.status === "succeeded") {
     // Product identity. A pack must be exactly the one product we sold. A subscription payment names its subscription, whose
     // product must be our plan's.
-    const expected = await expectedProductId(db, order.kind as string, order.product_key as string);
+    const expected = await expectedProductId(db, order.kind as string, order.product_key as string, (order.billing_interval as string | undefined) ?? "month");
     if (!expected) return { outcome: "rejected", code: "product_not_configured" };
     if (order.kind === "pack" || order.kind === "team_pack" || order.kind === "team_seats") {
       if (p.productIds.length !== 1 || p.productIds[0] !== expected) return { outcome: "rejected", code: "product_mismatch" };
