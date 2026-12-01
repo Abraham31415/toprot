@@ -9,7 +9,7 @@ Status words used below:
 - **Verified**: checked by running the code or the tests in this repository.
 - **Not verified**: written from the code and the docs, but nobody has seen it work against the real service yet. Check it yourself.
 
-Written on 2026-12-01 from the code on `master` (pull requests up to the questionnaire and launch checklist work).
+Written on 2026-12-01 from the code on `master` as of pull request #24.
 
 ---
 
