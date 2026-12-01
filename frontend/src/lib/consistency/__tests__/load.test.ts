@@ -30,7 +30,7 @@ describe("loading the consistency report's inputs", () => {
     expect(i.protocol).toMatchObject({ version: 3, status: "draft", sampleSize: 120, significance: 0.05, variables: [{ slug: "death", type: "binary", role: "outcome" }] });
     expect(i.datasets).toEqual([{ id: "d1", name: "Cohort", rows: 80, variables: [{ name: "death", type: "numeric" }, { name: "visit", type: "date" }, { name: "site", type: "string" }] }]);
     expect(i.analyses).toEqual([{ method: "cox", conf: 0.9, dataset: "d1" }, { method: "describe", conf: null, dataset: "d1" }]);
-    expect(i.manuscripts).toEqual([{ id: "m1", title: "Paper", citedIds: [R1] }]);
+    expect(i.manuscripts).toEqual([{ id: "m1", title: "Paper", citedIds: [R1], linkedAnalysisIds: [] }]);
     expect(i.referenceIds).toEqual([R1, "33333333-3333-4333-8333-333333333333"]);
     expect(i.checklists).toEqual([{ id: "strobe", name: "STROBE", total: 22, reported: 1, notApplicable: 0, unsure: 1 }]);
   });

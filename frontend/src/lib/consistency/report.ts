@@ -17,7 +17,9 @@ export type ConsistencyInput = {
   datasets: DatasetInfo[];
   /** Saved, completed Data Studio analyses: method id and the confidence level used. */
   analyses: { method: string; conf: number | null; dataset: string }[];
-  manuscripts: { id: string; title: string; citedIds: string[] }[];
+  manuscripts: { id: string; title: string; citedIds: string[]; linkedAnalysisIds?: string[] }[];
+  /** Ids of every saved, completed analysis, to check that linked tables still have a source. */
+  analysisIds?: string[];
   /** Ids a manuscript may cite: the study's references and linked references (by link id). */
   referenceIds: string[];
   /** Marks on reporting checklists the researcher has started. */
@@ -117,6 +119,9 @@ export function consistencyReport(i: ConsistencyInput): Finding[] {
   for (const m of i.manuscripts) {
     const gone = [...new Set(m.citedIds)].filter((id) => !known.has(id));
     m.citedIds.forEach((id) => cited.add(id));
+    const liveAnalyses = new Set(i.analysisIds ?? []);
+    const orphan = (m.linkedAnalysisIds ?? []).filter((a) => !liveAnalyses.has(a)).length;
+    if (orphan) add({ id: `ms-orphan-tables-${m.id}`, severity: "issue", area: "manuscript", title: `"${m.title}" has ${plural(orphan, "linked table")} whose analysis no longer exists`, detail: "The table keeps its last numbers but can no longer be updated or traced to a saved analysis. Re-run the analysis and insert the table again.", href: `${base}/writing/${m.id}` });
     if (gone.length) add({ id: `ms-missing-refs-${m.id}`, severity: "issue", area: "manuscript", title: `"${m.title}" cites ${plural(gone.length, "reference")} that ${gone.length === 1 ? "is" : "are"} no longer saved`, detail: "These citations print as blank. Restore the reference or remove the citation.", href: `${base}/writing/${m.id}` });
   }
   if (i.manuscripts.length) {

@@ -127,7 +127,16 @@ export function buildExtensions(placeholder: string) {
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: false, HTMLAttributes: { rel: "noopener noreferrer nofollow" } } }),
     Superscript,
     Subscript,
-    Table.configure({ resizable: false }),
+    Table.extend({
+      // Linked tables (from a saved Data Studio analysis) keep their source in two attributes.
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          linkedAnalysis: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-linked-analysis"), renderHTML: (a: { linkedAnalysis?: string | null }) => (a.linkedAnalysis ? { "data-linked-analysis": a.linkedAnalysis } : {}) },
+          linkedTable: { default: null, parseHTML: (el: HTMLElement) => { const v = el.getAttribute("data-linked-table"); return v == null ? null : Number(v); }, renderHTML: (a: { linkedTable?: number | null }) => (a.linkedTable == null ? {} : { "data-linked-table": String(a.linkedTable) }) },
+        };
+      },
+    }).configure({ resizable: false }),
     TableRow,
     TableHeader,
     TableCell,
