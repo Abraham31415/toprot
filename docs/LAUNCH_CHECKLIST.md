@@ -1,0 +1,225 @@
+# Launch checklist
+
+What has to be done in dashboards before ToProt takes real users and real money. Nothing here can be done from the repository: each step
+is a setting in Vercel, Supabase, Render, Dodo or a monitoring service. Work through it in order, tick each box, and write down who did it
+and when.
+
+Status words used below:
+
+- **Verified**: checked by running the code or the tests in this repository.
+- **Not verified**: written from the code and the docs, but nobody has seen it work against the real service yet. Check it yourself.
+
+Written on 2026-12-01 from the code on `master` as of pull request #24.
+
+---
+
+## 1. Vercel environment variables
+
+Project settings > Environment Variables. Set Production values first. After any change, redeploy: Vercel only reads variables at build
+and start time.
+
+### Required in Production
+
+| Variable | What it is | Notes |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Public by design. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key | Public by design; row level security protects the data. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key | Server only. Never prefix with `NEXT_PUBLIC_`. |
+| `NEXT_PUBLIC_SITE_URL` | `https://www.toprot.org` | Used in links and emails. |
+| `ANTHROPIC_API_KEY` | AI provider key | Server only. |
+| `DOC_SERVICE_URL` | Address of the document service on Render | **New.** Server only. |
+| `DOC_SERVICE_SECRET` | Shared secret sent as `X-Toprot-Service-Key` | **New.** Same value as on Render; at least 16 characters. |
+| `CRON_SECRET` | Protects `/api/billing/maintenance` and `/api/collab/dispatch` | Vercel cron sends it automatically once set. |
+| `DODO_PAYMENTS_API_KEY` | Dodo key (test first, then live) | See section 3. |
+| `DODO_PAYMENTS_WEBHOOK_SECRET` | Dodo webhook signing secret (`whsec_...`) | See section 3. |
+| `RESEND_API_KEY` | Email sending (notifications, AI alerts) | Without it, emails are skipped and logged. |
+| `AI_ADMIN_ALERT_EMAIL`, `AI_ALERT_FROM_EMAIL` | Where AI budget alerts go, and the sender | |
+
+### Recommended
+
+| Variable | What it is |
+|---|---|
+| `ANALYTICS_SALT` | Salt for the daily anonymous visitor code. |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on the site. |
+| `LITERATURE_MAILTO`, `NCBI_API_KEY`, `OPENALEX_API_KEY` | Polite-pool identification and higher rate limits for literature search. |
+| `ANTHROPIC_ADMIN_API_KEY` | Lets the admin console read provider-side usage for reconciliation. |
+| `ADMIN_TIMEZONE` | Time zone for admin reports. |
+
+### Only when going live with payments
+
+| Variable | Value |
+|---|---|
+| `BILLING_LIVE_ENABLED` | `true`. A live Dodo key is refused without it, so a live key cannot be used by accident. |
+
+### Remove
+
+- [ ] **Delete `NEXT_PUBLIC_DOC_SERVICE_URL`** once `DOC_SERVICE_URL` is set and a deploy has succeeded. The app still reads it as a
+  fallback and logs `doc_service_env_deprecated` while it exists. Verified: the fallback and the warning are covered by
+  `doc-service.test.ts`.
+- [ ] Do not set `ADMIN_MFA_REQUIRED=false` in Production.
+
+### Preview deployments
+
+Preview deployments currently return HTTP 500 on every page because the Supabase variables are scoped to Production only.
+
+- [ ] Create a separate Supabase project for previews (do not point previews at production data).
+- [ ] Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` with the **Preview** scope, using
+  that project's values.
+- [ ] Give Preview a Dodo **test** key only, and never `BILLING_LIVE_ENABLED`.
+- [ ] Optionally give Preview its own `DOC_SERVICE_URL` and `DOC_SERVICE_SECRET` (a second Render service), or leave them unset:
+  document generation then shows "not configured" in previews.
+- [ ] Open a preview URL and confirm the home page and `/login` load. **Not verified.**
+
+---
+
+## 2. Supabase production
+
+### Apply migrations
+
+Apply, in filename order, every migration from `20261201090000` on that is not yet in production (SQL editor, or `supabase db push`
+against the production project):
+
+| Migration | Adds |
+|---|---|
+| `20261201090000_pricing_credits_annual.sql` | Launch prices, annual Pro, credit packs |
+| `20261202090000_ds_account_storage.sql` | Data Studio storage caps per account and team |
+| `20261203090000_reporting_checklists.sql` | Reporting checklists (STROBE, CONSORT, PRISMA, STARD, CARE) |
+| `20261204090000_ds_variable_mappings.sql` | Protocol to Data Studio variable mapping |
+| `20261205090000_ds_dataset_links.sql` | Dataset lineage links |
+| `20261206090000_project_context.sql` | Shared project context |
+| `20261207090000_review_tasks.sql` | Tasks from supervisor comments |
+| `20261208090000_ai_commit_respects_reservations.sql` | Fix: AI charges no longer take credits another request is holding |
+
+- [ ] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
+  (if migrations were run by hand, check for the tables instead).
+- [ ] Take a backup first (Database > Backups) or confirm point-in-time recovery is on.
+- [ ] Before and after `20261208090000`, check for overspent balances: `select count(*) from ai_credit_periods where used_mcr > allowance_mcr;` and `select count(*) from ai_credit_lots where used_mcr > credits_mcr;`. Rows from before the fix are left as they are.
+- [ ] After applying, run the Database Linter (Advisors > Security) and confirm no new table is listed without row level security.
+
+Each of these migrations is tested against a scratch PostgreSQL 18 database with the Supabase shim in the repository, including one test
+per row level security policy. **Verified** there; **not verified** against the production project.
+
+### Other Supabase settings
+
+- [ ] Authentication > URL configuration: Site URL `https://www.toprot.org`, redirect URLs for `https://www.toprot.org/**` and `https://toprot.org/**`.
+- [ ] Authentication > Multi-factor: TOTP enabled (admin pages require it, see `docs/ADMIN.md`).
+- [ ] Make yourself an administrator: `insert into app_admins (user_id) select id from auth.users where email = 'YOUR EMAIL';`
+- [ ] Storage: the buckets created by the migrations exist and are private: `ds-data`, `ds-uploads`, `manuscript-figures`,
+  `protocol-outputs`, `research-pdfs`, `team-documents`.
+- [ ] Auth emails use your own SMTP (Authentication > SMTP) so sign-up emails are not rate limited by the shared sender. **Not verified.**
+
+---
+
+## 3. Dodo Payments (live)
+
+Do all of this in **test mode** first, make the test purchases in step 6, then repeat steps 2 to 5 in live mode.
+
+1. [ ] Finish Dodo's business verification and product information for live mode.
+2. [ ] Create the products. Prices must match the database exactly (a payment below the stored price is rejected):
+
+   | Product | Type | Price (USD) | Map as (`kind`, `product_key`) |
+   |---|---|---:|---|
+   | Toprot Pro | subscription, monthly | 7.99 | `plan`, `pro` |
+   | Toprot Pro (annual) | subscription, yearly | 79.90 | `plan_annual`, `pro` |
+   | Mini: 500 credits | one-time | 2.99 | `pack`, `mini_500` |
+   | Standard: 2,000 credits | one-time | 9.99 | `pack`, `standard_2000` |
+   | Boost: 5,000 credits | one-time | 22.99 | `pack`, `boost_5000` |
+   | Power: 10,000 credits | one-time | 42.99 | `pack`, `power_10000` |
+
+3. [ ] Map the product ids in Supabase with the SQL in `docs/billing.md` ("Dodo products to create"). Use the **live** `pdt_` ids for
+   production; the test ids belong in the preview project.
+4. [ ] Webhook: Developer > Webhooks, endpoint `https://www.toprot.org/api/billing/dodo-webhook`, subscribe to payment and subscription
+   events, copy the signing secret into `DODO_PAYMENTS_WEBHOOK_SECRET`.
+5. [ ] Set `DODO_PAYMENTS_API_KEY` (live key) and `BILLING_LIVE_ENABLED=true` in Vercel Production, then redeploy.
+6. [ ] In test mode: one monthly Pro purchase, one annual Pro purchase, one pack purchase, one renewal (Dodo lets you advance a test
+   subscription) and one cancellation. Each must show in `/admin/billing` with the right credits. **Not verified**: the Dodo integration
+   has unit and database tests but has not been run against Dodo's API.
+7. [ ] After going live, make one real low-value purchase (the Mini pack) and refund it in Dodo, then record the refund with
+   `billing_refund_payment` as described in `docs/billing.md`.
+
+Advanced and Team stay off until their products exist and have been tested (see "Switching on Advanced and Team checkout" in
+`docs/billing.md`).
+
+---
+
+## 4. Document service (Render)
+
+- [ ] Set `DOC_SERVICE_SECRET` on Render to the same value as Vercel, and `ALLOWED_ORIGINS` to `https://www.toprot.org,https://toprot.org`.
+  Set Vercel first, then Render, within a few minutes (see `docs/growth-and-hardening.md`).
+- [ ] Never set `DOC_SERVICE_ALLOW_UNAUTHENTICATED` on Render.
+- [ ] Generate a protocol document and a deviation report from a test project. **Not verified** in production.
+- [ ] If the service is on a free Render plan it sleeps when idle; the first document after a pause can take up to a minute. Consider a paid
+  instance before launch.
+
+---
+
+## 5. Resources: citation check
+
+Research guides are published only when they pass the gate in `src/lib/resources/guide-core.mjs` (a named reviewer, at least three
+sources, every source marked verified, no `[VERIFY]` markers). The build decides whether the Resources section shows guides.
+
+- [ ] For each guide you intend to publish: `cd frontend && npm run guides -- check <slug>`.
+- [ ] `npm run guides -- verify-dois <slug>` looks each DOI up at Crossref. Compare every result (title, authors, year, journal) with the
+  reference by eye; the script prints what it found and does not decide for you.
+- [ ] Check every non-DOI source (books, web pages) by hand.
+- [ ] Have a named reviewer read the guide, then `npm run guides -- publish <slug> --reviewer "Name"`, commit and deploy.
+- [ ] Reporting checklists: the DOIs for STROBE, CONSORT 2010, PRISMA 2020, STARD 2015 and CARE were checked at Crossref on 2026-12-01.
+  **Known gap:** CONSORT 2025 has replaced CONSORT 2010; the CONSORT checklist still follows the 2010 numbering.
+
+---
+
+## 6. Legal review
+
+None of these pages has had a lawyer's review. **Not verified.**
+
+- [ ] Terms of service and privacy policy (`/terms`, `/privacy`): payments through Dodo as merchant of record, refunds, cancellation at
+  the end of the paid period, credit expiry, AI processing by a third-party provider, data retention and deletion.
+- [ ] Data protection: Uganda's Data Protection and Privacy Act 2019 (registration with the Personal Data Protection Office if it applies)
+  and, for users in the EU or UK, the GDPR. Research data in Data Studio may be health data.
+- [ ] The supervision review wording: an approval in ToProt is an internal record, not ethics committee approval (the app already says so).
+- [ ] Consent and questionnaire templates: the app says the ethics committee's own requirements come first; confirm that wording.
+
+---
+
+## 7. Uptime monitor
+
+- [ ] Add a monitor (for example UptimeRobot or Better Stack) on `https://www.toprot.org/api/health`, every 5 minutes, alerting by email.
+  The route always answers HTTP 200 with JSON such as `{"supabase":{"ok":true,...},"docService":{"ok":true,...}}`, so use a
+  **keyword** monitor that alerts when the body contains `"ok":false` (or does not answer at all). It is rate limited to 30 requests a
+  minute per address, which a 5-minute monitor never reaches. The route's behaviour is **verified** by `health.test.ts`; the monitor
+  itself is **not verified**.
+- [ ] Add a second monitor on the document service's own `GET /health` (it needs no secret).
+- [ ] Confirm the two Vercel cron jobs ran (Vercel > Cron Jobs): `/api/billing/maintenance` at 03:17 UTC and `/api/collab/dispatch` at 04:47 UTC.
+
+---
+
+## 8. AI budgets
+
+Budgets are rows in `ai_settings`, changed with SQL (see `docs/ai-credits.md`).
+
+- [ ] Set the platform daily budget, for example `update ai_settings set value_num = 10000000 where key = 'platform_daily_budget_micro_usd';` ($10 a day).
+  When it is reached, AI requests are refused for the rest of the UTC day rather than overspending.
+- [ ] Review the free introductory credits (`free_intro_credits`) and each plan's monthly credits in `plans`.
+- [ ] Set a monthly spend limit in the AI provider's console as a second, independent cap.
+- [ ] Confirm `AI_ADMIN_ALERT_EMAIL` receives the budget alert: lower the budget briefly in a quiet hour, make one request, restore it.
+  **Not verified.**
+
+---
+
+## 9. Smoke test after the production deploy
+
+With a fresh account in a private window. **Not verified** until someone does it.
+
+- [ ] Sign up, confirm the email, sign in, sign out, reset the password.
+- [ ] Create a project; write a protocol section; add a protocol variable.
+- [ ] Add a reference by DOI; insert a citation in a manuscript; export the manuscript to Word.
+- [ ] Generate the protocol document (document service).
+- [ ] Data Studio: import a small CSV, run a descriptive analysis (and, on a Pro account, a meta-analysis), link a protocol variable on the mapping page,
+  validate the dataset on its lineage page.
+- [ ] Reporting checklist: mark two items; open the consistency report.
+- [ ] Write the project context; ask the AI assistant a question about the project (uses credits).
+- [ ] Invite a second account as supervisor; comment; make a task from the comment; assign it; mark it done.
+- [ ] Questionnaire Builder: add a question with skip logic, copy the XLSForm sheets into a spreadsheet, and load it in KoBoToolbox's
+  form preview.
+- [ ] Buy the Mini credit pack (live) and check the credits arrive; refund it.
+- [ ] Check `/api/health` returns 200 and the admin console opens with two-step verification.
