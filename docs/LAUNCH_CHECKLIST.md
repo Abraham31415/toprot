@@ -11,6 +11,48 @@ Status words used below:
 
 Written on 2026-12-01 from the code on `master` as of pull request #24.
 
+## Done on 2026-12-01
+
+Done in the dashboards with the owner's approval, each step checked afterwards:
+
+- **Supabase production:** migrations `20261201090000` to `20261209090000` applied in the SQL editor, each file in its own transaction.
+  A read-only check afterwards confirmed every migration's tables, columns, functions and constraints, row level security on the five
+  new tables, and no overspent balances. The project is on the Free plan, which has no backups, so before applying, the rows and functions
+  the migrations change were saved to `toprot-prod-snapshot-2026-12-01.json` and `toprot-prod-functions-2026-12-01.sql` (kept outside
+  the repository; the function copies were checked against production by md5).
+- **Dodo test mode:** created Toprot Pro (Annual) $79.90 a year and the Mini, Standard, Boost and Power packs; archived the three old packs
+  ($4.99, $9.99, $16.99); production now maps these test ids (below). The existing test webhook
+  (`https://toprot.vercel.app/api/billing/dodo-webhook`, every event type) already delivers with HTTP 200, so no second endpoint was added.
+- **Dodo live mode:** the same five products copied from test mode and the three old live packs archived. Production is **not** mapped to
+  the live ids yet; that happens at go-live (SQL below).
+
+Still open from this list: `DOC_SERVICE_URL` and `DOC_SERVICE_SECRET` in Vercel (reading the current URL needs the owner's two-step
+code), everything in sections 4 to 9, and the live switch in section 3.
+
+### Dodo product ids
+
+| Product | Test id (mapped in production now) | Live id (map at go-live) |
+|---|---|---|
+| Toprot Pro, monthly $7.99 | `pdt_0NrjMPXbEiMd0NENiQ8ih` | `pdt_0NrivYgaFmYkPudGDGrdO` |
+| Toprot Pro (Annual), $79.90 | `pdt_0Nt8FRT6qKKetv2Tcyg3Q` | `pdt_0Nt8GDdOtEkOxVQMBLGGh` |
+| Mini: 500 credits, $2.99 | `pdt_0Nt8ER0Bj6ytr1Z9VqhP1` | `pdt_0Nt8GN07qEwdjVSmVyNhn` |
+| Standard: 2,000 credits, $9.99 | `pdt_0Nt8Eri7S3w8cAC75V0VX` | `pdt_0Nt8GL1U3ZUFQQbi5Cdjq` |
+| Boost: 5,000 credits, $22.99 | `pdt_0Nt8F1qevhRGTJmK2ikjw` | `pdt_0Nt8GImx5ccz2e6kWohwn` |
+| Power: 10,000 credits, $42.99 | `pdt_0Nt8FB7LBCvvFr6nhdIG5` | `pdt_0Nt8GGcdZNqieqVFaslLj` |
+
+At go-live, run this in the Supabase SQL editor at the same time as switching Vercel to the live key (product ids are not secret):
+
+```sql
+insert into public.billing_provider_products (provider, kind, product_key, product_id) values
+  ('dodo', 'plan', 'pro', 'pdt_0NrivYgaFmYkPudGDGrdO'),
+  ('dodo', 'plan_annual', 'pro', 'pdt_0Nt8GDdOtEkOxVQMBLGGh'),
+  ('dodo', 'pack', 'mini_500', 'pdt_0Nt8GN07qEwdjVSmVyNhn'),
+  ('dodo', 'pack', 'standard_2000', 'pdt_0Nt8GL1U3ZUFQQbi5Cdjq'),
+  ('dodo', 'pack', 'boost_5000', 'pdt_0Nt8GImx5ccz2e6kWohwn'),
+  ('dodo', 'pack', 'power_10000', 'pdt_0Nt8GGcdZNqieqVFaslLj')
+on conflict (provider, kind, product_key) do update set product_id = excluded.product_id;
+```
+
 ---
 
 ## 1. Vercel environment variables
@@ -91,10 +133,10 @@ against the production project):
 | `20261208090000_ai_commit_respects_reservations.sql` | Fix: AI charges no longer take credits another request is holding |
 | `20261209090000_consort_2025.sql` | CONSORT 2025 checklist; existing CONSORT marks move to the CONSORT 2010 list |
 
-- [ ] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
+- [x] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
   (if migrations were run by hand, check for the tables instead).
-- [ ] Take a backup first (Database > Backups) or confirm point-in-time recovery is on.
-- [ ] Before and after `20261208090000`, check for overspent balances: `select count(*) from ai_credit_periods where used_mcr > allowance_mcr;` and `select count(*) from ai_credit_lots where used_mcr > credits_mcr;`. Rows from before the fix are left as they are.
+- [x] Take a backup first (Database > Backups) or confirm point-in-time recovery is on. The Free plan has none; a targeted snapshot was taken instead (see "Done on 2026-12-01").
+- [x] Before and after `20261208090000`, check for overspent balances: `select count(*) from ai_credit_periods where used_mcr > allowance_mcr;` and `select count(*) from ai_credit_lots where used_mcr > credits_mcr;`. Rows from before the fix are left as they are.
 - [ ] After applying, run the Database Linter (Advisors > Security) and confirm no new table is listed without row level security.
 
 Each of these migrations is tested against a scratch PostgreSQL 18 database with the Supabase shim in the repository, including one test
@@ -116,7 +158,7 @@ per row level security policy. **Verified** there; **not verified** against the 
 Do all of this in **test mode** first, make the test purchases in step 6, then repeat steps 2 to 5 in live mode.
 
 1. [ ] Finish Dodo's business verification and product information for live mode.
-2. [ ] Create the products. Prices must match the database exactly (a payment below the stored price is rejected):
+2. [x] Create the products (done in both modes on 2026-12-01). Prices must match the database exactly (a payment below the stored price is rejected):
 
    | Product | Type | Price (USD) | Map as (`kind`, `product_key`) |
    |---|---|---:|---|
@@ -127,14 +169,15 @@ Do all of this in **test mode** first, make the test purchases in step 6, then r
    | Boost: 5,000 credits | one-time | 22.99 | `pack`, `boost_5000` |
    | Power: 10,000 credits | one-time | 42.99 | `pack`, `power_10000` |
 
-3. [ ] Map the product ids in Supabase with the SQL in `docs/billing.md` ("Dodo products to create"). Use the **live** `pdt_` ids for
-   production; the test ids belong in the preview project.
-4. [ ] Webhook: Developer > Webhooks, endpoint `https://www.toprot.org/api/billing/dodo-webhook`, subscribe to payment and subscription
-   events, copy the signing secret into `DODO_PAYMENTS_WEBHOOK_SECRET`.
+3. [ ] Map the product ids in Supabase. Production maps the **test** ids for now; at go-live run the live-id SQL under "Dodo product ids" above.
+4. [ ] Webhook: Developer > Webhooks. Test mode already has one (`https://toprot.vercel.app/api/billing/dodo-webhook`, every event type, delivering).
+   In **live** mode add `https://www.toprot.org/api/billing/dodo-webhook` with payment and subscription events and put its signing secret
+   into `DODO_PAYMENTS_WEBHOOK_SECRET` when you switch to the live key (each endpoint has its own secret).
 5. [ ] Set `DODO_PAYMENTS_API_KEY` (live key) and `BILLING_LIVE_ENABLED=true` in Vercel Production, then redeploy.
 6. [ ] In test mode: one monthly Pro purchase, one annual Pro purchase, one pack purchase, one renewal (Dodo lets you advance a test
-   subscription) and one cancellation. Each must show in `/admin/billing` with the right credits. **Not verified**: the Dodo integration
-   has unit and database tests but has not been run against Dodo's API.
+   subscription) and one cancellation. Each must show in `/admin/billing` with the right credits. Partly verified: the test webhook log shows test pack purchases and a
+   Pro subscription (subscription.active, .renewed and .updated events) delivered to production with HTTP 200 on 12 November. The annual plan and the new packs
+   have not been bought yet.
 7. [ ] After going live, make one real low-value purchase (the Mini pack) and refund it in Dodo, then record the refund with
    `billing_refund_payment` as described in `docs/billing.md`.
 
