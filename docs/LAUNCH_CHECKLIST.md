@@ -165,8 +165,8 @@ sources, every source marked verified, no `[VERIFY]` markers). The build decides
 - [ ] Check every non-DOI source (books, web pages) by hand.
 - [ ] Have a named reviewer read the guide, then `npm run guides -- publish <slug> --reviewer "Name"`, commit and deploy.
 - [ ] Reporting checklists: the DOIs for STROBE, CONSORT 2025 (and the replaced CONSORT 2010), PRISMA 2020, STARD 2015 and CARE were checked
-  at Crossref on 2026-12-01. The research guides "How to choose a study design" and "Reporting guidelines explained" still cite CONSORT 2010;
-  update them through the usual review before publishing.
+  at Crossref on 2026-12-01. The guides "How to choose a study design" and "Reporting guidelines explained" cite CONSORT 2025; the
+  draft guide's sources still need the usual review before it is published.
 
 ---
 
