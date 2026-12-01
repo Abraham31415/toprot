@@ -2,13 +2,15 @@
 // researcher can find the matching item in the official document (linked below) and read its full wording there. The official wording
 // is not reproduced. Nothing here is scored: the researcher marks each item themselves.
 
-export type ChecklistId = "strobe" | "consort" | "prisma" | "stard" | "care";
+export type ChecklistId = "strobe" | "consort" | "consort2010" | "prisma" | "stard" | "care";
 export type ChecklistItem = { key: string; section: string; topic: string };
 export type Checklist = {
   id: ChecklistId; name: string; fullName: string; forDesigns: string;
   /** The published statement, as a reference the researcher can check. */
   citation: string; doi: string; url: string;
   items: ChecklistItem[];
+  /** Replaced by a newer statement. Shown only to projects that already have marks for it, so those marks are never lost. */
+  supersededBy?: ChecklistId;
 };
 
 const items = (rows: [string, string, string][]): ChecklistItem[] => rows.map(([key, section, topic]) => ({ key, section, topic }));
@@ -45,7 +47,57 @@ export const CHECKLISTS: Checklist[] = [
     ]),
   },
   {
-    id: "consort", name: "CONSORT", fullName: "Consolidated Standards of Reporting Trials (2010)",
+    id: "consort", name: "CONSORT", fullName: "Consolidated Standards of Reporting Trials (2025)",
+    forDesigns: "Randomised controlled trials",
+    citation: "Hopewell S, Chan AW, Collins GS, Hróbjartsson A, Moher D, Schulz KF, et al. CONSORT 2025 statement: updated guideline for reporting randomised trials. BMJ. 2025;389:e081123.",
+    doi: "10.1136/bmj-2024-081123", url: "https://www.consort-spirit.org/",
+    items: items([
+      ["1a", "Title and abstract", "Identified as a randomised trial in the title"],
+      ["1b", "Title and abstract", "Structured summary of design, methods, results and conclusions"],
+      ["2", "Open science", "Trial registry, registration number with link, and date registered"],
+      ["3", "Open science", "Where the protocol and statistical analysis plan can be found"],
+      ["4", "Open science", "Where and how participant data, code and materials can be accessed"],
+      ["5a", "Open science", "Funding and other support, and the funders' role"],
+      ["5b", "Open science", "Authors' financial and other conflicts of interest"],
+      ["6", "Introduction", "Scientific background and rationale"],
+      ["7", "Introduction", "Specific objectives about benefits and harms"],
+      ["8", "Methods", "Patient or public involvement in design, conduct and reporting"],
+      ["9", "Methods", "Trial design, allocation ratio and framework (e.g. superiority)"],
+      ["10", "Methods", "Important changes after the trial began, including unplanned outcomes or analyses"],
+      ["11", "Methods", "Settings and locations where the trial took place"],
+      ["12a", "Methods", "Eligibility criteria for participants"],
+      ["12b", "Methods", "Eligibility criteria for sites and people delivering the interventions, if relevant"],
+      ["13", "Methods", "Intervention and comparator in enough detail to replicate"],
+      ["14", "Methods", "Prespecified outcomes: variable, metric, aggregation and time point"],
+      ["15", "Methods", "How harms were defined and assessed"],
+      ["16a", "Methods", "How sample size was determined, with all assumptions"],
+      ["16b", "Methods", "Interim analyses and stopping guidelines"],
+      ["17a", "Randomisation", "Who generated the allocation sequence, and how"],
+      ["17b", "Randomisation", "Type of randomisation and any restriction"],
+      ["18", "Randomisation", "Allocation concealment mechanism"],
+      ["19", "Randomisation", "Whether those enrolling and assigning participants could see the sequence"],
+      ["20a", "Methods", "Blinding: who was blinded after assignment"],
+      ["20b", "Methods", "How blinding was achieved, and similarity of interventions"],
+      ["21a", "Methods", "Statistical methods comparing groups, including for harms"],
+      ["21b", "Methods", "Who was included in each analysis, and in which group"],
+      ["21c", "Methods", "How missing data were handled"],
+      ["21d", "Methods", "Additional analyses, prespecified or post hoc"],
+      ["22a", "Results", "Participant flow per group: randomised, treated and analysed (flow diagram)"],
+      ["22b", "Results", "Losses and exclusions after randomisation, with reasons"],
+      ["23a", "Results", "Dates of recruitment and follow-up for benefits and harms"],
+      ["23b", "Results", "Why the trial ended or was stopped, if relevant"],
+      ["24a", "Results", "Intervention and comparator as actually delivered, including adherence"],
+      ["24b", "Results", "Concomitant care received in each group"],
+      ["25", "Results", "Table of baseline characteristics per group"],
+      ["26", "Results", "Outcomes per group: numbers analysed, results, effect sizes and precision"],
+      ["27", "Results", "All harms or unintended events per group"],
+      ["28", "Results", "Other analyses, prespecified or post hoc"],
+      ["29", "Discussion", "Interpretation consistent with results, balancing benefits and harms"],
+      ["30", "Discussion", "Limitations: bias, imprecision, generalisability and multiplicity"],
+    ]),
+  },
+  {
+    id: "consort2010", name: "CONSORT 2010", fullName: "Consolidated Standards of Reporting Trials (2010, replaced by CONSORT 2025)", supersededBy: "consort",
     forDesigns: "Randomised controlled trials",
     citation: "Schulz KF, Altman DG, Moher D; CONSORT Group. CONSORT 2010 Statement: updated guidelines for reporting parallel group randomised trials. BMJ. 2010;340:c332.",
     doi: "10.1136/bmj.c332", url: "https://www.equator-network.org/reporting-guidelines/consort/",
@@ -205,6 +257,8 @@ export const CHECKLISTS: Checklist[] = [
 ];
 
 export const getChecklist = (id: string): Checklist | undefined => CHECKLISTS.find((c) => c.id === id);
+/** The checklists to offer a project: all current ones, plus any superseded one the project already has marks for. */
+export const checklistsFor = (started: Set<string>): Checklist[] => CHECKLISTS.filter((c) => !c.supersededBy || started.has(c.id));
 
 export type ItemStatus = "reported" | "not_applicable" | "missing" | "unsure";
 export const STATUS_LABEL: Record<ItemStatus, string> = { reported: "Reported", not_applicable: "Not applicable", missing: "Not yet reported", unsure: "Unsure" };

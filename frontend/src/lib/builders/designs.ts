@@ -41,7 +41,7 @@ export const DESIGNS: Record<DesignId, Design> = {
     strengths: ["Randomisation balances known and unknown confounders on average.", "Strongest design for the effect of an intervention.", "Allows blinding."],
     limitations: ["Expensive and slow, with formal ethical and regulatory requirements.", "Not possible for harmful exposures.", "Strict criteria can limit generalisability."],
     biases: ["Allocation bias if concealment fails", "Performance and detection bias without blinding", "Attrition and non-adherence"],
-    guideline: "CONSORT 2010 (register the trial before enrolment)",
+    guideline: "CONSORT 2025 (register the trial before enrolment)",
     sampleSizeTools: [{ slug: "sample-size-two-proportions", label: "Two proportions" }, { slug: "sample-size-two-means", label: "Two means" }, { slug: "sample-size-cluster-trial", label: "Cluster trial" }],
   },
   diagnostic: {

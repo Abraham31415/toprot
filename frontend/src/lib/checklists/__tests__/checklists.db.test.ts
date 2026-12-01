@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminDb } from "@/lib/admin/__tests__/db-harness";
 import { makeHelpers } from "@/lib/collab/__tests__/helpers";
@@ -51,6 +53,16 @@ describe("reporting_checklist_items row level security", () => {
     const del = "delete from public.reporting_checklist_items where study_id = $1 returning id";
     expect((await h.asWrite(reviewer.id, del, [study])).length).toBe(0);
     expect((await h.asWrite(owner.id, del, [study])).length).toBe(1);
+  });
+
+  it("CONSORT 2025 migration moves existing CONSORT marks to the 2010 list and accepts both ids", async () => {
+    const { owner, study } = await setup();
+    await db.pool.query("insert into public.reporting_checklist_items (study_id, checklist, item_key, status) values ($1, 'consort', '5', 'reported')", [study]);
+    const sql = readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20261209090000_consort_2025.sql"), "utf8");
+    await db.pool.query(sql);
+    const rows = (await db.pool.query("select checklist, item_key, status from public.reporting_checklist_items where study_id = $1", [study])).rows;
+    expect(rows).toEqual([{ checklist: "consort2010", item_key: "5", status: "reported" }]);
+    expect((await h.asWrite(owner.id, "insert into public.reporting_checklist_items (study_id, checklist, item_key, status, updated_by) values ($1, 'consort', '5a', 'reported', $2) returning id", [study, owner.id])).length).toBe(1);
   });
 
   it("refuses unknown checklists, item numbers and statuses, and anonymous access", async () => {
