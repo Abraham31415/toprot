@@ -35,14 +35,17 @@ const FIGURE_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg":
 function useManuscriptStyle(initial: string, onChange: (id: string) => void) {
   const [styleId, setStyleIdState] = useState(initial);
   const [style, setStyle] = useState<LoadedStyle | null>(null);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Which style id finished loading, and its error. Busy and error are derived from it, so the effect never sets state synchronously.
+  const [loaded, setLoaded] = useState<{ id: string; error: string | null } | null>(null);
   useEffect(() => {
     let live = true;
-    setBusy(true); setError(null);
-    loadStyle(styleId).then((s) => { if (live) setStyle(s); }).catch((e: Error) => { if (live) setError(e.message); }).finally(() => { if (live) setBusy(false); });
+    loadStyle(styleId)
+      .then((s) => { if (live) { setStyle(s); setLoaded({ id: styleId, error: null }); } })
+      .catch((e: Error) => { if (live) setLoaded({ id: styleId, error: e.message }); });
     return () => { live = false; };
   }, [styleId]);
+  const busy = loaded?.id !== styleId;
+  const error = loaded?.id === styleId ? loaded.error : null;
   const setStyleId = (id: string) => { setStyleIdState(id); onChange(id); };
   return { styleId, setStyleId, style, busy, error };
 }
