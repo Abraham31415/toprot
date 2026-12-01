@@ -9,7 +9,7 @@ import type { ConsistencyInput, DatasetInfo, ProtocolVar } from "./report";
 type Row = Record<string, unknown>;
 
 export async function loadConsistencyInput(db: SupabaseClient, studyId: string): Promise<ConsistencyInput> {
-  const [{ data: pv }, { data: dsets }, { data: an }, { data: ms }, { data: refs }, { data: linked }, { data: marks }] = await Promise.all([
+  const [{ data: pv }, { data: dsets }, { data: an }, { data: ms }, { data: refs }, { data: linked }, { data: marks }, { data: maps }] = await Promise.all([
     db.from("protocol_versions").select("id, version_number, status, study_design, calculated_sample_size, significance_level, statistical_methods, primary_analysis")
       .eq("study_id", studyId).order("version_number", { ascending: false }).limit(1).maybeSingle(),
     db.from("ds_datasets").select("id, name, current_version_id").eq("study_id", studyId).is("deleted_at", null),
@@ -18,6 +18,7 @@ export async function loadConsistencyInput(db: SupabaseClient, studyId: string):
     db.from("study_references").select("id").eq("study_id", studyId),
     db.rpc("study_linked_references", { p_study: studyId }),
     db.from("reporting_checklist_items").select("checklist, item_key, status").eq("study_id", studyId),
+    db.from("ds_variable_mappings").select("variable_slug, dataset_id, column_name").eq("study_id", studyId),
   ]);
 
   let variables: ProtocolVar[] = [];
@@ -57,6 +58,7 @@ export async function loadConsistencyInput(db: SupabaseClient, studyId: string):
     manuscripts: ((ms ?? []) as Row[]).map((m) => ({ id: m.id as string, title: String(m.title), citedIds: citedIds(m.content as Doc), linkedAnalysisIds: linkedAnalysisIds(m.content as Doc) })),
     analysisIds: ((an ?? []) as Row[]).map((a) => String(a.id)),
     referenceIds: [...((refs ?? []) as Row[]).map((r) => r.id as string), ...(((linked ?? []) as Row[]).map((r) => r.link_id as string))],
+    mappings: ((maps ?? []) as Row[]).map((m) => ({ slug: String(m.variable_slug), datasetId: String(m.dataset_id), column: String(m.column_name) })),
     checklists: CHECKLISTS.filter((c) => counts.has(c.id)).map((c) => ({ id: c.id, name: c.name, total: c.items.length, ...counts.get(c.id)! })),
   };
 }

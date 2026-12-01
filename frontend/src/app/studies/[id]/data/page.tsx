@@ -38,6 +38,8 @@ export default async function DataStudioHome({ params }: { params: Promise<{ id:
           <p className="type-caption text-right">Plan: {planName(limits.plan)} · {rows.length} of {limits.max_datasets_per_project} datasets · this project {(usedBytes / 1048576).toFixed(1)} of {(limits.max_project_storage_bytes / 1048576).toFixed(0)} MB{storage && <> · {storage.scope === "team" ? "team" : "your account"} {fmtBytes(storage.account_bytes)} of {fmtBytes(limits.max_account_storage_bytes)}</>} · statistics: {TIER_NAME[limits.method_tier]} ({methodsForTier(limits.method_tier).length} of {METHODS.length} methods) · {limits.max_analyses_per_day} analyses per day</p>
         </div>
 
+        {rows.length > 0 && <p className="mt-3 text-sm"><Link href={`/studies/${id}/data/mapping`} className="text-primary underline">Link protocol variables to dataset columns</Link></p>}
+
         <section aria-labelledby="ds-h" className="mt-6">
           <h2 id="ds-h" className="sr-only">Datasets</h2>
           {rows.length === 0 ? (

@@ -11,6 +11,7 @@ const tables: Record<string, unknown> = {
   ds_analyses: [{ method: "cox", config: { conf: 0.9 }, dataset_id: "d1" }, { method: "describe", config: {}, dataset_id: "d1" }],
   manuscripts: [{ id: "m1", title: "Paper", content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "citation", attrs: { items: [{ id: R1 }] } }] }] } }],
   study_references: [{ id: R1 }],
+  ds_variable_mappings: [{ variable_slug: "death", dataset_id: "d1", column_name: "died" }],
   reporting_checklist_items: [{ checklist: "strobe", item_key: "1", status: "reported" }, { checklist: "strobe", item_key: "2", status: "unsure" }],
 };
 function fake() {
@@ -25,13 +26,14 @@ function fake() {
 }
 
 describe("loading the consistency report's inputs", () => {
-  it("reads the latest protocol, current dataset versions, analyses, manuscripts, references and checklist marks", async () => {
+  it("reads the latest protocol, current dataset versions, analyses, manuscripts, references, checklist marks and variable mappings", async () => {
     const i = await loadConsistencyInput(fake() as never, S);
     expect(i.protocol).toMatchObject({ version: 3, status: "draft", sampleSize: 120, significance: 0.05, variables: [{ slug: "death", type: "binary", role: "outcome" }] });
     expect(i.datasets).toEqual([{ id: "d1", name: "Cohort", rows: 80, variables: [{ name: "death", type: "numeric" }, { name: "visit", type: "date" }, { name: "site", type: "string" }] }]);
     expect(i.analyses).toEqual([{ method: "cox", conf: 0.9, dataset: "d1" }, { method: "describe", conf: null, dataset: "d1" }]);
     expect(i.manuscripts).toEqual([{ id: "m1", title: "Paper", citedIds: [R1], linkedAnalysisIds: [] }]);
     expect(i.referenceIds).toEqual([R1, "33333333-3333-4333-8333-333333333333"]);
+    expect(i.mappings).toEqual([{ slug: "death", datasetId: "d1", column: "died" }]);
     expect(i.checklists).toEqual([{ id: "strobe", name: "STROBE", total: 22, reported: 1, notApplicable: 0, unsure: 1 }]);
   });
 });
