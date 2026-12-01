@@ -6,13 +6,15 @@ import { CheckCircle2, MessageSquare, Send } from "lucide-react";
 import { Button, StatusIndicator } from "@/components/ds";
 import { PROTOCOL_SECTIONS, sectionLabel, STATUS_LABEL, STATUS_TONE, type ReviewOverview, type ReviewStatus } from "@/lib/collab/review";
 import { TITLE_TEXT } from "@/lib/collab/roles";
+import { titleFromComment, type ReviewTask } from "@/lib/collab/tasks";
 import { postComment, reviewDecision, setThreadResolved, submitReview } from "./actions";
+import { TaskForm, TaskList, type Assignee } from "./task-list";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const TONE = { neutral: "neutral", info: "info", warning: "warning", success: "success" } as const;
 const box = "w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus:border-primary";
 
-export function ReviewPanel({ studyId, userId, overview }: { studyId: string; userId: string; overview: ReviewOverview }) {
+export function ReviewPanel({ studyId, userId, overview, tasks, assignees }: { studyId: string; userId: string; overview: ReviewOverview; tasks: ReviewTask[]; assignees: Assignee[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [notice, setNotice] = useState<{ error?: string; message?: string } | null>(null);
@@ -35,6 +37,8 @@ export function ReviewPanel({ studyId, userId, overview }: { studyId: string; us
   const [body, setBody] = useState("");
   const [filter, setFilter] = useState<"open" | "all">("open");
   const threads = useMemo(() => overview.threads.filter((t) => filter === "all" || t.status === "open"), [overview.threads, filter]);
+  const commentText = useMemo(() => new Map(overview.threads.flatMap((t) => t.comments.map((c) => [c.id, c.body] as const))), [overview.threads]);
+  const tasked = useMemo(() => new Set(tasks.map((t) => t.commentId).filter((x): x is string => !!x)), [tasks]);
 
   return (
     <div className="mt-6 flex flex-col gap-8">
@@ -132,6 +136,8 @@ export function ReviewPanel({ studyId, userId, overview }: { studyId: string; us
         </section>
       )}
 
+      <TaskList studyId={studyId} userId={userId} role={role} tasks={tasks} assignees={assignees} run={run} pending={pending} commentText={commentText} />
+
       <section aria-labelledby="com-h">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 id="com-h" className="type-eyebrow">Comments</h2>
@@ -157,7 +163,7 @@ export function ReviewPanel({ studyId, userId, overview }: { studyId: string; us
 
         {threads.length === 0 ? <p className="text-sm text-ink-soft">{filter === "open" ? "No open comments." : "No comments yet."}</p> : (
           <ul className="flex flex-col gap-3">
-            {threads.map((t) => <Thread key={t.id} t={t} studyId={studyId} manuscripts={manuscripts} canComment={canComment} run={run} pending={pending} />)}
+            {threads.map((t) => <Thread key={t.id} t={t} studyId={studyId} manuscripts={manuscripts} canComment={canComment} run={run} pending={pending} assignees={assignees} tasked={tasked} />)}
           </ul>
         )}
       </section>
@@ -165,11 +171,13 @@ export function ReviewPanel({ studyId, userId, overview }: { studyId: string; us
   );
 }
 
-function Thread({ t, studyId, manuscripts, canComment, run, pending }: {
+function Thread({ t, studyId, manuscripts, canComment, run, pending, assignees, tasked }: {
   t: ReviewOverview["threads"][number]; studyId: string; manuscripts: { id: string; title: string }[]; canComment: boolean; pending: boolean;
+  assignees: Assignee[]; tasked: Set<string>;
   run: (fn: () => Promise<{ error?: string; message?: string }>, after?: () => void) => void;
 }) {
   const [reply, setReply] = useState("");
+  const [taskFor, setTaskFor] = useState<string | null>(null);
   const id = useId();
   return (
     <li className={`rounded-card border bg-surface p-4 ${t.status === "resolved" ? "border-line opacity-80" : "border-line-strong"}`}>
@@ -182,7 +190,11 @@ function Thread({ t, studyId, manuscripts, canComment, run, pending }: {
       </div>
       <ul className="mt-2 flex flex-col gap-2">
         {t.comments.map((c) => (
-          <li key={c.id} className="text-sm"><span className="font-medium text-ink">{c.author ?? "Former member"}</span><span className="text-xs text-ink-soft"> {when(c.at)}</span><p className="whitespace-pre-wrap text-ink">{c.body}</p></li>
+          <li key={c.id} className="text-sm"><span className="font-medium text-ink">{c.author ?? "Former member"}</span><span className="text-xs text-ink-soft"> {when(c.at)}</span><p className="whitespace-pre-wrap text-ink">{c.body}</p>
+            {canComment && (tasked.has(c.id) ? <p className="text-xs text-ink-soft">A task was made from this comment.</p>
+              : taskFor === c.id ? <TaskForm studyId={studyId} assignees={assignees} run={run} pending={pending} commentId={c.id} initialTitle={titleFromComment(c.body)} onDone={() => setTaskFor(null)} />
+              : <button type="button" className="text-xs text-primary underline" onClick={() => setTaskFor(c.id)}>Make a task</button>)}
+          </li>
         ))}
       </ul>
       {canComment && (
