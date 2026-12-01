@@ -56,6 +56,14 @@ async function paid(user: string, kind: "subscription" | "pack", product: string
   return { tx, r, f };
 }
 
+type Overview = {
+  paying_subscribers: number; ai_cost_usd: number | string;
+  revenue: { kind: string; currency: string; payments: number; amount: number | string }[];
+  cost_by_model: Record<string, unknown>[]; usage_by_feature: Record<string, unknown>[];
+  margin: { usd_revenue: number | string; estimated_gross_margin_usd: number | string };
+  payment_failures: { count: number; recent: { user_masked: string }[] };
+} & Record<string, unknown>;
+
 /** Invariants that must hold after any sequence of operations across both credit pools. */
 async function assertConsistent() {
   const periods = await db.pool.query(`
@@ -446,10 +454,10 @@ describe("administrator reporting", () => {
     const a = (await reserve(u, 100_000, "protocol_review")).data as { event_id: string };
     await commit(a.event_id, 100);
     await pay(v, "pack", "credits_2000").then(({ tx }) => db.rpc("billing_fulfill_payment", { p_tx_ref: tx, p_provider_txn: "bad", p_provider_status: "failed", p_amount: 4.99, p_currency: "USD" }));
-    const o = (await db.rpc("billing_admin_overview", { p_from: new Date(Date.now() - 86400_000).toISOString(), p_to: new Date(Date.now() + 86400_000).toISOString() })).data as Record<string, any>;
+    const o = (await db.rpc("billing_admin_overview", { p_from: new Date(Date.now() - 86400_000).toISOString(), p_to: new Date(Date.now() + 86400_000).toISOString() })).data as Overview;
     expect(o.paying_subscribers).toBe(1);
-    expect(o.revenue.find((r: any) => r.kind === "subscription")).toMatchObject({ currency: "USD", payments: 1 });
-    expect(Number(o.revenue.find((r: any) => r.kind === "pack").amount)).toBeCloseTo(4.99);
+    expect(o.revenue.find((r) => r.kind === "subscription")).toMatchObject({ currency: "USD", payments: 1 });
+    expect(Number(o.revenue.find((r) => r.kind === "pack")!.amount)).toBeCloseTo(4.99);
     expect(o.cost_by_model[0]).toMatchObject({ model_id: "claude-sonnet-5-5", operations: 1 });
     expect(Number(o.ai_cost_usd)).toBeCloseTo(0.1, 3);
     expect(o.usage_by_feature[0]).toMatchObject({ feature_key: "protocol_review", completed: 1 });
