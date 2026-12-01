@@ -44,7 +44,7 @@ describe("configuration", () => {
 });
 
 describe("createCheckout", () => {
-  const input = { txRef: "toprot-aaaa-bbbb-cccc", amount: 7.99, currency: "USD", redirectUrl: "https://toprot.vercel.app/billing/return", customer: { email: "a@b.org" }, title: "Toprot Pro", description: "one month" };
+  const input = { txRef: "toprot-aaaa-bbbb-cccc", amount: 7.99, currency: "USD", redirectUrl: "https://www.toprot.org/billing/return", customer: { email: "a@b.org" }, title: "Toprot Pro", description: "one month" };
   it("posts the order with our secret key and returns the hosted link", async () => {
     const { f, calls } = fetchOf(json({ status: "success", message: "Hosted Link", data: { link: "https://checkout.flutterwave.com/v3/hosted/pay/flwlnk-123" } }));
     const r = await createCheckout(CFG, input, f);

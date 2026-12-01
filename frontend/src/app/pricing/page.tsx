@@ -31,7 +31,7 @@ async function load(): Promise<{ catalog: Catalog; team: TeamTerms } | null> {
 
 function cta(c: PlanCard, onSale: boolean) {
   if (c.key === "free") return <ButtonLink href="/register" variant="secondary" size="lg" className="w-full">Start for free</ButtonLink>;
-  if (!c.purchasable || !onSale) return <ButtonLink href="/register" variant="secondary" size="lg" className="w-full">Start free now</ButtonLink>;
+  if (!onSale) return <ButtonLink href="/register" variant="secondary" size="lg" className="w-full">Start free now</ButtonLink>;
   if (c.audience === "team") return <ButtonLink href="/teams" size="lg" className="w-full">Set up a team</ButtonLink>;
   return <ButtonLink href="/billing" size="lg" className="w-full">Choose {c.name.replace(/^Toprot /, "")}</ButtonLink>;
 }
@@ -62,10 +62,9 @@ export default async function PricingPage() {
                   <PricingCard
                     key={c.key} highlighted={c.key === "pro"} name={c.name} price={c.price} period={c.period} description={c.tagline}
                     features={[c.credits, c.projects, `Data Studio: ${c.statistics.charAt(0).toLowerCase()}${c.statistics.slice(1)}`, ...(c.collaboration ? [c.collaboration] : []), ...(c.seats ? [c.seats] : [])]}
-                    badge={c.key === "free" ? undefined : !c.purchasable ? <StatusIndicator status="neutral" compact>Coming soon</StatusIndicator>
-                      : onSale ? <StatusIndicator status="success" compact>Available</StatusIndicator> : <StatusIndicator status="warning" compact>Payments not open yet</StatusIndicator>}
+                    badge={c.key === "free" ? undefined : onSale ? <StatusIndicator status="success" compact>Available</StatusIndicator> : <StatusIndicator status="warning" compact>Payments not open yet</StatusIndicator>}
                     cta={cta(c, onSale)}
-                    footnote={c.key === "free" ? c.renewal + "." : <>{c.renewal}. {!c.purchasable ? "Not available yet." : onSale ? (c.audience === "team" ? "The team owner subscribes from the team's billing page." : provider.autoRenews ? "Billed monthly and renewed automatically until you cancel." : "Each month is a separate payment; nothing renews automatically.") : "Paid plans cannot be bought yet. Create a free account and you can upgrade once payments open."}</>}
+                    footnote={c.key === "free" ? c.renewal + "." : <>{c.renewal}. {onSale ? (c.audience === "team" ? "The team owner subscribes from the team's billing page." : provider.autoRenews ? "Billed monthly and renewed automatically until you cancel." : "Each month is a separate payment; nothing renews automatically.") : "Paid plans cannot be bought yet. Create a free account and you can upgrade once payments open."}</>}
                   />
                 ))}
               </div>
