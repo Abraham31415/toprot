@@ -35,6 +35,16 @@ function recompute(slug: string, raw: Record<string, string>): { calc: Calculato
 }
 
 /** The signed-in student's studies, or an empty list when signed out (so the page can stay static). */
+/** Value labels from a builder: at most 100 short code-to-label pairs, or null. */
+function cleanValueLabels(v: unknown): Record<string, string> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, l] of Object.entries(v as Record<string, unknown>).slice(0, 100)) {
+    if (typeof l === "string" && /^[A-Za-z0-9_.-]{1,20}$/.test(k) && l.trim()) out[k] = l.trim().slice(0, 200);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 export async function listMyStudiesForTools(): Promise<{ id: string; title: string }[]> {
   return listWritableStudies();
 }
@@ -191,7 +201,7 @@ export async function applyToolAction(studyId: string, slug: string, raw: Record
     const added = fresh.map((i) => {
       const slug = uniqueSlug(i.variable_name, taken);
       taken.add(slug);
-      return { variable_name: i.variable_name.trim(), variable_slug: slug, variable_type: i.variable_type, role: i.role, unit: i.unit ?? null, value_labels: null, measurement_timepoint: i.measurement_timepoint ?? null, description: i.description ?? null };
+      return { variable_name: i.variable_name.trim(), variable_slug: slug, variable_type: i.variable_type, role: i.role, unit: i.unit ?? null, value_labels: cleanValueLabels(i.value_labels), measurement_timepoint: i.measurement_timepoint ?? null, description: i.description ?? null };
     });
     const { error } = await supabase.rpc("replace_protocol_variables", { version_id: v.id, rows: [...existing, ...added] });
     return error ? { error: error.message } : done(`Added ${added.length} variable${added.length === 1 ? "" : "s"}.`);
