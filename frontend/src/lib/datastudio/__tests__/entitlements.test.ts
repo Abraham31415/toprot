@@ -7,7 +7,7 @@ import {
 // The full access matrix, written out by hand so any reclassification of a method is a deliberate, reviewed change to this file.
 const FREE = ["describe", "frequencies", "normality", "crosstab", "ttest_one", "ttest_ind", "ttest_paired", "anova_oneway", "mannwhitney", "wilcoxon", "kruskal", "correlation", "table1"];
 const PRO = [...FREE, "friedman", "mcnemar", "cochran_q", "partial_correlation", "linear_regression", "logistic_regression", "risk_2x2", "diagnostic", "roc", "kappa",
-  "reliability", "bland_altman", "anova_factorial", "glm", "multinomial_logistic", "ordinal_logistic", "bootstrap_ci", "permutation_test", "standardization"];
+  "reliability", "bland_altman", "anova_factorial", "glm", "multinomial_logistic", "ordinal_logistic", "bootstrap_ci", "permutation_test", "standardization", "meta_analysis"];
 const ADVANCED_ONLY = ["kaplan_meier", "cox", "mantel_haenszel", "pca"];
 const EXPECTED: Record<PlanKey, string[]> = { free: FREE, pro: PRO, advanced: [...PRO, ...ADVANCED_ONLY], team: [...PRO, ...ADVANCED_ONLY] };
 const ALL = METHODS.map((m) => m.id);

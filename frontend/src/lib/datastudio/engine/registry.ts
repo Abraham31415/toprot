@@ -180,6 +180,19 @@ export const METHODS: MethodDef[] = [
       { key: "stdRate", label: "Standard rate per stratum (optional)", kind: "variable", filter: "numeric", help: "Events per person (or per unit of person-time). Without it, the pooled or reference-group rates are used." },
       { key: "refGroup", label: "Reference group for standard rates (optional)", kind: "level", levelOf: "group" },
       { key: "multiplier", label: "Express rates per", kind: "select", default: "100000", options: [{ value: "100", label: "100" }, { value: "1000", label: "1,000" }, { value: "10000", label: "10,000" }, { value: "100000", label: "100,000" }] }, conf] },
+  { id: "meta_analysis", label: "Meta-analysis", category: "Evidence synthesis", tier: "standard",
+    summary: "Pools study-level results (one row per study): odds ratios, risk ratios or risk differences from event counts; mean or standardised mean differences from means and SDs; or any estimate with its standard error. Common-effect or random-effects models (DerSimonian-Laird or REML), with Q, I², tau², a prediction interval and a forest plot. Checked against the metafor package for R.",
+    assumptions: ["Each row is a separate study with its own participants.", "Studies measure the same kind of effect on the same scale.", "A common-effect model assumes one true effect; random-effects models allow it to vary between studies.", "With few studies, tau² and the prediction interval are imprecise."],
+    fields: [{ key: "study", label: "Study label", kind: "variable", filter: "any", required: true },
+      { key: "input", label: "Study data", kind: "select", default: "binary", options: [{ value: "binary", label: "Event counts and group sizes" }, { value: "continuous", label: "Means, SDs and group sizes" }, { value: "generic", label: "Effect estimates with standard errors" }] },
+      { key: "measure", label: "Effect measure", kind: "select", default: "OR", options: [{ value: "OR", label: "Odds ratio" }, { value: "RR", label: "Risk ratio" }, { value: "RD", label: "Risk difference" }, { value: "MD", label: "Mean difference" }, { value: "SMD", label: "Standardised mean difference (Hedges' g)" }], help: "Not used for effect estimates with standard errors." },
+      { key: "model", label: "Model", kind: "select", default: "REML", options: [{ value: "REML", label: "Random effects, REML" }, { value: "DL", label: "Random effects, DerSimonian-Laird" }, { value: "EE", label: "Common effect (equal effects)" }] },
+      { key: "e1", label: "Events in group 1", kind: "variable", filter: "numeric" }, { key: "n1", label: "Size of group 1", kind: "variable", filter: "numeric" },
+      { key: "e2", label: "Events in group 2", kind: "variable", filter: "numeric" }, { key: "n2", label: "Size of group 2", kind: "variable", filter: "numeric" },
+      { key: "m1", label: "Mean in group 1", kind: "variable", filter: "numeric" }, { key: "sd1", label: "SD in group 1", kind: "variable", filter: "numeric" },
+      { key: "m2", label: "Mean in group 2", kind: "variable", filter: "numeric" }, { key: "sd2", label: "SD in group 2", kind: "variable", filter: "numeric" },
+      { key: "yi", label: "Effect estimate", kind: "variable", filter: "numeric", help: "For ratios, give the log of the ratio and tick the box below." }, { key: "se", label: "Standard error", kind: "variable", filter: "numeric" },
+      { key: "logScale", label: "Estimates are log ratios (show exponentiated)", kind: "boolean", default: false }, conf] },
 ];
 
 export const METHOD_BY_ID = new Map(METHODS.map((m) => [m.id, m]));
