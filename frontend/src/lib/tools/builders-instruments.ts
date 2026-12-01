@@ -1,4 +1,4 @@
-import { DICT_TYPES, MILESTONE_CHOICES, QTYPES, buildConsent, buildDictionary, buildQuestionnaire, buildTimeline, codebookCsv, questionnaireText, type ConsentInput, type DictRow, type PhaseRow, type QRow } from "../builders/instruments";
+import { DICT_TYPES, MILESTONE_CHOICES, QTYPES, buildConsent, buildDictionary, buildQuestionnaire, buildTimeline, codebookCsv, questionnaireText, xlsform, type ConsentInput, type DictRow, type PhaseRow, type QRow } from "../builders/instruments";
 import { parseRows } from "./builders-design";
 import type { Calculator, Field } from "./types";
 
@@ -19,12 +19,13 @@ export const INSTRUMENT_BUILDERS: Calculator[] = [
     slug: "questionnaire-builder", name: "Questionnaire Builder", category: "data-collection", kind: "calculator", formulaLabel: "How it works",
     summary: "Write questions with answer types, check them for common wording problems, and export a printable form and codebook.",
     keywords: ["questionnaire", "survey", "data collection instrument", "Likert", "codebook", "double-barrelled", "leading question"],
-    description: "Enter your questions, choose how each is answered, and group them into sections. The builder numbers them, gives each a variable name, checks for double-barrelled or leading wording, and produces a printable questionnaire, a codebook (CSV) and variables for your protocol.",
+    description: "Enter your questions, choose how each is answered, and group them into sections. Add skip logic by naming an earlier question and answer. The builder numbers the questions, gives each a variable name and answer codes, checks for double-barrelled or leading wording, and produces a printable questionnaire, a codebook (CSV), an XLSForm for KoBoToolbox or ODK, and variables for your protocol.",
     fields: [{
       id: "rows", label: "Questions", kind: "rows", default: JSON.stringify([
         { section: "About you", text: "What is your age", type: "number", options: "", required: "yes", unit: "years" },
         { section: "About you", text: "What is your sex", type: "single", options: "Female; Male", required: "yes", unit: "" },
         { section: "Health", text: "Have you had diarrhoea in the past two weeks", type: "yesno", options: "", required: "yes", unit: "" },
+        { section: "Health", text: "How many days did it last", type: "number", options: "", required: "yes", unit: "days", showIf: "3 = Yes" },
         { section: "Health", text: "The clinic staff explained my treatment clearly", type: "scale", options: "", required: "yes", unit: "" },
       ]),
       columns: [
@@ -34,27 +35,33 @@ export const INSTRUMENT_BUILDERS: Calculator[] = [
         { id: "options", label: "Answer options (separate with ;)", kind: "text", placeholder: "Used for choose-one and choose-all" },
         { id: "required", label: "Required", kind: "select", options: YESNO },
         { id: "unit", label: "Unit (numbers)", kind: "text" },
+        { id: "showIf", label: "Ask only if (e.g. 3 = Yes)", kind: "text", placeholder: "Leave empty to always ask" },
       ],
     }],
     formula: "Questions are numbered in order. Choice questions need at least two distinct options. Yes or no and agreement-scale questions get fixed answer lists. Wording checks flag questions that contain 'and' or 'or' (possible double-barrelled), leading phrases, absolutes such as 'always' or 'never', numbers without a unit, and very long questions.",
     assumptions: ["Questions are written in the language and at the reading level of the respondents."],
-    limitations: ["The checks look at wording patterns only. A questionnaire still needs expert review and a pilot test.", "Skip logic and translations are not built in. For electronic collection use a tool such as KoBoToolbox or REDCap, which can be generated from your protocol in the study's Documents tab."],
+    limitations: ["The checks look at wording patterns only. A questionnaire still needs expert review and a pilot test.", "Skip logic supports one condition per question (an earlier question equals one answer). More complex rules, constraints and translations can be added to the XLSForm in a spreadsheet.", "The XLSForm is a starting point: open it in KoBoToolbox or ODK and preview the form before collecting data."],
     references: [REF.oppenheim, REF.dillman, REF.hulley],
     run: (_n, raw) => {
-      const rows = parseRows<QRow>(raw.rows, ["section", "text", "type", "options", "required", "unit"]);
+      const rows = parseRows<QRow>(raw.rows, ["section", "text", "type", "options", "required", "unit", "showIf"]);
       if (typeof rows === "string") return { error: rows };
       const r = buildQuestionnaire(rows);
       if (!r.ok) return { error: r.error };
       const sections = [...new Set(r.questions.map((q) => q.section).filter(Boolean))];
+      const form = xlsform(r.questions);
       return {
         headline: { label: "Questions", value: String(r.questions.length) },
         table: { head: ["Variable", "Question", "Type", "Required"], rows: r.questions.map((q) => [q.variable, q.text, q.varType, q.required ? "yes" : "no"]) },
-        blocks: [{ title: "Questionnaire", text: questionnaireText(r.questions) }],
+        blocks: [
+          { title: "Questionnaire", text: questionnaireText(r.questions) },
+          { title: "XLSForm survey sheet (paste into a sheet named survey)", text: form.survey },
+          { title: "XLSForm choices sheet (paste into a sheet named choices)", text: form.choices },
+        ],
         csv: { filename: "codebook.csv", content: codebookCsv(r.questions) },
         notes: [...r.warnings, NOTE],
         methods: `Data will be collected with a structured questionnaire of ${r.questions.length} questions${sections.length ? ` covering ${sections.join(", ").toLowerCase()}` : ""}. The questionnaire will be pilot-tested before use.`,
         apply: [
-          { kind: "variables", label: "Add questions as variables", items: r.questions.map((q) => ({ variable_name: q.variable, variable_type: q.varType as "categorical", role: "other" as const, unit: q.unit || null, description: `${q.text}${q.options.length ? ` Options: ${q.options.join("; ")}.` : ""}` })) },
+          { kind: "variables", label: "Add questions as variables", items: r.questions.map((q) => ({ variable_name: q.variable, variable_type: q.varType as "categorical", role: "other" as const, unit: q.unit || null, value_labels: Object.keys(q.codes).length && q.type !== "multi" ? q.codes : null, description: `${q.text}${q.options.length ? ` Options: ${q.options.join("; ")}.` : ""}` })) },
           { kind: "text", label: "Add to Data collection methods", field: "data_collection_methods", text: `Data will be collected with a structured questionnaire of ${r.questions.length} questions${sections.length ? ` covering ${sections.join(", ").toLowerCase()}` : ""}. The questionnaire will be pilot-tested before use.` },
         ],
       };

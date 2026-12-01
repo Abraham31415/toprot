@@ -6,7 +6,7 @@ export type Tier = "light" | "standard" | "deep";
 
 export type TaskId =
   | "brainstorm" | "refine_question" | "protocol_review" | "methodology_critique" | "literature_summary" | "evidence_extraction"
-  | "writing_help" | "manuscript_edit" | "analysis_plan" | "explain_with_citations" | "document_review";
+  | "writing_help" | "manuscript_edit" | "analysis_plan" | "explain_with_citations" | "document_review" | "questionnaire_review";
 
 export type Task = {
   id: TaskId;
@@ -88,6 +88,12 @@ export const TASKS: Task[] = [
     tools: ["get_manuscript", "get_protocol", "search_pdfs", "list_pdfs"],
     guidance: "Compare the manuscript with the protocol and the uploaded sources. Point out inconsistencies, unsupported claims and missing items, quoting both sides. Do not judge overall quality.",
     placeholder: "e.g. Does my Methods section match my protocol?",
+  },
+  {
+    id: "questionnaire_review", label: "Review questionnaire wording", description: "Wording, answer options and coverage of your questions.", tier: "standard", needsStudy: false,
+    tools: ["get_protocol"],
+    guidance: "Review the questions the user pastes (for example from the Questionnaire Builder), or the protocol's variables when a project is selected. For each problem, quote the question and say what to change: double-barrelled, leading or loaded wording, vague time frames, overlapping or missing answer options, reading level, and sensitive items asked too early. When a project is selected, say which protocol variables or objectives no question covers. Do not claim a questionnaire is valid or reliable, never give a score, and do not name validated scales unless a tool returned them; suggest that the user searches for one and pilot-tests the questions.",
+    placeholder: "e.g. Paste your questions and ask: are any of these leading or double-barrelled?",
   },
 ];
 

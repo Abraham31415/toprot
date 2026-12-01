@@ -1,7 +1,7 @@
 import { uniqueSlug } from "../protocol/slug";
 
 export type QType = "single" | "multi" | "yesno" | "number" | "text" | "date" | "scale";
-export type QRow = { section: string; text: string; type: string; options: string; required: string; unit: string };
+export type QRow = { section: string; text: string; type: string; options: string; required: string; unit: string; showIf?: string };
 
 export const QTYPES: { value: QType; label: string; varType: "categorical" | "binary" | "continuous" | "text" | "date" | "ordinal" }[] = [
   { value: "single", label: "Choose one", varType: "categorical" },
@@ -15,10 +15,19 @@ export const QTYPES: { value: QType; label: string; varType: "categorical" | "bi
 
 export const LIKERT = ["Strongly disagree", "Disagree", "Neither agree nor disagree", "Agree", "Strongly agree"];
 
-export type Question = { n: number; section: string; text: string; type: QType; options: string[]; required: boolean; unit: string; variable: string; varType: string };
+export type Question = {
+  n: number; section: string; text: string; type: QType; options: string[]; required: boolean; unit: string; variable: string; varType: string;
+  /** Stored code for each answer option: 1 = Yes and 0 = No for yes or no questions, otherwise 1, 2, 3 in the order written. */
+  codes: Record<string, string>;
+  /** Skip logic: the question is asked only when an earlier question has this answer. */
+  showIf: { n: number; value: string } | null;
+};
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/** A question's answer codes in the order the options are written (an object would reorder numeric keys). */
+const codeList = (q: Pick<Question, "type" | "options">): [string, string][] => q.options.map((o, k) => [q.type === "yesno" ? (k === 0 ? "1" : "0") : String(k + 1), o]);
+const codeFor = (q: Question, answer: string) => codeList(q).find(([, o]) => o === answer)![0];
 
 export function buildQuestionnaire(rows: QRow[]): { ok: true; questions: Question[]; warnings: string[] } | { ok: false; error: string } {
   const used = rows.filter((r) => r.text.trim());
@@ -30,8 +39,24 @@ export function buildQuestionnaire(rows: QRow[]): { ok: true; questions: Questio
     const options = type === "scale" ? LIKERT : type === "yesno" ? ["Yes", "No"] : r.options.split(/[;\n]/).map((o) => o.trim()).filter(Boolean);
     const slug = uniqueSlug(r.text.split(/\s+/).slice(0, 6).join(" "), taken);
     taken.add(slug);
-    return { n: i + 1, section: r.section.trim(), text: cap(r.text.trim().replace(/\?*$/, "")) + (/[a-z)]$/i.test(r.text.trim().replace(/\?*$/, "")) ? "?" : ""), type, options, required: r.required !== "no", unit: r.unit.trim(), variable: `q${i + 1}_${slug}`.slice(0, 40), varType: QTYPES.find((t) => t.value === type)!.varType };
+    const codes = Object.fromEntries(codeList({ type, options }));
+    return { n: i + 1, section: r.section.trim(), text: cap(r.text.trim().replace(/\?*$/, "")) + (/[a-z)]$/i.test(r.text.trim().replace(/\?*$/, "")) ? "?" : ""), type, options, required: r.required !== "no", unit: r.unit.trim(), variable: `q${i + 1}_${slug}`.slice(0, 40), varType: QTYPES.find((t) => t.value === type)!.varType, codes, showIf: null };
   });
+  // Skip logic, written as "3 = Yes" (question number, then one of its answers). It may only point back to an earlier choice question.
+  for (const [i, r] of used.entries()) {
+    const raw = (r.showIf ?? "").trim();
+    if (!raw) continue;
+    const m = /^q?(\d{1,3})\s*=\s*(.+)$/i.exec(raw);
+    if (!m) return { ok: false, error: `Question ${i + 1}: write the condition as a question number and an answer, for example "3 = Yes".` };
+    const n = Number(m[1]), want = m[2].trim();
+    if (n >= i + 1 || n < 1) return { ok: false, error: `Question ${i + 1} can only depend on an earlier question.` };
+    const src = questions[n - 1];
+    if (!src.options.length) return { ok: false, error: `Question ${i + 1} depends on question ${n}, which has no answer options to compare with.` };
+    const hit = src.options.find((o) => norm(o) === norm(want));
+    if (!hit) return { ok: false, error: `Question ${i + 1}: "${want}" is not an answer to question ${n} (${src.options.join("; ")}).` };
+    questions[i].showIf = { n, value: hit };
+    if (questions[i].required) warnings.push(`Question ${i + 1} is asked only if question ${n} is "${hit}", so it is required only then.`);
+  }
   const seen = new Map<string, number>();
   for (const q of questions) {
     const k = norm(q.text);
@@ -56,6 +81,7 @@ export function questionnaireText(qs: Question[]): string {
   for (const q of qs) {
     if (q.section && q.section !== section) { section = q.section; out.push(`\n${section.toUpperCase()}`); }
     out.push(`${q.n}. ${q.text}${q.required ? "" : " (optional)"}`);
+    if (q.showIf) out.push(`   (Ask only if question ${q.showIf.n} is "${q.showIf.value}")`);
     if (q.type === "multi") out.push("   (select all that apply)");
     if (q.options.length) out.push(...q.options.map((o) => `   [ ] ${o}`));
     else if (q.type === "number") out.push(`   ______ ${q.unit}`.trimEnd());
@@ -69,7 +95,46 @@ const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` 
 export const toCsv = (head: string[], rows: string[][]) => [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\n");
 
 export function codebookCsv(qs: Question[]): string {
-  return toCsv(["variable", "question", "type", "values", "unit", "required", "section"], qs.map((q) => [q.variable, q.text, q.varType, q.options.map((o, i) => (q.type === "yesno" ? `${i === 0 ? 1 : 0}=${o}` : `${i + 1}=${o}`)).join("; "), q.unit, q.required ? "yes" : "no", q.section]));
+  const byN = new Map(qs.map((q) => [q.n, q]));
+  return toCsv(["variable", "question", "type", "values", "unit", "required", "section", "asked_if"], qs.map((q) => [
+    q.variable, q.text, q.varType, codeList(q).map(([c, o]) => `${c}=${o}`).join("; "), q.unit, q.required ? "yes" : "no", q.section,
+    q.showIf ? `${byN.get(q.showIf.n)!.variable} = ${codeFor(byN.get(q.showIf.n)!, q.showIf.value)}` : "",
+  ]));
+}
+
+// ---- XLSForm (KoBoToolbox, ODK Collect, SurveyCTO) ----
+
+const XLS_TYPE: Record<QType, string> = { single: "select_one", multi: "select_multiple", yesno: "select_one", scale: "select_one", number: "decimal", date: "date", text: "text" };
+const TAB = String.fromCharCode(9);
+const tsv = (rows: string[][]) => rows.map((r) => r.map((c) => c.replace(/\s*[\t\r\n]+\s*/g, " ")).join(TAB)).join("\n");
+
+/**
+ * The questionnaire as an XLSForm: a "survey" sheet and a "choices" sheet, tab-separated so they paste straight into a spreadsheet.
+ * Choice lists are named after the question's variable; skip logic becomes a "relevant" expression on the stored code.
+ */
+export function xlsform(qs: Question[]): { survey: string; choices: string } {
+  const byN = new Map(qs.map((q) => [q.n, q]));
+  const survey: string[][] = [["type", "name", "label", "required", "relevant", "hint"]];
+  const choices: string[][] = [["list_name", "name", "label"]];
+  let section = "", group = 0;
+  for (const q of qs) {
+    if (q.section !== section) {
+      if (section) survey.push(["end_group", "", "", "", "", ""]);
+      section = q.section;
+      if (section) { group++; survey.push(["begin_group", `section_${group}`, section, "", "", ""]); }
+    }
+    const list = q.options.length ? q.variable : "";
+    let relevant = "";
+    if (q.showIf) {
+      const src = byN.get(q.showIf.n)!;
+      const code = codeFor(src, q.showIf.value);
+      relevant = src.type === "multi" ? `selected(\${${src.variable}}, '${code}')` : `\${${src.variable}} = '${code}'`;
+    }
+    survey.push([list ? `${XLS_TYPE[q.type]} ${list}` : XLS_TYPE[q.type], q.variable, q.text, q.required ? "yes" : "", relevant, q.unit ? `In ${q.unit}` : ""]);
+    for (const [code, label] of codeList(q)) choices.push([list, code, label]);
+  }
+  if (section) survey.push(["end_group", "", "", "", "", ""]);
+  return { survey: tsv(survey), choices: tsv(choices) };
 }
 
 // ---- Data dictionary ----

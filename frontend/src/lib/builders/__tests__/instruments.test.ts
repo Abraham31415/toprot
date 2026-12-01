@@ -48,7 +48,7 @@ describe("questionnaire builder", () => {
     const r = buildQuestionnaire([Q({ text: "Do you smoke, drink or chew tobacco", type: "yesno", unit: "" })]);
     if (!r.ok) throw new Error(r.error);
     const csv = codebookCsv(r.questions);
-    expect(csv.split("\n")[0]).toBe("variable,question,type,values,unit,required,section");
+    expect(csv.split("\n")[0]).toBe("variable,question,type,values,unit,required,section,asked_if");
     expect(csv).toContain('"Do you smoke, drink or chew tobacco?"');
     expect(csv).toContain("1=Yes; 0=No");
     expect(toCsv(["a"], [['say "hi"']])).toBe('a\n"say ""hi"""');
