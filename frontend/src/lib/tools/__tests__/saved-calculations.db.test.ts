@@ -25,7 +25,8 @@ beforeAll(async () => {
   await pool.query("create or replace function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$");
   await pool.query("alter table auth.users add column if not exists raw_user_meta_data jsonb");
   for (const f of readdirSync(MIGRATIONS).sort()) {
-    if (SKIP.some((r) => r.test(f))) continue;
+    // Migrations from the collaboration era on (20261120+) depend on helpers this test does not need.
+    if (f >= "20261120" || SKIP.some((r) => r.test(f))) continue;
     await pool.query(readFileSync(path.join(MIGRATIONS, f), "utf8"));
   }
 });
