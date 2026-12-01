@@ -106,7 +106,7 @@ describe("routeRequest", () => {
     expect(noPdf.tools.sort()).toEqual(["get_manuscript", "get_protocol"]);
   });
   it("every task has a definition and no task grants a write capability", () => {
-    expect(TASKS).toHaveLength(11);
+    expect(TASKS).toHaveLength(12);
     for (const t of TASKS) {
       expect(getTask(t.id)).toBe(t);
       for (const tool of t.tools) expect(["get_protocol", "list_references", "get_reference", "search_pdfs", "list_pdfs", "get_manuscript"]).toContain(tool);

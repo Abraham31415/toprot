@@ -33,6 +33,8 @@ export type ApplyVariable = {
   unit?: string | null;
   measurement_timepoint?: string | null;
   description?: string | null;
+  /** Stored code to answer label, e.g. { "1": "Yes", "0": "No" }. */
+  value_labels?: Record<string, string> | null;
 };
 
 /** A change a builder can make to a study's draft protocol. Applied on the server after recomputation. */
