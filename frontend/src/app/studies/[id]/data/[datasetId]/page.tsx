@@ -29,7 +29,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
     <div className="min-h-screen bg-paper">
       <main className="mx-auto max-w-[1500px] px-4 py-8 sm:px-6">
         <StudyNav studyId={id} active="data" />
-        <p className="mb-3 text-sm"><Link href={`/studies/${id}/data`} className="text-primary hover:underline">All datasets</Link> / <span className="text-ink">{ds.name}</span></p>
+        <p className="mb-3 text-sm"><Link href={`/studies/${id}/data`} className="text-primary hover:underline">All datasets</Link> / <span className="text-ink">{ds.name}</span> · <Link href={`/studies/${id}/data/${datasetId}/lineage`} className="text-primary hover:underline">Compare, validate and lineage</Link></p>
         <DataStudio studyId={id} datasetId={datasetId} datasetName={ds.name} datasets={(all ?? []) as { id: string; name: string }[]} versions={list}
           canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} />
         <p className="type-caption mt-4 lg:hidden">Data Studio works best on a larger screen; on a phone you can browse data and results.</p>
