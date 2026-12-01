@@ -88,10 +88,12 @@ against the production project):
 | `20261205090000_ds_dataset_links.sql` | Dataset lineage links |
 | `20261206090000_project_context.sql` | Shared project context |
 | `20261207090000_review_tasks.sql` | Tasks from supervisor comments |
+| `20261208090000_ai_commit_respects_reservations.sql` | Fix: AI charges no longer take credits another request is holding |
 
 - [ ] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
   (if migrations were run by hand, check for the tables instead).
 - [ ] Take a backup first (Database > Backups) or confirm point-in-time recovery is on.
+- [ ] Before and after `20261208090000`, check for overspent balances: `select count(*) from ai_credit_periods where used_mcr > allowance_mcr;` and `select count(*) from ai_credit_lots where used_mcr > credits_mcr;`. Rows from before the fix are left as they are.
 - [ ] After applying, run the Database Linter (Advisors > Security) and confirm no new table is listed without row level security.
 
 Each of these migrations is tested against a scratch PostgreSQL 18 database with the Supabase shim in the repository, including one test
