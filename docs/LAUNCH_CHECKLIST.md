@@ -89,6 +89,7 @@ against the production project):
 | `20261206090000_project_context.sql` | Shared project context |
 | `20261207090000_review_tasks.sql` | Tasks from supervisor comments |
 | `20261208090000_ai_commit_respects_reservations.sql` | Fix: AI charges no longer take credits another request is holding |
+| `20261209090000_consort_2025.sql` | CONSORT 2025 checklist; existing CONSORT marks move to the CONSORT 2010 list |
 
 - [ ] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
   (if migrations were run by hand, check for the tables instead).
@@ -163,8 +164,9 @@ sources, every source marked verified, no `[VERIFY]` markers). The build decides
   reference by eye; the script prints what it found and does not decide for you.
 - [ ] Check every non-DOI source (books, web pages) by hand.
 - [ ] Have a named reviewer read the guide, then `npm run guides -- publish <slug> --reviewer "Name"`, commit and deploy.
-- [ ] Reporting checklists: the DOIs for STROBE, CONSORT 2010, PRISMA 2020, STARD 2015 and CARE were checked at Crossref on 2026-12-01.
-  **Known gap:** CONSORT 2025 has replaced CONSORT 2010; the CONSORT checklist still follows the 2010 numbering.
+- [ ] Reporting checklists: the DOIs for STROBE, CONSORT 2025 (and the replaced CONSORT 2010), PRISMA 2020, STARD 2015 and CARE were checked
+  at Crossref on 2026-12-01. The guides "How to choose a study design" and "Reporting guidelines explained" cite CONSORT 2025; the
+  draft guide's sources still need the usual review before it is published.
 
 ---
 

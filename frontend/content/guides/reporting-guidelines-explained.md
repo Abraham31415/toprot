@@ -14,9 +14,10 @@ sources:
   - citation: "von Elm E, Altman DG, Egger M, Pocock SJ, Gotzsche PC, Vandenbroucke JP. The Strengthening the Reporting of Observational Studies in Epidemiology (STROBE) statement: guidelines for reporting observational studies. Lancet. 2007;370(9596):1453-1457."
     verified: false
     note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
-  - citation: "Schulz KF, Altman DG, Moher D. CONSORT 2010 statement: updated guidelines for reporting parallel group randomised trials. BMJ. 2010;340:c332."
+  - citation: "Hopewell S, Chan AW, Collins GS, Hróbjartsson A, Moher D, Schulz KF, et al. CONSORT 2025 statement: updated guideline for reporting randomised trials. BMJ. 2025;389:e081123."
+    doi: 10.1136/bmj-2024-081123
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Updated from CONSORT 2010 on 2026-12-01. The DOI was found at Crossref with matching title, journal, year, volume and authors; confirm with verify-dois when this guide is reviewed.
   - citation: "Page MJ, McKenzie JE, Bossuyt PM, et al. The PRISMA 2020 statement: an updated guideline for reporting systematic reviews. BMJ. 2021;372:n71."
     verified: false
     note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
