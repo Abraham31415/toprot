@@ -194,6 +194,9 @@ export async function combineDatasets(studyId: string, targetId: string, sourceI
     const { data: src } = await admin().from("ds_datasets").select("name").eq("id", sourceId).single();
     const v = await writeVersion({ studyId, datasetId: targetId, userId: a.userId, data: r.dataset, parent: tv, operations: [], description: `${how === "append" ? "Appended" : "Merged"} "${src?.name ?? "dataset"}" version ${sv.version_no}. ${r.summary}`, limits });
     await audit(studyId, a.userId, "ds_combine", { target: targetId, source: sourceId, sourceVersion: sv.id, how });
+    // Lineage: the new version was made from the source dataset's version. The combine already succeeded, so a failure here is only logged.
+    const { error: linkError } = await admin().from("ds_dataset_links").insert({ study_id: studyId, source_version_id: sv.id, target_version_id: v.id, relation: how === "append" ? "appended_from" : "merged_from", created_by: a.userId });
+    if (linkError) console.error(JSON.stringify({ evt: "datastudio_link_error", message: linkError.message }));
     revalidatePath(path(studyId));
     return { ok: true, data: { versionNo: v.version_no, summary: r.summary } };
   } catch (e) { return fail(e); }
