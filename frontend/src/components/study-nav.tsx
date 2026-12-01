@@ -2,6 +2,7 @@ import Link from "next/link";
 
 const TABS = [
   { slug: "protocol", label: "Protocol" },
+  { slug: "context", label: "Context" },
   { slug: "references", label: "References" },
   { slug: "writing", label: "Writing" },
   { slug: "checklists", label: "Checklists" },

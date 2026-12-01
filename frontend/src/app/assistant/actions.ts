@@ -13,6 +13,7 @@ import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
 import { buildSystem } from "@/lib/assistant/prompts";
 import { routeRequest } from "@/lib/assistant/router";
+import { contextForPrompt } from "@/lib/assistant/project-context";
 import { getTask } from "@/lib/assistant/tasks";
 import { STOP_NOTICE, type AssistantAnswerMessage, type AssistantMessage, type ThreadSummary } from "@/lib/assistant/types";
 
@@ -53,10 +54,13 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
 
   // ---- Access: everything is checked through the user's own session (row-level security) ----
   let studyTitle = "";
+  let projectContext = "";
   if (studyId) {
     const { data: study } = await db.from("studies").select("title").eq("id", studyId).single();
     if (!study) return { error: "That project was not found." };
     studyTitle = study.title as string;
+    const { data: ctx } = await db.from("project_contexts").select("body").eq("study_id", studyId).maybeSingle();
+    projectContext = contextForPrompt((ctx?.body as string | undefined) ?? "");
   }
   let manuscriptTitle = "";
   if (manuscriptId) {
@@ -102,6 +106,7 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
   // ---- Route ----
   const card = [
     studyTitle ? `Project: ${studyTitle} (id ${studyId})` : "No project selected.",
+    projectContext,
     manuscriptId ? `Manuscript for this request: "${manuscriptTitle}" (id ${manuscriptId})` : "",
     scope.length ? `${scope.length} uploaded PDF(s) are in scope; use list_pdfs and search_pdfs.` : "",
   ].filter(Boolean).join("\n");
