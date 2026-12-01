@@ -30,10 +30,10 @@ sources:
     doi: 10.4103/0019-5154.182410
     verified: true
     note: Record found at Crossref on 2026-11-12; title, journal, year and first page match. The issue and end page are from the journal's usual citation.
-  - citation: "Schulz KF, Altman DG, Moher D; CONSORT Group. CONSORT 2010 statement: updated guidelines for reporting parallel group randomised trials. BMJ. 2010;340:c332."
-    doi: 10.1136/bmj.c332
+  - citation: "Hopewell S, Chan AW, Collins GS, Hróbjartsson A, Moher D, Schulz KF, et al. CONSORT 2025 statement: updated guideline for reporting randomised trials. BMJ. 2025;389:e081123."
+    doi: 10.1136/bmj-2024-081123
     verified: true
-    note: Record found at Crossref on 2026-11-12; title, journal, year and article number match.
+    note: Replaces CONSORT 2010 (10.1136/bmj.c332). Record found at Crossref on 2026-12-01; title, journal, year, volume and authors match.
   - citation: "von Elm E, Altman DG, Egger M, Pocock SJ, Gotzsche PC, Vandenbroucke JP. The Strengthening the Reporting of Observational Studies in Epidemiology (STROBE) statement: guidelines for reporting observational studies. Lancet. 2007;370(9596):1453-1457."
     doi: 10.1016/S0140-6736(07)61602-X
     verified: true
