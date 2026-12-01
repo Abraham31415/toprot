@@ -55,6 +55,7 @@ describe("every registered method runs on suitable data", () => {
     pca: { variables: ["y", "age", "pre", "time"] }, bootstrap_ci: { variable: "y", replicates: 500, seed: 7 },
     permutation_test: { outcome: "y", group: "sex", permutations: 2000, seed: 3 },
     standardization: { events: "event", population: "time", stratum: "group", group: "sex" },
+    meta_analysis: { study: "group", input: "generic", model: "DL", yi: "y", se: "age" },
   };
   for (const m of METHODS) {
     it(m.id, () => {

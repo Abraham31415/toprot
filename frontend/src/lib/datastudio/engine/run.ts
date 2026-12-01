@@ -21,6 +21,7 @@ import { breuschPagan, buildDesign, cooksDistance, durbinWatson, hosmerLemeshow,
 import { blandAltman, cronbachAlpha, icc } from "./reliability";
 import { coxPH, kaplanMeier, logRank, survAt } from "./survival";
 import { MORE_RUNNERS } from "./run-more";
+import { runMeta } from "./meta-runner";
 
 export type { Ctx, Out } from "./kit";
 
@@ -764,6 +765,7 @@ const RUNNERS: Record<string, (c: Ctx) => Out> = {
   risk_2x2: runRisk, diagnostic: runDiagnostic, roc: runRoc, kappa: runKappa,
   kaplan_meier: runKM, cox: runCox, mantel_haenszel: runMH, reliability: runReliability, bland_altman: runBlandAltman,
   ...MORE_RUNNERS,
+  meta_analysis: runMeta,
 };
 
 /** Runs one analysis. Throws AnalysisError (a clear, user-facing reason) instead of ever returning a partial or invalid result. */
