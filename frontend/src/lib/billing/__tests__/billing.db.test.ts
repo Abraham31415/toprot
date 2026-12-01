@@ -20,6 +20,10 @@ beforeAll(async () => {
   await db.pool.query(readFileSync(MIG, "utf8"));
   await db.pool.query(readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20261116090000_billing_provider_dodo.sql"), "utf8"));
   await db.pool.query(readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20261117090000_billing_pack_rules.sql"), "utf8"));
+  // The production ai_commit (20261208090000) reads only_lot_id, which 20261124090000_collab_billing.sql adds; this file does not load
+  // the collaboration schema, so add just that column and then the current commit function.
+  await db.pool.query("alter table public.ai_usage_events add column if not exists only_lot_id uuid");
+  await db.pool.query(readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20261208090000_ai_commit_respects_reservations.sql"), "utf8"));
   // Most of these tests exercise the credit mechanics with free users, so the subscriber-only pack rule is off here and
   // proven on in its own describe block below.
   await db.pool.query("update public.billing_settings set value_num = 0 where key = 'packs_require_subscription'");
@@ -369,6 +373,27 @@ describe("two credit pools", () => {
     expect(((await db.rpc("ai_get_headroom", { p_user: u })).data as { purchased_available_mcr: number }).purchased_available_mcr).toBe(0);
     expect((await db.pool.query("select amount_mcr from ai_credit_transactions where kind = 'refund'")).rows[0].amount_mcr).toBe("-1950000");
   });
+  it("does not let a commit take period credits another request is holding", async () => {
+    // 150 intro credits and a 400-credit lot. Three requests hold the whole period (60 + 60 + 30, the third also 30 from the lot);
+    // a fourth is funded from the lot. Committing the fourth must charge the lot, or a later reservation is admitted against
+    // credits that are already spent.
+    const u = await db.newUser();
+    await paid(u, "pack", "credits_2000");
+    await db.pool.query("update ai_credit_lots set credits_mcr = 400000");
+    const held: string[] = [];
+    for (let i = 0; i < 4; i++) held.push(((await reserve(u, 60_000)).data as { event_id: string }).event_id);
+    expect(((await commit(held[3], 60)).data as { ok: boolean }).ok).toBe(true);
+    const ev = (await db.pool.query("select charged_lot_mcr from ai_usage_events where id = $1", [held[3]])).rows[0];
+    expect(Number(ev.charged_lot_mcr)).toBe(60_000);
+    let more = 0;
+    while (((await reserve(u, 60_000)).data as { ok: boolean }).ok) more++;
+    expect(4 + more).toBe(9); // 550 credits, 60 each
+    for (const e of held.slice(0, 3)) await commit(e, 60);
+    const p = (await db.pool.query("select used_mcr, allowance_mcr from ai_credit_periods")).rows[0];
+    expect(Number(p.used_mcr)).toBeLessThanOrEqual(Number(p.allowance_mcr));
+    await assertConsistent();
+  });
+
   it("stays consistent and within balances under heavy concurrency across both pools", async () => {
     const u = await db.newUser();
     await paid(u, "pack", "credits_2000");
