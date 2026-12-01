@@ -1,5 +1,6 @@
 "use server";
 
+import { docServiceHeaders, docServiceUrl } from "@/lib/doc-service";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { revalidatePath } from "next/cache";
@@ -31,7 +32,7 @@ export async function generateDeviationReport(studyId: string, finalAnalysisPath
   if (!profile) return { error: "Not signed in." };
   if (!finalAnalysisPath) return { error: "Upload your final analysis output first." };
 
-  const serviceUrl = process.env.NEXT_PUBLIC_DOC_SERVICE_URL;
+  const serviceUrl = docServiceUrl();
   if (!serviceUrl) return { error: "Document service URL is not configured." };
 
   const supabase = await createClient();
@@ -63,7 +64,7 @@ export async function generateDeviationReport(studyId: string, finalAnalysisPath
   try {
     response = await fetch(`${serviceUrl}/generate/deviation-report`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: docServiceHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         study_title: version.study_title ?? "Untitled study",
         version_number: version.version_number,

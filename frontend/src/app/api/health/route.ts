@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { docServiceUrl } from "@/lib/doc-service";
 import { limitRequest } from "@/lib/rate-limit";
 
 // Public status check. It answers "is it up", never why: no environment variable names, error text or response bodies from
@@ -26,7 +27,7 @@ async function checkSupabase() {
 }
 
 async function checkDocService() {
-  const url = process.env.NEXT_PUBLIC_DOC_SERVICE_URL;
+  const url = docServiceUrl();
   if (!url) {
     console.error(JSON.stringify({ evt: "health_misconfigured", service: "doc_service" }));
     return { ok: false, detail: "Not configured" };

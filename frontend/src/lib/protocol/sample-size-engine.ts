@@ -1,5 +1,6 @@
 "use server";
 
+import { docServiceHeaders, docServiceUrl } from "@/lib/doc-service";
 import type { SampleSizeInput, SampleSizeResult } from "./sample-size";
 
 export type SampleSizeCalcResult = { error?: string; result?: SampleSizeResult };
@@ -11,14 +12,14 @@ export type SampleSizeCalcResult = { error?: string; result?: SampleSizeResult }
  * standalone /calculator route call this -- neither re-implements the math.
  */
 export async function runSampleSizeCalculation(input: SampleSizeInput): Promise<SampleSizeCalcResult> {
-  const serviceUrl = process.env.NEXT_PUBLIC_DOC_SERVICE_URL;
+  const serviceUrl = docServiceUrl();
   if (!serviceUrl) return { error: "Document service URL is not configured." };
 
   let response: Response;
   try {
     response = await fetch(`${serviceUrl}/sample-size/calculate`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: docServiceHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(input),
       cache: "no-store",
     });

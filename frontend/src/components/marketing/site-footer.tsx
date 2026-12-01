@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Container } from "@/components/ds/layout";
+import { HAS_PUBLISHED_GUIDES } from "@/lib/site";
 
 // Every public page is reachable from here, including the secondary ones the header keeps under "More".
 const COLUMNS = [
@@ -19,6 +20,7 @@ const COLUMNS = [
       { href: "/docs", label: "Documentation" },
       { href: "/how-it-works", label: "How it works" },
       { href: "/examples", label: "Examples" },
+      ...(HAS_PUBLISHED_GUIDES ? [{ href: "/resources", label: "Research guides" }] : []),
     ],
   },
   {

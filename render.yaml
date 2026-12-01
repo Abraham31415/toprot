@@ -3,10 +3,18 @@ services:
     name: toprot-document-service
     runtime: python
     region: frankfurt
+    # Production should run on a paid instance (Starter or above): the free plan sleeps after 15 minutes idle, so the first document after
+    # a quiet spell takes up to a minute. See docs/growth-and-hardening.md, "Document service".
     plan: free
     rootDir: service
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
+      # https://www.toprot.org,https://toprot.org
       - key: ALLOWED_ORIGINS
         sync: false
+      # Shared secret, 32 or more random characters. Must equal DOC_SERVICE_SECRET in Vercel. The service refuses every request without it.
+      - key: DOC_SERVICE_SECRET
+        sync: false
+      - key: PYTHON_VERSION
+        value: 3.11.9
