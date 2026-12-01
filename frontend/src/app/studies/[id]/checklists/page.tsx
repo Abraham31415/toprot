@@ -1,0 +1,56 @@
+import { redirect, notFound } from "next/navigation";
+import { getCurrentProfile } from "@/lib/supabase/profile";
+import { createClient } from "@/lib/supabase/server";
+import { StudyNav } from "@/components/study-nav";
+import { roleOf } from "@/lib/collab/access";
+import { can } from "@/lib/collab/roles";
+import { CHECKLISTS, getChecklist, isItemStatus, suggestChecklist, type ItemStatus } from "@/lib/checklists/data";
+import { ChecklistEditor, type SavedRow } from "./checklist-editor";
+
+export const metadata = { title: "Reporting checklists" };
+
+export default async function ChecklistsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ c?: string }> }) {
+  const { id: studyId } = await params;
+  const { c } = await searchParams;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/login");
+  const supabase = await createClient();
+  const { data: study } = await supabase.from("studies").select("id, title").eq("id", studyId).single();
+  if (!study) notFound();
+
+  const [{ data: version }, { data: rows }, role] = await Promise.all([
+    supabase.from("protocol_versions").select("study_design").eq("study_id", studyId).order("version_number", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("reporting_checklist_items").select("checklist, item_key, status, location, note, updated_at").eq("study_id", studyId),
+    roleOf(supabase, studyId),
+  ]);
+  const suggested = suggestChecklist(version?.study_design as string | null);
+  const chosen = getChecklist(c ?? "") ?? getChecklist(suggested ?? "") ?? CHECKLISTS[0];
+  const saved: SavedRow[] = (rows ?? [])
+    .filter((r) => r.checklist === chosen.id && isItemStatus(r.status))
+    .map((r) => ({ key: r.item_key as string, status: r.status as ItemStatus, location: (r.location as string) ?? "", note: (r.note as string) ?? "" }));
+  const started = new Set((rows ?? []).map((r) => r.checklist as string));
+
+  return (
+    <div className="min-h-screen bg-paper">
+      <main className="mx-auto max-w-5xl px-6 py-10">
+        <StudyNav studyId={study.id} active="checklists" />
+        <h1 className="text-xl font-semibold text-navy">Reporting checklists</h1>
+        <p className="mt-1 text-sm text-navy/65">{study.title}</p>
+        <p className="mt-3 max-w-3xl text-sm text-navy/65">
+          Mark where your manuscript reports each item of the reporting guideline that fits your study. Journals often ask for the completed
+          checklist at submission. Item numbers match the official checklist; read its full wording there before you mark an item.
+        </p>
+        <nav aria-label="Checklists" className="mt-5 flex flex-wrap gap-2">
+          {CHECKLISTS.map((k) => (
+            <a key={k.id} href={`/studies/${study.id}/checklists?c=${k.id}`} aria-current={k.id === chosen.id ? "page" : undefined}
+              className={`rounded-full border px-3 py-1 text-sm ${k.id === chosen.id ? "border-cobalt bg-cobalt text-white" : "border-line bg-white text-navy hover:border-cobalt"}`}>
+              {k.name}{k.id === suggested ? " (suggested)" : ""}{started.has(k.id) && k.id !== chosen.id ? " ·" : ""}
+            </a>
+          ))}
+        </nav>
+        {suggested && <p className="mt-2 text-xs text-navy/60">Suggested from the study design in your protocol (&quot;{String(version?.study_design)}&quot;). Choose another if it fits better.</p>}
+        <ChecklistEditor studyId={study.id} checklistId={chosen.id} saved={saved} canWrite={can(role, "write")} />
+      </main>
+    </div>
+  );
+}
