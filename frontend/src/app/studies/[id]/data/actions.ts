@@ -328,3 +328,33 @@ export async function authorizeExport(studyId: string, format: "csv" | "svg" | "
     return { ok: true, data: null };
   } catch (e) { return fail(e); }
 }
+
+// --- Protocol to Data Studio mapping ------------------------------------------------------------------------------------------------
+
+/** Links a protocol variable to a dataset column, or removes the link when column is null. The column must exist in the dataset's current version. */
+export async function saveVariableMapping(studyId: string, variableSlug: string, datasetId: string | null, column: string | null): Promise<Result<null>> {
+  try {
+    const a = await writer(studyId);
+    if (!/^[a-z0-9][a-z0-9_]{0,119}$/.test(variableSlug)) throw new DataError("Unknown protocol variable.");
+    const { data: pv } = await a.supabase.from("protocol_versions").select("id").eq("study_id", studyId).order("version_number", { ascending: false }).limit(1).maybeSingle();
+    const { data: known } = pv ? await a.supabase.from("protocol_variables").select("variable_slug").eq("protocol_version_id", pv.id).eq("variable_slug", variableSlug).maybeSingle() : { data: null };
+    if (!known) throw new DataError("That variable is not in the current protocol.");
+    if (!datasetId || !column) {
+      const { error } = await a.supabase.from("ds_variable_mappings").delete().eq("study_id", studyId).eq("variable_slug", variableSlug);
+      if (error) throw new DataError("Could not remove the link.");
+      revalidatePath(`${path(studyId)}/mapping`);
+      return { ok: true, data: null };
+    }
+    if (!isUuid(datasetId)) throw new DataError("Unknown dataset.");
+    const v = await getVersion(studyId, datasetId);
+    const vars = Array.isArray(v.variables) ? (v.variables as { name: string }[]) : [];
+    if (!vars.some((x) => x.name === column)) throw new DataError("That column is not in the dataset's current version.");
+    const { error } = await a.supabase.from("ds_variable_mappings").upsert(
+      { study_id: studyId, variable_slug: variableSlug, dataset_id: datasetId, column_name: column, updated_by: a.userId, updated_at: new Date().toISOString() },
+      { onConflict: "study_id,variable_slug" },
+    );
+    if (error) throw new DataError("Could not save the link.");
+    revalidatePath(`${path(studyId)}/mapping`);
+    return { ok: true, data: null };
+  } catch (e) { return fail(e); }
+}
