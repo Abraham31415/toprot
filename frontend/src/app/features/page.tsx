@@ -5,7 +5,6 @@ import { ButtonLink } from "@/components/ds/button";
 import { CTASection, FeatureCard, ResearchModuleCard } from "@/components/ds/card";
 import { Container, PageHeader, Section, SectionHeader } from "@/components/ds/layout";
 import { FeatureShowcase, ProductScreenshot, WorkflowSteps } from "@/components/ds/showcase";
-import { DataStudioMethods } from "@/components/marketing/data-studio-methods";
 import { FEATURES } from "@/lib/site";
 import { SHOTS, type Shot } from "@/lib/screenshots";
 
@@ -21,11 +20,10 @@ export const metadata: Metadata = {
 const feature = (slug: string) => FEATURES.find((f) => f.slug === slug)!;
 
 // Every feature in FEATURES keeps its anchor (/features#slug), which other pages link to. Some get a full showcase, the rest are listed below them.
-// Data Studio has no real screenshot yet, so its showcase lists the analyses from the method registry instead of a picture.
 const SHOWCASES = [
   { slug: "protocol-builder", icon: FlaskConical, tone: "cobalt", eyebrow: "Protocol", media: shot(SHOTS.protocol) },
   { slug: "literature-explorer", icon: BookOpen, tone: "violet", eyebrow: "Literature", media: shot(SHOTS.literature) },
-  { slug: "data-studio", icon: BarChart3, tone: "teal", eyebrow: "Data analysis", media: <DataStudioMethods /> },
+  { slug: "data-studio", icon: BarChart3, tone: "teal", eyebrow: "Data analysis", media: shot(SHOTS.datastudio) },
   { slug: "sample-size", icon: Calculator, tone: "teal", eyebrow: "Sample size", media: shot(SHOTS.calculator) },
   { slug: "reference-manager", icon: Library, tone: "ocean", eyebrow: "References", media: shot(SHOTS.references) },
   { slug: "academic-editor", icon: FilePenLine, tone: "terracotta", eyebrow: "Writing", media: shot(SHOTS.editor) },
