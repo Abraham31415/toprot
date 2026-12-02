@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* The desktop app sidebar collapsed to an icon rail (src/components/app/app-shell.tsx, src/lib/nav-pref.ts). Applies to the
+   element marked data-rail and everything inside it, once <html data-nav="collapsed"> is set. */
+@custom-variant rail-collapsed (:root[data-nav="collapsed"] &:is([data-rail], [data-rail] *));
+
 /* =====================================================================================================================
    TOPROT DESIGN SYSTEM: tokens
    Every colour, type size, radius and shadow used by the shared components (src/components/ds) is defined here, once.
