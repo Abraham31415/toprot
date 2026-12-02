@@ -27,7 +27,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
   const list: VersionListItem[] = (versions ?? []).map((v) => ({ ...v, creator: v.created_by ? nameOf.get(v.created_by) ?? null : null })) as unknown as VersionListItem[];
   return (
     <div className="min-h-screen bg-paper">
-      <main className="mx-auto max-w-[1500px] px-4 py-8 sm:px-6">
+      <main className="px-4 py-8 sm:px-6">
         <StudyNav studyId={id} active="data" />
         <p className="mb-3 text-sm"><Link href={`/studies/${id}/data`} className="text-primary hover:underline">All datasets</Link> / <span className="text-ink">{ds.name}</span> · <Link href={`/studies/${id}/data/${datasetId}/lineage`} className="text-primary hover:underline">Compare, validate and lineage</Link></p>
         <DataStudio studyId={id} datasetId={datasetId} datasetName={ds.name} datasets={(all ?? []) as { id: string; name: string }[]} versions={list}
