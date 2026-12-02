@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand";
-import { Bell, BarChart3, BookOpen, Users2, CreditCard, FolderOpen, LayoutDashboard, Library, LogOut, Menu, PenLine, Quote, Sparkles, Users, Wrench, X, type LucideIcon } from "lucide-react";
+import { readNavCollapsed, readNavCollapsedOnServer, setNavCollapsed, subscribeNavCollapsed } from "@/lib/nav-pref";
+import { Bell, BarChart3, BookOpen, Users2, CreditCard, FolderOpen, LayoutDashboard, Library, LogOut, Menu, PanelLeftClose, PanelLeftOpen, PenLine, Quote, Sparkles, Users, Wrench, X, type LucideIcon } from "lucide-react";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; badge?: number; /** Other paths that belong to this item, so it stays highlighted there. */ also?: string[] };
 type NavGroup = { label: string; items: NavItem[] };
@@ -31,11 +32,18 @@ function navFor(unread: number): NavGroup[] {
 
 const ROLE_NAME: Record<string, string> = { student: "Researcher", supervisor: "Supervisor" };
 
-/** Signed-in chrome: grouped sidebar on desktop, top bar with a drawer on mobile. */
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
+
+/**
+ * Signed-in chrome: grouped sidebar on desktop, top bar with a drawer on mobile. On desktop the sidebar collapses to an icon
+ * rail. The rail's look is driven by CSS (rail-collapsed, from <html data-nav>) so it is right before hydration; React state
+ * only supplies the toggle's label, aria-expanded and the rail tooltips.
+ */
 export function AppShell({ fullName, role, unread = 0, children }: { fullName: string; role: string | null; unread?: number; children: ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const collapsed = useSyncExternalStore(subscribeNavCollapsed, readNavCollapsed, readNavCollapsedOnServer);
   const groups = navFor(unread);
   const isActive = (item: NavItem) => [item.href, ...(item.also ?? [])].some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
@@ -48,16 +56,30 @@ export function AppShell({ fullName, role, unread = 0, children }: { fullName: s
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  const nav = (
+  /** `rail` is the desktop sidebar, which can collapse; the mobile drawer always shows the full list. */
+  const navContent = (rail: boolean) => (
     <>
-      <Link href="/" className="inline-flex items-center gap-2 rounded-control px-3 text-lg font-semibold tracking-tight text-ink" onClick={() => setOpen(false)}>
-        <BrandLogo />
-        ToProt
-      </Link>
-      <nav aria-label="App" className="mt-5 flex flex-col gap-5">
-        {groups.map((g) => (
-          <div key={g.label}>
-            <p aria-hidden="true" className="type-eyebrow px-3 pb-1.5">{g.label}</p>
+      <div className="flex items-center justify-between gap-2 rail-collapsed:flex-col rail-collapsed:gap-3">
+        <Link href="/" className="inline-flex items-center gap-2 rounded-control px-3 text-lg font-semibold tracking-tight text-ink rail-collapsed:px-0" onClick={() => setOpen(false)}>
+          <BrandLogo />
+          <span className="rail-collapsed:sr-only">ToProt</span>
+        </Link>
+        {rail && (
+          <button
+            type="button" aria-expanded={!collapsed} aria-controls="app-sidebar" onClick={() => setNavCollapsed(!collapsed)}
+            title={collapsed ? "Expand navigation" : "Collapse navigation"}
+            className="flex-none rounded-control p-1.5 text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+          >
+            <PanelLeftClose className="h-4 w-4 rail-collapsed:hidden" aria-hidden="true" />
+            <PanelLeftOpen className="hidden h-4 w-4 rail-collapsed:block" aria-hidden="true" />
+            <span className="sr-only">{collapsed ? "Expand navigation" : "Collapse navigation"}</span>
+          </button>
+        )}
+      </div>
+      <nav aria-label="App" className="mt-5 flex flex-col gap-5 rail-collapsed:gap-3">
+        {groups.map((g, i) => (
+          <div key={g.label} className={i > 0 ? "rail-collapsed:border-t rail-collapsed:border-line rail-collapsed:pt-3" : undefined}>
+            <p aria-hidden="true" className="type-eyebrow px-3 pb-1.5 rail-collapsed:hidden">{g.label}</p>
             <ul aria-label={g.label} className="flex flex-col gap-0.5">
               {g.items.map((item) => {
                 const active = isActive(item);
@@ -67,11 +89,12 @@ export function AppShell({ fullName, role, unread = 0, children }: { fullName: s
                       href={item.href}
                       onClick={() => setOpen(false)}
                       aria-current={active ? "page" : undefined}
-                      className={`type-nav flex items-center gap-3 rounded-control px-3 py-2 transition-colors ${active ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
+                      title={rail && collapsed ? item.label : undefined}
+                      className={`type-nav relative flex items-center gap-3 rounded-control px-3 py-2 transition-colors rail-collapsed:justify-center rail-collapsed:px-0 ${active ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
                     >
                       <item.icon className="h-4 w-4 flex-none" aria-hidden="true" />
-                      {item.label}
-                      {!!item.badge && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs font-semibold text-white" aria-label={`${item.badge} unread`}>{item.badge > 99 ? "99+" : item.badge}</span>}
+                      <span className="rail-collapsed:sr-only">{item.label}</span>
+                      {!!item.badge && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs font-semibold text-white rail-collapsed:absolute rail-collapsed:right-0.5 rail-collapsed:top-0 rail-collapsed:ml-0 rail-collapsed:px-1 rail-collapsed:text-[0.625rem] rail-collapsed:leading-4" aria-label={`${item.badge} unread`}>{item.badge > 99 ? "99+" : item.badge}</span>}
                     </Link>
                   </li>
                 );
@@ -81,12 +104,13 @@ export function AppShell({ fullName, role, unread = 0, children }: { fullName: s
         ))}
       </nav>
       <div className="mt-auto border-t border-line pt-4">
-        <p className="truncate px-3 text-sm font-medium text-ink" title={fullName}>{fullName}</p>
-        <p className="type-caption px-3">{role ? ROLE_NAME[role] ?? role : ""}</p>
+        <span aria-hidden="true" title={rail && collapsed ? fullName : undefined} className="mx-auto hidden h-8 w-8 items-center justify-center rounded-full bg-surface-soft text-xs font-semibold text-primary-hover rail-collapsed:flex">{initials(fullName)}</span>
+        <p className="truncate px-3 text-sm font-medium text-ink rail-collapsed:sr-only" title={fullName}>{fullName}</p>
+        <p className="type-caption px-3 rail-collapsed:hidden">{role ? ROLE_NAME[role] ?? role : ""}</p>
         <form action="/logout" method="post" className="mt-3">
-          <button type="submit" className="type-nav flex w-full items-center gap-3 rounded-control px-3 py-2 text-ink-soft hover:bg-hover hover:text-ink">
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-            Log out
+          <button type="submit" title={rail && collapsed ? "Log out" : undefined} className="type-nav flex w-full items-center gap-3 rounded-control px-3 py-2 text-ink-soft hover:bg-hover hover:text-ink rail-collapsed:justify-center rail-collapsed:px-0">
+            <LogOut className="h-4 w-4 flex-none" aria-hidden="true" />
+            <span className="rail-collapsed:sr-only">Log out</span>
           </button>
         </form>
       </div>
@@ -98,7 +122,7 @@ export function AppShell({ fullName, role, unread = 0, children }: { fullName: s
       <a href="#app-main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:shadow-raised">
         Skip to content
       </a>
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface p-4 lg:flex">{nav}</aside>
+      <aside id="app-sidebar" data-rail="" className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface p-4 lg:flex rail-collapsed:w-16 rail-collapsed:px-2">{navContent(true)}</aside>
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
         <Link href="/" className="inline-flex items-center gap-2 rounded-control text-lg font-semibold tracking-tight text-ink"><BrandLogo />ToProt</Link>
@@ -111,7 +135,7 @@ export function AppShell({ fullName, role, unread = 0, children }: { fullName: s
       </header>
 
       {open && (
-        <div id="app-drawer" className="fixed inset-x-0 bottom-0 top-[57px] z-20 flex flex-col overflow-y-auto bg-surface p-4 lg:hidden">{nav}</div>
+        <div id="app-drawer" className="fixed inset-x-0 bottom-0 top-[57px] z-20 flex flex-col overflow-y-auto bg-surface p-4 lg:hidden">{navContent(false)}</div>
       )}
 
       <div id="app-main" className="min-w-0 flex-1">{children}</div>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Breadcrumbs } from "@/components/ds/breadcrumbs";
+import { StudyHeaderRow } from "@/components/study-header-row";
 import { ShareProjectDialog } from "@/components/collab/share-project-dialog";
 import { createClient } from "@/lib/supabase/server";
 import { roleOf } from "@/lib/collab/access";
@@ -19,7 +20,7 @@ export default async function StudyLayout({
   const { count } = role ? await supabase.from("project_memberships").select("user_id", { count: "exact", head: true }).eq("study_id", id) : { count: 0 };
   return (
     <>
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-6 pt-6">
+      <StudyHeaderRow>
         <div className="min-w-0 flex-1">
           <Breadcrumbs
             items={[
@@ -34,7 +35,7 @@ export default async function StudyLayout({
             <ShareProjectDialog studyId={id} role={role} memberCount={count ?? 0} />
           </div>
         )}
-      </div>
+      </StudyHeaderRow>
       {children}
     </>
   );
