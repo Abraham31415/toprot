@@ -29,6 +29,10 @@ export const SHOTS = {
     src: "/screenshots/calculator-hd.webp", width: 1460, height: 1450, address: "toprot.org/calculator", caption: "The free sample size calculator, with its formula, reference and sensitivity table.",
     alt: "The sample size calculator for a single proportion, showing a required sample of 385 before dropout and 427 after, the formula, its reference and a table of required sample sizes by dropout rate and margin of error.",
   },
+  datastudio: {
+    src: "/screenshots/datastudio-hd.webp", width: 1600, height: 755, address: "toprot.org/studies/.../data", caption: "A box plot in Data Studio, from a fictional demo dataset.",
+    alt: "Data Studio's Visualization Studio: the dataset and version picker, the Data Manager, Statistical Laboratory, Visualization Studio, AI Research Analyst and Results and Reporting sections, chart settings for a box plot of a biomarker grouped by diagnosis, the resulting box plot, and buttons to export it as SVG or PNG at 300 dpi or save it to the project.",
+  },
   literature: {
     src: "/screenshots/literature-hd.webp", width: 1600, height: 954, address: "toprot.org/literature", caption: "A live search in the Literature Explorer.",
     alt: "The Literature Explorer after a search: search fields, a result count from OpenAlex and records with authors, journal, citation count, DOI and PubMed ID, and buttons to open the original paper.",

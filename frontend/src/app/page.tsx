@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { BarChart3, BookOpen, BrainCircuit, Calculator, ClipboardCheck, FilePenLine, FlaskConical, Library, MessageSquareText, Users } from "lucide-react";
-import { DataStudioMethods } from "@/components/marketing/data-studio-methods";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
 import { ButtonLink } from "@/components/ds/button";
 import { CTASection, FeatureCard, FeaturedToolCard } from "@/components/ds/card";
@@ -103,7 +102,7 @@ export default async function Home() {
               icon={BarChart3} tone="teal" eyebrow="Data analysis" title="Analyse your data next to your protocol"
               description="Upload a dataset to your study, clean it in saved versions, and run the analysis your protocol planned. Each method states its assumptions."
               benefits={["Link protocol variables to dataset columns", "Meta-analysis checked against the metafor package for R", "Export tables, charts and a reproducible Python script"]}
-              cta={{ label: "See Data Studio", href: "/features#data-studio" }} media={<DataStudioMethods />}
+              cta={{ label: "See Data Studio", href: "/features#data-studio" }} media={<ProductScreenshot {...SHOTS.datastudio} />}
             />
             <FeatureShowcase
               icon={FilePenLine} tone="terracotta" eyebrow="Writing" title="Write with your references at hand"
