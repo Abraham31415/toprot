@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { BookOpen, BrainCircuit, Calculator, ClipboardCheck, FilePenLine, FlaskConical, Library } from "lucide-react";
+import { BarChart3, BookOpen, BrainCircuit, Calculator, ClipboardCheck, FilePenLine, FlaskConical, Library, MessageSquareText, Users } from "lucide-react";
+import { DataStudioMethods } from "@/components/marketing/data-studio-methods";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
 import { ButtonLink } from "@/components/ds/button";
 import { CTASection, FeatureCard, FeaturedToolCard } from "@/components/ds/card";
@@ -22,7 +23,7 @@ const WORKFLOW = [
   { icon: FlaskConical, label: "Idea", note: "Start a study" },
   { icon: BookOpen, label: "Evidence", note: "Search and collect" },
   { icon: Library, label: "Protocol", note: "Build and check" },
-  { icon: Calculator, label: "Analysis", note: "Calculators and statistics" },
+  { icon: BarChart3, label: "Analysis", note: "Data Studio and calculators" },
   { icon: FilePenLine, label: "Writing", note: "Write with citations" },
   { icon: ClipboardCheck, label: "Publication", note: "Export to Word or PDF" },
 ];
@@ -56,7 +57,7 @@ export default async function Home() {
             <p className="type-eyebrow mb-4">Free to start</p>
             <h1 className="type-hero">From research idea to publication.</h1>
             <p className="type-lead mt-5 max-w-xl">
-              Design protocols, search the literature, manage references and PDFs, write your paper and generate study documents in one workspace.
+              Design protocols, search the literature, analyse your data, write your paper and get supervisor feedback in one workspace.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <ButtonLink href="/register" size="lg">Start researching free</ButtonLink>
@@ -70,12 +71,14 @@ export default async function Home() {
       <Section>
         <Container>
           <SectionHeader title="One workspace, from first idea to finished paper" lead="Enter your study once and each step builds on the last." />
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <FeatureCard icon={FlaskConical} tone="cobalt" title="Protocol builder" description="Guided sections for objectives, population, variables and ethics, with methodology checks." href="/features#protocol-builder" />
-            <FeatureCard icon={BookOpen} tone="violet" title="Literature explorer" description="Search OpenAlex, PubMed and Crossref in one place." href="/features#literature-explorer" />
-            <FeatureCard icon={Calculator} tone="teal" title="Sample size and statistics" description="Free calculators with formulas, assumptions and references." href="/tools" />
-            <FeatureCard icon={FilePenLine} tone="terracotta" title="Writing editor" description="Write with citations, a live bibliography and export to Word or PDF." href="/features#academic-editor" />
-            <FeatureCard icon={Library} tone="ocean" title="References and PDFs" description="Import, organise, annotate and search your sources." href="/features#reference-manager" />
+            <FeatureCard icon={BookOpen} tone="violet" title="Literature, references and PDFs" description="Search OpenAlex, PubMed and Crossref, then organise, annotate and search your sources." href="/features#literature-explorer" />
+            <FeatureCard icon={BarChart3} tone="teal" title="Data Studio" description="Upload a dataset and run tests, regression, ROC, survival analysis and meta-analysis." href="/features#data-studio" />
+            <FeatureCard icon={Calculator} tone="gold" title="Free research tools" description="Sample size and statistics calculators, and a questionnaire builder with XLSForm export." href="/tools" />
+            <FeatureCard icon={FilePenLine} tone="terracotta" title="Writing and reporting" description="Write with citations and work through CONSORT 2025, STROBE and PRISMA checklists." href="/features#academic-editor" />
+            <FeatureCard icon={MessageSquareText} tone="navy" title="Supervisor review" description="Comment threads by section, tasks with due dates, and your supervisor's decision." href="/features#supervisor-review" />
+            <FeatureCard icon={Users} tone="ocean" title="Teams" description="Shared projects, references, documents and chat for your research group." href="/features#teams" />
             <FeatureCard icon={BrainCircuit} tone="cobalt" title="AI research assistant" description="Help grounded in your own project. Uses AI credits." href="/features#ai-assistant" />
           </div>
         </Container>
@@ -97,10 +100,16 @@ export default async function Home() {
               cta={{ label: "Open the literature explorer", href: "/literature" }} reverse media={<ProductScreenshot {...SHOTS.literature} />}
             />
             <FeatureShowcase
+              icon={BarChart3} tone="teal" eyebrow="Data analysis" title="Analyse your data next to your protocol"
+              description="Upload a dataset to your study, clean it in saved versions, and run the analysis your protocol planned. Each method states its assumptions."
+              benefits={["Link protocol variables to dataset columns", "Meta-analysis checked against the metafor package for R", "Export tables, charts and a reproducible Python script"]}
+              cta={{ label: "See Data Studio", href: "/features#data-studio" }} media={<DataStudioMethods />}
+            />
+            <FeatureShowcase
               icon={FilePenLine} tone="terracotta" eyebrow="Writing" title="Write with your references at hand"
               description="A manuscript editor that cites from your own reference library and builds the bibliography for you."
-              benefits={["Templates for common study types", "Version history and autosave", "Export to Word or PDF"]}
-              cta={{ label: "See the writing editor", href: "/features#academic-editor" }} media={<ProductScreenshot {...SHOTS.editor} />}
+              benefits={["Templates for common study types", "Reporting checklists such as CONSORT 2025", "Export to Word or PDF"]}
+              cta={{ label: "See the writing editor", href: "/features#academic-editor" }} reverse media={<ProductScreenshot {...SHOTS.editor} />}
             />
           </div>
         </Container>
@@ -127,7 +136,7 @@ export default async function Home() {
       <Section>
         <Container width="narrow" className="text-center">
           <h2 className="type-section">Free to start. Pro when you need more.</h2>
-          <p className="type-lead mx-auto mt-3 max-w-xl">Research tools and the workspace are free. Pro adds more projects, the full AI research assistant and a monthly AI credit allowance.</p>
+          <p className="type-lead mx-auto mt-3 max-w-xl">Research tools and the workspace are free. Pro adds more projects, regression and meta-analysis in Data Studio, the full AI research assistant and a monthly AI credit allowance.</p>
           <div className="mt-6"><ButtonLink href="/pricing" variant="secondary" size="lg">See pricing</ButtonLink></div>
         </Container>
       </Section>
