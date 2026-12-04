@@ -8,7 +8,8 @@ import { z } from "zod";
 //   Look up a payment:         GET  {base}/payments/{payment_id}          -> status, total_amount, tax, currency, metadata, ...
 //   Look up a subscription:    GET  {base}/subscriptions/{subscription_id}
 //   Cancel at period end:      PATCH {base}/subscriptions/{subscription_id}
-//   Webhooks:                  Standard Webhooks (headers webhook-id, webhook-timestamp, webhook-signature)
+//   Set add-on quantities:     POST {base}/subscriptions/{subscription_id}/change-plan  (do_not_bill: no charge, billing date kept)
+//   Webhooks:                 Standard Webhooks (headers webhook-id, webhook-timestamp, webhook-signature)
 //
 // Test keys (dodo_test_...) work only against test.dodopayments.com; live keys (dodo_live_...) only against live.dodopayments.com.
 
@@ -82,8 +83,8 @@ async function call(cfg: DodoConfig, path: string, init: RequestInit, f: Fetch):
 export type CheckoutInput = {
   productId: string;
   quantity?: number;
-  /** Further products in the same checkout, for example extra team seats. */
-  extraItems?: { productId: string; quantity: number }[];
+  /** Add-ons on the (subscription) product, for example extra team seats. They renew with the subscription. */
+  addons?: { addonId: string; quantity: number }[];
   returnUrl: string;
   email: string;
   metadata: Record<string, string>;
@@ -92,10 +93,11 @@ export type CheckoutInput = {
 const CheckoutResponse = z.object({ session_id: z.string(), checkout_url: z.string().url() });
 
 export async function createCheckout(cfg: DodoConfig, i: CheckoutInput, f: Fetch = fetch): Promise<{ link: string; sessionId: string }> {
+  const addons = (i.addons ?? []).filter((a) => a.quantity > 0).map((a) => ({ addon_id: a.addonId, quantity: a.quantity }));
   const body = await call(cfg, "/checkouts", {
     method: "POST",
     body: JSON.stringify({
-      product_cart: [{ product_id: i.productId, quantity: i.quantity ?? 1 }, ...(i.extraItems ?? []).map((x) => ({ product_id: x.productId, quantity: x.quantity }))],
+      product_cart: [{ product_id: i.productId, quantity: i.quantity ?? 1, ...(addons.length ? { addons } : {}) }],
       customer: { email: i.email },
       return_url: i.returnUrl,
       // Our prices are in USD, so lock the currency: the amount can then be compared with what we expect.
@@ -168,14 +170,22 @@ const SubscriptionResponse = z.object({
   product_id: z.string().nullish(),
   cancel_at_next_billing_date: z.boolean().nullish(),
   next_billing_date: z.string().nullish(),
+  addons: z.array(z.object({ addon_id: z.string(), quantity: z.number() })).nullish(),
 });
-export type SubscriptionInfo = { subscriptionId: string; status: string; productId: string | null; cancelAtPeriodEnd: boolean; nextBillingDate: string | null };
+export type SubscriptionAddon = { addonId: string; quantity: number };
+export type SubscriptionInfo = { subscriptionId: string; status: string; productId: string | null; cancelAtPeriodEnd: boolean; nextBillingDate: string | null; addons: SubscriptionAddon[] };
 
 const toSub = (body: unknown): SubscriptionInfo => {
   const p = SubscriptionResponse.safeParse(body);
   if (!p.success) throw new DodoError("The payment provider returned an unexpected response.", false);
-  return { subscriptionId: p.data.subscription_id, status: p.data.status.toLowerCase(), productId: p.data.product_id ?? null, cancelAtPeriodEnd: p.data.cancel_at_next_billing_date === true, nextBillingDate: p.data.next_billing_date ?? null };
+  return {
+    subscriptionId: p.data.subscription_id, status: p.data.status.toLowerCase(), productId: p.data.product_id ?? null, cancelAtPeriodEnd: p.data.cancel_at_next_billing_date === true, nextBillingDate: p.data.next_billing_date ?? null,
+    addons: (p.data.addons ?? []).map((a) => ({ addonId: a.addon_id, quantity: a.quantity })),
+  };
 };
+
+/** Units of one add-on on a subscription (0 when it is not there). */
+export const addonQuantity = (sub: SubscriptionInfo, addonId: string) => sub.addons.filter((a) => a.addonId === addonId).reduce((n, a) => n + a.quantity, 0);
 
 export async function getSubscription(cfg: DodoConfig, subscriptionId: string, f: Fetch = fetch): Promise<SubscriptionInfo> {
   if (!PAYMENT_ID.test(subscriptionId)) throw new DodoError("Invalid subscription id.", false);
@@ -189,6 +199,25 @@ export async function cancelAtPeriodEnd(cfg: DodoConfig, subscriptionId: string,
     method: "PATCH",
     body: JSON.stringify({ status: "cancelled", cancel_at_next_billing_date: true, cancel_reason: "cancelled_by_customer" }),
   }, f));
+}
+
+/**
+ * Sets the add-on quantities of a subscription without charging anything now and without moving the billing date
+ * (proration_billing_mode do_not_bill, effective immediately): the next renewal bills the new quantities. Dodo replaces the whole
+ * add-on list, so the caller passes every add-on the subscription should keep. The product stays the same.
+ */
+export async function setSubscriptionAddons(cfg: DodoConfig, subscriptionId: string, i: { productId: string; addons: SubscriptionAddon[] }, f: Fetch = fetch): Promise<void> {
+  if (!PAYMENT_ID.test(subscriptionId)) throw new DodoError("Invalid subscription id.", false);
+  await call(cfg, `/subscriptions/${encodeURIComponent(subscriptionId)}/change-plan`, {
+    method: "POST",
+    body: JSON.stringify({
+      product_id: i.productId,
+      quantity: 1,
+      proration_billing_mode: "do_not_bill",
+      effective_at: "immediately",
+      addons: i.addons.filter((a) => a.quantity > 0).map((a) => ({ addon_id: a.addonId, quantity: a.quantity })),
+    }),
+  }, f);
 }
 
 // ---- Webhook authentication (Standard Webhooks) ----

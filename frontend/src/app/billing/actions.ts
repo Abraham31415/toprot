@@ -52,7 +52,9 @@ export async function startCheckout(kind: "subscription" | "pack", productKey: s
         productId: prod.product_id as string, returnUrl: `${SITE_URL}/billing/return?tx_ref=${txRef}`, email: user.email,
         metadata: { toprot_tx_ref: txRef, toprot_kind: kind, toprot_product: productKey, toprot_interval: interval },
       });
-      await admin.from("payments").update({ meta: { checkout_session_id: sessionId } }).eq("tx_ref", txRef);
+      // Keep what the database stored on the order (for a team: paid_seats and extra_seats, which fulfilment reads).
+      const { data: row } = await admin.from("payments").select("meta").eq("tx_ref", txRef).maybeSingle();
+      await admin.from("payments").update({ meta: { ...((row?.meta as Record<string, unknown> | null) ?? {}), checkout_session_id: sessionId } }).eq("tx_ref", txRef);
       return { url: link };
     } catch (e) {
       console.error(JSON.stringify({ evt: "dodo_checkout_error", mode: cfg.mode, base: cfg.baseUrl, status: e instanceof DodoError ? e.status ?? null : null, retryable: e instanceof DodoError ? e.retryable : null, msg: e instanceof Error ? e.message.slice(0, 240) : "unknown" }));

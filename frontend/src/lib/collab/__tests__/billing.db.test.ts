@@ -200,6 +200,42 @@ describe("renewals, failures, cancellation, refunds", () => {
     expect((await db.rpc<any>("team_create_seats_payment", { p_actor: (await person("X")).id, p_team: team, p_add: 1, p_currency: "USD", p_tx_ref: ref(), p_provider: "dodo" })).code).toBe("not_team_owner");
   });
 
+  it("lists teams whose Dodo seat add-on must change, with the target, and clears the flag only for the current target", async () => {
+    await enableBilling();
+    const o = await person("Owner"); const { team, payment } = await subscribed(o, 4);
+    const due = async () => (await db.pool.query("select team_id, provider_subscription_id, extra_seats from public.team_seat_sync_due($1)", [team])).rows;
+    // A new subscription is bought with the right add-on quantity, so nothing is due, also once its Dodo id is linked.
+    await db.rpc("team_link_provider_subscription", { p_tx_ref: payment.tx_ref, p_provider_subscription_id: "sub_seat1" });
+    expect(await due()).toEqual([]);
+    // Two seats added and paid: Dodo must bill 3 extra seats (6 paid minus 3 base) from the next renewal.
+    const add = await db.rpc<any>("team_create_seats_payment", { p_actor: o.id, p_team: team, p_add: 2, p_currency: "USD", p_tx_ref: ref(), p_provider: "dodo" });
+    await fulfil(add.tx_ref, Number(add.amount));
+    expect(await due()).toEqual([{ team_id: team, provider_subscription_id: "sub_seat1", extra_seats: 3 }]);
+    // A stale target or another subscription id does not clear the flag.
+    expect(await db.rpc("team_seat_sync_done", { p_team: team, p_provider_subscription_id: "sub_seat1", p_extra: 1 })).toBe(false);
+    expect(await db.rpc("team_seat_sync_done", { p_team: team, p_provider_subscription_id: "sub_other", p_extra: 3 })).toBe(false);
+    expect(await db.rpc("team_seat_sync_done", { p_team: team, p_provider_subscription_id: "sub_seat1", p_extra: 3 })).toBe(true);
+    expect(await due()).toEqual([]);
+    expect((await ent(team)).seat_sync_pending).toBe(false);
+    // Lowering for the next period targets the lower count at once (the add-on changes now; Dodo bills it at the renewal).
+    await db.rpc("team_set_next_seats", { p_actor: o.id, p_team: team, p_seats: 4 });
+    expect(await due()).toEqual([{ team_id: team, provider_subscription_id: "sub_seat1", extra_seats: 1 }]);
+    // A team without a Dodo subscription id is never listed (there is nothing to change at Dodo).
+    const other = await subscribed(o, 3);
+    await db.rpc("team_set_next_seats", { p_actor: o.id, p_team: other.team, p_seats: 3 });
+    await db.pool.query("update public.team_subscriptions set provider_seat_sync_pending = true where team_id = $1", [other.team]);
+    expect((await db.pool.query("select * from public.team_seat_sync_due($1)", [other.team])).rows).toEqual([]);
+    // Browsers cannot call any of it.
+    await expect(as(o.id, "select * from public.team_seat_sync_due(null)")).rejects.toThrow(/permission denied/);
+    await expect(as(o.id, "select public.team_seat_sync_done($1, 'sub_seat1', 0)", [team])).rejects.toThrow(/permission denied/);
+  });
+
+  it("maps the seat add-on as its own kind next to the one-off seat product", async () => {
+    await db.pool.query("insert into public.billing_provider_products (provider, kind, product_key, product_id) values ('dodo', 'addon', 'team_seat', 'adn_test_seat'), ('dodo', 'plan', 'team_seat', 'pdt_test_seat_once') on conflict (provider, kind, product_key) do update set product_id = excluded.product_id");
+    expect((await db.pool.query("select kind, product_id from public.billing_provider_products where product_key = 'team_seat' order by kind")).rows).toEqual([{ kind: "addon", product_id: "adn_test_seat" }, { kind: "plan", product_id: "pdt_test_seat_once" }]);
+    await expect(db.pool.query("insert into public.billing_provider_products (provider, kind, product_key, product_id) values ('dodo', 'bogus', 'x', 'pdt_x')")).rejects.toThrow(/check constraint/);
+  });
+
   it("buys pool credits only for an active team", async () => {
     await enableBilling();
     const o = await person("Owner"); const t = await newTeam(o);

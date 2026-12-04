@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { cancelAtPeriodEnd, createCheckout, DodoError, dodoCheckoutReady, getPayment, getSubscription, loadDodoConfig, newDodoTxRef, verifyDodoWebhook, type DodoConfig } from "../dodo";
+import { addonQuantity, cancelAtPeriodEnd, createCheckout, DodoError, dodoCheckoutReady, getPayment, getSubscription, loadDodoConfig, newDodoTxRef, setSubscriptionAddons, verifyDodoWebhook, type DodoConfig } from "../dodo";
 import { activeProvider, providerInfo, providerReady } from "../provider";
 import { fulfilDodoPayment, syncDodoSubscription } from "../dodo-fulfil";
 
@@ -60,6 +60,14 @@ describe("createCheckout", () => {
     expect(body).toMatchObject({ product_cart: [{ product_id: "pdt_abc", quantity: 1 }], customer: { email: "a@b.org" }, return_url: input.returnUrl, billing_currency: "USD", metadata: { toprot_tx_ref: "toprot-x" } });
     expect(JSON.stringify(body)).not.toContain("dodo_test_abc123");
   });
+  it("puts add-ons on the product's cart item, leaving out zero quantities, and adds no other cart items", async () => {
+    const { f, calls } = fetchOf(json({ session_id: "cks_1", checkout_url: "https://checkout.dodopayments.com/session/cks_1" }));
+    await createCheckout(CFG, { ...input, addons: [{ addonId: "adn_seat", quantity: 2 }, { addonId: "adn_none", quantity: 0 }] }, f);
+    expect(JSON.parse(String(calls[0].init.body)).product_cart).toEqual([{ product_id: "pdt_abc", quantity: 1, addons: [{ addon_id: "adn_seat", quantity: 2 }] }]);
+    const b = fetchOf(json({ session_id: "cks_1", checkout_url: "https://checkout.dodopayments.com/session/cks_1" }));
+    await createCheckout(CFG, { ...input, addons: [{ addonId: "adn_seat", quantity: 0 }] }, b.f);
+    expect(JSON.parse(String(b.calls[0].init.body)).product_cart).toEqual([{ product_id: "pdt_abc", quantity: 1 }]);
+  });
   it("never sends a customer anywhere except Dodo's own checkout", async () => {
     for (const link of ["https://evil.example/pay", "http://checkout.dodopayments.com/x", "https://dodopayments.com.evil.example/x", "javascript:alert(1)"]) {
       await expect(createCheckout(CFG, input, fetchOf(json({ session_id: "s", checkout_url: link })).f), link).rejects.toThrow(DodoError);
@@ -101,8 +109,23 @@ describe("subscriptions", () => {
   const sub = (over: Record<string, unknown> = {}) => ({ subscription_id: "sub_1", status: "active", product_id: "pdt_pro", cancel_at_next_billing_date: false, next_billing_date: "2026-12-01T00:00:00Z", ...over });
   it("reads a subscription", async () => {
     const { f, calls } = fetchOf(json(sub()));
-    expect(await getSubscription(CFG, "sub_1", f)).toEqual({ subscriptionId: "sub_1", status: "active", productId: "pdt_pro", cancelAtPeriodEnd: false, nextBillingDate: "2026-12-01T00:00:00Z" });
+    expect(await getSubscription(CFG, "sub_1", f)).toEqual({ subscriptionId: "sub_1", status: "active", productId: "pdt_pro", cancelAtPeriodEnd: false, nextBillingDate: "2026-12-01T00:00:00Z", addons: [] });
     expect(calls[0].url).toBe("https://test.dodopayments.com/subscriptions/sub_1");
+  });
+  it("reads the subscription's add-ons and counts the units of one add-on", async () => {
+    const s = await getSubscription(CFG, "sub_1", fetchOf(json(sub({ addons: [{ addon_id: "adn_seat", quantity: 2 }, { addon_id: "adn_x", quantity: 1 }] }))).f);
+    expect(s.addons).toEqual([{ addonId: "adn_seat", quantity: 2 }, { addonId: "adn_x", quantity: 1 }]);
+    expect(addonQuantity(s, "adn_seat")).toBe(2);
+    expect(addonQuantity(s, "adn_other")).toBe(0);
+  });
+  it("sets add-on quantities through change-plan without charging and without moving the billing date", async () => {
+    const { f, calls } = fetchOf(json({}));
+    await setSubscriptionAddons(CFG, "sub_1", { productId: "pdt_team", addons: [{ addonId: "adn_seat", quantity: 4 }, { addonId: "adn_gone", quantity: 0 }] }, f);
+    expect(calls[0].url).toBe("https://test.dodopayments.com/subscriptions/sub_1/change-plan");
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ product_id: "pdt_team", quantity: 1, proration_billing_mode: "do_not_bill", effective_at: "immediately", addons: [{ addon_id: "adn_seat", quantity: 4 }] });
+    await expect(setSubscriptionAddons(CFG, "../x", { productId: "p", addons: [] }, f)).rejects.toThrow(DodoError);
+    await expect(setSubscriptionAddons(CFG, "sub_1", { productId: "p", addons: [] }, fetchOf(json({ message: "bad" }, 422)).f)).rejects.toMatchObject({ retryable: false });
   });
   it("cancels at the end of the period, not immediately", async () => {
     const { f, calls } = fetchOf(json(sub({ cancel_at_next_billing_date: true })));
@@ -155,8 +178,9 @@ describe("verifyDodoWebhook (Standard Webhooks)", () => {
 
 // ---- Fulfilment ----
 
-type Order = { kind: string; product_key: string } | null;
-function fakeDb(opts: { order?: Order; productId?: string | null; rpc?: Record<string, unknown>; rpcError?: string } = {}) {
+type Order = { kind: string; product_key: string; meta?: Record<string, unknown>; team_id?: string } | null;
+/** products: Dodo ids by mapping kind ("plan", "pack", "addon", ...), overriding productId for that kind. */
+function fakeDb(opts: { order?: Order; productId?: string | null; products?: Record<string, string | null>; rpc?: Record<string, unknown>; rpcError?: string } = {}) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   const db = {
     calls,
@@ -168,8 +192,13 @@ function fakeDb(opts: { order?: Order; productId?: string | null; rpc?: Record<s
     from: (table: string) => ({
       select: () => {
         const q: Record<string, unknown> = {};
-        q.eq = () => q;
-        q.maybeSingle = async () => ({ data: table === "payments" ? (opts.order === undefined ? { kind: "pack", product_key: "credits_2000" } : opts.order) : opts.productId === undefined ? { product_id: "pdt_pack2000" } : opts.productId ? { product_id: opts.productId } : null });
+        let kind: string | null = null;
+        q.eq = (col: string, val: string) => { if (col === "kind") kind = val; return q; };
+        q.maybeSingle = async () => {
+          if (table === "payments") return { data: opts.order === undefined ? { kind: "pack", product_key: "credits_2000" } : opts.order };
+          const id = kind && opts.products && kind in opts.products ? opts.products[kind] : opts.productId === undefined ? "pdt_pack2000" : opts.productId;
+          return { data: id ? { product_id: id } : null };
+        };
         return q;
       },
     }),
@@ -258,6 +287,57 @@ describe("fulfilDodoPayment", () => {
       expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(pay({ metadata: {}, subscription_id: "sub_1", status: "failed" })).f)).toEqual({ outcome: "ignored" });
       expect(db.calls).toHaveLength(0);
     });
+  });
+});
+
+describe("fulfilDodoPayment for Teams", () => {
+  const TEAM = "11111111-aaaa-bbbb-cccc-222222222222";
+  const products = { plan: "pdt_team", addon: "adn_seat" };
+  const teamSub = (addons: unknown[] = []) => json({ subscription_id: "sub_t", status: "active", product_id: "pdt_team", addons });
+  const teamPay = (cents: number) => pay({ total_amount: cents, subscription_id: "sub_t", product_cart: null });
+  const ok = (kind: string) => ({ billing_fulfill_payment: { ok: true, status: "succeeded", kind } });
+
+  it("accepts a new Teams subscription whose seat add-on matches the extra seats sold, and links it to the team", async () => {
+    const db = fakeDb({ order: { kind: "team_subscription", product_key: "team", meta: { paid_seats: 5, extra_seats: 2 }, team_id: TEAM }, products, rpc: ok("team_subscription") });
+    expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_1" }, fetchOf(teamPay(4199), teamSub([{ addon_id: "adn_seat", quantity: 2 }])).f)).toEqual({ outcome: "fulfilled", kind: "team_subscription" });
+    expect(db.calls.map((c) => c.fn)).toEqual(["billing_fulfill_payment", "team_link_provider_subscription"]);
+  });
+  it("accepts the base seats with no add-on at all", async () => {
+    const db = fakeDb({ order: { kind: "team_subscription", product_key: "team", meta: { paid_seats: 3, extra_seats: 0 }, team_id: TEAM }, products, rpc: ok("team_subscription") });
+    expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_1" }, fetchOf(teamPay(2999), teamSub()).f)).outcome).toBe("fulfilled");
+  });
+  it("rejects a Teams subscription that carries a different number of seats than was sold, without granting", async () => {
+    for (const addons of [[], [{ addon_id: "adn_seat", quantity: 1 }], [{ addon_id: "adn_seat", quantity: 3 }]]) {
+      const db = fakeDb({ order: { kind: "team_subscription", product_key: "team", meta: { paid_seats: 5, extra_seats: 2 }, team_id: TEAM }, products });
+      expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_1" }, fetchOf(teamPay(4199), teamSub(addons)).f)).toEqual({ outcome: "rejected", code: "seat_mismatch" });
+      expect(db.calls).toHaveLength(0);
+    }
+  });
+  it("rejects extra seats when the seat add-on is not configured", async () => {
+    const db = fakeDb({ order: { kind: "team_subscription", product_key: "team", meta: { paid_seats: 5, extra_seats: 2 }, team_id: TEAM }, products: { plan: "pdt_team", addon: null } });
+    expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_1" }, fetchOf(teamPay(4199), teamSub([{ addon_id: "adn_seat", quantity: 2 }])).f)).toEqual({ outcome: "rejected", code: "product_not_configured" });
+  });
+  it("after seats bought mid-period are granted, raises the seat add-on on the team's Dodo subscription without charging", async () => {
+    const db = fakeDb({
+      order: { kind: "team_seats", product_key: "team_seat", meta: { add: 2 }, team_id: TEAM }, products: { plan: "pdt_team", addon: "adn_seat" },
+      rpc: { ...ok("team_seats"), team_seat_sync_due: [{ team_id: TEAM, provider_subscription_id: "sub_t", extra_seats: 4 }], team_seat_sync_done: true },
+    });
+    // The one-off seat product happens to share the "plan" mapping kind with the Teams product in this fake.
+    const { f, calls } = fetchOf(pay({ total_amount: 1200, product_cart: [{ product_id: "pdt_team", quantity: 2 }] }), teamSub([{ addon_id: "adn_seat", quantity: 2 }]), json({}));
+    expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_1" }, f)).outcome).toBe("fulfilled");
+    expect(db.calls.map((c) => c.fn)).toEqual(["billing_fulfill_payment", "team_seat_sync_due", "team_seat_sync_done"]);
+    expect(db.calls[1].args).toEqual({ p_team: TEAM, p_limit: 50 });
+    expect(calls[2].url).toBe("https://test.dodopayments.com/subscriptions/sub_t/change-plan");
+    expect(JSON.parse(String(calls[2].init.body))).toMatchObject({ product_id: "pdt_team", proration_billing_mode: "do_not_bill", addons: [{ addon_id: "adn_seat", quantity: 4 }] });
+  });
+  it("still reports the seats as granted when Dodo cannot be reached for the add-on change (the team stays flagged for retry)", async () => {
+    const db = fakeDb({
+      order: { kind: "team_seats", product_key: "team_seat", meta: { add: 1 }, team_id: TEAM }, products: { plan: "pdt_team", addon: "adn_seat" },
+      rpc: { ...ok("team_seats"), team_seat_sync_due: [{ team_id: TEAM, provider_subscription_id: "sub_t", extra_seats: 1 }] },
+    });
+    const r = await fulfilDodoPayment(db, CFG, { paymentId: "pay_1" }, fetchOf(pay({ total_amount: 600, product_cart: [{ product_id: "pdt_team", quantity: 1 }] }), json({}, 503)).f);
+    expect(r.outcome).toBe("fulfilled");
+    expect(db.calls.map((c) => c.fn)).not.toContain("team_seat_sync_done");
   });
 });
 
