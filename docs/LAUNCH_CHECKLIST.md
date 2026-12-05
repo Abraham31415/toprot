@@ -41,6 +41,9 @@ code), everything in sections 4 to 9, and the live switch in section 3.
 | Power: 10,000 credits, $42.99 | `pdt_0Nt8FB7LBCvvFr6nhdIG5` | `pdt_0Nt8GGcdZNqieqVFaslLj` |
 | Toprot Advanced, monthly $15.99 | none | `pdt_0NtNSF1hrNXkouh9biubl` (mapped and plan active since 2026-12-04) |
 | Toprot Advanced (annual), $159.90 | none | `pdt_0NtNRwqvvfmD6WPwb25xf` (mapped and plan active since 2026-12-04) |
+| Toprot Teams, monthly $29.99 (3 seats) | none | `pdt_0NtP0vZ44hXQjJWFTrJEv` (`plan/team`; mapped and plan active since 2026-12-05) |
+| Extra seat add-on, $6.00 a month (attached to Toprot Teams) | none | `adn_0NtP0dcrim6yn6VINl2JY` (`addon/team_seat`; mapped 2026-12-05) |
+| Extra seat (rest of this period), one-time $6.00 | none | `pdt_0NtP19JVIqvSYpJf9TzE5` (`plan/team_seat`; mapped 2026-12-05) |
 
 At go-live, run this in the Supabase SQL editor at the same time as switching Vercel to the live key (product ids are not secret):
 
@@ -189,8 +192,9 @@ Do all of this in **test mode** first, make the test purchases in step 6, then r
 7. [ ] After going live, make one real low-value purchase (the Mini pack) and refund it in Dodo, then record the refund with
    `billing_refund_payment` as described in `docs/billing.md`.
 
-Advanced and Team stay off until their products exist and have been tested (see "Switching on Advanced and Team checkout" in
-`docs/billing.md`).
+Advanced was switched on on 2026-12-04 and Team on 2026-12-05 (`teams_billing_enabled = 1`, `plans.active` for `team`). Not yet
+tested with a real payment: one Teams purchase with more than 3 seats, adding seats, lowering seats, and a refund (see "Teams seats
+at Dodo" in `docs/billing.md`).
 
 ---
 
