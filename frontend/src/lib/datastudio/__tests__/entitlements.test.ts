@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { METHODS } from "../engine/registry";
 import {
-  PLAN_KEYS, PLAN_METHOD_TIER, canUseMethod, checkMethodAccess, methodsForTier, normalizeTier, planComparison, upgradePrompt, type PlanKey,
+  PLAN_KEYS, PLAN_METHOD_TIER, TIERS, TIER_HIGHLIGHT, canUseMethod, checkMethodAccess, methodsForTier, normalizeTier, planComparison, upgradePrompt, type PlanKey,
 } from "../entitlements";
 
 // The full access matrix, written out by hand so any reclassification of a method is a deliberate, reviewed change to this file.
@@ -77,5 +77,12 @@ describe("statistical entitlements by subscription tier", () => {
     expect(row("Shared projects and datasets")).toEqual([false, false, false, true]);
     // Teams never has a statistics row that Advanced lacks.
     for (const r of rows.filter((x) => x.group === "Data Studio statistics")) expect(r.values[3]).toBe(r.values[2]);
+  });
+
+  it("the short tier lines on plan cards only name methods that the tier introduces", () => {
+    for (const t of TIERS) {
+      expect(TIER_HIGHLIGHT[t].methods.length).toBeGreaterThan(0);
+      for (const id of TIER_HIGHLIGHT[t].methods) expect(METHODS.find((m) => m.id === id)?.tier, `${id} in ${t}`).toBe(t);
+    }
   });
 });
