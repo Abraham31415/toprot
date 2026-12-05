@@ -432,3 +432,38 @@ describe("AI credits and team pools", () => {
     await expect(as(owner.id, "update public.team_credit_pools set balance_mcr = 999999999 where team_id = $1", [team])).rejects.toThrow(/permission denied/);
   });
 });
+
+describe("deleting a team that has billing", () => {
+  const del = (o: Person, team: string) => db.rpc<any>("team_delete", { p_actor: o.id, p_team: team, p_confirm_name: "Lab" });
+
+  it("is refused while a Teams plan is active or past due, and allowed once it has ended; its payments stay on record", async () => {
+    await enableBilling();
+    const o = await person("Owner");
+    const { team, payment } = await subscribed(o);
+    await expect(del(o, team)).rejects.toThrow(/team_has_subscription/);
+    await db.pool.query("update public.team_subscriptions set status = 'past_due' where team_id = $1", [team]);
+    await expect(del(o, team)).rejects.toThrow(/team_has_subscription/);
+    await db.pool.query("update public.team_subscriptions set status = 'canceled' where team_id = $1", [team]);
+    await del(o, team);
+    const p = (await db.pool.query("select status, team_id from public.payments where tx_ref = $1", [payment.tx_ref])).rows[0];
+    expect(p).toEqual({ status: "succeeded", team_id: null });
+  });
+
+  it("marks an unpaid checkout for the team as failed so it can never be fulfilled", async () => {
+    await enableBilling();
+    const o = await person("Owner"); const t = await newTeam(o);
+    const p = await pay(o, t, 5);
+    expect(p.ok).toBe(true);
+    await del(o, t);
+    expect((await db.pool.query("select status, failure_reason from public.payments where tx_ref = $1", [p.tx_ref])).rows[0]).toEqual({ status: "failed", failure_reason: "team_deleted" });
+    await expect(fulfil(p.tx_ref, p.amount)).rejects.toThrow(/team_payment_without_team/);
+  });
+
+  it("waits while an AI request holds credits from the shared pool", async () => {
+    const o = await person("Owner"); const t = await newTeam(o);
+    await db.pool.query("insert into public.team_credit_pools (team_id, balance_mcr, reserved_mcr) values ($1, 1000, 10) on conflict (team_id) do update set balance_mcr = 1000, reserved_mcr = 10", [t]);
+    await expect(del(o, t)).rejects.toThrow(/team_credits_in_use/);
+    await db.pool.query("update public.team_credit_pools set reserved_mcr = 0 where team_id = $1", [t]);
+    await del(o, t);
+  });
+});

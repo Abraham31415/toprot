@@ -84,6 +84,23 @@ export async function leaveTeam(teamId: string): Promise<TeamResult> {
   return r.ok ? { message: "You left the team." } : { error: r.error };
 }
 
+/** Deletes the team for good. The database checks the owner, the typed name, and that no projects or running plan remain. */
+export async function deleteTeam(teamId: string, confirmName: string): Promise<TeamResult> {
+  const me = await who();
+  if (!me) return { error: "Sign in to continue." };
+  if (!isUuid(teamId)) return { error: "Unknown team." };
+  const db = createAdminClient();
+  const { data, error } = await db.rpc("team_delete", { p_actor: me.id, p_team: teamId, p_confirm_name: confirmName });
+  if (error) return { error: teamError(error.message) };
+  // The records are gone, so nobody can reach the files any more; removing them from storage is housekeeping.
+  const paths = ((data as { storage_paths?: unknown } | null)?.storage_paths ?? []) as unknown[];
+  const files = paths.filter((p): p is string => typeof p === "string");
+  for (let i = 0; i < files.length; i += 100) await db.storage.from("team-documents").remove(files.slice(i, i + 100)).catch(() => undefined);
+  revalidatePath("/teams");
+  revalidatePath("/billing");
+  return { message: "Team deleted." };
+}
+
 export async function changeMemberRole(teamId: string, userId: string, role: string): Promise<TeamResult> {
   const g = await gate(teamId, "appoint_admin");
   if ("error" in g) return { error: g.error };

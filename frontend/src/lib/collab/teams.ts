@@ -99,6 +99,11 @@ const MESSAGES: Record<string, string> = {
   not_allowed: "You do not have permission to do that.",
   forbidden: "You do not have access to this team.",
   rate_limited: "Too many uploads. Try again later.",
+  not_team_owner: "Only the team owner can delete the team.",
+  name_mismatch: "Type the team's name exactly as shown to confirm.",
+  team_has_projects: "This team still has projects. Their owners need to delete them before the team can be deleted.",
+  team_has_subscription: "This team has a Teams plan. Cancel it in Billing and AI, and delete the team once the paid period has ended.",
+  team_credits_in_use: "An AI request is using the team's shared credits right now. Try again in a minute.",
 };
 export function teamError(message: string | undefined | null): string {
   if (message) for (const [code, text] of Object.entries(MESSAGES)) if (message.includes(code)) return text;
