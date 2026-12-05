@@ -26,6 +26,7 @@ The admin console is at `/admin`. It answers: how many people use ToProt, who pa
 | `ANTHROPIC_ADMIN_API_KEY` | Cost reconciliation (an Admin API key from the Anthropic Console) | Optional |
 | `VERCEL_API_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID` | Recent deployments | Optional |
 | `AI_ADMIN_ALERT_EMAIL`, `RESEND_API_KEY` | Emailing critical alerts from the daily job | Optional |
+| `SUPPORT_FROM_EMAIL`, `SUPPORT_INBOUND_SECRET` | The support inbox (see Support inbox below) | Optional |
 
 5. **Enter your own cost figures** in `/admin/settings`: monthly hosting cost, the payment fee percentage, and your storage limit. Until you do, the console shows them as not available instead of using zero.
 
@@ -34,6 +35,7 @@ The admin console is at `/admin`. It answers: how many people use ToProt, who pa
 | Page | What it shows |
 |---|---|
 | Dashboard | Users, financial, AI and research KPIs, with a period filter and open alerts |
+| Inbox, conversation, new email | Email sent to the support address, replies, and emails you write to users (see Support inbox) |
 | Users, user detail | Searchable, paged list; per account the plan, payments, credits, AI usage, counts and actions |
 | Subscriptions | Counts, renewals, cancellations requested versus access ended, conversion, a paged table |
 | Teams | States plainly that Teams are not offered; shows supervisor workspaces |
@@ -58,6 +60,57 @@ The old `/admin/billing` address redirects to Revenue.
 - The audit log is append-only (update, delete and truncate are refused by triggers) and each entry stores a SHA-256 hash that includes the previous entry's hash. `admin_audit_verify` recomputes the chain and the Audit page and System Health page show whether it is intact. A database owner can bypass triggers, but not without breaking the chain.
 - Opening an account's detail page is itself logged. It shows counts and dates, never project titles or research content.
 - CSV exports are limited to 10 per hour, are never cached, neutralise spreadsheet formulas, and are logged.
+
+## Support inbox
+
+`/admin/inbox` shows email sent to `support@toprot.org` and lets you reply, or write to any user ("Email this person" on an account page,
+or New email). The sidebar shows how many open conversations are unread.
+
+### How mail gets in
+
+`toprot.org` receives mail through **Cloudflare Email Routing** (its MX records point to `route*.mx.cloudflare.net`). A small Cloudflare
+Email Worker, `workers/support-email/worker.js`, sits on the support address. For each message it:
+
+1. forwards it unchanged to your own mailbox (`FORWARD_TO`), so you always keep the original with its attachments, and
+2. posts a copy to `https://www.toprot.org/api/support/inbound` with `Authorization: Bearer <SUPPORT_INBOUND_SECRET>`.
+
+The endpoint refuses anything without that exact secret (and refuses everything while the secret is unset or shorter than 32
+characters), parses the message, keeps the text only and stores it with `support_ingest`. HTML is turned into plain text on the server
+and never rendered. Attachments are listed by name, type and size, but not stored: open them in your mailbox. Messages over 4 MB are
+stored as headers only, with a note. Repeated deliveries of the same Message-ID are stored once, and at most 300 messages an hour are
+stored (`support_inbound_per_hour`); beyond that they are refused here but still reach your mailbox.
+
+A reply joins its conversation by its In-Reply-To or References header, otherwise by the same sender and subject (ignoring Re: and
+Fwd:) within 60 days. Only the conversation's own contact can add to it. A new message reopens a closed conversation; a conversation
+marked as spam stays there.
+
+### How mail goes out
+
+Replies and new emails are sent through Resend from `SUPPORT_FROM_EMAIL` (for example `ToProt Support <support@toprot.org>`), with
+Reply-To set to the same address, so answers come back to the inbox. A reply quotes the message it answers and carries the threading
+headers, so it stays in the person's own thread. Sending is recorded first (with an audit entry `support.email` holding the recipient
+and subject, never the text), then sent, then the provider's answer is recorded: the console says "Sent" only when Resend accepted the
+message, and a refused send stays in the conversation marked "Not sent". Each administrator may send 40 emails an hour
+(`support_sends_per_hour`), and support email counts towards the same daily and monthly Resend quota as collaboration email. Read-only
+administrators can read the inbox but cannot send or file conversations. Closing, reopening and marking as spam are audited
+(`support.status`).
+
+### Setting it up
+
+1. Apply `supabase/migrations/20261212090000_support_inbox.sql`.
+2. In Resend, check `toprot.org` is a verified domain (it is the domain the collaboration emails already use).
+3. In Vercel, set `SUPPORT_FROM_EMAIL` (for example `ToProt Support <support@toprot.org>`) and `SUPPORT_INBOUND_SECRET` (32 or more
+   random characters, for example the output of `openssl rand -hex 32`), then redeploy.
+4. In Cloudflare (toprot.org > Email > Email Routing):
+   - Destination addresses: make sure your own mailbox is listed and verified.
+   - Email Workers: create a Worker, paste `workers/support-email/worker.js` into the editor and deploy it (or run `npx wrangler deploy`
+     in that folder). Under the Worker's Settings > Variables and Secrets add `INBOX_URL` = `https://www.toprot.org/api/support/inbound`,
+     `FORWARD_TO` = your own mailbox, and the secret `INBOUND_SECRET` = the same value as `SUPPORT_INBOUND_SECRET`.
+   - Routing rules: edit (or create) the rule for `support@toprot.org` and set its action to **Send to a Worker**, choosing this Worker.
+     It replaces "Send to an email", and the Worker does the forwarding instead.
+5. Send a test email to `support@toprot.org` from another account. It should arrive in your mailbox and in `/admin/inbox`. Reply from
+   the console and check the reply arrives and its own reply comes back into the same conversation. If nothing reaches the inbox, the
+   Worker's logs (Workers > your Worker > Logs) show the endpoint's answer: 401 means the two secrets differ.
 
 ## Account suspension
 
@@ -96,3 +149,4 @@ Enforced in the application before a request starts: the daily platform budget (
 - The Anthropic reconciliation uses the documented `cost_report` endpoint, which Anthropic marks legacy in favour of `/v1/organizations/analytics/cost`. It has not been run against a live key.
 - Scheduled reports by email are not built. Exports are on demand.
 - Page-tracking and job-run records start empty; the System Health and Traffic pages say so until data arrives.
+- The support inbox sends one email at a time to one person. There is no bulk or newsletter sending, and attachments cannot be sent or kept.

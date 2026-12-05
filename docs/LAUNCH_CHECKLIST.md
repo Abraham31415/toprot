@@ -87,7 +87,8 @@ and start time.
 | Variable | What it is |
 |---|---|
 | `ANALYTICS_SALT` | Salt for the daily anonymous visitor code. |
-| `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on the site. |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on the site, for example `support@toprot.org`. |
+| `SUPPORT_FROM_EMAIL`, `SUPPORT_INBOUND_SECRET` | The admin support inbox: sender of replies, and the secret shared with the Cloudflare Email Worker. See `docs/ADMIN.md`, Support inbox. |
 | `LITERATURE_MAILTO`, `NCBI_API_KEY`, `OPENALEX_API_KEY` | Polite-pool identification and higher rate limits for literature search. |
 | `ANTHROPIC_ADMIN_API_KEY` | Lets the admin console read provider-side usage for reconciliation. |
 | `ADMIN_TIMEZONE` | Time zone for admin reports. |
@@ -137,6 +138,7 @@ against the production project):
 | `20261207090000_review_tasks.sql` | Tasks from supervisor comments |
 | `20261208090000_ai_commit_respects_reservations.sql` | Fix: AI charges no longer take credits another request is holding |
 | `20261209090000_consort_2025.sql` | CONSORT 2025 checklist; existing CONSORT marks move to the CONSORT 2010 list |
+| `20261212090000_support_inbox.sql` | Support inbox in the admin console (see `docs/ADMIN.md`, Support inbox) |
 
 - [x] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
   (if migrations were run by hand, check for the tables instead).
@@ -246,6 +248,9 @@ None of these pages has had a lawyer's review. **Not verified.**
   minute per address, which a 5-minute monitor never reaches. The route's behaviour is **verified** by `health.test.ts`; the monitor
   itself is **not verified**.
 - [ ] Add a second monitor on the document service's own `GET /health` (it needs no secret).
+- [ ] Support inbox: deploy the Cloudflare Email Worker and point the `support@toprot.org` routing rule at it (`docs/ADMIN.md`, Support
+  inbox), then send a test email from another account and reply to it from `/admin/inbox`. The endpoint, parsing, threading and sending
+  logic are **verified** by tests; the Worker and a real delivery are **not verified**.
 - [ ] Confirm the two Vercel cron jobs ran (Vercel > Cron Jobs): `/api/billing/maintenance` at 03:17 UTC and `/api/collab/dispatch` at 04:47 UTC.
 
 ---

@@ -48,6 +48,12 @@ export function adminErrorMessage(raw: string): string {
     ["setting_not_editable", "That setting cannot be changed here."],
     ["invalid_value", "That value is outside the allowed range."],
     ["unknown_feature", "That AI feature does not exist."],
+    ["unknown_thread", "That conversation does not exist."],
+    ["invalid_recipient", "Enter one valid email address."],
+    ["invalid_subject", "Enter a subject of up to 200 characters."],
+    ["invalid_body", "Write a message of up to 20,000 characters."],
+    ["invalid_sender", "SUPPORT_FROM_EMAIL is not a valid address. Fix it in Vercel and redeploy."],
+    ["email_quota_reached", "Today's or this month's email quota is used up, so nothing was sent. Raise the Resend limits in Settings if your plan allows more."],
   ];
   for (const [k, v] of table) if (m.includes(k)) return v;
   return "The change could not be made. Nothing was changed.";

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Kpi, KpiGrid, Notice, PageTitle, Section, Table } from "@/components/admin/ui";
+import { type ThreadList } from "@/components/admin/inbox-ui";
 import { GrantForm, RevokeForm, SuspensionForm } from "@/components/admin/user-actions";
 import { requireAdmin, requestIp } from "@/lib/admin/auth";
 import { date, dateTime, dec, money, num } from "@/lib/admin/format";
@@ -34,6 +35,7 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
   if (r.error) return <><PageTitle title="User" /><Notice tone="danger">{r.error}</Notice></>;
   if (!r.data) notFound();
   const d = r.data;
+  const support = await loadReport<ThreadList>(s, "admin_support_threads", { p_status: "all", p_user: id, p_limit: 20 });
   const readOnly = s.role === "viewer";
   const maxGrant = 500;
 
@@ -42,6 +44,7 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
       <p className="type-support"><Link href="/admin/users" className="text-primary hover:underline">Users</Link> / {d.account.email}</p>
       <PageTitle title={d.account.name || d.account.email} lead={<>{d.account.email} · registered {date(d.account.registered_at, tz)}{d.account.institution ? ` · ${d.account.institution}` : ""}</>}
         actions={<span className="flex gap-2">{d.suspension ? <Badge tone="danger">Suspended</Badge> : <Badge tone="success">Active</Badge>}{d.account.is_admin && <Badge tone="info">Administrator</Badge>}<Badge tone="neutral">{d.plan}</Badge></span>} />
+      {!readOnly && <p className="mt-2"><Link href={`/admin/inbox/new?user=${id}`} className="text-sm font-medium text-primary hover:underline">Email this person</Link></p>}
       <Notice tone="info">Opening this page was recorded in the audit log. It shows counts and dates only, never project titles or research content.</Notice>
       {d.suspension && <Notice tone="danger" title="This account is suspended">{d.suspension.reason} (since {dateTime(d.suspension.suspended_at, tz)})</Notice>}
 
@@ -89,6 +92,13 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
 
       <Section title="Recent activity" lead="The kind and time of recent actions, not their content.">
         <Table caption="Recent activity" head={["When", "What"]} empty="No recorded activity." rows={d.recent_activity.map((a) => [dateTime(a.at, tz), a.kind])} />
+      </Section>
+
+      <Section title="Support conversations" lead="Emails between this account's address and the support inbox.">
+        {support.data ? (
+          <Table caption="Support conversations" numeric={[3]} head={["Subject", "Status", "Last message", "Messages"]} empty="No support conversations."
+            rows={support.data.rows.map((t) => [<Link key="s" href={`/admin/inbox/${t.id}`} className="font-medium text-primary hover:underline">{t.subject}</Link>, t.status, dateTime(t.last_message_at, tz), num(t.message_count)])} />
+        ) : <p className="type-support">The support inbox is not installed yet.</p>}
       </Section>
 
       <Section title="Administrative changes to this account">
