@@ -52,7 +52,30 @@ Extra Team seats keep the existing $6.00 per seat and 2,000 shared credits per s
 | Boost: 5,000 credits | one-time | 22.99 | `pack`, `boost_5000` |
 | Power: 10,000 credits | one-time | 42.99 | `pack`, `power_10000` |
 
-Later, when Advanced and Team go on sale: Advanced monthly 15.99 (`plan`, `advanced`), Advanced annual 159.90 (`plan_annual`, `advanced`), Team monthly 29.99 (`plan`, `team`) and the extra seat at 6.00 (`plan`, `team_seat`).
+Advanced is on sale since 2026-12-04 (live ids in docs/LAUNCH_CHECKLIST.md). For Team, see "Teams seats at Dodo" below.
+
+### Teams seats at Dodo
+
+Three Dodo items, mapped in `billing_provider_products` (migration `20261210090000_team_seat_addon.sql`):
+
+| Dodo item | Type | Price | Map as (`kind`, `product_key`) |
+|---|---|---:|---|
+| Toprot Teams | subscription, monthly | 29.99 (3 seats) | `plan`, `team` |
+| Extra seat | **add-on** (Products > Add-ons), attached to Toprot Teams | 6.00 per seat a month | `addon`, `team_seat` (the add-on id) |
+| Extra seat (rest of this period) | one-time | 6.00 | `plan`, `team_seat` |
+
+- **Sign-up with more than 3 seats:** the checkout has the Teams product with the extra seats as add-on units, so every renewal bills them.
+  Verification also checks that the Dodo subscription carries exactly the extra seats sold (`seat_mismatch` otherwise).
+- **Adding seats mid-period:** a one-off payment of the full seat price per seat (the one-time product), verified exactly as before.
+  Once it is granted, the app raises the add-on quantity on the subscription with Dodo's change-plan, `proration_billing_mode:
+  do_not_bill`: nothing is charged and the billing date stays, so the next renewal bills the new seat count.
+- **Lowering seats:** takes effect in ToProt at the next renewal, as before. The add-on quantity at Dodo is lowered at once (again
+  do_not_bill), so the next renewal bills the lower count.
+- **Retries:** `provider_seat_sync_pending` stays set until Dodo is confirmed to carry the target quantity (`team_seat_sync_done`). The
+  daily `/api/billing/maintenance` run retries every flagged team, and a refunded seat payment is brought back the same way.
+- **Not verified against Dodo yet:** a real Teams checkout with add-ons and a real change-plan call. Make one Teams purchase with an
+  extra seat, add a seat, lower a seat, and check the subscription's add-ons in the Dodo dashboard after each step, then refund.
+- Team annual checkout is still not built.
 
 ```sql
 insert into billing_provider_products (provider, kind, product_key, product_id) values

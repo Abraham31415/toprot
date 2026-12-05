@@ -105,7 +105,7 @@ export function BillingPanel({ teamId, userId, bill, ai, paymentsReady, payments
                 </div>
               </div>
             )}
-            {sub?.seat_sync_pending && <p className="text-xs text-ink-soft">The seat count changed. The payment provider&apos;s subscription quantity is brought in line by the administrator; until then the provider may still bill the old number.</p>}
+            {sub?.seat_sync_pending && <p className="text-xs text-ink-soft">The seat count changed and is being passed to the payment provider. This normally takes a moment and is retried daily; nothing is charged for it.</p>}
           </div>
         )}
         {!isOwner && <p className="mt-3 text-sm text-ink-soft">Only the team owner manages the plan and payments.</p>}

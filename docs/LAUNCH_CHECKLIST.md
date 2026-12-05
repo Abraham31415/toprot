@@ -31,7 +31,7 @@ code), everything in sections 4 to 9, and the live switch in section 3.
 
 ### Dodo product ids
 
-| Product | Test id (mapped in production now) | Live id (map at go-live) |
+| Product | Test id | Live id (mapped in production since 2026-12-04) |
 |---|---|---|
 | Toprot Pro, monthly $7.99 | `pdt_0NrjMPXbEiMd0NENiQ8ih` | `pdt_0NrivYgaFmYkPudGDGrdO` |
 | Toprot Pro (Annual), $79.90 | `pdt_0Nt8FRT6qKKetv2Tcyg3Q` | `pdt_0Nt8GDdOtEkOxVQMBLGGh` |
@@ -39,6 +39,8 @@ code), everything in sections 4 to 9, and the live switch in section 3.
 | Standard: 2,000 credits, $9.99 | `pdt_0Nt8Eri7S3w8cAC75V0VX` | `pdt_0Nt8GL1U3ZUFQQbi5Cdjq` |
 | Boost: 5,000 credits, $22.99 | `pdt_0Nt8F1qevhRGTJmK2ikjw` | `pdt_0Nt8GImx5ccz2e6kWohwn` |
 | Power: 10,000 credits, $42.99 | `pdt_0Nt8FB7LBCvvFr6nhdIG5` | `pdt_0Nt8GGcdZNqieqVFaslLj` |
+| Toprot Advanced, monthly $15.99 | none | `pdt_0NtNSF1hrNXkouh9biubl` (mapped and plan active since 2026-12-04) |
+| Toprot Advanced (annual), $159.90 | none | `pdt_0NtNRwqvvfmD6WPwb25xf` (mapped and plan active since 2026-12-04) |
 
 At go-live, run this in the Supabase SQL editor at the same time as switching Vercel to the live key (product ids are not secret):
 
@@ -157,7 +159,8 @@ per row level security policy. **Verified** there; **not verified** against the 
 
 Do all of this in **test mode** first, make the test purchases in step 6, then repeat steps 2 to 5 in live mode.
 
-1. [ ] Finish Dodo's business verification and product information for live mode.
+1. [x] Finish Dodo's business verification and product information for live mode. Done: product, identity and bank verification
+   approved; the dashboard shows "Live payments are active" (checked 2026-12-04).
 2. [x] Create the products (done in both modes on 2026-12-01). Prices must match the database exactly (a payment below the stored price is rejected):
 
    | Product | Type | Price (USD) | Map as (`kind`, `product_key`) |
@@ -169,11 +172,16 @@ Do all of this in **test mode** first, make the test purchases in step 6, then r
    | Boost: 5,000 credits | one-time | 22.99 | `pack`, `boost_5000` |
    | Power: 10,000 credits | one-time | 42.99 | `pack`, `power_10000` |
 
-3. [ ] Map the product ids in Supabase. Production maps the **test** ids for now; at go-live run the live-id SQL under "Dodo product ids" above.
-4. [ ] Webhook: Developer > Webhooks. Test mode already has one (`https://toprot.vercel.app/api/billing/dodo-webhook`, every event type, delivering).
+3. [x] Map the product ids in Supabase. Done 2026-12-04: production maps the **live** ids (the SQL under "Dodo product ids" above;
+   checked with a select afterwards).
+4. [x] Webhook: Developer > Webhooks. Live mode already had `https://toprot.vercel.app/api/billing/dodo-webhook` (every event type, created
+   2026-11-11); its signing secret is in `DODO_PAYMENTS_WEBHOOK_SECRET` since 2026-12-04, so test-mode deliveries now fail signature checks.
+   Original note: Test mode already has one (`https://toprot.vercel.app/api/billing/dodo-webhook`, every event type, delivering).
    In **live** mode add `https://www.toprot.org/api/billing/dodo-webhook` with payment and subscription events and put its signing secret
    into `DODO_PAYMENTS_WEBHOOK_SECRET` when you switch to the live key (each endpoint has its own secret).
-5. [ ] Set `DODO_PAYMENTS_API_KEY` (live key) and `BILLING_LIVE_ENABLED=true` in Vercel Production, then redeploy.
+5. [x] Set `DODO_PAYMENTS_API_KEY` (live key) and `BILLING_LIVE_ENABLED=true` in Vercel Production, then redeploy. Done 2026-12-04.
+   The live key's permissions: Checkout write, Customers write, Payments read, Subscriptions write, Products read; everything else none.
+   Checked: `/pricing` shows Pro as "Available", which the app shows only for a live key with the live flag on.
 6. [ ] In test mode: one monthly Pro purchase, one annual Pro purchase, one pack purchase, one renewal (Dodo lets you advance a test
    subscription) and one cancellation. Each must show in `/admin/billing` with the right credits. Partly verified: the test webhook log shows test pack purchases and a
    Pro subscription (subscription.active, .renewed and .updated events) delivered to production with HTTP 200 on 12 November. The annual plan and the new packs

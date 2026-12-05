@@ -4,11 +4,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { loadFlwConfig } from "@/lib/billing/flutterwave";
 import { verifyAndFulfil } from "@/lib/billing/fulfil";
 import { resendSender } from "@/lib/ai/alerts";
+import { loadDodoConfig } from "@/lib/billing/dodo";
+import { activeProvider } from "@/lib/billing/provider";
+import { syncDueTeamSeats } from "@/lib/billing/team-seats";
 
 // Scheduled housekeeping (Vercel Cron sends `Authorization: Bearer $CRON_SECRET`):
 //   1. re-check payments still pending with Flutterwave, in case a webhook was missed
 //   2. close checkouts that were never completed
 //   3. expire purchased credits past their expiry date
+//   4. bring the seat add-on on Teams subscriptions at Dodo in line with each team's seat count, where an earlier attempt failed
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,7 +30,7 @@ export async function GET(req: Request) {
   if (!authorised(req)) return new NextResponse("unauthorized", { status: 401 });
   const db = createAdminClient();
   const cfg = loadFlwConfig();
-  const out = { rechecked: 0, fulfilled: 0, closed: 0, expiredLots: 0, eventsPruned: 0, newAlerts: 0, teamsLapsed: 0, teamPoolSettled: 0, teamPoolDriftFixed: 0 };
+  const out = { rechecked: 0, fulfilled: 0, closed: 0, expiredLots: 0, eventsPruned: 0, newAlerts: 0, teamsLapsed: 0, teamSeatsSynced: 0, teamSeatsSyncFailed: 0, teamPoolSettled: 0, teamPoolDriftFixed: 0 };
   // Each run is recorded, so the admin console can show when the job last ran and whether it failed.
   const started = new Date().toISOString();
   const run = await db.rpc("job_run_start", { p_job: "billing_maintenance" });
@@ -49,6 +53,13 @@ export async function GET(req: Request) {
     // Teams: mark lapsed subscriptions, settle any pool-funded AI request left open, and repair and report pool drift.
     const lapsed = await db.rpc("team_billing_sweep");
     out.teamsLapsed = Number(lapsed.data ?? 0);
+    // Teams whose seat add-on on Dodo may still differ from their seat count (a sync that failed at the time): try again.
+    const dodo = loadDodoConfig();
+    if (dodo && activeProvider() === "dodo") {
+      const seats = await syncDueTeamSeats(db, dodo);
+      out.teamSeatsSynced = seats.synced;
+      out.teamSeatsSyncFailed = seats.failed;
+    }
     const recon = await db.rpc("team_ai_reconcile");
     out.teamPoolSettled = Number((recon.data as { settled?: number } | null)?.settled ?? 0);
     out.teamPoolDriftFixed = Number((recon.data as { drift_fixed?: number } | null)?.drift_fixed ?? 0);

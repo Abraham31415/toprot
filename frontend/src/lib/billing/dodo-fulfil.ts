@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DodoError, getPayment, getSubscription, type DodoConfig, type VerifiedPayment } from "./dodo";
+import { addonQuantity, DodoError, getPayment, getSubscription, type DodoConfig, type VerifiedPayment } from "./dodo";
+import { syncDueTeamSeats } from "./team-seats";
 
 // The only route by which a Dodo payment turns into a subscription or credits. The webhook body and the browser redirect are
 // hints. The payment is always re-fetched from Dodo with our API key, then checked: it must have succeeded, carry OUR
@@ -48,7 +49,7 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
     txRef = r.tx_ref;
   }
 
-  const { data: order } = await db.from("payments").select("kind, product_key, billing_interval").eq("tx_ref", txRef).maybeSingle();
+  const { data: order } = await db.from("payments").select("kind, product_key, billing_interval, meta, team_id").eq("tx_ref", txRef).maybeSingle();
   if (!order) return { outcome: "ignored" };
 
   if (p.status === "succeeded") {
@@ -62,6 +63,14 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
       if (!p.subscriptionId) return { outcome: "rejected", code: "not_a_subscription_payment" };
       const sub = await getSubscription(cfg, p.subscriptionId, f);
       if (sub.productId !== expected) return { outcome: "rejected", code: "product_mismatch" };
+      // A new Teams subscription must carry exactly the extra seats that were sold as the seat add-on, so its renewals bill them.
+      if (order.kind === "team_subscription" && !isRenewal) {
+        const extra = Number((order.meta as { extra_seats?: unknown } | null)?.extra_seats ?? 0) || 0;
+        const { data: addon } = await db.from("billing_provider_products").select("product_id").eq("provider", "dodo").eq("kind", "addon").eq("product_key", "team_seat").maybeSingle();
+        const addonId = (addon?.product_id as string | undefined) ?? null;
+        if (extra > 0 && !addonId) return { outcome: "rejected", code: "product_not_configured" };
+        if (addonId && addonQuantity(sub, addonId) !== extra) return { outcome: "rejected", code: "seat_mismatch" };
+      }
     }
   }
 
@@ -80,6 +89,11 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
     if (order.kind === "subscription" && p.subscriptionId && !isRenewal) {
       // Remember the provider's subscription id so renewals and cancellation can be matched to this customer.
       await db.rpc("billing_link_provider_subscription", { p_tx_ref: txRef, p_provider_subscription_id: p.subscriptionId });
+    }
+    if (order.kind === "team_seats" && typeof order.team_id === "string") {
+      // The seats are granted. Raise the seat add-on on the team's Dodo subscription so renewals bill them; if Dodo cannot be
+      // reached now, the team stays flagged and the daily maintenance job retries.
+      await syncDueTeamSeats(db, cfg, { teamId: order.team_id }, f).catch(() => undefined);
     }
     return { outcome: "fulfilled", kind: r.kind };
   }
