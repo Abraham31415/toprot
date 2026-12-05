@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- rows from the scratch database are untyped */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminDb } from "@/lib/admin/__tests__/db-harness";
 import { makeHelpers, type Person } from "./helpers";
@@ -328,5 +329,49 @@ describe("dashboard and activity", () => {
     const p = await teamProject(free, t);
     expect(await db.rpc<string>("collab_project_plan", { p_study: p })).toBe("free"); // no active Team plan: the owner's own plan applies
     expect(await join(free.id, p, await person("Sup"), "reviewer")).toMatchObject({ role: "reviewer" });
+  });
+});
+
+describe("deleting a team", () => {
+  const del = (actor: string, team: string, name: string) => db.rpc<any>("team_delete", { p_actor: actor, p_team: team, p_confirm_name: name });
+  const count = async (sql: string, args: unknown[]) => Number((await db.pool.query(sql, args)).rows[0].n);
+
+  it("only the owner can delete, and only after typing the team's name", async () => {
+    const o = await person("Owner"); const t = await newTeam(o, "Neonatal Lab"); const a = await person("Admin"); const x = await person("X");
+    await tjoin(o, t, a, "administrator");
+    await expect(del(a.id, t, "Neonatal Lab")).rejects.toThrow(/not_team_owner/);
+    await expect(del(x.id, t, "Neonatal Lab")).rejects.toThrow(/not_team_owner/);
+    await expect(del(o.id, t, "neonatal lab")).rejects.toThrow(/name_mismatch/);
+    await expect(del(o.id, t, "")).rejects.toThrow(/name_mismatch/);
+    await expect(del(o.id, randomUUID(), "Neonatal Lab")).rejects.toThrow(/not_found/);
+    expect(await count("select count(*) n from public.teams where id = $1", [t])).toBe(1);
+  });
+
+  it("is refused while the team has projects", async () => {
+    const o = await person("Owner"); const t = await newTeam(o);
+    await teamProject(o, t);
+    await expect(del(o.id, t, "Lab")).rejects.toThrow(/team_has_projects/);
+  });
+
+  it("removes everything the team holds, notifies the other members and returns the stored file paths", async () => {
+    const o = await person("Owner"); const t = await newTeam(o, "Gone Lab"); const m = await person("Mem"); const g = await person("Guest");
+    await tjoin(o, t, m, "member"); await tjoin(o, t, g, "guest");
+    await tinvite(o.id, t, "later@example.org", "member");
+    const doc = await db.rpc("team_doc_register", { p_actor: m.id, p_team: t, p_name: "Notes.pdf", p_mime: "application/pdf", p_size: 1024, p_study: null });
+    const out = await del(o.id, t, "  Gone Lab ");
+    expect(out).toEqual({ storage_paths: [doc.path] });
+    for (const tbl of ["teams", "team_memberships", "team_invitations", "team_documents", "collab_events"]) {
+      expect(await count(`select count(*) n from public.${tbl} where ${tbl === "teams" ? "id" : "team_id"} = $1`, [t])).toBe(0);
+    }
+    const notes = (await db.pool.query("select user_id, kind, title from public.notifications where kind = 'team_removed' and title like '%Gone Lab%'")).rows;
+    expect(notes.map((n: any) => n.user_id).sort()).toEqual([m.id, g.id].sort());
+    expect(await db.rpc("team_list", { p_actor: m.id })).toEqual([]);
+    // The owner can create a team again in its place.
+    await newTeam(o, "Gone Lab");
+  });
+
+  it("cannot be called by signed-in users directly", async () => {
+    const o = await person("Owner"); const t = await newTeam(o);
+    await expect(as(o.id, "select public.team_delete($1, $2, 'Lab')", [o.id, t])).rejects.toThrow(/permission denied/);
   });
 });

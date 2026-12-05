@@ -31,6 +31,9 @@ describe("messages and formatting", () => {
   it("explains seat and ownership refusals", () => {
     expect(teamError("no_paid_seat")).toMatch(/paid seat/);
     expect(teamError("owns_team_projects")).toMatch(/Transfer/);
+    expect(teamError("team_has_projects")).toMatch(/delete them/);
+    expect(teamError("team_has_subscription")).toMatch(/Cancel it/);
+    expect(teamError("name_mismatch")).toMatch(/team.s name/);
     expect(teamError("team_seat_required")).toMatch(/reviewers/);
     expect(teamError("something else", )).not.toMatch(/something else/);
   });

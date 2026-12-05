@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Copy, Mail, Trash2 } from "lucide-react";
 import { Button } from "@/components/ds";
 import { TEAM_ROLE_LABEL, TEAM_ROLE_SUMMARY, teamCan, type TeamInviteRole, type TeamOverview, type TeamRole } from "@/lib/collab/teams";
-import { changeMemberRole, inviteMember, leaveTeam, removeMember, resendInvite, revokeInvite, type TeamResult } from "@/app/teams/actions";
+import { changeMemberRole, deleteTeam, inviteMember, leaveTeam, removeMember, resendInvite, revokeInvite, type TeamResult } from "@/app/teams/actions";
 
 const field = "min-h-11 w-full rounded-control border border-line-strong bg-surface px-3 text-sm";
 
@@ -15,7 +15,8 @@ export function MembersPanel({ teamId, userId, overview, emailReady }: { teamId:
   const [notice, setNotice] = useState<TeamResult | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<TeamInviteRole>("member");
-  const ids = { email: useId(), role: useId() };
+  const [confirmName, setConfirmName] = useState("");
+  const ids = { email: useId(), role: useId(), confirm: useId() };
   const me = overview.your_role;
   const canInvite = teamCan(me, "invite");
   const act = (fn: () => Promise<TeamResult>, after?: () => void) => start(async () => { const r = await fn(); setNotice(r); if (!r.error) { after?.(); router.refresh(); } });
@@ -71,6 +72,7 @@ export function MembersPanel({ teamId, userId, overview, emailReady }: { teamId:
         {me !== "owner" && <div className="mt-3"><Button variant="secondary" size="sm" disabled={pending} onClick={() => { if (confirm("Leave this team?")) act(() => leaveTeam(teamId), () => router.push("/teams")); }}>Leave team</Button></div>}
       </section>
 
+
       {canInvite && overview.invitations.length > 0 && (
         <section aria-labelledby="pend-h">
           <h2 id="pend-h" className="type-eyebrow mb-2">Pending invitations</h2>
@@ -83,6 +85,23 @@ export function MembersPanel({ teamId, userId, overview, emailReady }: { teamId:
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {me === "owner" && (
+        <section aria-labelledby="del-h" className="rounded-card border border-danger-line bg-surface p-5">
+          <h2 id="del-h" className="text-base font-semibold text-ink">Delete team</h2>
+          <p className="mt-1 text-sm text-ink-soft">
+            Deletes the team for everyone: its members, invitations, shared references, documents, chat, activity and any shared AI credits left in its pool. Members are told it was deleted. This cannot be undone.
+          </p>
+          {overview.stats.projects > 0 && <p className="mt-2 text-sm text-danger-ink">The team still has {overview.stats.projects} project{overview.stats.projects === 1 ? "" : "s"}. Their owners need to delete them first.</p>}
+          {overview.entitlements.state === "active" && <p className="mt-2 text-sm text-danger-ink">The team is on a Teams plan. Cancel it in Billing and AI, and delete the team once the paid period has ended.</p>}
+          <form className="mt-3 flex flex-col gap-2 sm:max-w-md" onSubmit={(ev) => { ev.preventDefault(); act(() => deleteTeam(teamId, confirmName), () => router.push("/teams")); }}>
+            <label htmlFor={ids.confirm} className="text-sm font-medium">Type <span className="font-semibold">{overview.team.name}</span> to confirm</label>
+            <input id={ids.confirm} autoComplete="off" spellCheck={false} value={confirmName} onChange={(ev) => setConfirmName(ev.target.value)} className={field} />
+            <div><button type="submit" disabled={pending || confirmName.trim() !== overview.team.name} className="inline-flex min-h-9 items-center gap-2 rounded-control bg-danger-ink px-3 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-ink">
+              <Trash2 className="h-4 w-4" aria-hidden="true" />Delete team</button></div>
+          </form>
         </section>
       )}
     </div>
