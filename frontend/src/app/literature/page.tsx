@@ -4,9 +4,9 @@ import { LiteratureExplorer } from "@/components/literature/explorer";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Literature Explorer",
+  title: "Literature Explorer: Search PubMed, OpenAlex, Crossref",
   description:
-    "Search OpenAlex, PubMed and Crossref by keyword, title, author, journal, DOI and year. See accurate bibliographic records, open the original, export to RIS, BibTeX or EndNote XML, and build an evidence table. Free, no account needed to search.",
+    "Search PubMed, OpenAlex and Crossref by keyword, author, journal, DOI or year. Export to RIS, BibTeX or EndNote and build an evidence table. Free.",
   alternates: { canonical: "/literature" },
 };
 

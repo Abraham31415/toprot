@@ -8,9 +8,9 @@ import { publicSlugFor } from "@/lib/tools/aliases";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Research Tools",
+  title: "Free Research Calculators: Sample Size, Statistics, Epi",
   description:
-    "Free research calculators: sample size and power, statistical tests, epidemiology and diagnostic accuracy. Each shows its formula, steps, assumptions and references. No account needed.",
+    "Free research calculators for sample size, power, statistical tests, epidemiology and diagnostic accuracy, each with formula, steps and references.",
   alternates: { canonical: "/tools" },
 };
 

@@ -10,8 +10,9 @@ import { comparisonTable, planCards, teamTerms, type PlanCard, type TeamTerms } 
 import { acceptingRealPayments, providerInfo } from "@/lib/billing/provider";
 
 export const metadata: Metadata = {
-  title: "Pricing",
-  description: "ToProt is free to start. Pro and Advanced add AI credits, more projects and more Data Studio statistics for individual researchers; Teams adds shared projects, datasets and AI credits for research groups.",
+  title: "Pricing: Free Plan, Pro, Advanced and Teams",
+  description:
+    "ToProt is free to start. Pro and Advanced add AI credits, projects and Data Studio statistics. Teams adds shared projects and datasets for research groups.",
   alternates: { canonical: "/pricing" },
 };
 

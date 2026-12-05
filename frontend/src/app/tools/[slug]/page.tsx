@@ -6,7 +6,8 @@ import { ButtonLink, Container, JsonLd, PageShell } from "@/components/marketing
 import { ToolRunner } from "@/components/tools/tool-runner";
 import { CALCULATORS, getCalculator } from "@/lib/tools/registry";
 import { SLUG_ALIASES, publicSlugFor } from "@/lib/tools/aliases";
-import { allPublicToolSlugs, getSeoPage, toolForPublicSlug } from "@/lib/tools/seo";
+import { TOOL_TITLES, allPublicToolSlugs, getSeoPage, toolDescription, toolForPublicSlug } from "@/lib/tools/seo";
+import { CiteTool } from "@/components/tools/cite-tool";
 import { CATEGORIES } from "@/lib/tools/types";
 import { publishedGuidesForTool, readingMinutes } from "@/lib/resources/articles";
 import { SITE_URL } from "@/lib/site";
@@ -28,8 +29,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const seo = getSeoPage(slug);
   const t = getCalculator(toolForPublicSlug(slug));
   if (!t) return {};
-  const title = seo?.title ?? t.name;
-  const description = seo?.description ?? `${t.summary} Free, no account needed. Shows the formula, step-by-step working, assumptions and references.`;
+  const title = seo?.title ?? TOOL_TITLES[slug]?.title ?? t.name;
+  const description = seo?.description ?? toolDescription(t.summary);
   const path = `/tools/${slug}`;
   return {
     title,
@@ -57,7 +58,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
     .filter((l) => !alsoHrefs.has(l.href) && l.href !== `/tools/${slug}`)
     .slice(0, 4);
   const guides = [...new Map([...publishedGuidesForTool(slug), ...publishedGuidesForTool(tool.slug)].map((g) => [g.slug, g])).values()];
-  const heading = seo?.h1 ?? tool.name;
+  const heading = seo?.h1 ?? TOOL_TITLES[slug]?.h1 ?? tool.name;
 
   return (
     <PageShell>
@@ -67,7 +68,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
           "@type": "WebApplication",
           name: heading,
           url,
-          description: seo?.description ?? tool.summary,
+          description: seo?.description ?? toolDescription(tool.summary),
           applicationCategory: "EducationalApplication",
           operatingSystem: "Web",
           isAccessibleForFree: true,
@@ -214,6 +215,8 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
             </ul>
           </section>
         )}
+
+        <CiteTool name={heading} url={url} />
 
         <section className="mt-12 rounded-xl border border-line bg-white p-5 print:hidden">
           <h2 className="text-lg font-semibold text-navy">Use this in a full research protocol</h2>

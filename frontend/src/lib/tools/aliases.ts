@@ -5,6 +5,10 @@
 export const SLUG_ALIASES: Record<string, string> = {
   "chi-square-test": "chi-square-calculator",
   "diagnostic-test-calculator": "diagnostic-accuracy-calculator",
+  // The two hub pages run these calculators. A second page with the same calculator split the search signal between them
+  // and Google indexed the thinner one, so the calculator's own address now redirects to its hub.
+  "sample-size-proportion": "sample-size-calculator",
+  "statistical-power-two-proportions": "statistical-power-calculator",
 };
 
 /** The address the world sees for an internal calculator slug. */

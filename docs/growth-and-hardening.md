@@ -2,11 +2,33 @@
 
 ## Calculator pages (search)
 
-- Every calculator has its own page at `/tools/<slug>` with a descriptive title, meta description, canonical URL, Open Graph tags, `WebApplication` and `BreadcrumbList` structured data, related-calculator links and a sign-up link. Pages are statically generated and need no login.
-- The five most searched calculators have fuller landing content (when to use, steps, how to read the result, FAQs with `FAQPage` structured data): `sample-size-calculator`, `chi-square-calculator`, `odds-ratio-calculator`, `diagnostic-accuracy-calculator`, `statistical-power-calculator`. Their text lives in `src/lib/tools/seo.ts`. To add another, add an entry there; the sitemap, links and tests pick it up.
-- Two calculators changed address for search: `chi-square-test` is now `chi-square-calculator`, and `diagnostic-test-calculator` is now `diagnostic-accuracy-calculator`. The old addresses redirect permanently (308) from `next.config.ts`, and saved calculations keep working because their internal slug did not change. The mapping is in `src/lib/tools/aliases.ts`.
+- Every calculator has its own page at `/tools/<slug>` with a search title, meta description, canonical URL, Open Graph tags and its own share image (`app/tools/[slug]/opengraph-image.tsx`), `WebApplication` and `BreadcrumbList` structured data, related-calculator links, a "Cite this calculator" box (APA 7 and Vancouver) and a sign-up link. Pages are statically generated and need no login.
+- Ten calculators have fuller landing content (when to use, steps, how to read the result, FAQs with `FAQPage` structured data): `sample-size-calculator`, `chi-square-calculator`, `odds-ratio-calculator`, `diagnostic-accuracy-calculator`, `statistical-power-calculator`, and, added in December 2026 from Search Console demand, `relative-risk-calculator`, `design-effect`, `incidence-rate-calculator`, `two-sample-t-test` and `questionnaire-builder`. Their text lives in `src/lib/tools/seo.ts`. To add another, add an entry there; the sitemap, links and tests pick it up.
+- Every other calculator page takes its search title from `TOOL_TITLES` in `src/lib/tools/seo.ts` (the task as people search for it, such as "Paired t-Test Calculator with Steps", at most 60 characters). A test fails if a calculator has no title there or in a landing page. The meta description is the calculator's summary plus what the page offers, kept within 160 characters.
+- Four calculators changed address for search. The old addresses redirect permanently (308) from `next.config.ts`, and saved calculations keep working because their internal slug did not change. The mapping is in `src/lib/tools/aliases.ts`:
+  - `chi-square-test` is now `chi-square-calculator`, and `diagnostic-test-calculator` is now `diagnostic-accuracy-calculator`.
+  - `sample-size-proportion` is now `sample-size-calculator`, and `statistical-power-two-proportions` is now `statistical-power-calculator`. The hub pages run exactly these calculators, so two addresses were competing for the same searches and Google indexed the thinner page. A test now fails if two public pages run the same calculator.
 - `sample-size-calculator` and `statistical-power-calculator` are hub pages: they run one calculator and link to the others.
+- `/calculator` (the study-linked sample size calculator that saves into a protocol) is `noindex, follow` and not in the sitemap, so it does not compete with `/tools/sample-size-calculator` for "sample size calculator". The footer links to the hub.
+- The home page carries `WebSite` and `Organization` structured data (site name and logo) next to `SoftwareApplication`, so Google can show "ToProt" as the site name. When ToProt has public profiles (LinkedIn, X, ResearchGate), add them as `sameAs` on the `Organization`.
+- Published guides get their own share image (`app/resources/[slug]/opengraph-image.tsx`). Pages that set their own `openGraph` metadata replace the site-wide image, which is why these routes need one.
 - `sitemap.xml` lists only public, indexable pages. `robots.txt` blocks the signed-in areas and the guide preview.
+
+### Search Console routine
+
+- After a deploy that adds or renames pages, use URL inspection and "Request indexing" for the most important new addresses (Google allows about ten a day).
+- Each week, check Pages for "Crawled - currently not indexed" (usually thin or duplicate pages: add landing content or merge them) and Performance for queries with impressions on page 1 or 2 but no clicks (improve that page's title and description).
+- December 2026 baseline (first four days of data): 614 impressions, 10 clicks, average position 44; 38 of 73 sitemap pages indexed. Demand seen for relative risk, design effect, incidence rate, t-tests, chi-square and questionnaire building.
+
+### Links from other sites
+
+Search positions for competitive terms ("chi square calculator", position 75 to 90 in December 2026) depend mostly on other sites linking to ToProt. Ways to earn links, roughly in order of effort:
+
+- The "Cite this calculator" box on every calculator page: theses, protocols and papers that cite a calculator link to it.
+- Research methods and biostatistics course pages, library guides ("LibGuides") and postgraduate research offices at universities, starting with the medical schools in Uganda and East Africa where ToProt already has users. Offer the free calculators and guides as teaching material.
+- Directories of research and statistics software, such as AlternativeTo, Product Hunt and SaaSHub, and lists of free research tools.
+- Answers on ResearchGate Q&A and similar forums where a calculator or guide answers the question asked. One relevant link, not promotion.
+- Published guides that others can cite: each new guide is a page other sites can link to.
 
 ## Research guides (resource center)
 

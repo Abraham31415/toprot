@@ -3,9 +3,9 @@ import { Container, PageHeading, PageShell, ButtonLink } from "@/components/mark
 import { SAMPLE_STUDY as S } from "@/lib/sample-study";
 
 export const metadata: Metadata = {
-  title: "Sample study",
+  title: "Example Research Protocol (Fictional Sample Study)",
   description:
-    "Explore a fictional sample study in ToProt: research question, objectives, protocol sections, variables, references, data dictionary and table shells. Download the sample data dictionary without an account.",
+    "A fictional worked example in ToProt: research question, objectives, protocol sections, variables, data dictionary and table shells. No account needed.",
   alternates: { canonical: "/examples" },
 };
 
