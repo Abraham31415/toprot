@@ -1,0 +1,10 @@
+# Optional: deploy with `npx wrangler deploy` from this folder instead of pasting worker.js into the dashboard.
+# Set the secret with `npx wrangler secret put INBOUND_SECRET`, then add the routing rule in the dashboard
+# (Email > Email Routing > Routing rules: support@toprot.org > Send to a Worker > toprot-support-email).
+name = "toprot-support-email"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+INBOX_URL = "https://www.toprot.org/api/support/inbound"
+# FORWARD_TO = "you@example.com"   # your own mailbox; must be a verified destination address in Email Routing

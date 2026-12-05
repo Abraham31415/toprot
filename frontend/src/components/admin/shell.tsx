@@ -5,21 +5,21 @@ import { BrandLogo } from "@/components/brand";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  Activity, BookOpen, Brain, ChartColumn, ChevronsLeft, ChevronsRight, CircleDollarSign, FlaskConical, HeartPulse, LayoutDashboard, LogOut, Menu, ScrollText,
+  Activity, BookOpen, Brain, Inbox, ChartColumn, ChevronsLeft, ChevronsRight, CircleDollarSign, FlaskConical, HeartPulse, LayoutDashboard, LogOut, Menu, ScrollText,
   Settings, ShieldCheck, Users, UsersRound, WalletCards, X, Globe, type LucideIcon,
 } from "lucide-react";
 
-type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean };
+type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; count?: "inbox" };
 const GROUPS: { label: string; items: Item[] }[] = [
   { label: "Overview", items: [{ href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true }] },
-  { label: "People", items: [{ href: "/admin/users", label: "Users", icon: Users }, { href: "/admin/subscriptions", label: "Subscriptions", icon: WalletCards }, { href: "/admin/teams", label: "Teams", icon: UsersRound }] },
+  { label: "People", items: [{ href: "/admin/inbox", label: "Inbox", icon: Inbox, count: "inbox" }, { href: "/admin/users", label: "Users", icon: Users }, { href: "/admin/subscriptions", label: "Subscriptions", icon: WalletCards }, { href: "/admin/teams", label: "Teams", icon: UsersRound }] },
   { label: "Financial", items: [{ href: "/admin/revenue", label: "Revenue", icon: CircleDollarSign }, { href: "/admin/credits", label: "AI Credits", icon: Activity }, { href: "/admin/ai-usage", label: "AI Costs", icon: Brain }] },
   { label: "Analytics", items: [{ href: "/admin/analytics", label: "Traffic and funnel", icon: Globe }, { href: "/admin/research", label: "Research Activity", icon: FlaskConical }] },
   { label: "Management", items: [{ href: "/admin/system", label: "System Health", icon: HeartPulse }, { href: "/admin/audit", label: "Audit Logs", icon: ScrollText }, { href: "/admin/guides", label: "Guides", icon: BookOpen }, { href: "/admin/settings", label: "Settings", icon: Settings }] },
 ];
 
 /** The admin frame: a collapsible sidebar on desktop, a drawer on phones, and a compact top bar. No data is loaded here. */
-export function AdminShell({ email, role, openAlerts, mfaWarning, children }: { email: string; role: string; openAlerts: number; mfaWarning: boolean; children: ReactNode }) {
+export function AdminShell({ email, role, openAlerts, unreadInbox = 0, mfaWarning, children }: { email: string; role: string; openAlerts: number; unreadInbox?: number; mfaWarning: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
@@ -50,6 +50,9 @@ export function AdminShell({ email, role, openAlerts, mfaWarning, children }: { 
                 >
                   <i.icon className="h-4 w-4 flex-none" aria-hidden="true" />
                   <span className={compact ? "sr-only" : ""}>{i.label}</span>
+                  {i.count === "inbox" && unreadInbox > 0 && (
+                    <span className={`rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-white ${compact ? "sr-only" : "ml-auto"}`}>{unreadInbox}<span className="sr-only"> unread</span></span>
+                  )}
                 </Link>
               </li>
             ))}

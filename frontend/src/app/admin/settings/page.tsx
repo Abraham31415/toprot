@@ -11,6 +11,7 @@ const INTEGRATIONS: [string, string, boolean][] = [
   ["Supabase service key", "SUPABASE_SERVICE_ROLE_KEY", true], ["Anthropic API key (AI requests)", "ANTHROPIC_API_KEY", true],
   ["Anthropic Admin key (cost reconciliation)", "ANTHROPIC_ADMIN_API_KEY", false], ["Dodo Payments key", "DODO_PAYMENTS_API_KEY", false], ["Dodo webhook secret", "DODO_PAYMENTS_WEBHOOK_SECRET", false],
   ["Scheduled job secret", "CRON_SECRET", true], ["Email (Resend)", "RESEND_API_KEY", false], ["Alert recipient", "AI_ADMIN_ALERT_EMAIL", false],
+  ["Support inbox sender", "SUPPORT_FROM_EMAIL", false], ["Support inbox secret (Cloudflare Worker)", "SUPPORT_INBOUND_SECRET", false],
   ["Vercel API token (deployments)", "VERCEL_API_TOKEN", false], ["Traffic salt", "ANALYTICS_SALT", true],
 ];
 
