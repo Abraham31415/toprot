@@ -4,9 +4,9 @@ import { CitationEditor } from "@/components/citations/citation-editor";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Citation Formatter",
+  title: "Citation Formatter: APA, Vancouver, Harvard and More",
   description:
-    "Format in-text citations and bibliographies with Citation Style Language styles such as APA, Vancouver, Harvard, IEEE, Chicago and MLA. Import RIS, BibTeX or EndNote XML. Free, no AI.",
+    "Format citations and bibliographies in APA, Vancouver, Harvard, IEEE, Chicago, MLA and other CSL styles. Import RIS, BibTeX or EndNote XML. Free, no AI.",
   alternates: { canonical: "/citations" },
 };
 

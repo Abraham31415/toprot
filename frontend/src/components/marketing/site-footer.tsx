@@ -11,7 +11,7 @@ const COLUMNS = [
       { href: "/tools", label: "Research tools" },
       { href: "/literature", label: "Literature" },
       { href: "/pricing", label: "Pricing" },
-      { href: "/calculator", label: "Sample size calculator" },
+      { href: "/tools/sample-size-calculator", label: "Sample size calculator" },
     ],
   },
   {

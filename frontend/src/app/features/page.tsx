@@ -11,9 +11,9 @@ import { SHOTS, type Shot } from "@/lib/screenshots";
 const shot = (s: Shot) => <ProductScreenshot {...s} sizes="(min-width: 1024px) 560px, 100vw" />;
 
 export const metadata: Metadata = {
-  title: "Features",
+  title: "Features: Protocol Builder, Statistics and References",
   description:
-    "Protocol builder, methodology checks, Data Studio statistics and meta-analysis, sample size calculators, questionnaire builder, literature explorer, reference manager, PDF library, writing editor, reporting checklists, supervisor review, Teams and an AI research assistant in ToProt.",
+    "Protocol builder, sample size and statistics, Data Studio, literature search, reference manager, writing editor, supervisor review and an AI assistant.",
   alternates: { canonical: "/features" },
 };
 

@@ -4,10 +4,15 @@ import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site";
 import { CALCULATORS, getCalculator, toolHref, ALL_TOOLS } from "../registry";
 import { SLUG_ALIASES, internalSlugFor, publicSlugFor } from "../aliases";
-import { SEO_PAGES, allPublicToolSlugs, getSeoPage, toolForPublicSlug } from "../seo";
+import { SEO_PAGES, TOOL_TITLES, allPublicToolSlugs, getSeoPage, toolDescription, toolForPublicSlug } from "../seo";
+import { citations } from "@/components/tools/cite-tool";
 import { ARTICLES } from "@/lib/resources/articles";
 
-const REQUESTED = ["sample-size-calculator", "chi-square-calculator", "odds-ratio-calculator", "diagnostic-accuracy-calculator", "statistical-power-calculator"];
+const REQUESTED = [
+  "sample-size-calculator", "chi-square-calculator", "odds-ratio-calculator", "diagnostic-accuracy-calculator", "statistical-power-calculator",
+  // Added from Search Console demand (December 2026).
+  "relative-risk-calculator", "design-effect", "incidence-rate-calculator", "two-sample-t-test", "questionnaire-builder",
+];
 
 describe("search-friendly calculator pages", () => {
   it("has a dedicated page at every address that was asked for", () => {
@@ -60,6 +65,36 @@ describe("search-friendly calculator pages", () => {
     const redirects = await nextConfig.redirects!();
     expect(redirects).toContainEqual({ source: "/tools/chi-square-test", destination: "/tools/chi-square-calculator", permanent: true });
     expect(redirects).toContainEqual({ source: "/tools/diagnostic-test-calculator", destination: "/tools/diagnostic-accuracy-calculator", permanent: true });
+    expect(redirects).toContainEqual({ source: "/tools/sample-size-proportion", destination: "/tools/sample-size-calculator", permanent: true });
+    expect(redirects).toContainEqual({ source: "/tools/statistical-power-two-proportions", destination: "/tools/statistical-power-calculator", permanent: true });
+  });
+
+  it("never has two public pages running the same calculator", () => {
+    const tools = allPublicToolSlugs().map(toolForPublicSlug);
+    expect(new Set(tools).size).toBe(tools.length);
+  });
+
+  it("gives every calculator page a search title and a meta description that fit in a result", () => {
+    for (const slug of allPublicToolSlugs()) {
+      const title = getSeoPage(slug)?.title ?? TOOL_TITLES[slug]?.title;
+      expect(title, `${slug} has no search title`).toBeDefined();
+      expect(title!.length, `${slug} title`).toBeLessThanOrEqual(60);
+      expect(title!.length, `${slug} title`).toBeGreaterThan(20);
+      const description = getSeoPage(slug)?.description ?? toolDescription(getCalculator(toolForPublicSlug(slug))!.summary);
+      expect(description.length, `${slug} description`).toBeLessThanOrEqual(160);
+    }
+    for (const slug of Object.keys(TOOL_TITLES)) {
+      expect(allPublicToolSlugs(), `${slug} is not a public calculator address`).toContain(slug);
+      expect(getSeoPage(slug), `${slug} has landing content, so its title belongs there`).toBeUndefined();
+    }
+    expect(JSON.stringify(TOOL_TITLES)).not.toMatch(/—/);
+  });
+
+  it("gives copyable APA and Vancouver citations with the page address and the access date", () => {
+    const [apa, vancouver] = citations("Relative Risk Calculator", "https://www.toprot.org/tools/relative-risk-calculator", new Date(2026, 11, 5));
+    expect(apa.text).toBe("ToProt. (n.d.). Relative Risk Calculator [Web application]. Retrieved December 5, 2026, from https://www.toprot.org/tools/relative-risk-calculator");
+    expect(vancouver.text).toBe("ToProt. Relative Risk Calculator [Internet]. [cited 2026 Dec 5]. Available from: https://www.toprot.org/tools/relative-risk-calculator");
+    expect(citations("X", "u", null)[0].text).toContain("[date]");
   });
 
   it("gives every calculator exactly one public address, and tool links use it", () => {
@@ -76,6 +111,8 @@ describe("sitemap, robots-related config and security headers", () => {
     const urls = sitemap().map((e) => e.url);
     for (const s of REQUESTED) expect(urls).toContain(`${SITE_URL}/tools/${s}`);
     expect(urls).not.toContain(`${SITE_URL}/tools/chi-square-test`);
+    expect(urls).not.toContain(`${SITE_URL}/tools/sample-size-proportion`);
+    expect(urls).not.toContain(`${SITE_URL}/calculator`);
     expect(urls.every((u) => u.startsWith("https://"))).toBe(true);
     expect(new Set(urls).size).toBe(urls.length);
   });

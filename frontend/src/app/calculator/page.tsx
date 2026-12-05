@@ -4,11 +4,14 @@ import { CalculatorClient } from "./calculator-client";
 import { listMyStudies } from "./actions";
 import { PageShell } from "@/components/marketing/ui";
 
+// The search landing page for "sample size calculator" is /tools/sample-size-calculator. This page offers the same calculations
+// tied to a study protocol, so it stays out of the index to keep the two pages from competing; links on it are still followed.
 export const metadata: Metadata = {
-  title: "Sample size calculator",
+  title: "Study-Linked Sample Size Calculator",
   description:
-    "Free sample size calculator for single proportion, single mean, two proportions, two means, paired means and correlation studies, with a dropout and effect size stress test. No account needed.",
+    "Sample size for nine designs with a dropout and effect size stress test. Signed in, save the result straight into your study protocol.",
   alternates: { canonical: "/calculator" },
+  robots: { index: false, follow: true },
 };
 
 export default async function CalculatorPage() {
