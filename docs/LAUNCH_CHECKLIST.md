@@ -142,12 +142,19 @@ against the production project):
 | `20261212090000_support_inbox.sql` | Support inbox in the admin console (see `docs/ADMIN.md`, Support inbox) |
 | `20261213090000_group_email.sql` | Group email, replies from the address written to, the product news choice (see `docs/ADMIN.md`, Group email) |
 | `20261214090000_automatic_emails.sql` | Automatic emails (welcome, credit and plan notices, invitations to subscribe), all switched off (see `docs/AUTOMATIC_EMAILS.md`) |
+| `20261215090000_billing_plan_change.sql` | Upgrading a renewing plan in place (Pro to Advanced) without cancelling it; refunding an upgrade goes back to the old plan; renewals at the plan Dodo bills (see `docs/billing.md`, Upgrades and cancellation at Dodo). **Applied 2026-12-06** |
 
 - [x] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
   (if migrations were run by hand, check for the tables instead).
 - [x] Take a backup first (Database > Backups) or confirm point-in-time recovery is on. The Free plan has none; a targeted snapshot was taken instead (see "Done on 2026-12-01").
 - [x] Before and after `20261208090000`, check for overspent balances: `select count(*) from ai_credit_periods where used_mcr > allowance_mcr;` and `select count(*) from ai_credit_lots where used_mcr > credits_mcr;`. Rows from before the fix are left as they are.
 - [ ] After applying, run the Database Linter (Advisors > Security) and confirm no new table is listed without row level security.
+- [x] `20261215090000_billing_plan_change.sql` applied 2026-12-06 in the SQL editor, in one transaction, before its code was deployed (the
+  code already live keeps working: its three-argument renewal call still resolves). Before: the three billing functions it replaces
+  matched the repository apart from whitespace (md5 of the function bodies with whitespace removed), and copies were saved to
+  `toprot-prod-functions-2026-12-06.sql` (outside the repository). The text run was checked against the file by SHA-256. After: all five
+  functions match a scratch build of the repository by md5, only `service_role` can execute them, and two calls with made-up ids
+  returned the expected refusals. It adds no table.
 
 Each of these migrations is tested against a scratch PostgreSQL 18 database with the Supabase shim in the repository, including one test
 per row level security policy. **Verified** there; **not verified** against the production project.
@@ -200,6 +207,11 @@ Do all of this in **test mode** first, make the test purchases in step 6, then r
 Advanced was switched on on 2026-12-04 and Team on 2026-12-05 (`teams_billing_enabled = 1`, `plans.active` for `team`). Not yet
 tested with a real payment: one Teams purchase with more than 3 seats, adding seats, lowering seats, and a refund (see "Teams seats
 at Dodo" in `docs/billing.md`).
+
+- [ ] Upgrading and cancelling on `/billing` (pull request #41; its migration is applied). **Not verified** against Dodo. Once deployed:
+  upgrade a Pro subscription to Advanced, then check in Dodo the charge, the subscription's product and that the next billing date did not
+  move, and in `/admin/billing` the plan and the extra credits. Then cancel the renewal, resume it, and refund the upgrade (see
+  "Upgrades and cancellation at Dodo" in `docs/billing.md`).
 
 ---
 

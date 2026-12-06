@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { addonQuantity, cancelAtPeriodEnd, createCheckout, DodoError, dodoCheckoutReady, getPayment, getSubscription, loadDodoConfig, newDodoTxRef, setSubscriptionAddons, verifyDodoWebhook, type DodoConfig } from "../dodo";
+import { addonQuantity, cancelAtPeriodEnd, changePlan, createCheckout, DodoError, dodoCheckoutReady, getPayment, getSubscription, loadDodoConfig, newDodoTxRef, previewChangePlan, resumeRenewal, setSubscriptionAddons, verifyDodoWebhook, type DodoConfig } from "../dodo";
 import { activeProvider, providerInfo, providerReady } from "../provider";
 import { fulfilDodoPayment, syncDodoSubscription } from "../dodo-fulfil";
 
@@ -87,9 +87,13 @@ describe("getPayment", () => {
   it("reads the payment and works out the amount before tax in major units", async () => {
     const { f, calls } = fetchOf(json(body()));
     const p = await getPayment(CFG, "pay_123", f);
-    expect(p).toEqual({ paymentId: "pay_123", status: "succeeded", preTaxAmount: 7.99, currency: "USD", metadata: { toprot_tx_ref: "toprot-x" }, subscriptionId: null, productIds: ["pdt_abc"], method: "card" });
+    expect(p).toEqual({ paymentId: "pay_123", status: "succeeded", preTaxAmount: 7.99, currency: "USD", metadata: { toprot_tx_ref: "toprot-x" }, subscriptionId: null, productIds: ["pdt_abc"], method: "card", chargeType: null });
     expect(calls[0].url).toBe("https://test.dodopayments.com/payments/pay_123");
     expect(calls[0].init.method).toBe("GET");
+  });
+  it("reads what the charge is for", async () => {
+    expect((await getPayment(CFG, "pay_1", fetchOf(json(body({ charge_type: "plan_change" }))).f)).chargeType).toBe("plan_change");
+    expect((await getPayment(CFG, "pay_1", fetchOf(json(body({ charge_type: "Renewal" }))).f)).chargeType).toBe("renewal");
   });
   it("treats a missing tax as zero and handles zero-decimal currencies", async () => {
     expect((await getPayment(CFG, "pay_1", fetchOf(json(body({ tax: null, total_amount: 799 }))).f)).preTaxAmount).toBe(7.99);
@@ -127,16 +131,62 @@ describe("subscriptions", () => {
     await expect(setSubscriptionAddons(CFG, "../x", { productId: "p", addons: [] }, f)).rejects.toThrow(DodoError);
     await expect(setSubscriptionAddons(CFG, "sub_1", { productId: "p", addons: [] }, fetchOf(json({ message: "bad" }, 422)).f)).rejects.toMatchObject({ retryable: false });
   });
-  it("cancels at the end of the period, not immediately", async () => {
+  it("cancels at the end of the period, not immediately: it never sends status cancelled", async () => {
     const { f, calls } = fetchOf(json(sub({ cancel_at_next_billing_date: true })));
     const r = await cancelAtPeriodEnd(CFG, "sub_1", f);
     expect(r.cancelAtPeriodEnd).toBe(true);
+    expect(calls[0].url).toBe("https://test.dodopayments.com/subscriptions/sub_1");
     expect(calls[0].init.method).toBe("PATCH");
-    expect(JSON.parse(String(calls[0].init.body))).toMatchObject({ cancel_at_next_billing_date: true, status: "cancelled" });
+    // Dodo's documented period-end cancellation. Adding status "cancelled" would end the subscription at once.
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ cancel_at_next_billing_date: true, cancel_reason: "cancelled_by_customer" });
+  });
+  it("fails when Dodo does not confirm the subscription will stop renewing", async () => {
+    await expect(cancelAtPeriodEnd(CFG, "sub_1", fetchOf(json(sub({ cancel_at_next_billing_date: false }))).f)).rejects.toMatchObject({ retryable: false });
+    await expect(cancelAtPeriodEnd(CFG, "sub_1", fetchOf(json({ message: "Invalid" }, 422)).f)).rejects.toMatchObject({ retryable: false, status: 422 });
+    await expect(cancelAtPeriodEnd(CFG, "sub_1", fetchOf(json({}, 503)).f)).rejects.toMatchObject({ retryable: true });
+  });
+  it("resumes a renewal that was set to stop", async () => {
+    const { f, calls } = fetchOf(json(sub({ cancel_at_next_billing_date: false })));
+    expect((await resumeRenewal(CFG, "sub_1", f)).cancelAtPeriodEnd).toBe(false);
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ cancel_at_next_billing_date: false });
+    await expect(resumeRenewal(CFG, "sub_1", fetchOf(json(sub({ cancel_at_next_billing_date: true }))).f)).rejects.toThrow(DodoError);
   });
   it("rejects bad ids", async () => {
     await expect(cancelAtPeriodEnd(CFG, "../x", fetchOf(json(sub())).f)).rejects.toThrow(DodoError);
+    await expect(resumeRenewal(CFG, "a/b", fetchOf(json(sub())).f)).rejects.toThrow(DodoError);
     await expect(getSubscription(CFG, "a b", fetchOf(json(sub())).f)).rejects.toThrow(DodoError);
+    await expect(changePlan(CFG, "../x", { productId: "p", metadata: {} }, fetchOf(json({})).f)).rejects.toThrow(DodoError);
+    await expect(previewChangePlan(CFG, "../x", { productId: "p", metadata: {} }, fetchOf(json({})).f)).rejects.toThrow(DodoError);
+  });
+});
+
+describe("upgrading a subscription in place", () => {
+  const input = { productId: "pdt_adv", metadata: { toprot_tx_ref: "toprot-x", toprot_kind: "plan_change" } };
+  it("asks for the new product, charged now for the rest of the period, keeping the billing date, and only if the charge succeeds", async () => {
+    const { f, calls } = fetchOf(json({ payment_id: "pay_up1", invoice_id: null }));
+    expect(await changePlan(CFG, "sub_1", input, f)).toEqual({ paymentId: "pay_up1" });
+    expect(calls[0].url).toBe("https://test.dodopayments.com/subscriptions/sub_1/change-plan");
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      product_id: "pdt_adv", quantity: 1, proration_billing_mode: "prorated_immediately_keep_cycle", effective_at: "immediately",
+      on_payment_failure: "prevent_change", metadata: { toprot_tx_ref: "toprot-x", toprot_kind: "plan_change" },
+    });
+  });
+  it("copes with an answer that names no payment, and never passes on an id that could change a request path", async () => {
+    expect(await changePlan(CFG, "sub_1", input, fetchOf(json({})).f)).toEqual({ paymentId: null });
+    expect(await changePlan(CFG, "sub_1", input, fetchOf(new Response(null, { status: 200 })).f)).toEqual({ paymentId: null });
+    expect(await changePlan(CFG, "sub_1", input, fetchOf(json({ payment_id: "../payments" })).f)).toEqual({ paymentId: null });
+  });
+  it("reports a change already in progress as final, and provider trouble as retryable", async () => {
+    await expect(changePlan(CFG, "sub_1", input, fetchOf(json({ message: "PendingPlanChangeExists" }, 409)).f)).rejects.toMatchObject({ retryable: false, status: 409 });
+    await expect(changePlan(CFG, "sub_1", input, fetchOf(json({}, 503)).f)).rejects.toMatchObject({ retryable: true });
+  });
+  it("previews the immediate charge in major units with the same request, and returns null for an answer it cannot read", async () => {
+    const { f, calls } = fetchOf(json({ immediate_charge: { effective_at: "immediately", line_items: [], summary: { total_amount: 412, tax: 12, currency: "usd", customer_credits: -388 } }, new_plan: {} }));
+    expect(await previewChangePlan(CFG, "sub_1", input, f)).toEqual({ total: 4.12, tax: 0.12, currency: "USD" });
+    expect(calls[0].url).toBe("https://test.dodopayments.com/subscriptions/sub_1/change-plan/preview");
+    expect(JSON.parse(String(calls[0].init.body))).toMatchObject({ product_id: "pdt_adv", proration_billing_mode: "prorated_immediately_keep_cycle" });
+    expect(await previewChangePlan(CFG, "sub_1", input, fetchOf(json({ something: "else" })).f)).toBeNull();
   });
 });
 
@@ -179,8 +229,12 @@ describe("verifyDodoWebhook (Standard Webhooks)", () => {
 // ---- Fulfilment ----
 
 type Order = { kind: string; product_key: string; meta?: Record<string, unknown>; team_id?: string } | null;
-/** products: Dodo ids by mapping kind ("plan", "pack", "addon", ...), overriding productId for that kind. */
-function fakeDb(opts: { order?: Order; productId?: string | null; products?: Record<string, string | null>; rpc?: Record<string, unknown>; rpcError?: string } = {}) {
+type Call = { fn: string; args: Record<string, unknown> };
+/**
+ * products: Dodo ids by mapping kind ("plan", "pack", "addon", ...), overriding productId for that kind.
+ * planOf: our plan mapping by Dodo product id (a lookup by product_id). byProviderPayment: orders found by the Dodo payment id kept in meta.
+ */
+function fakeDb(opts: { order?: Order; productId?: string | null; products?: Record<string, string | null>; planOf?: Record<string, { kind: string; product_key: string }>; byProviderPayment?: Record<string, { tx_ref: string }>; rpc?: Record<string, unknown>; rpcError?: string } = {}) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   const db = {
     calls,
@@ -193,8 +247,11 @@ function fakeDb(opts: { order?: Order; productId?: string | null; products?: Rec
       select: () => {
         const q: Record<string, unknown> = {};
         let kind: string | null = null;
-        q.eq = (col: string, val: string) => { if (col === "kind") kind = val; return q; };
+        const filters: Record<string, string> = {};
+        q.eq = (col: string, val: string) => { filters[col] = val; if (col === "kind") kind = val; return q; };
         q.maybeSingle = async () => {
+          if (table === "payments" && "meta->>provider_payment_id" in filters) return { data: opts.byProviderPayment?.[filters["meta->>provider_payment_id"]] ?? null };
+          if (table === "billing_provider_products" && "product_id" in filters) return { data: opts.planOf?.[filters.product_id] ?? null };
           if (table === "payments") return { data: opts.order === undefined ? { kind: "pack", product_key: "credits_2000" } : opts.order };
           const id = kind && opts.products && kind in opts.products ? opts.products[kind] : opts.productId === undefined ? "pdt_pack2000" : opts.productId;
           return { data: id ? { product_id: id } : null };
@@ -276,16 +333,82 @@ describe("fulfilDodoPayment", () => {
       const r = await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(pay({ payment_id: "pay_2", metadata: {}, total_amount: 799, subscription_id: "sub_1", product_cart: null }), subResp()).f);
       expect(r).toEqual({ outcome: "fulfilled", kind: "subscription" });
       expect(db.calls.map((c) => c.fn)).toEqual(["billing_start_renewal_payment", "billing_fulfill_payment"]);
-      expect(db.calls[0].args).toEqual({ p_provider: "dodo", p_provider_subscription_id: "sub_1", p_provider_payment_id: "pay_2" });
+      expect(db.calls[0].args).toEqual({ p_provider: "dodo", p_provider_subscription_id: "sub_1", p_provider_payment_id: "pay_2", p_plan: null, p_interval: null });
+    });
+    it("records a renewal at the plan Dodo now bills, when that product is one of our plans", async () => {
+      const db = fakeDb({ order: { kind: "subscription", product_key: "advanced" }, productId: "pdt_adv", planOf: { pdt_adv: { kind: "plan", product_key: "advanced" } },
+        rpc: { billing_start_renewal_payment: { ok: true, tx_ref: "renewal-dodo-pay_3" + "0".repeat(8) }, billing_fulfill_payment: { ok: true, status: "succeeded", kind: "subscription" } } });
+      const { f, calls } = fetchOf(pay({ payment_id: "pay_3", metadata: {}, total_amount: 1599, subscription_id: "sub_1", product_cart: null }), subResp("pdt_adv"));
+      expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_3" }, f)).outcome).toBe("fulfilled");
+      expect(db.calls[0].args).toMatchObject({ p_plan: "advanced", p_interval: "month" });
+      // The subscription is read once and reused for the product check.
+      expect(calls.map((c) => c.url.replace(CFG.baseUrl, ""))).toEqual(["/payments/pay_3", "/subscriptions/sub_1"]);
+    });
+    it("still records a renewal on a database that does not have the plan-change migration yet", async () => {
+      const calls: Call[] = [];
+      const db = fakeDb({ order, productId: "pdt_pro", rpc: { billing_start_renewal_payment: { ok: true, tx_ref: "renewal-dodo-pay_4" + "0".repeat(8) }, billing_fulfill_payment: { ok: true, status: "succeeded", kind: "subscription" } } });
+      const rpc = db.rpc.bind(db);
+      // The old function refuses the two extra arguments, as PostgREST does when no function has them.
+      (db as unknown as { rpc: (fn: string, args?: Record<string, unknown>) => Promise<unknown> }).rpc = async (fn, args = {}) => {
+        calls.push({ fn, args });
+        if (fn === "billing_start_renewal_payment" && "p_plan" in args) return { data: null, error: { message: "Could not find the function" } } as never;
+        return rpc(fn, args);
+      };
+      expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_4" }, fetchOf(pay({ payment_id: "pay_4", metadata: {}, total_amount: 799, subscription_id: "sub_1", product_cart: null }), subResp()).f)).outcome).toBe("fulfilled");
+      expect(calls.map((c) => [c.fn, "p_plan" in c.args])).toEqual([["billing_start_renewal_payment", true], ["billing_start_renewal_payment", false], ["billing_fulfill_payment", false]]);
     });
     it("ignores a renewal for a subscription we do not know", async () => {
-      const db = fakeDb({ rpc: { billing_start_renewal_payment: { ok: false, code: "unknown_subscription" } } });
-      expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(pay({ metadata: {}, subscription_id: "sub_zzz" })).f)).toEqual({ outcome: "ignored" });
+      const db = fakeDb({ rpc: { billing_start_renewal_payment: { ok: false, code: "unknown_subscription" }, team_start_renewal_payment: { ok: false, code: "unknown_subscription" } } });
+      expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(pay({ metadata: {}, subscription_id: "sub_zzz" }), subResp("pdt_x")).f)).toEqual({ outcome: "ignored" });
+      expect(db.calls.map((c) => c.fn)).toEqual(["billing_start_renewal_payment", "team_start_renewal_payment"]);
     });
     it("does not start a renewal for a payment that did not succeed", async () => {
       const db = fakeDb();
       expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(pay({ metadata: {}, subscription_id: "sub_1", status: "failed" })).f)).toEqual({ outcome: "ignored" });
       expect(db.calls).toHaveLength(0);
+    });
+  });
+
+  describe("upgrades in place (plan changes)", () => {
+    const UP = "toprot-99999999-2222-3333-4444-555555555555";
+    const order: Order = { kind: "subscription", product_key: "advanced", meta: { plan_change: true, from_plan: "pro", provider_subscription_id: "sub_1" } };
+    const ok = { billing_fulfill_payment: { ok: true, status: "succeeded", kind: "subscription", plan_change: true } };
+    const charge = (over: Record<string, unknown> = {}) => pay({ payment_id: "pay_up", metadata: { toprot_tx_ref: UP }, total_amount: 412, tax: 12, subscription_id: "sub_1", product_cart: null, charge_type: "plan_change", ...over });
+    const subOn = (productId: string) => json({ subscription_id: "sub_1", status: "active", product_id: productId, cancel_at_next_billing_date: false });
+
+    it("applies the upgrade once the charge is verified and the subscription is on the new product, without re-linking the subscription", async () => {
+      const db = fakeDb({ order, products: { plan: "pdt_adv" }, rpc: ok });
+      expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_up", eventKey: "dodo:e1" }, fetchOf(charge(), subOn("pdt_adv")).f)).toEqual({ outcome: "fulfilled", kind: "subscription" });
+      expect(db.calls.map((c) => c.fn)).toEqual(["billing_fulfill_payment"]);
+      expect(db.calls[0].args).toMatchObject({ p_tx_ref: UP, p_provider_txn: "pay_up", p_provider_status: "successful", p_amount: 4, p_currency: "USD" });
+    });
+    it("asks Dodo to retry when the charge is reported before the subscription is on the new product, and grants nothing", async () => {
+      const db = fakeDb({ order, products: { plan: "pdt_adv" }, rpc: ok });
+      await expect(fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge(), subOn("pdt_pro")).f)).rejects.toMatchObject({ retryable: true });
+      expect(db.calls).toHaveLength(0);
+    });
+    it("refuses a charge on a different subscription from the one the upgrade was started for", async () => {
+      const db = fakeDb({ order, products: { plan: "pdt_adv" }, rpc: ok });
+      expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge({ subscription_id: "sub_other" }), subOn("pdt_adv")).f)).toEqual({ outcome: "rejected", code: "subscription_mismatch" });
+      expect(db.calls).toHaveLength(0);
+    });
+    it("records a failed upgrade charge as failed", async () => {
+      const db = fakeDb({ order, products: { plan: "pdt_adv" }, rpc: { billing_fulfill_payment: { ok: true, status: "failed" } } });
+      expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge({ status: "failed" })).f)).toEqual({ outcome: "failed" });
+      expect(db.calls[0].args.p_provider_status).toBe("failed");
+    });
+    it("matches an upgrade charge that lacks our reference by the payment id Dodo gave us, never treating it as a renewal", async () => {
+      const db = fakeDb({ order, products: { plan: "pdt_adv" }, byProviderPayment: { pay_up: { tx_ref: UP } }, rpc: ok });
+      expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge({ metadata: {} }), subOn("pdt_adv")).f)).outcome).toBe("fulfilled");
+      expect(db.calls.map((c) => c.fn)).toEqual(["billing_fulfill_payment"]);
+      expect(db.calls[0].args.p_tx_ref).toBe(UP);
+    });
+    it("ignores a plan change made elsewhere (no reference, no matching order) instead of recording it as a renewal", async () => {
+      const db = fakeDb({ order, products: { plan: "pdt_adv" }, rpc: ok });
+      const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge({ metadata: {} }), subOn("pdt_adv")).f)).toEqual({ outcome: "ignored" });
+      expect(db.calls).toHaveLength(0);
+      spy.mockRestore();
     });
   });
 });

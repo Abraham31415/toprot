@@ -7,7 +7,9 @@ import { z } from "zod";
 //   Create a hosted checkout:  POST {base}/checkouts                      -> { session_id, checkout_url }
 //   Look up a payment:         GET  {base}/payments/{payment_id}          -> status, total_amount, tax, currency, metadata, ...
 //   Look up a subscription:    GET  {base}/subscriptions/{subscription_id}
-//   Cancel at period end:      PATCH {base}/subscriptions/{subscription_id}
+//   Cancel or resume renewal:  PATCH {base}/subscriptions/{subscription_id}                (cancel_at_next_billing_date only)
+//   Upgrade in place:          POST {base}/subscriptions/{subscription_id}/change-plan  (prorated now, billing date kept)
+//   Preview an upgrade:        POST {base}/subscriptions/{subscription_id}/change-plan/preview
 //   Set add-on quantities:     POST {base}/subscriptions/{subscription_id}/change-plan  (do_not_bill: no charge, billing date kept)
 //   Webhooks:                 Standard Webhooks (headers webhook-id, webhook-timestamp, webhook-signature)
 //
@@ -127,6 +129,8 @@ const PaymentResponse = z.object({
   product_cart: z.array(z.object({ product_id: z.string(), quantity: z.number() })).nullish(),
   payment_method: z.string().nullish(),
   checkout_session_id: z.string().nullish(),
+  /** new, renewal, plan_change or on_demand. */
+  charge_type: z.string().nullish(),
 });
 
 export type VerifiedPayment = {
@@ -139,6 +143,8 @@ export type VerifiedPayment = {
   subscriptionId: string | null;
   productIds: string[];
   method: string | null;
+  /** What the charge is for, as Dodo reports it (new, renewal, plan_change, on_demand), or null when it does not say. */
+  chargeType: string | null;
 };
 
 const PAYMENT_ID = /^[A-Za-z0-9_-]{3,100}$/;
@@ -161,6 +167,7 @@ export async function getPayment(cfg: DodoConfig, paymentId: string, f: Fetch = 
     subscriptionId: d.subscription_id ?? null,
     productIds: (d.product_cart ?? []).filter((c) => c.quantity > 0).map((c) => c.product_id),
     method: d.payment_method ?? null,
+    chargeType: d.charge_type ? d.charge_type.toLowerCase() : null,
   };
 }
 
@@ -192,13 +199,74 @@ export async function getSubscription(cfg: DodoConfig, subscriptionId: string, f
   return toSub(await call(cfg, `/subscriptions/${encodeURIComponent(subscriptionId)}`, { method: "GET" }, f));
 }
 
-/** Stops renewal. The customer keeps access until the end of the period they have paid for. */
+/**
+ * Stops renewal at the end of the paid period (`cancel_at_next_billing_date: true`). The subscription stays active until then, so the
+ * customer keeps what they paid for. It must NOT also send `status: "cancelled"`: that is Dodo's immediate cancellation.
+ * Throws if Dodo does not confirm the subscription will stop renewing.
+ */
 export async function cancelAtPeriodEnd(cfg: DodoConfig, subscriptionId: string, f: Fetch = fetch): Promise<SubscriptionInfo> {
+  return setRenewal(cfg, subscriptionId, false, f);
+}
+
+/** Undoes cancelAtPeriodEnd while the subscription is still active: it renews again on its billing date. */
+export async function resumeRenewal(cfg: DodoConfig, subscriptionId: string, f: Fetch = fetch): Promise<SubscriptionInfo> {
+  return setRenewal(cfg, subscriptionId, true, f);
+}
+
+async function setRenewal(cfg: DodoConfig, subscriptionId: string, renew: boolean, f: Fetch): Promise<SubscriptionInfo> {
   if (!PAYMENT_ID.test(subscriptionId)) throw new DodoError("Invalid subscription id.", false);
-  return toSub(await call(cfg, `/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+  const sub = toSub(await call(cfg, `/subscriptions/${encodeURIComponent(subscriptionId)}`, {
     method: "PATCH",
-    body: JSON.stringify({ status: "cancelled", cancel_at_next_billing_date: true, cancel_reason: "cancelled_by_customer" }),
+    body: JSON.stringify(renew ? { cancel_at_next_billing_date: false } : { cancel_at_next_billing_date: true, cancel_reason: "cancelled_by_customer" }),
   }, f));
+  if (sub.cancelAtPeriodEnd === renew) throw new DodoError(`The payment provider did not confirm the change (subscription ${sub.status}).`, false);
+  return sub;
+}
+
+// ---- Plan change (upgrade in place) ----
+
+export type PlanChangeInput = { productId: string; metadata: Record<string, string> };
+
+/**
+ * The request body of an in-place upgrade: the new plan's product, charged at once for the rest of the current period, keeping the
+ * billing date (so our paid period and Dodo's next billing date stay the same), and NOT applied unless that charge succeeds.
+ */
+const planChangeBody = (i: PlanChangeInput) => ({
+  product_id: i.productId,
+  quantity: 1,
+  proration_billing_mode: "prorated_immediately_keep_cycle",
+  effective_at: "immediately",
+  on_payment_failure: "prevent_change",
+  metadata: i.metadata,
+});
+
+const ChangePlanResponse = z.object({ payment_id: z.string().nullish() }).passthrough();
+
+/** Asks Dodo to move the subscription to another product now. Returns the id of the payment that settles it, when Dodo gives one. */
+export async function changePlan(cfg: DodoConfig, subscriptionId: string, i: PlanChangeInput, f: Fetch = fetch): Promise<{ paymentId: string | null }> {
+  if (!PAYMENT_ID.test(subscriptionId)) throw new DodoError("Invalid subscription id.", false);
+  const body = await call(cfg, `/subscriptions/${encodeURIComponent(subscriptionId)}/change-plan`, { method: "POST", body: JSON.stringify(planChangeBody(i)) }, f);
+  const p = ChangePlanResponse.safeParse(body ?? {});
+  const id = p.success ? p.data.payment_id ?? null : null;
+  return { paymentId: id && PAYMENT_ID.test(id) ? id : null };
+}
+
+const PreviewResponse = z.object({
+  immediate_charge: z.object({ summary: z.object({ total_amount: z.number(), currency: z.string(), tax: z.number().nullish() }) }),
+});
+
+/**
+ * What Dodo would charge now for the same change (POST .../change-plan/preview), in major units. Null when the preview cannot be read,
+ * so the caller can fall back to its own estimate. Nothing is changed or charged.
+ */
+export async function previewChangePlan(cfg: DodoConfig, subscriptionId: string, i: PlanChangeInput, f: Fetch = fetch): Promise<{ total: number; tax: number | null; currency: string } | null> {
+  if (!PAYMENT_ID.test(subscriptionId)) throw new DodoError("Invalid subscription id.", false);
+  const body = await call(cfg, `/subscriptions/${encodeURIComponent(subscriptionId)}/change-plan/preview`, { method: "POST", body: JSON.stringify(planChangeBody(i)) }, f);
+  const p = PreviewResponse.safeParse(body);
+  if (!p.success) return null;
+  const currency = p.data.immediate_charge.summary.currency.toUpperCase();
+  const tax = p.data.immediate_charge.summary.tax;
+  return { total: toMajor(p.data.immediate_charge.summary.total_amount, currency), tax: tax == null ? null : toMajor(tax, currency), currency };
 }
 
 /**

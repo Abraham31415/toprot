@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { formatMoney, type Catalog } from "@/lib/billing/catalog";
 import type { PlanCard } from "@/lib/billing/plan-display";
 import { PLAN_KEYS, type PlanKey } from "@/lib/datastudio/entitlements";
-import { cancelRenewal, startCheckout } from "./actions";
+import { cancelRenewal, previewUpgrade, resumeRenewal, startCheckout, upgradePlan, type UpgradeQuote } from "./actions";
 
 const primary = "inline-flex items-center justify-center rounded-md bg-cobalt px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-cobalt-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-cobalt focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
 const secondary = "inline-flex items-center justify-center rounded-md border border-navy/25 bg-white px-4 py-2.5 text-sm font-medium text-navy hover:border-cobalt focus:outline-none focus-visible:ring-2 focus-visible:ring-cobalt focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
@@ -25,48 +25,85 @@ function Badge({ children, tone = "navy" }: { children: React.ReactNode; tone?: 
   return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${t}`}>{children}</span>;
 }
 
-export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlanKey, canRenewNow, nextRenewal, windowDays, providerName, autoRenews, processorNote, canCancel, managed, isSubscriber }: {
+export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlanKey, canRenewNow, nextRenewal, windowDays, providerName, autoRenews, processorNote, canCancel, managed, renewalCancelled, currentInterval, isSubscriber }: {
   catalog: Catalog; cards: PlanCard[]; ready: boolean; readyMessage: string; currentPlanKey: string;
   /** The current paid plan may be renewed now (inside the renewal window, or not yet paid). */
   canRenewNow: boolean; nextRenewal: string | null; windowDays: number;
   providerName: string; autoRenews: boolean; processorNote: string; canCancel: boolean;
   /** The current plan renews automatically at the provider and has not been cancelled. */
-  managed: boolean; isSubscriber: boolean;
+  managed: boolean;
+  /** The current plan renews at the provider but is set to end at the end of the paid period; the renewal can be resumed. */
+  renewalCancelled: boolean;
+  /** Billing interval of the current paid plan. An upgrade in place keeps it. */
+  currentInterval: "month" | "year";
+  isSubscriber: boolean;
 }) {
   const [currency, setCurrency] = useState(catalog.currencies[0] ?? "USD");
-  const [error, setError] = useState<string | null>(null);
+  // Messages are shown next to the control that caused them: `at` is a plan key, or "pack:<key>" for a credit pack.
+  const [error, setError] = useState<{ at: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ at: string; text: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: "cancel" } | { kind: "upgrade"; quote: UpgradeQuote } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [cancelled, setCancelled] = useState(false);
-  const [interval, setBillingInterval] = useState<"month" | "year">("month");
+  const [interval, setBillingInterval] = useState<"month" | "year">(isSubscriber ? currentInterval : "month");
   const [, start] = useTransition();
   const priceIn = (prices: { currency: string; amount: number }[]) => prices.find((p) => p.currency === currency);
   const onPaid = currentPlanKey !== "free";
   const rank = (k: string) => PLAN_KEYS.indexOf(k as PlanKey);
   const short = (name: string) => name.replace(/^Toprot /, "");
+  const per = (i: "month" | "year") => (i === "year" ? "a year" : "a month");
+  const reset = () => { setError(null); setNotice(null); };
 
   // Best value: the pack with the lowest price per 1,000 credits in the chosen currency.
   const perK = catalog.packs.map((k) => { const p = priceIn(k.prices); return { key: k.key, per: p ? p.amount / (k.credits / 1000) : null, currency: p?.currency }; });
   const bestKey = perK.filter((x) => x.per !== null).sort((a, b) => (a.per ?? 0) - (b.per ?? 0))[0]?.key;
 
   const cancel = () => start(async () => {
-    if (!window.confirm("Stop the monthly renewal? You keep your plan until the end of the period you have already paid for.")) return;
-    setError(null); setBusy("cancel");
+    reset(); setBusy("cancel");
     const r = await cancelRenewal();
+    setBusy(null); setConfirm(null);
+    if (r.error) setError({ at: currentPlanKey, text: r.error });
+    else setNotice({ at: currentPlanKey, text: `Renewal cancelled. You keep your plan until ${nextRenewal ?? "the end of the period you paid for"}, and nothing more is charged.` });
+  });
+
+  const resume = () => start(async () => {
+    reset(); setBusy("resume");
+    const r = await resumeRenewal();
     setBusy(null);
-    if (r.error) setError(r.error); else setCancelled(true);
+    if (r.error) setError({ at: currentPlanKey, text: r.error });
+    else setNotice({ at: currentPlanKey, text: "Renewal turned back on. Your plan renews automatically again." });
+  });
+
+  // An upgrade in place: first show what it costs now, then charge only once the person confirms.
+  const askUpgrade = (key: string) => start(async () => {
+    reset(); setConfirm(null); setBusy(`preview:${key}`);
+    const r = await previewUpgrade(key);
+    setBusy(null);
+    if (r.quote) setConfirm({ kind: "upgrade", quote: r.quote }); else setError({ at: key, text: r.error ?? "Something went wrong." });
+  });
+  const upgrade = (q: UpgradeQuote) => start(async () => {
+    reset(); setBusy(`upgrade:${q.planKey}`);
+    const r = await upgradePlan(q.planKey);
+    setBusy(null); setConfirm(null);
+    if (r.error) setError({ at: q.planKey, text: r.error });
+    else setNotice({ at: q.planKey, text: r.status === "upgraded" ? `You are now on ${short(q.planName)}. Your extra credits for this month are ready to use.` : `Your payment is being confirmed. You move to ${short(q.planName)} as soon as it is, usually within a minute; refresh this page to see it.` });
   });
 
   const go = (kind: "subscription" | "pack", key: string) => start(async () => {
-    setError(null); setBusy(`${kind}:${key}`);
+    reset(); setBusy(`${kind}:${key}`);
     const r = await startCheckout(kind, key, currency, kind === "pack" ? "month" : interval);
     if (r.url) { window.location.assign(r.url); return; }
     setBusy(null);
-    setError(r.error ?? "Something went wrong.");
+    setError({ at: kind === "pack" ? `pack:${key}` : key, text: r.error ?? "Something went wrong." });
   });
 
-  /** Why a plan cannot be bought right now, or null when it can. The database applies the same rules (billing_create_payment). */
+  /** Why a plan cannot be bought right now, or null when it can. The database applies the same rules (billing_create_payment, billing_plan_change_quote). */
   const blocker = (c: PlanCard): string | null => {
-    if (managed && !cancelled) return c.key === currentPlanKey ? "Your plan renews automatically, so there is nothing to buy." : "To change plan, cancel the renewal of your current plan first.";
+    if (managed) {
+      if (c.key === currentPlanKey) return "Your plan renews automatically, so there is nothing to buy.";
+      if (rank(c.key) < rank(currentPlanKey)) return `To move to ${short(c.name)}, cancel the renewal of your current plan. You can subscribe to ${short(c.name)} once it ends${nextRenewal ? ` on ${nextRenewal}` : ""}.`;
+      if (interval !== currentInterval) return `An upgrade keeps your ${currentInterval === "year" ? "annual" : "monthly"} billing. Choose ${currentInterval === "year" ? "Annual" : "Monthly"} above to see its price.`;
+      return null;
+    }
     if (onPaid && rank(c.key) < rank(currentPlanKey)) return nextRenewal ? `A downgrade can be bought once your current plan ends on ${nextRenewal}.` : "A downgrade can be bought once your current plan ends.";
     if (c.key === currentPlanKey && !canRenewNow) return nextRenewal ? `Your plan is paid until ${nextRenewal}.${autoRenews ? "" : ` You can renew in the last ${windowDays} days.`}` : "Your plan is already paid for.";
     return null;
@@ -104,7 +141,6 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
       {yearly && <p className="mt-2 text-xs text-navy/65">Annual plans are paid once a year. Your AI credits still arrive every month and reset each month.</p>}
 
       {!ready && <p role="status" className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{readyMessage} You can see the plans below, but they cannot be bought yet.</p>}
-      {error && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
 
       <div className={`mt-4 grid gap-4 ${individual.length >= 3 ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
         {individual.map((c) => {
@@ -113,6 +149,8 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
           const mine = c.key === currentPlanKey;
           const why = c.key === "free" ? null : blocker(c);
           const up = rank(c.key) > rank(currentPlanKey);
+          const quote = confirm?.kind === "upgrade" && confirm.quote.planKey === c.key ? confirm.quote : null;
+          const confirmingHere = !!quote || (confirm?.kind === "cancel" && mine);
           return (
             <div key={c.key} className={`flex flex-col rounded-xl bg-white p-5 ${mine ? "border-2 border-teal" : c.key === "pro" && !onPaid ? "border-2 border-cobalt" : "border border-line"}`}>
               <div className="flex items-center justify-between gap-2">
@@ -131,20 +169,51 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
               {c.key !== "free" && (
                 <div className="mt-auto pt-4">
                   <div className="flex flex-wrap items-center gap-3">
-                    <button type="button" className={mine || up ? primary : secondary} disabled={!ready || !price || !!why || !!busy} onClick={() => go("subscription", c.key)}>
-                      {busy === `subscription:${c.key}` ? "Opening checkout..." : mine ? (autoRenews ? "Resubscribe" : yearly ? "Renew for one year" : "Renew for one month") : up ? `${onPaid ? "Upgrade to" : "Subscribe to"} ${short(c.name)}` : `Switch to ${short(c.name)}`}
-                    </button>
-                    {mine && canCancel && !cancelled && <button type="button" className={secondary} disabled={!!busy} onClick={cancel}>{busy === "cancel" ? "Cancelling..." : "Cancel renewal"}</button>}
-                    {mine && cancelled && <span role="status" className="text-sm text-teal-ink">Renewal cancelled. Your plan stays active until the end of the paid period.</span>}
+                    {mine && renewalCancelled ? (
+                      <button type="button" className={primary} disabled={!ready || !!busy} onClick={resume}>{busy === "resume" ? "Resuming..." : "Resume renewal"}</button>
+                    ) : (
+                      <button type="button" className={mine || up ? primary : secondary} disabled={!ready || !price || !!why || !!busy || confirmingHere} onClick={() => (managed && up ? askUpgrade(c.key) : go("subscription", c.key))}>
+                        {busy === `subscription:${c.key}` ? "Opening checkout..." : busy === `preview:${c.key}` ? "Checking the price..." : mine ? (managed ? "Your current plan" : autoRenews ? "Resubscribe" : yearly ? "Renew for one year" : "Renew for one month") : up ? `${onPaid ? "Upgrade to" : "Subscribe to"} ${short(c.name)}` : `Switch to ${short(c.name)}`}
+                      </button>
+                    )}
+                    {mine && canCancel && !confirmingHere && <button type="button" className={secondary} disabled={!!busy} onClick={() => { reset(); setConfirm({ kind: "cancel" }); }}>Cancel renewal</button>}
                   </div>
-                  {why && <p className="mt-2 text-xs text-navy/60">{why}</p>}
+                  {why && !(mine && renewalCancelled) && <p className="mt-2 text-xs text-navy/60">{why}</p>}
+                  {mine && renewalCancelled && <p className="mt-2 text-xs text-navy/60">Your renewal is cancelled, so this plan ends{nextRenewal ? ` on ${nextRenewal}` : " at the end of the paid period"}. Resume it to keep the plan without a gap.</p>}
+
+                  {confirm?.kind === "cancel" && mine && (
+                    <div role="group" aria-label="Confirm cancelling the renewal" className="mt-3 rounded-lg border border-line bg-paper p-3 text-sm text-navy">
+                      <p>Stop the automatic renewal? You keep {short(c.name)} until {nextRenewal ?? "the end of the period you paid for"}, and nothing more is charged. You can turn the renewal back on until then.</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" className={primary} disabled={!!busy} onClick={cancel}>{busy === "cancel" ? "Cancelling..." : "Yes, stop the renewal"}</button>
+                        <button type="button" className={secondary} disabled={!!busy} onClick={() => setConfirm(null)}>Keep my plan renewing</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {quote && (
+                    <div role="group" aria-label={`Confirm the upgrade to ${short(c.name)}`} className="mt-3 rounded-lg border border-line bg-paper p-3 text-sm text-navy">
+                      <p>
+                        Upgrade to {short(quote.planName)} now? You pay {quote.exact ? "" : "about "}<strong>{formatMoney(quote.charge, quote.currency)}</strong> today for the rest of your current billing period
+                        {quote.exact ? (quote.tax ? `, including ${formatMoney(quote.tax, quote.currency)} tax` : "") : ", plus any tax"}, with the payment method you subscribed with.
+                        {" "}After that it renews at {formatMoney(quote.newPrice, quote.currency)} {per(quote.interval)}{nextRenewal ? ` from ${nextRenewal}` : ""}. Your billing date stays the same.
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" className={primary} disabled={!!busy} onClick={() => upgrade(quote)}>{busy === `upgrade:${c.key}` ? "Upgrading..." : `Confirm and pay`}</button>
+                        <button type="button" className={secondary} disabled={!!busy} onClick={() => setConfirm(null)}>Not now</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {error?.at === c.key && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error.text}</p>}
+                  {notice?.at === c.key && <p role="status" className="mt-3 rounded-md bg-teal/10 px-3 py-2 text-sm text-teal-ink">{notice.text}</p>}
                 </div>
               )}
             </div>
           );
         })}
       </div>
-      <p className="mt-3 text-xs text-navy/60">{autoRenews ? "Paid plans are billed monthly and renewed automatically until you cancel. Cancel any time and keep your plan until the end of the period you paid for." : "Each month is a separate payment. Nothing renews automatically, and you are not charged unless you complete a payment."}</p>
+      <p className="mt-3 text-xs text-navy/60">{autoRenews ? "Paid plans renew automatically until you cancel. Cancel any time and keep your plan until the end of the period you paid for. Upgrading a plan that renews automatically takes effect at once: you pay the difference for the rest of the current period, and your billing date stays the same." : "Each month is a separate payment. Nothing renews automatically, and you are not charged unless you complete a payment."}</p>
 
       {team && (
         <div className="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line bg-white p-5">
@@ -192,6 +261,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
             );
           })}
         </ul>
+        {error?.at.startsWith("pack:") && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error.text}</p>}
       </div>
 
       <p className="mt-4 text-xs text-navy/60">

@@ -31,7 +31,7 @@ Extra Team seats keep the existing $6.00 per seat and 2,000 shared credits per s
 - **Monthly credits are spent first**, then purchased credits (earliest expiry first).
 - **Purchased credits last 12 months** (365 days) and do not depend on a subscription. They stay usable after the subscription ends; the person then spends Free's introductory credits (if any are left) first, then the purchased ones.
 - Team credits go only to the team pool, never to members. Unused shared grant credits expire at the end of each period; purchased team credits keep their own expiry.
-- Upgrades start at once and the new paid time starts after the time already paid for. A downgrade waits until the paid period ends (`downgrade_at_period_end`).
+- Upgrades start at once. A subscription that Dodo renews is upgraded **in place** (see "Upgrades and cancellation at Dodo"): the paid period and billing date stay, and the difference is charged for the rest of it. A plan that does not renew automatically is upgraded by a new payment, and the new paid time starts after the time already paid for. A downgrade waits until the paid period ends (`downgrade_at_period_end`).
 
 ### Annual billing: period logic
 
@@ -113,7 +113,28 @@ Setup, in test mode first:
 6. Make a test purchase. The plan or credits appear only after the backend has re-fetched the payment from Dodo and checked product, amount and currency. A repeated webhook changes nothing.
 7. Live: finish Dodo's product information and verification, use the live key and set `BILLING_LIVE_ENABLED=true`. A live key is refused without that flag.
 
-Behaviour: a renewal arrives as `payment.succeeded` for a known subscription and is verified like a first payment. Cancelling stops renewal at the end of the paid period; access is kept until then. Refunds are done by hand (`billing_refund_payment`) after refunding in Dodo. Prices are shown before tax. Not yet exercised against Dodo's live API: confirm one purchase, one renewal and one cancellation in test mode.
+Behaviour: a renewal arrives as `payment.succeeded` for a known subscription and is verified like a first payment. It is recorded at the plan the Dodo subscription is on (its product, looked up in `billing_provider_products`), so a plan changed at Dodo renews at that plan's price. Cancelling stops renewal at the end of the paid period; access is kept until then. Refunds are done by hand (`billing_refund_payment`) after refunding in Dodo. Prices are shown before tax. Not yet exercised against Dodo's live API: confirm one purchase, one renewal and one cancellation in test mode.
+
+### Upgrades and cancellation at Dodo
+
+Schema: `supabase/migrations/20261215090000_billing_plan_change.sql`. Code: `app/billing/actions.ts` (`cancelRenewal`, `resumeRenewal`, `previewUpgrade`, `upgradePlan`), `lib/billing/dodo.ts`, `lib/billing/dodo-fulfil.ts`.
+
+- **Cancel renewal** sends `PATCH /subscriptions/{id}` with `cancel_at_next_billing_date: true` only. Until 2026-12-06 it also sent `status: "cancelled"`, which is Dodo's *immediate* cancellation; that is why the button did not work. The app now checks that Dodo confirms the subscription will stop renewing, records it (`billing_mark_subscription_cancel`), and shows the result or the error next to the button (no browser pop-up). Failures are logged as `dodo_cancel_error`. If Dodo says the subscription is already stopped, that is recorded rather than reported as a failure.
+- **Resume renewal** (`cancel_at_next_billing_date: false`) undoes a cancellation while the subscription is still active at Dodo, so a customer does not need a second subscription. A subscription Dodo has closed cannot be resumed; the customer subscribes again after it ends.
+- **Upgrade in place** (for example Pro to Advanced), for an active subscription that renews and is not set to end:
+  1. The billing page shows the charge first: Dodo's preview (`POST .../change-plan/preview`), or our estimate (the price difference for the rest of the period) if the preview cannot be read. The customer confirms.
+  2. `billing_start_plan_change` writes a pending payment row (kind `subscription`, `meta.plan_change = true`, the subscription id) before anything is sent to Dodo. It refuses downgrades, the same plan, a cancelled renewal, a plan not on sale, and a second upgrade within 30 minutes of a pending one.
+  3. `POST /subscriptions/{id}/change-plan` with the new product (same billing interval), `proration_billing_mode: prorated_immediately_keep_cycle`, `effective_at: immediately`, `on_payment_failure: prevent_change`, and our reference in the payment metadata.
+  4. Nothing is granted until the charge is re-fetched from Dodo and verified: succeeded, our reference (or the payment id Dodo returned for this change), the customer's own subscription, which is now on the new plan's product. If the charge arrives before Dodo has switched the product, the webhook is told to retry. `billing_fulfill_payment` then switches the plan, keeps the paid period and billing date, records the real amount, and adds the new plan's extra monthly credits for the rest of the current month, prorated (half a month left on Pro to Advanced adds 1,500 credits, not 3,000). From the next month the new plan's full allowance applies, and the next renewal bills the new plan's full price.
+  5. A charge marked `plan_change` that is not one of ours (for example a change made in Dodo's dashboard) is not treated as a renewal; it is logged as `dodo_unmatched_plan_change` for a person to look at.
+- **Refunding an upgrade** (`billing_refund_payment` on the upgrade's payment) returns the plan to the one it was upgraded from and takes back what is left of that month's extra credits; the subscription itself continues. Also change the plan back in Dodo, or the next renewal bills the higher plan.
+- **Downgrades** are unchanged: the customer cancels the renewal and subscribes to the smaller plan once the paid period ends.
+
+Dodo setup for upgrades: the monthly and annual products of every plan a customer can upgrade to must exist and be mapped in `billing_provider_products` (`plan` and `plan_annual`). Production already maps Advanced monthly and annual (live ids in `docs/LAUNCH_CHECKLIST.md`). The webhook must receive `payment.*` and `subscription.*` events (already required).
+
+Deploying: apply `20261215090000_billing_plan_change.sql` in the Supabase SQL editor, then merge (applied to production on 2026-12-06). The migration works with the code already deployed (the renewal function keeps its three arguments as the first three, with the two new ones defaulted). If the code is deployed first, renewals still work (they fall back to the three-argument call) and only the upgrade button reports that it cannot check the upgrade until the migration is in.
+
+Not yet exercised against Dodo's API. Production takes live payments, so the check is a real low-value run on the owner's own account: with an active monthly Pro subscription, upgrade to Advanced, then check in the Dodo dashboard that the charge is the prorated difference, the subscription's product is Advanced and its next billing date has not moved, and in `/billing` that the plan, credits and payment history are right. Then cancel the renewal, resume it, cancel it again, and refund the upgrade in Dodo and with `billing_refund_payment` if wanted. (A test-mode check needs a separate deployment with a Dodo test key; preview deployments have no database yet.)
 
 ## Going live with Flutterwave (dormant alternative): checklist
 

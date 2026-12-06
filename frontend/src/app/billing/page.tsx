@@ -63,6 +63,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const activePaid = h && h.planKey !== "free" && sub?.periodEnd ? sub : null;
   const msLeft = activePaid?.periodEnd ? msUntil(activePaid.periodEnd) : null;
   const managed = !!activePaid && activePaid.autoRenews && !activePaid.cancelAtPeriodEnd;
+  // Set to end at the period end, but still running at the provider: the renewal can be turned back on.
+  const renewalCancelled = !!activePaid && activePaid.autoRenews && activePaid.cancelAtPeriodEnd;
   const canRenewNow = !managed && (msLeft === null || !!activePaid?.autoRenews || msLeft <= windowDays * 86400_000);
   const planName = h ? (catalog?.plans.find((p) => p.key === h.planKey)?.name ?? (h.planKey === "free" ? "Free" : h.planKey)) : "";
   const used = h && h.allowanceMcr > 0 ? Math.min(100, Math.round((h.usedMcr / h.allowanceMcr) * 100)) : 0;
@@ -94,7 +96,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                 <div><dt className="text-navy/60">Projects</dt><dd className="font-medium text-navy">{(() => { const p = catalog?.plans.find((x) => x.key === h.planKey); return p ? (p.maxProjects === null ? "Unlimited" : `Up to ${p.maxProjects}`) : "-"; })()}</dd></div>
               </dl>
               {h.planKey !== "free" && h.periodEnd && (activePaid?.autoRenews
-                ? <p className="mt-3 text-xs text-navy/60">{activePaid.cancelAtPeriodEnd ? `Renewal is cancelled. Your plan stays active until ${date(h.periodEnd)} and then ends.` : `Renews automatically each month until you cancel (next renewal around ${date(h.periodEnd)}). Cancelling keeps your plan until the end of the period you paid for. Unused plan credits do not carry over.`}</p>
+                ? <p className="mt-3 text-xs text-navy/60">{activePaid.cancelAtPeriodEnd ? `Renewal is cancelled. Your plan stays active until ${date(h.periodEnd)} and then ends.` : `Renews automatically each ${activePaid.interval === "year" ? "year" : "month"} until you cancel (next renewal around ${date(h.periodEnd)}). Cancelling keeps your plan until the end of the period you paid for. Unused plan credits do not carry over.`}</p>
                 : <p className="mt-3 text-xs text-navy/60">This plan does not renew automatically. You can renew during the last {windowDays} days of the period; unused plan credits do not carry over.</p>)}
             </section>
 
@@ -159,7 +161,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               </section>
             )}
 
-            {catalog && <PurchasePanel catalog={{ ...catalog, currencies: catalog.currencies.filter((c) => provider.currencies.includes(c)) }} cards={cards} ready={ready.ok} readyMessage={ready.ok ? "" : ready.message} currentPlanKey={h.planKey} canRenewNow={canRenewNow} nextRenewal={activePaid?.periodEnd ? date(activePaid.periodEnd) : null} windowDays={windowDays} providerName={provider.name} autoRenews={provider.autoRenews} processorNote={provider.processorNote} canCancel={managed} managed={managed} isSubscriber={!!activePaid} />}
+            {catalog && <PurchasePanel catalog={{ ...catalog, currencies: catalog.currencies.filter((c) => provider.currencies.includes(c)) }} cards={cards} ready={ready.ok} readyMessage={ready.ok ? "" : ready.message} currentPlanKey={h.planKey} canRenewNow={canRenewNow} nextRenewal={activePaid?.periodEnd ? date(activePaid.periodEnd) : null} windowDays={windowDays} providerName={provider.name} autoRenews={provider.autoRenews} processorNote={provider.processorNote} canCancel={managed} managed={managed} renewalCancelled={renewalCancelled} currentInterval={activePaid?.interval ?? "month"} isSubscriber={!!activePaid} />}
 
             <section aria-labelledby="ops-h" className="mt-8">
               <h2 id="ops-h" className="text-sm font-medium text-navy/85">Recent AI operations</h2>
@@ -177,7 +179,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               {overview.payments.length === 0 ? <p className="mt-2 text-sm text-navy/65">No payments yet.</p> : (
                 <div className="mt-2 overflow-x-auto rounded-lg border border-line bg-white">
                   <table className="w-full text-left text-sm"><thead className="border-b border-line text-xs text-navy/65"><tr><th className="px-3 py-2 font-medium">Date</th><th className="px-3 py-2 font-medium">Item</th><th className="px-3 py-2 font-medium">Status</th><th className="px-3 py-2 text-right font-medium">Amount</th></tr></thead>
-                    <tbody>{overview.payments.map((p) => <tr key={p.id} className="border-b border-line last:border-0"><td className="whitespace-nowrap px-3 py-2 text-navy/75">{dateTime(p.createdAt)}</td><td className="px-3 py-2 text-navy">{p.kind === "subscription" ? (catalog?.plans.find((x) => x.key === p.product)?.name ?? p.product) : (catalog?.packs.find((x) => x.key === p.product)?.name ?? p.product)}</td><td className="px-3 py-2 text-navy/75">{PAY_STATUS[p.status] ?? p.status}</td><td className="px-3 py-2 text-right tabular-nums text-navy">{formatMoney(p.amount, p.currency)}</td></tr>)}</tbody></table>
+                    <tbody>{overview.payments.map((p) => <tr key={p.id} className="border-b border-line last:border-0"><td className="whitespace-nowrap px-3 py-2 text-navy/75">{dateTime(p.createdAt)}</td><td className="px-3 py-2 text-navy">{p.kind === "subscription" ? `${catalog?.plans.find((x) => x.key === p.product)?.name ?? p.product}${p.planChange ? " (upgrade)" : ""}` : (catalog?.packs.find((x) => x.key === p.product)?.name ?? p.product)}</td><td className="px-3 py-2 text-navy/75">{PAY_STATUS[p.status] ?? p.status}</td><td className="px-3 py-2 text-right tabular-nums text-navy">{formatMoney(p.amount, p.currency)}</td></tr>)}</tbody></table>
                 </div>
               )}
             </section>
