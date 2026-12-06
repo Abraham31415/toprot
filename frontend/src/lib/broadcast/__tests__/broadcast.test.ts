@@ -18,13 +18,26 @@ describe("group email text", () => {
   it("fills in the first name, and says why the person gets it", () => {
     expect(firstName("Ann Lee")).toBe("Ann");
     expect(firstName("  ")).toBe("there");
-    expect(firstName("<script>")).toBe("script");
+    expect(firstName("<script>")).toBe("Script");
     const news = broadcastText({ body: "Hi {first_name},\r\n\r\nNews.", kind: "news", name: "Ann Lee", token: TOKEN }, SITE);
     expect(news).toBe(`Hi Ann,\n\nNews.\n\n--\nYou get this because you have a ToProt account and receive product news.\nUnsubscribe: ${SITE}/unsubscribe/${TOKEN}`);
     const service = broadcastText({ body: "Hi {first_name}, downtime tonight.", kind: "service", name: null, token: TOKEN }, SITE);
     expect(service).toMatch(/^Hi there, downtime tonight\.\n\n--\nThis is a service message/);
     expect(service).not.toMatch(/unsubscribe/i);
     expect(broadcastText({ body: "x", kind: "news", name: null, token: null }, SITE)).toMatch(/each person's own link/);
+  });
+
+  it("writes a first name typed all in capitals or all in small letters with one capital, and keeps a name's own capitals", () => {
+    expect(firstName("NDUHUKIRE ABRAHAM")).toBe("Nduhukire");
+    expect(firstName("ann lee")).toBe("Ann");
+    expect(firstName("JEAN-PAUL Sartre")).toBe("Jean-Paul");
+    expect(firstName("o'neil")).toBe("O'Neil");
+    expect(firstName("ÉLODIE")).toBe("Élodie");
+    expect(firstName("McDonald")).toBe("McDonald");
+    expect(firstName("DeShawn")).toBe("DeShawn");
+    expect(firstName("A")).toBe("A");
+    expect(firstName("李")).toBe("李");
+    expect(broadcastText({ body: "Hi {first_name},", kind: "service", name: "NDUHUKIRE ABRAHAM", token: TOKEN }, SITE)).toMatch(/^Hi Nduhukire,/);
   });
 
   it("adds one-click unsubscribe headers to product news only", () => {

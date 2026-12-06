@@ -17,10 +17,18 @@ export function broadcastSender(env: Record<string, string | undefined> = proces
   return from ? { from: from.from, replyTo: support?.address ?? from.address } : null;
 }
 
-/** The first word of the person's name, for "{first_name}" in the message. "there" when there is no name. */
+/**
+ * The first word of the person's name, for "{first_name}" in the message. "there" when there is no name. A name typed all in
+ * capitals ("NDUHUKIRE") or all in small letters ("ann") is written "Nduhukire" / "Ann"; a name with its own mix of capitals
+ * ("McDonald", "DeShawn") is kept as it is.
+ */
 export function firstName(name: string | null | undefined): string {
-  const first = (name ?? "").trim().split(/\s+/)[0] ?? "";
-  return first.replace(/[^\p{L}\p{M}'’.-]/gu, "").slice(0, 40) || "there";
+  const first = ((name ?? "").trim().split(/\s+/)[0] ?? "").replace(/[^\p{L}\p{M}'’.-]/gu, "").slice(0, 40);
+  if (!first) return "there";
+  const upper = first.toUpperCase();
+  const lower = first.toLowerCase();
+  if (upper === lower || (first !== upper && first !== lower)) return first;
+  return lower.replace(/(^|[-'’.])(\p{L})/gu, (_, sep: string, letter: string) => sep + letter.toUpperCase());
 }
 
 export const unsubscribePage = (token: string, site = SITE_URL) => `${site}/unsubscribe/${token}`;
