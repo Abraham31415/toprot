@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminDb } from "@/lib/admin/__tests__/db-harness";
 import { makeHelpers } from "@/lib/collab/__tests__/helpers";
 
-// supabase/migrations/20261214090000_billing_plan_change.sql against a scratch Postgres with every migration applied: upgrading a
+// supabase/migrations/20261215090000_billing_plan_change.sql against a scratch Postgres with every migration applied: upgrading a
 // subscription that Dodo renews (Pro to Advanced) in place, without cancelling it, with the prorated charge verified before anything
 // changes, the paid period kept, and the new plan's extra credits prorated over the rest of the month.
 let db: AdminDb;

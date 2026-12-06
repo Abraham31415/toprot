@@ -62,7 +62,7 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
     const billed = sub.productId ? await planForProduct(db, sub.productId) : null;
     const base = { p_provider: "dodo", p_provider_subscription_id: p.subscriptionId, p_provider_payment_id: p.paymentId };
     let renewal = await db.rpc("billing_start_renewal_payment", { ...base, p_plan: billed?.plan ?? null, p_interval: billed?.interval ?? null });
-    // A database without migration 20261214090000 has only the three-argument function: renew from our own record, as before.
+    // A database without migration 20261215090000 has only the three-argument function: renew from our own record, as before.
     if (renewal.error) renewal = await db.rpc("billing_start_renewal_payment", base);
     if (renewal.error) throw new DodoError("Could not record the payment.", true);
     // Not a personal subscription: it may be a team's.

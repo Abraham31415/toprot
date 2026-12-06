@@ -117,7 +117,7 @@ Behaviour: a renewal arrives as `payment.succeeded` for a known subscription and
 
 ### Upgrades and cancellation at Dodo
 
-Schema: `supabase/migrations/20261214090000_billing_plan_change.sql`. Code: `app/billing/actions.ts` (`cancelRenewal`, `resumeRenewal`, `previewUpgrade`, `upgradePlan`), `lib/billing/dodo.ts`, `lib/billing/dodo-fulfil.ts`.
+Schema: `supabase/migrations/20261215090000_billing_plan_change.sql`. Code: `app/billing/actions.ts` (`cancelRenewal`, `resumeRenewal`, `previewUpgrade`, `upgradePlan`), `lib/billing/dodo.ts`, `lib/billing/dodo-fulfil.ts`.
 
 - **Cancel renewal** sends `PATCH /subscriptions/{id}` with `cancel_at_next_billing_date: true` only. Until 2026-12-06 it also sent `status: "cancelled"`, which is Dodo's *immediate* cancellation; that is why the button did not work. The app now checks that Dodo confirms the subscription will stop renewing, records it (`billing_mark_subscription_cancel`), and shows the result or the error next to the button (no browser pop-up). Failures are logged as `dodo_cancel_error`. If Dodo says the subscription is already stopped, that is recorded rather than reported as a failure.
 - **Resume renewal** (`cancel_at_next_billing_date: false`) undoes a cancellation while the subscription is still active at Dodo, so a customer does not need a second subscription. A subscription Dodo has closed cannot be resumed; the customer subscribes again after it ends.
@@ -132,7 +132,7 @@ Schema: `supabase/migrations/20261214090000_billing_plan_change.sql`. Code: `app
 
 Dodo setup for upgrades: the monthly and annual products of every plan a customer can upgrade to must exist and be mapped in `billing_provider_products` (`plan` and `plan_annual`). Production already maps Advanced monthly and annual (live ids in `docs/LAUNCH_CHECKLIST.md`). The webhook must receive `payment.*` and `subscription.*` events (already required).
 
-Deploying: apply `20261214090000_billing_plan_change.sql` in the Supabase SQL editor, then merge. The migration works with the code already deployed (the renewal function keeps its three arguments as the first three, with the two new ones defaulted). If the code is deployed first, renewals still work (they fall back to the three-argument call) and only the upgrade button reports that it cannot check the upgrade until the migration is in.
+Deploying: apply `20261215090000_billing_plan_change.sql` in the Supabase SQL editor, then merge. The migration works with the code already deployed (the renewal function keeps its three arguments as the first three, with the two new ones defaulted). If the code is deployed first, renewals still work (they fall back to the three-argument call) and only the upgrade button reports that it cannot check the upgrade until the migration is in.
 
 Not yet exercised against Dodo's API. Production takes live payments, so the check is a real low-value run on the owner's own account: with an active monthly Pro subscription, upgrade to Advanced, then check in the Dodo dashboard that the charge is the prorated difference, the subscription's product is Advanced and its next billing date has not moved, and in `/billing` that the plan, credits and payment history are right. Then cancel the renewal, resume it, cancel it again, and refund the upgrade in Dodo and with `billing_refund_payment` if wanted. (A test-mode check needs a separate deployment with a Dodo test key; preview deployments have no database yet.)
 
