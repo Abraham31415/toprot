@@ -141,6 +141,7 @@ against the production project):
 | `20261209090000_consort_2025.sql` | CONSORT 2025 checklist; existing CONSORT marks move to the CONSORT 2010 list |
 | `20261212090000_support_inbox.sql` | Support inbox in the admin console (see `docs/ADMIN.md`, Support inbox) |
 | `20261213090000_group_email.sql` | Group email, replies from the address written to, the product news choice (see `docs/ADMIN.md`, Group email) |
+| `20261214090000_automatic_emails.sql` | Automatic emails (welcome, credit and plan notices, invitations to subscribe), all switched off (see `docs/AUTOMATIC_EMAILS.md`) |
 
 - [x] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
   (if migrations were run by hand, check for the tables instead).
@@ -252,12 +253,14 @@ None of these pages has had a lawyer's review. **Not verified.**
 - [ ] Add a second monitor on the document service's own `GET /health` (it needs no secret).
 - [x] Support inbox (2026-12-06): the Cloudflare Email Worker is deployed and the `support@toprot.org` routing rule points at it. A test
   email from another account arrived in Gmail and in `/admin/inbox`, and the reply from the console arrived in the sender's inbox.
-- [ ] Route `hello@` and `billing@` to the same Worker, and check a reply to each goes out from that address (`docs/ADMIN.md`, Support inbox).
-- [ ] Group email: apply `20261213090000_group_email.sql`, send yourself a test copy from `/admin/email`, then a small send to a few
-  chosen people, and check the unsubscribe link and Gmail's own "Unsubscribe" turn off product news for that person. Snapshot, quota,
+- [x] Route `hello@` and `billing@` to the same Worker (2026-12-06). Still to check: a reply to each goes out from that address.
+- [x] Group email (2026-12-06): migration applied, a test copy and a real send to one person were accepted by Resend. Still to check: the unsubscribe link and Gmail's own "Unsubscribe" turn off product news for that person. Snapshot, quota,
   retry, cancel and unsubscribe rules are **verified** by tests; a real batch delivery through Resend is **not verified**.
-- [ ] Confirm the three Vercel cron jobs ran (Vercel > Cron Jobs): `/api/billing/maintenance` at 03:17 UTC, `/api/collab/dispatch` at 04:47 UTC
-  and `/api/email/broadcasts` at 00:23 UTC.
+- [ ] Automatic emails: apply `20261214090000_automatic_emails.sql`, then in `/admin/automatic-email` read each email, send yourself a test
+  and switch on the ones you want. Who-gets-what, once-only, one-a-day, quota and unsubscribe rules are **verified** by tests against the
+  real schema; real deliveries are **not verified** until the first ones go out (check "Recently sent" on each email's page).
+- [ ] Confirm the four Vercel cron jobs ran (Vercel > Cron Jobs): `/api/billing/maintenance` at 03:17 UTC, `/api/collab/dispatch` at 04:47 UTC,
+  `/api/email/broadcasts` at 00:23 UTC and `/api/email/lifecycle` at 07:13 UTC.
 
 ---
 

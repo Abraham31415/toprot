@@ -2,6 +2,7 @@
   "crons": [
     { "path": "/api/billing/maintenance", "schedule": "17 3 * * *" },
     { "path": "/api/collab/dispatch", "schedule": "47 4 * * *" },
-    { "path": "/api/email/broadcasts", "schedule": "23 0 * * *" }
+    { "path": "/api/email/broadcasts", "schedule": "23 0 * * *" },
+    { "path": "/api/email/lifecycle", "schedule": "13 7 * * *" }
   ]
 }

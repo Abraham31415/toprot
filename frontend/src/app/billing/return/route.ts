@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { sendDueEmailsSoon } from "@/lib/lifecycle/kick";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { SITE_URL } from "@/lib/site";
@@ -19,6 +20,8 @@ export async function GET(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.redirect(`${SITE_URL}/login`);
+  // Once the customer is on their way, send the "welcome to your plan" email if this payment made it due (the daily job is the backstop).
+  sendDueEmailsSoon(user.id);
 
   // Dodo sends the customer back with its own payment id and may not keep our reference in the query string. The payment id
   // is still only a hint: fulfilDodoPayment re-fetches the payment from Dodo and finds our order from Dodo's own metadata.
