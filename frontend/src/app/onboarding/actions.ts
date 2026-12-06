@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { redirect } from "next/navigation";
+import { sendDueEmailsSoon } from "@/lib/lifecycle/kick";
 
 export type OnboardingState = { error?: string } | undefined;
 
@@ -31,5 +32,7 @@ export async function chooseRole(
     if (workspaceError) return { error: workspaceError.message };
   }
 
+  // The welcome email (when it is switched on in the admin console) goes out once this response has been sent.
+  sendDueEmailsSoon(profile.id);
   redirect(role === "supervisor" ? "/supervisor" : "/dashboard");
 }

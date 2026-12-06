@@ -16,6 +16,7 @@ export const EDITABLE = {
   "billing.collab_resend_daily_limit": { label: "Emails per day (Resend plan)", scale: 1, min: 1, hint: "What your Resend plan allows per day (free plan: 100). All email the app sends stops for the day once it is reached; group email continues the next day." },
   "billing.collab_resend_monthly_limit": { label: "Emails per month (Resend plan)", scale: 1, min: 1, hint: "What your Resend plan allows per month (free plan: 3,000)." },
   "billing.broadcast_max_recipients": { label: "Most people one group email may go to", scale: 1, min: 1, hint: "" },
+  "billing.lifecycle_daily_max": { label: "Automatic emails per day", scale: 1, min: 0, hint: "The most welcome, credit, plan and upgrade emails sent in one day, so they leave room in the daily allowance for support replies, invitations and group email. 0 pauses them all." },
 } as const;
 export type EditableKey = keyof typeof EDITABLE;
 
