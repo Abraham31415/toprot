@@ -5,7 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { SITE_URL } from "@/lib/site";
 import { checkoutReady, createCheckout as flwCreateCheckout, FlwError, loadFlwConfig, newTxRef } from "@/lib/billing/flutterwave";
-import { cancelAtPeriodEnd, createCheckout as dodoCreateCheckout, DodoError, loadDodoConfig, newDodoTxRef } from "@/lib/billing/dodo";
+import { cancelAtPeriodEnd, changePlan, createCheckout as dodoCreateCheckout, DodoError, getSubscription, loadDodoConfig, newDodoTxRef, previewChangePlan, resumeRenewal as dodoResumeRenewal, type DodoConfig } from "@/lib/billing/dodo";
+import { fulfilDodoPayment } from "@/lib/billing/dodo-fulfil";
 import { activeProvider, providerReady } from "@/lib/billing/provider";
 
 // Starts a payment. A pending payment row is written FIRST, at the price stored in the database; only then is the customer
@@ -18,7 +19,12 @@ const MESSAGES: Record<string, string> = {
   currency_unavailable: "That item is not available in the chosen currency.",
   too_many_attempts: "You have started several payments in the last hour. Please wait a little and try again.",
   subscription_required: "Credit packs are for active paid subscribers. Subscribe to Pro or Advanced first, then you can add extra credits.",
+  no_managed_subscription: "An upgrade in place needs an active subscription that renews automatically.",
+  renewal_cancelled: "Your renewal is cancelled. Resume the renewal first, then upgrade.",
+  same_plan: "You are already on that plan.",
+  change_in_progress: "An upgrade is already being processed. This page shows it as soon as the payment is confirmed.",
 };
+const CHANGE_IN_PROGRESS = MESSAGES.change_in_progress;
 
 function mapCreateError(created: { code?: string; renew_from?: string; renews_on?: string; available_from?: string }): string {
   const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "");
@@ -94,8 +100,19 @@ export async function startCheckout(kind: "subscription" | "pack", productKey: s
   }
 }
 
-/** Stops the monthly renewal. The customer keeps access until the end of the period they have paid for. */
-export async function cancelRenewal(): Promise<{ error?: string }> {
+// ---- Automatic renewal and in-place upgrades (Dodo) ----
+
+const NOT_RESPONDING = "The payment provider is not responding. Please try again in a moment.";
+
+/** Server log line for a failed Dodo call: what failed and how, never the key or the customer. */
+function logDodo(evt: string, cfg: DodoConfig, e: unknown) {
+  console.error(JSON.stringify({ evt, mode: cfg.mode, status: e instanceof DodoError ? e.status ?? null : null, retryable: e instanceof DodoError ? e.retryable : null, msg: e instanceof Error ? e.message.slice(0, 240) : "unknown" }));
+}
+
+type Managed = { cfg: DodoConfig; admin: ReturnType<typeof createAdminClient>; userId: string; subId: string; cancelAtPeriodEnd: boolean; periodEnd: string | null; interval: "month" | "year" };
+
+/** The signed-in person's subscription that Dodo renews. Its id comes from our own record of this user, never from the request. */
+async function managedSubscription(): Promise<Managed | { error: string }> {
   if (activeProvider() !== "dodo") return { error: "Renewal is not managed here." };
   const cfg = loadDodoConfig();
   if (!cfg) return { error: "Payments are not switched on yet." };
@@ -103,15 +120,149 @@ export async function cancelRenewal(): Promise<{ error?: string }> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: "Sign in to continue." };
   const admin = createAdminClient();
-  // The subscription id comes from our own record of this signed-in user, never from the request.
-  const { data: sub } = await admin.from("ai_subscriptions").select("provider, provider_subscription_id, status, current_period_end").eq("user_id", user.id).maybeSingle();
+  const { data: sub } = await admin.from("ai_subscriptions").select("provider, provider_subscription_id, status, current_period_end, cancel_at_period_end, billing_interval").eq("user_id", user.id).maybeSingle();
   if (!sub || sub.provider !== "dodo" || !sub.provider_subscription_id) return { error: "You do not have a subscription that renews automatically." };
+  return {
+    cfg, admin, userId: user.id, subId: sub.provider_subscription_id as string, cancelAtPeriodEnd: sub.cancel_at_period_end === true,
+    periodEnd: (sub.current_period_end as string | null) ?? null, interval: sub.billing_interval === "year" ? "year" : "month",
+  };
+}
+
+async function recordRenewal(m: Managed, cancel: boolean) {
+  const r = await m.admin.rpc("billing_mark_subscription_cancel", { p_provider: "dodo", p_provider_subscription_id: m.subId, p_cancel: cancel });
+  // Dodo has already made the change; its subscription webhook records it here as well, so this is logged rather than reported.
+  if (r.error || (r.data as { ok?: boolean } | null)?.ok !== true) console.error(JSON.stringify({ evt: "dodo_renewal_record_error", cancel, msg: r.error?.message?.slice(0, 200) ?? "no matching subscription" }));
+}
+
+/** Stops the automatic renewal. The customer keeps the plan until the end of the period they have paid for. */
+export async function cancelRenewal(): Promise<{ error?: string }> {
+  const m = await managedSubscription();
+  if ("error" in m) return m;
   try {
-    await cancelAtPeriodEnd(cfg, sub.provider_subscription_id as string);
+    await cancelAtPeriodEnd(m.cfg, m.subId);
   } catch (e) {
-    return { error: e instanceof DodoError && e.retryable ? "The payment provider is not responding. Please try again in a moment." : "Could not cancel the renewal. Please try again, or contact support." };
+    logDodo("dodo_cancel_error", m.cfg, e);
+    // Already stopped at Dodo (for example from Dodo's own pages, or by an earlier attempt): record that rather than report a failure.
+    const now = await getSubscription(m.cfg, m.subId).catch(() => null);
+    if (!now || !(now.cancelAtPeriodEnd || ["cancelled", "expired"].includes(now.status))) {
+      return { error: e instanceof DodoError && e.retryable ? NOT_RESPONDING : "Could not cancel the renewal. Please try again, or contact support." };
+    }
   }
-  await admin.rpc("billing_mark_subscription_cancel", { p_provider: "dodo", p_provider_subscription_id: sub.provider_subscription_id, p_cancel: true });
+  await recordRenewal(m, true);
   revalidatePath("/billing");
   return {};
+}
+
+/** Turns the automatic renewal back on for a subscription that was set to end but has not ended yet. */
+export async function resumeRenewal(): Promise<{ error?: string }> {
+  const m = await managedSubscription();
+  if ("error" in m) return m;
+  if (!m.periodEnd || new Date(m.periodEnd).getTime() <= Date.now()) return { error: "This plan has already ended. Choose a plan below to subscribe again." };
+  try {
+    const now = await getSubscription(m.cfg, m.subId);
+    if (now.status !== "active") return { error: "This subscription was closed at the payment provider, so it cannot be resumed. You keep your plan until the end of the paid period and can subscribe again after that." };
+    if (now.cancelAtPeriodEnd) await dodoResumeRenewal(m.cfg, m.subId);
+  } catch (e) {
+    logDodo("dodo_resume_error", m.cfg, e);
+    return { error: e instanceof DodoError && e.retryable ? NOT_RESPONDING : "Could not resume the renewal. Please try again, or contact support." };
+  }
+  await recordRenewal(m, false);
+  revalidatePath("/billing");
+  return {};
+}
+
+export type UpgradeQuote = {
+  planKey: string; planName: string;
+  /** What is charged now for the rest of the current period. */
+  charge: number; currency: string;
+  /** True when the amount is the payment provider's own preview; false for our estimate. */
+  exact: boolean;
+  /** Tax included in `charge`, when the provider's preview states it. */
+  tax: number | null;
+  /** The new plan's full price per billing interval, and when it renews at that price. */
+  newPrice: number; interval: "month" | "year"; renewsOn: string | null;
+};
+
+async function upgradeProduct(m: Managed, productKey: string): Promise<string | null> {
+  const { data } = await m.admin.from("billing_provider_products").select("product_id").eq("provider", "dodo").eq("kind", m.interval === "year" ? "plan_annual" : "plan").eq("product_key", productKey).maybeSingle();
+  return (data?.product_id as string | undefined) ?? null;
+}
+
+/** Checks that an in-place upgrade is allowed and works out what it costs now. Nothing is changed or charged. */
+export async function previewUpgrade(productKey: string): Promise<{ quote?: UpgradeQuote; error?: string }> {
+  if (!/^[a-z][a-z0-9_]{1,30}$/.test(productKey)) return { error: MESSAGES.invalid_request };
+  const ready = providerReady();
+  if (!ready.ok) return { error: ready.message };
+  const m = await managedSubscription();
+  if ("error" in m) return m;
+  const { data, error } = await m.admin.rpc("billing_plan_change_quote", { p_user: m.userId, p_product: productKey, p_provider: "dodo" });
+  if (error) return { error: "Could not check the upgrade. Please try again." };
+  const q = data as { ok: boolean; code?: string; available_from?: string; estimate?: number; new_price?: number; interval?: string; renews_on?: string };
+  if (!q.ok) return { error: mapCreateError(q) };
+  const productId = await upgradeProduct(m, productKey);
+  if (!productId) return { error: "That plan is not available for purchase yet." };
+  const { data: plan } = await m.admin.from("plans").select("name").eq("plan_key", productKey).maybeSingle();
+  const newPrice = Number(q.new_price);
+  const quote: UpgradeQuote = {
+    planKey: productKey, planName: (plan?.name as string | undefined) ?? productKey, charge: Number(q.estimate), currency: "USD", exact: false, tax: null,
+    newPrice, interval: q.interval === "year" ? "year" : "month", renewsOn: q.renews_on ?? null,
+  };
+  try {
+    const p = await previewChangePlan(m.cfg, m.subId, { productId, metadata: {} });
+    // Use the provider's figure when it is plausible (in USD and no more than the full price plus tax); otherwise our estimate.
+    if (p && p.currency === "USD" && p.total >= 0 && p.total <= newPrice * 1.5) Object.assign(quote, { charge: p.total, tax: p.tax, exact: true });
+  } catch (e) {
+    logDodo("dodo_preview_error", m.cfg, e);
+    if (e instanceof DodoError && e.status === 409) return { error: CHANGE_IN_PROGRESS };
+  }
+  return { quote };
+}
+
+/**
+ * Upgrades the subscription in place. A pending payment row is written first; Dodo then charges the difference for the rest of the
+ * current period and keeps the billing date, and applies the new plan only if that charge succeeds. The new plan and its credits are
+ * granted here only once the charge has been re-fetched from Dodo and verified (fulfilDodoPayment), exactly like any other payment;
+ * otherwise the webhook does it when Dodo confirms.
+ */
+export async function upgradePlan(productKey: string): Promise<{ status?: "upgraded" | "processing"; error?: string }> {
+  if (!/^[a-z][a-z0-9_]{1,30}$/.test(productKey)) return { error: MESSAGES.invalid_request };
+  const ready = providerReady();
+  if (!ready.ok) return { error: ready.message };
+  const m = await managedSubscription();
+  if ("error" in m) return m;
+  const productId = await upgradeProduct(m, productKey);
+  if (!productId) return { error: "That plan is not available for purchase yet." };
+  const txRef = newDodoTxRef();
+  const { data, error } = await m.admin.rpc("billing_start_plan_change", { p_user: m.userId, p_product: productKey, p_tx_ref: txRef, p_provider: "dodo" });
+  if (error) return { error: "Could not start the upgrade. Please try again." };
+  const started = data as { ok: boolean; code?: string; available_from?: string };
+  if (!started.ok) return { error: mapCreateError(started) };
+
+  let paymentId: string | null;
+  try {
+    ({ paymentId } = await changePlan(m.cfg, m.subId, { productId, metadata: { toprot_tx_ref: txRef, toprot_kind: "plan_change", toprot_product: productKey } }));
+  } catch (e) {
+    logDodo("dodo_plan_change_error", m.cfg, e);
+    if (e instanceof DodoError && !e.retryable) {
+      await m.admin.from("payments").update({ status: "failed", failure_reason: "plan_change_refused" }).eq("tx_ref", txRef).eq("status", "pending");
+      return { error: e.status === 409 ? CHANGE_IN_PROGRESS : "The payment provider did not change your plan. Please try again later, or contact support." };
+    }
+    // No answer: the change may still go through. The order stays open, so a late confirmation from Dodo still applies it.
+    revalidatePath("/billing");
+    return { error: "The payment provider did not answer in time. Please wait a few minutes and refresh this page before trying again; if the upgrade went through, it shows here." };
+  }
+
+  if (paymentId) {
+    // Lets the charge be matched to this order even if Dodo does not copy our reference onto it.
+    const { data: row } = await m.admin.from("payments").select("meta").eq("tx_ref", txRef).maybeSingle();
+    await m.admin.from("payments").update({ meta: { ...((row?.meta as Record<string, unknown> | null) ?? {}), provider_payment_id: paymentId } }).eq("tx_ref", txRef);
+    try {
+      const r = await fulfilDodoPayment(m.admin, m.cfg, { paymentId });
+      if (r.outcome === "fulfilled" || r.outcome === "duplicate") { revalidatePath("/billing"); return { status: "upgraded" }; }
+      if (r.outcome === "failed") { revalidatePath("/billing"); return { error: "The payment for the upgrade did not go through, so your plan was not changed. Please check your payment method and try again." }; }
+      if (r.outcome === "rejected") console.error(JSON.stringify({ evt: "dodo_plan_change_rejected", code: r.code }));
+    } catch { /* not confirmed yet: the webhook applies it once Dodo confirms the charge */ }
+  }
+  revalidatePath("/billing");
+  return { status: "processing" };
 }
