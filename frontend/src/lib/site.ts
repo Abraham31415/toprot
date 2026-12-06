@@ -16,6 +16,7 @@ export const SOCIAL_LINKS = [
   { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/145522282/" },
   { id: "x", label: "X", href: "https://x.com/theSkeptic73" },
   { id: "facebook", label: "Facebook", href: "https://www.facebook.com/profile.php?id=61596914377172" },
+  { id: "youtube", label: "YouTube", href: "https://www.youtube.com/@toprot" },
 ] as const;
 
 /** True when at least one research guide is published (set at build time in next.config.ts). */
