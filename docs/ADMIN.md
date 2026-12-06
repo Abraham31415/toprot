@@ -27,6 +27,8 @@ The admin console is at `/admin`. It answers: how many people use ToProt, who pa
 | `VERCEL_API_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID` | Recent deployments | Optional |
 | `AI_ADMIN_ALERT_EMAIL`, `RESEND_API_KEY` | Emailing critical alerts from the daily job | Optional |
 | `SUPPORT_FROM_EMAIL`, `SUPPORT_INBOUND_SECRET` | The support inbox (see Support inbox below) | Optional |
+| `SUPPORT_MAILBOXES` | Addresses replies may come from, as local parts (default `support,hello,billing`) | No |
+| `BROADCAST_FROM_EMAIL` | Sender of group email, for example `ToProt <hello@toprot.org>` (default: `SUPPORT_FROM_EMAIL`) | No |
 
 5. **Enter your own cost figures** in `/admin/settings`: monthly hosting cost, the payment fee percentage, and your storage limit. Until you do, the console shows them as not available instead of using zero.
 
@@ -36,6 +38,7 @@ The admin console is at `/admin`. It answers: how many people use ToProt, who pa
 |---|---|
 | Dashboard | Users, financial, AI and research KPIs, with a period filter and open alerts |
 | Inbox, conversation, new email | Email sent to the support address, replies, and emails you write to users (see Support inbox) |
+| Group email | One email to everyone, everyone on a plan, or people you choose, with review, test and progress (see Group email) |
 | Users, user detail | Searchable, paged list; per account the plan, payments, credits, AI usage, counts and actions |
 | Subscriptions | Counts, renewals, cancellations requested versus access ended, conversion, a paged table |
 | Teams | States plainly that Teams are not offered; shows supervisor workspaces |
@@ -46,7 +49,7 @@ The admin console is at `/admin`. It answers: how many people use ToProt, who pa
 | Research Activity | Aggregate use of tools, with trends |
 | System Health | Alerts, payment events, AI failures, storage, job runs, application errors, deployments |
 | Audit Logs | Every administrative change, with an integrity check and CSV export |
-| Settings | Budgets, per-feature limits, cost figures, administrator safeguards, integration status |
+| Settings | Budgets, per-feature limits, cost figures, administrator safeguards, the email allowance, integration status |
 | Guides | Draft and published research guides (see `docs/GUIDES.md`) |
 
 The old `/admin/billing` address redirects to Revenue.
@@ -63,7 +66,7 @@ The old `/admin/billing` address redirects to Revenue.
 
 ## Support inbox
 
-`/admin/inbox` shows email sent to `support@toprot.org` and lets you reply, or write to any user ("Email this person" on an account page,
+`/admin/inbox` shows email sent to `support@toprot.org` (and `hello@` and `billing@` once their routing rules point at the Worker) and lets you reply, or write to any user ("Email this person" on an account page,
 or New email). The sidebar shows how many open conversations are unread.
 
 ### How mail gets in
@@ -86,8 +89,11 @@ marked as spam stays there.
 
 ### How mail goes out
 
-Replies and new emails are sent through Resend from `SUPPORT_FROM_EMAIL` (for example `ToProt Support <support@toprot.org>`), with
-Reply-To set to the same address, so answers come back to the inbox. A reply quotes the message it answers and carries the threading
+Replies go out through Resend from the address the person wrote to: a message to `billing@toprot.org` is answered from
+`ToProt Billing <billing@toprot.org>`, one to `hello@` from `ToProt <hello@toprot.org>`, and anything else from `SUPPORT_FROM_EMAIL` (for
+example `ToProt Support <support@toprot.org>`). The addresses replies may come from are `SUPPORT_MAILBOXES` (default
+`support,hello,billing`) on the domain of `SUPPORT_FROM_EMAIL`, which must be verified in Resend; a new email lets you choose one of them.
+Reply-To is the same address, so answers come back to the inbox. A reply quotes the message it answers and carries the threading
 headers, so it stays in the person's own thread. Sending is recorded first (with an audit entry `support.email` holding the recipient
 and subject, never the text), then sent, then the provider's answer is recorded: the console says "Sent" only when Resend accepted the
 message, and a refused send stays in the conversation marked "Not sent". Each administrator may send 40 emails an hour
@@ -111,6 +117,40 @@ administrators can read the inbox but cannot send or file conversations. Closing
 5. Send a test email to `support@toprot.org` from another account. It should arrive in your mailbox and in `/admin/inbox`. Reply from
    the console and check the reply arrives and its own reply comes back into the same conversation. If nothing reaches the inbox, the
    Worker's logs (Workers > your Worker > Logs) show the endpoint's answer: 401 means the two secrets differ.
+6. Optionally do the same for `hello@toprot.org` and `billing@toprot.org` (edit each routing rule: **Send to a Worker**, same Worker). Leave
+   the catch-all on your mailbox: it receives mail for every made-up address, which is mostly spam.
+
+## Group email
+
+`/admin/email` sends one message to everyone with an account, everyone on a plan (Free, Pro, Team), or people you tick in a list (the
+Users page has a shortcut for each plan). Each person gets their own email; nobody sees anyone else's address.
+
+- **Product news** (new features, tips, announcements): people who turned off "Product news by email" (on their Notifications page, or
+  with the link in a previous email) are left out. Each email ends with the person's own unsubscribe link and carries the
+  List-Unsubscribe headers, so Gmail and Apple Mail show their own one-click "Unsubscribe". The link opens `/unsubscribe/<token>`,
+  which asks before changing anything; mail apps' one-click requests go to `/api/unsubscribe/<token>`.
+- **Service notice** (changes to terms or prices, planned downtime, security): goes to everyone in the audience, without an unsubscribe
+  link. Use it only for things people need to know about their account or the service.
+
+Suspended accounts and addresses that were never confirmed are always left out. `{first_name}` in the message becomes each person's
+first name, or "there". Messages are plain text; replies go to the support address and arrive in the inbox.
+
+**How a send works.** Saving takes you to a review page: the exact list of recipients (with who is left out and why), the email as it
+will look, and a button that sends a test copy to you. Sending needs a ticked confirmation, and the list is taken again at that moment:
+if the number changed (someone joined, left or unsubscribed) nothing is sent and the page asks you to confirm the new number. Starting,
+test copies and stopping are audited (`broadcast.send`, `broadcast.test`, `broadcast.cancel`); drafts are not. Each administrator may
+start 10 group emails a day (`broadcast_sends_per_day`), and one may go to at most 5,000 people (`broadcast_max_recipients`).
+
+**The email allowance.** All email the app sends (support replies, group email, invitations, notifications) shares one daily and monthly
+allowance, set in Settings > Email to what your Resend plan allows (free plan: 100 a day, 3,000 a month). A group email larger than what
+is left today sends what it can at once and the rest automatically once a day (the `/api/email/broadcasts` job, just after midnight UTC),
+until everyone has it. "Send more now" uses whatever is left today. "Stop sending" leaves everyone still waiting out; emails already
+handed to Resend cannot be recalled. The page counts sent, waiting, failed, left out and (for news) unsubscribed afterwards. A
+recipient is "Sent" when Resend accepted the email, which does not prove it reached the inbox.
+
+**Setting it up.** Apply `supabase/migrations/20261213090000_group_email.sql`. Optionally set `BROADCAST_FROM_EMAIL` (for example
+`ToProt <hello@toprot.org>`) in Vercel; without it group email comes from `SUPPORT_FROM_EMAIL`. If you upgrade Resend, raise the two
+email limits in Settings.
 
 ## Account suspension
 

@@ -31,6 +31,10 @@ export function PreferencesForm({ prefs, emailReady }: { prefs: Record<string, b
           ))}
         </tbody>
       </table>
+      <label className="mt-4 flex items-start gap-2 border-t border-line pt-3 text-sm">
+        <input type="checkbox" className="mt-0.5 h-4 w-4" checked={v.news_email !== false} onChange={(e) => setV({ ...v, news_email: e.target.checked })} />
+        <span><span className="font-medium text-ink">Product news by email</span><span className="block text-xs text-ink-soft">Occasional emails about new features and changes. Messages about your account, security and billing are always sent.</span></span>
+      </label>
       <div className="mt-3 flex items-center gap-3"><Button type="submit" loading={pending}>Save choices</Button><span role="status" aria-live="polite" className="text-sm text-ink-soft">{note}</span></div>
     </form>
   );

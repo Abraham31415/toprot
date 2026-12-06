@@ -8,7 +8,7 @@ import { requireAdmin } from "@/lib/admin/auth";
 import { dateTime } from "@/lib/admin/format";
 import { loadReport } from "@/lib/admin/load";
 import { adminTimeZone } from "@/lib/admin/range";
-import { supportSender } from "@/lib/support/outbound";
+import { senderFor, supportSender } from "@/lib/support/outbound";
 
 export const metadata = { title: "Conversation" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,7 +23,8 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   if (r.error) return <><PageTitle title="Conversation" /><Notice tone="danger">{r.error}</Notice></>;
   if (!r.data) notFound();
   const { thread: t, user, messages } = r.data;
-  const sender = supportSender();
+  // Replies go out from the address the person wrote to (support@, hello@, billing@) when the server may send from it.
+  const sender = senderFor(t.mailbox) ?? supportSender();
   const readOnly = s.role === "viewer";
 
   return (

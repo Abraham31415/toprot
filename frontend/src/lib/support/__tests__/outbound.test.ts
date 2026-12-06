@@ -64,3 +64,35 @@ describe("support sending", () => {
     expect(body).toMatchObject({ from: "S <s@toprot.org>", reply_to: "s@toprot.org", headers: { "In-Reply-To": "<x@y>" } });
   });
 });
+
+describe("sending from the address the person wrote to", () => {
+  it("lists the allowed addresses on the support domain and names each sender", async () => {
+    const { senderFor, supportMailboxes } = await import("../outbound");
+    expect(supportMailboxes(env)).toEqual(["support@toprot.org", "hello@toprot.org", "billing@toprot.org"]);
+    expect(supportMailboxes({ ...env, SUPPORT_MAILBOXES: "help, bad address,support" })).toEqual(["support@toprot.org", "help@toprot.org"]);
+    expect(senderFor("Billing@toprot.org", env)).toEqual({ from: "ToProt Billing <billing@toprot.org>", address: "billing@toprot.org" });
+    expect(senderFor("hello@toprot.org", env)).toEqual({ from: "ToProt <hello@toprot.org>", address: "hello@toprot.org" });
+    expect(senderFor("support@toprot.org", env)?.from).toBe(env.SUPPORT_FROM_EMAIL);
+    expect(senderFor("random@toprot.org", env)).toBeNull();
+    expect(senderFor("billing@evil.test", env)).toBeNull();
+    expect(senderFor("constructor@toprot.org", { ...env, SUPPORT_MAILBOXES: "constructor" })?.from).toBe("ToProt Constructor <constructor@toprot.org>");
+  });
+
+  it("replies from the address the database chose, and offers it the allowed list", async () => {
+    const calls: { fn: string; args: Record<string, unknown> }[] = [];
+    const rpc = async (fn: string, args: Record<string, unknown>) => { calls.push({ fn, args }); return fn === "admin_support_begin_send" ? { ...begun, from: "billing@toprot.org" } : null; };
+    const sent: EmailMessage[] = [];
+    const send = (async (m: EmailMessage) => { sent.push(m); return { status: "provider_accepted", id: "re_1" } as EmailResult; }) as typeof sendEmail;
+    await sendSupportEmail(rpc, { thread: "t1", to: null, subject: null, body: "Hi", ip: null }, { env, send });
+    expect(calls[0].args).toMatchObject({ p_from: "support@toprot.org", p_from_options: ["support@toprot.org", "hello@toprot.org", "billing@toprot.org"] });
+    expect(sent[0]).toMatchObject({ from: "ToProt Billing <billing@toprot.org>", replyTo: "billing@toprot.org" });
+  });
+
+  it("starts a new conversation from a chosen address, and refuses one it may not send from", async () => {
+    const { calls, rpc } = fakeRpc();
+    const send = (async () => ({ status: "provider_accepted", id: "re_1" }) as EmailResult) as typeof sendEmail;
+    await sendSupportEmail(rpc, { thread: null, to: "a@b.co", subject: "Hi", body: "x", ip: null, from: "hello@toprot.org" }, { env, send });
+    expect(calls[0].args).toMatchObject({ p_from: "hello@toprot.org" });
+    await expect(sendSupportEmail(rpc, { thread: null, to: "a@b.co", subject: "Hi", body: "x", ip: null, from: "x@evil.test" }, { env, send })).rejects.toBeInstanceOf(SupportNotConfigured);
+  });
+});

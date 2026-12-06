@@ -53,6 +53,13 @@ export function adminErrorMessage(raw: string): string {
     ["invalid_subject", "Enter a subject of up to 200 characters."],
     ["invalid_body", "Write a message of up to 20,000 characters."],
     ["invalid_sender", "SUPPORT_FROM_EMAIL is not a valid address. Fix it in Vercel and redeploy."],
+    ["unknown_broadcast", "That group email does not exist."],
+    ["not_a_draft", "That group email is no longer a draft, so it cannot be changed, tested or sent again."],
+    ["not_sending", "That group email is not being sent, so there is nothing to stop."],
+    ["invalid_audience", "Choose who gets the email: everyone, a plan, or at least one person."],
+    ["too_many_recipients", "That is more people than one group email may go to (see broadcast_max_recipients in Settings)."],
+    ["no_recipients", "Nobody in this audience can be emailed (everyone is unsubscribed, suspended or unconfirmed)."],
+    ["audience_changed", "The number of recipients changed since the page was loaded (someone joined, left or unsubscribed). Check the new number and confirm again."],
     ["email_quota_reached", "Today's or this month's email quota is used up, so nothing was sent. Raise the Resend limits in Settings if your plan allows more."],
   ];
   for (const [k, v] of table) if (m.includes(k)) return v;

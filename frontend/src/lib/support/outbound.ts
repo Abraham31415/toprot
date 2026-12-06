@@ -13,8 +13,41 @@ export function supportSender(env: Record<string, string | undefined> = process.
   return /^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/.test(address) ? { from, address } : null;
 }
 
+/**
+ * The addresses replies may be sent from: the local parts in SUPPORT_MAILBOXES (default "support,hello,billing") on the domain of
+ * SUPPORT_FROM_EMAIL. The domain must be verified in Resend. The first one is always the SUPPORT_FROM_EMAIL address itself.
+ */
+export function supportMailboxes(env: Record<string, string | undefined> = process.env): string[] {
+  const base = supportSender(env);
+  if (!base) return [];
+  const domain = base.address.split("@")[1];
+  const locals = (env.SUPPORT_MAILBOXES ?? "support,hello,billing").split(",").map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z0-9._+-]+$/.test(x));
+  return [...new Set([base.address, ...locals.map((l) => `${l}@${domain}`)])];
+}
+
+const BRAND_SUFFIX: Record<string, string> = { hello: "", billing: " Billing", support: " Support" };
+
+/**
+ * The full sender for one of supportMailboxes(): SUPPORT_FROM_EMAIL for its own address, otherwise the brand from SUPPORT_FROM_EMAIL's
+ * display name with a label for the mailbox ("ToProt Billing <billing@toprot.org>"). Null for an address replies may not come from.
+ */
+export function senderFor(address: string | null | undefined, env: Record<string, string | undefined> = process.env): SupportSender | null {
+  const base = supportSender(env);
+  const a = (address ?? "").trim().toLowerCase();
+  if (!base || !supportMailboxes(env).includes(a)) return null;
+  if (a === base.address) return base;
+  const display = base.from.match(/^\s*"?([^"<]*?)"?\s*</)?.[1]?.trim() ?? "";
+  const brand = display.split(/\s+/)[0] ?? "";
+  const local = a.split("@")[0];
+  const label = Object.hasOwn(BRAND_SUFFIX, local) ? BRAND_SUFFIX[local] : ` ${local.charAt(0).toUpperCase()}${local.slice(1)}`;
+  const name = brand ? `${brand}${label}`.replace(/[",<>]/g, "") : "";
+  return { from: name ? `${name} <${a}>` : a, address: a };
+}
+
 export type Begun = {
   message_id: string;
+  /** The address the database chose to send from: the conversation's own address when allowed, otherwise the one asked for. */
+  from?: string;
   thread_id: string;
   to: string;
   subject: string;
@@ -45,15 +78,19 @@ export type SendOutcome = { status: EmailResult["status"]; threadId: string; to:
 
 export async function sendSupportEmail(
   rpc: Rpc,
-  input: { thread: string | null; to: string | null; subject: string | null; body: string; ip: string | null },
+  input: { thread: string | null; to: string | null; subject: string | null; body: string; ip: string | null; from?: string | null },
   deps: { env?: Record<string, string | undefined>; send?: typeof sendEmail; tz?: string } = {},
 ): Promise<SendOutcome> {
   const env = deps.env ?? process.env;
-  const sender = supportSender(env);
-  if (!sender) throw new SupportNotConfigured();
+  const base = supportSender(env);
+  if (!base) throw new SupportNotConfigured();
+  const asked = input.from ? senderFor(input.from, env) : base;
+  if (!asked) throw new SupportNotConfigured();
   const b = (await rpc("admin_support_begin_send", {
-    p_thread: input.thread, p_to: input.to, p_subject: input.subject, p_body: input.body, p_from: sender.address, p_ip: input.ip,
+    p_thread: input.thread, p_to: input.to, p_subject: input.subject, p_body: input.body, p_from: asked.address, p_ip: input.ip,
+    p_from_options: supportMailboxes(env),
   })) as Begun;
+  const sender = senderFor(b.from, env) ?? asked;
   const r = await (deps.send ?? sendEmail)(
     { from: sender.from, replyTo: sender.address, to: b.to, subject: b.subject, text: composeText(input.body, b.quote, deps.tz), headers: threadHeaders(b) },
     { env },

@@ -11,7 +11,7 @@ const INTEGRATIONS: [string, string, boolean][] = [
   ["Supabase service key", "SUPABASE_SERVICE_ROLE_KEY", true], ["Anthropic API key (AI requests)", "ANTHROPIC_API_KEY", true],
   ["Anthropic Admin key (cost reconciliation)", "ANTHROPIC_ADMIN_API_KEY", false], ["Dodo Payments key", "DODO_PAYMENTS_API_KEY", false], ["Dodo webhook secret", "DODO_PAYMENTS_WEBHOOK_SECRET", false],
   ["Scheduled job secret", "CRON_SECRET", true], ["Email (Resend)", "RESEND_API_KEY", false], ["Alert recipient", "AI_ADMIN_ALERT_EMAIL", false],
-  ["Support inbox sender", "SUPPORT_FROM_EMAIL", false], ["Support inbox secret (Cloudflare Worker)", "SUPPORT_INBOUND_SECRET", false],
+  ["Support inbox sender", "SUPPORT_FROM_EMAIL", false], ["Group email sender", "BROADCAST_FROM_EMAIL", false], ["Support inbox secret (Cloudflare Worker)", "SUPPORT_INBOUND_SECRET", false],
   ["Vercel API token (deployments)", "VERCEL_API_TOKEN", false], ["Traffic salt", "ANALYTICS_SALT", true],
 ];
 
@@ -59,6 +59,13 @@ export default async function SettingsPage() {
       <Section title="Administrator safeguards">
         <div className="space-y-2">
           {(["billing.admin_grant_max_credits", "billing.admin_grant_daily_max_credits", "billing.admin_sensitive_ops_per_hour"] as const).map((id) => (
+            <SettingForm key={id} id={id} label={EDITABLE[id].label} hint={EDITABLE[id].hint} current={shown(id)} disabled={readOnly} />
+          ))}
+        </div>
+      </Section>
+      <Section title="Email" lead="Support replies, group email, invitations and notifications share one allowance. Set it to what your Resend plan allows: sending pauses when it is reached rather than failing at Resend.">
+        <div className="space-y-2">
+          {(["billing.collab_resend_daily_limit", "billing.collab_resend_monthly_limit", "billing.broadcast_max_recipients"] as const).map((id) => (
             <SettingForm key={id} id={id} label={EDITABLE[id].label} hint={EDITABLE[id].hint} current={shown(id)} disabled={readOnly} />
           ))}
         </div>

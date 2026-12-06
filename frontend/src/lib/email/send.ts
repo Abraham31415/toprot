@@ -46,3 +46,45 @@ export async function sendEmail(msg: EmailMessage, deps: { fetch?: typeof fetch;
     return { status: "failed", error: e instanceof Error ? e.message.slice(0, 200) : "Network error" };
   }
 }
+
+export type BatchResult =
+  | { status: "provider_accepted"; ids: (string | null)[] }
+  | { status: "not_configured"; error: string }
+  /** retryable: the provider was busy, over a limit or unreachable, so the same emails may be tried again later. */
+  | { status: "failed"; error: string; retryable: boolean };
+
+/**
+ * Up to 100 separate emails in one request (Resend's batch endpoint). Either all are accepted or none is. The ids come back in the
+ * order of the messages. The idempotency key makes a repeated request (same key within 24 hours) send nothing twice.
+ */
+export async function sendEmailBatch(
+  msgs: EmailMessage[],
+  opts: { idempotencyKey?: string } = {},
+  deps: { fetch?: typeof fetch; env?: Record<string, string | undefined> } = {},
+): Promise<BatchResult> {
+  const env = deps.env ?? process.env;
+  const key = env.RESEND_API_KEY;
+  if (!key) return { status: "not_configured", error: "RESEND_API_KEY is not set" };
+  if (msgs.length === 0) return { status: "provider_accepted", ids: [] };
+  if (msgs.length > 100) return { status: "failed", error: "At most 100 emails per batch", retryable: false };
+  const fallback = env.COLLAB_FROM_EMAIL || env.AI_ALERT_FROM_EMAIL;
+  if (msgs.some((m) => !(m.from || fallback))) return { status: "not_configured", error: "No sender address is set" };
+  const body = msgs.map((m) => ({
+    from: m.from || fallback, to: [m.to], subject: m.subject, text: m.text,
+    ...(m.html ? { html: m.html } : {}), ...(m.replyTo ? { reply_to: m.replyTo } : {}),
+    ...(m.headers && Object.keys(m.headers).length ? { headers: m.headers } : {}),
+  }));
+  try {
+    const res = await (deps.fetch ?? fetch)("https://api.resend.com/emails/batch", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey.slice(0, 256) } : {}) },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) return { status: "failed", error: `Resend responded ${res.status}`, retryable: res.status === 429 || res.status >= 500 };
+    const out = (await res.json().catch(() => null)) as { data?: { id?: string }[] } | null;
+    return { status: "provider_accepted", ids: msgs.map((_, i) => out?.data?.[i]?.id ?? null) };
+  } catch (e) {
+    return { status: "failed", error: e instanceof Error ? e.message.slice(0, 200) : "Network error", retryable: true };
+  }
+}

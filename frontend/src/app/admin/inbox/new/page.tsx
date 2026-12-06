@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ComposeForm } from "@/components/admin/inbox-forms";
 import { Notice, PageTitle } from "@/components/admin/ui";
 import { requireAdmin } from "@/lib/admin/auth";
-import { supportSender } from "@/lib/support/outbound";
+import { senderFor, supportMailboxes, supportSender } from "@/lib/support/outbound";
 
 export const metadata = { title: "New email" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,6 +18,7 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
     to = data.user?.email ?? "";
   }
   const sender = supportSender();
+  const froms = supportMailboxes().map((a) => senderFor(a)).filter((x) => x !== null).map((x) => ({ address: x.address, label: x.from }));
 
   return (
     <>
@@ -25,7 +26,7 @@ export default async function NewEmailPage({ searchParams }: { searchParams: Pro
       <PageTitle title="New email" lead="Write to one person. The email starts a conversation in the inbox, and their reply joins it. Sending is recorded in the audit log (recipient and subject, not the text)." />
       {s.role === "viewer" ? <Notice tone="setup">Your administrator role is read-only, so you cannot send email.</Notice>
         : !sender ? <Notice tone="setup" title="Sending is not set up">Set <code>SUPPORT_FROM_EMAIL</code> in Vercel (for example <code>ToProt Support &lt;support@toprot.org&gt;</code>) and redeploy.</Notice>
-        : <div className="mt-6 max-w-3xl"><ComposeForm to={to} from={sender.from} /></div>}
+        : <div className="mt-6 max-w-3xl"><ComposeForm to={to} froms={froms} /></div>}
     </>
   );
 }
