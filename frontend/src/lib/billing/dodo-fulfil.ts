@@ -60,7 +60,10 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
     // Renew at the plan Dodo now bills, in case the subscription's product was changed at Dodo without a payment we recorded.
     sub = await getSubscription(cfg, p.subscriptionId, f);
     const billed = sub.productId ? await planForProduct(db, sub.productId) : null;
-    let renewal = await db.rpc("billing_start_renewal_payment", { p_provider: "dodo", p_provider_subscription_id: p.subscriptionId, p_provider_payment_id: p.paymentId, p_plan: billed?.plan ?? null, p_interval: billed?.interval ?? null });
+    const base = { p_provider: "dodo", p_provider_subscription_id: p.subscriptionId, p_provider_payment_id: p.paymentId };
+    let renewal = await db.rpc("billing_start_renewal_payment", { ...base, p_plan: billed?.plan ?? null, p_interval: billed?.interval ?? null });
+    // A database without migration 20261214090000 has only the three-argument function: renew from our own record, as before.
+    if (renewal.error) renewal = await db.rpc("billing_start_renewal_payment", base);
     if (renewal.error) throw new DodoError("Could not record the payment.", true);
     // Not a personal subscription: it may be a team's.
     if ((renewal.data as { code?: string } | null)?.code === "unknown_subscription") {

@@ -229,6 +229,7 @@ describe("verifyDodoWebhook (Standard Webhooks)", () => {
 // ---- Fulfilment ----
 
 type Order = { kind: string; product_key: string; meta?: Record<string, unknown>; team_id?: string } | null;
+type Call = { fn: string; args: Record<string, unknown> };
 /**
  * products: Dodo ids by mapping kind ("plan", "pack", "addon", ...), overriding productId for that kind.
  * planOf: our plan mapping by Dodo product id (a lookup by product_id). byProviderPayment: orders found by the Dodo payment id kept in meta.
@@ -342,6 +343,19 @@ describe("fulfilDodoPayment", () => {
       expect(db.calls[0].args).toMatchObject({ p_plan: "advanced", p_interval: "month" });
       // The subscription is read once and reused for the product check.
       expect(calls.map((c) => c.url.replace(CFG.baseUrl, ""))).toEqual(["/payments/pay_3", "/subscriptions/sub_1"]);
+    });
+    it("still records a renewal on a database that does not have the plan-change migration yet", async () => {
+      const calls: Call[] = [];
+      const db = fakeDb({ order, productId: "pdt_pro", rpc: { billing_start_renewal_payment: { ok: true, tx_ref: "renewal-dodo-pay_4" + "0".repeat(8) }, billing_fulfill_payment: { ok: true, status: "succeeded", kind: "subscription" } } });
+      const rpc = db.rpc.bind(db);
+      // The old function refuses the two extra arguments, as PostgREST does when no function has them.
+      (db as unknown as { rpc: typeof rpc }).rpc = async (fn: string, args: Record<string, unknown> = {}) => {
+        calls.push({ fn, args });
+        if (fn === "billing_start_renewal_payment" && "p_plan" in args) return { data: null, error: { message: "Could not find the function" } } as never;
+        return rpc(fn, args);
+      };
+      expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_4" }, fetchOf(pay({ payment_id: "pay_4", metadata: {}, total_amount: 799, subscription_id: "sub_1", product_cart: null }), subResp()).f)).outcome).toBe("fulfilled");
+      expect(calls.map((c) => [c.fn, "p_plan" in c.args])).toEqual([["billing_start_renewal_payment", true], ["billing_start_renewal_payment", false], ["billing_fulfill_payment", false]]);
     });
     it("ignores a renewal for a subscription we do not know", async () => {
       const db = fakeDb({ rpc: { billing_start_renewal_payment: { ok: false, code: "unknown_subscription" }, team_start_renewal_payment: { ok: false, code: "unknown_subscription" } } });
