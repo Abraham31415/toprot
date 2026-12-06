@@ -65,7 +65,7 @@ export default async function SettingsPage() {
       </Section>
       <Section title="Email" lead="Support replies, group email, invitations and notifications share one allowance. Set it to what your Resend plan allows: sending pauses when it is reached rather than failing at Resend.">
         <div className="space-y-2">
-          {(["billing.collab_resend_daily_limit", "billing.collab_resend_monthly_limit", "billing.broadcast_max_recipients"] as const).map((id) => (
+          {(["billing.collab_resend_daily_limit", "billing.collab_resend_monthly_limit", "billing.broadcast_max_recipients", "billing.lifecycle_daily_max"] as const).map((id) => (
             <SettingForm key={id} id={id} label={EDITABLE[id].label} hint={EDITABLE[id].hint} current={shown(id)} disabled={readOnly} />
           ))}
         </div>

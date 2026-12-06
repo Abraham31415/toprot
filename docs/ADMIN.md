@@ -39,6 +39,7 @@ The admin console is at `/admin`. It answers: how many people use ToProt, who pa
 | Dashboard | Users, financial, AI and research KPIs, with a period filter and open alerts |
 | Inbox, conversation, new email | Email sent to the support address, replies, and emails you write to users (see Support inbox) |
 | Group email | One email to everyone, everyone on a plan, or people you choose, with review, test and progress (see Group email) |
+| Automatic email | Emails sent by themselves when something happens to an account: wording, test, on/off, what was sent (see `docs/AUTOMATIC_EMAILS.md`) |
 | Users, user detail | Searchable, paged list; per account the plan, payments, credits, AI usage, counts and actions |
 | Subscriptions | Counts, renewals, cancellations requested versus access ended, conversion, a paged table |
 | Teams | States plainly that Teams are not offered; shows supervisor workspaces |
