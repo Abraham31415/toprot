@@ -13,6 +13,9 @@ export const EDITABLE = {
   "billing.admin_grant_max_credits": { label: "Largest promotional grant (credits)", scale: 1, min: 1, hint: "" },
   "billing.admin_grant_daily_max_credits": { label: "Promotional credits per administrator per day", scale: 1, min: 1, hint: "" },
   "billing.admin_sensitive_ops_per_hour": { label: "Account and credit changes per administrator per hour", scale: 1, min: 1, hint: "" },
+  "billing.collab_resend_daily_limit": { label: "Emails per day (Resend plan)", scale: 1, min: 1, hint: "What your Resend plan allows per day (free plan: 100). All email the app sends stops for the day once it is reached; group email continues the next day." },
+  "billing.collab_resend_monthly_limit": { label: "Emails per month (Resend plan)", scale: 1, min: 1, hint: "What your Resend plan allows per month (free plan: 3,000)." },
+  "billing.broadcast_max_recipients": { label: "Most people one group email may go to", scale: 1, min: 1, hint: "" },
 } as const;
 export type EditableKey = keyof typeof EDITABLE;
 

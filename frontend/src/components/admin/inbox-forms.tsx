@@ -30,11 +30,13 @@ export function ReplyForm({ threadId, to, from }: { threadId: string; to: string
   );
 }
 
-export function ComposeForm({ to, from }: { to: string; from: string }) {
+export function ComposeForm({ to, froms }: { to: string; froms: { address: string; label: string }[] }) {
   const [state, action, pending] = useActionState(sendAction, undefined);
   return (
     <form action={action} className="space-y-3">
-      <p className="type-caption">From {from}. Replies come back to this inbox.</p>
+      {froms.length > 1
+        ? <Field label="From" hint="Replies to this address come back to this inbox"><select name="from" defaultValue={froms[0].address} className={inputCls}>{froms.map((o) => <option key={o.address} value={o.address}>{o.label}</option>)}</select></Field>
+        : <p className="type-caption">From {froms[0]?.label}. Replies come back to this inbox.</p>}
       <Field label="To" hint="One address"><input name="to" type="email" required defaultValue={to} maxLength={254} autoComplete="off" className={inputCls} /></Field>
       <Field label="Subject"><input name="subject" required maxLength={200} className={inputCls} /></Field>
       <Field label="Message"><textarea name="body" required maxLength={20000} rows={12} className={`${inputCls} h-auto py-2`} /></Field>

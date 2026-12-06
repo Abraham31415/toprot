@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { AdminActionError, adminRpc, requestIp, requireAdminWrite, runAdminAction, type ActionResult } from "@/lib/admin/auth";
 import { adminTimeZone } from "@/lib/admin/range";
-import { sendSupportEmail, SupportNotConfigured } from "@/lib/support/outbound";
+import { sendSupportEmail, SupportNotConfigured, supportMailboxes } from "@/lib/support/outbound";
 
 // Sending and filing support email. Each action re-checks the administrator on the server and refuses read-only roles; the database
 // functions check again, apply the hourly sending limit and the Resend quota, and write the audit log.
@@ -27,15 +27,16 @@ export async function sendAction(_prev: ActionResult | undefined, f: FormData): 
     if (thread && !UUID.test(thread)) throw new Error("bad id");
     if (!body) throw new AdminActionError("Write a message first.");
     if (body.length > 20_000) throw new AdminActionError("The message is too long (20,000 characters at most).");
-    let to: string | null = null; let subject: string | null = null;
+    let to: string | null = null; let subject: string | null = null; let from: string | null = null;
     if (!thread) {
-      to = text(f, "to").toLowerCase(); subject = text(f, "subject");
+      to = text(f, "to").toLowerCase(); subject = text(f, "subject"); from = text(f, "from").toLowerCase() || null;
+      if (from && !supportMailboxes().includes(from)) throw new AdminActionError("Choose one of the sending addresses.");
       if (!EMAIL.test(to)) throw new AdminActionError("Enter one valid email address.");
       if (!subject || subject.length > 200) throw new AdminActionError("Enter a subject of up to 200 characters.");
     }
     let out;
     try {
-      out = await sendSupportEmail((fn, args) => adminRpc(s, fn, args), { thread, to, subject, body, ip: await requestIp() }, { tz: adminTimeZone() });
+      out = await sendSupportEmail((fn, args) => adminRpc(s, fn, args), { thread, to, subject, body, from, ip: await requestIp() }, { tz: adminTimeZone() });
     } catch (e) {
       if (e instanceof SupportNotConfigured) throw new AdminActionError("Sending is not set up: add SUPPORT_FROM_EMAIL (for example ToProt Support <support@toprot.org>) in Vercel and redeploy.");
       throw e;
