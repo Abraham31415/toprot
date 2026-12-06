@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Container } from "@/components/ds/layout";
 import { HAS_PUBLISHED_GUIDES } from "@/lib/site";
+import { SocialLinks } from "@/components/marketing/social-links";
 
 // Every public page is reachable from here, including the secondary ones the header keeps under "More".
 const COLUMNS = [
@@ -41,6 +42,7 @@ export function SiteFooter() {
         <div>
           <p className="text-lg font-semibold text-ink">ToProt</p>
           <p className="type-support mt-2 max-w-xs">Enter your study once. Generate the documents that follow from it.</p>
+          <SocialLinks className="mt-4" />
         </div>
         {COLUMNS.map((c) => (
           <nav key={c.title} aria-label={c.title}>

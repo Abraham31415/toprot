@@ -9,7 +9,7 @@ import { FeatureShowcase, ProductScreenshot, WorkflowSteps } from "@/components/
 import { TOOL_ICONS } from "@/components/tools/tool-icons";
 import { SHOTS } from "@/lib/screenshots";
 import { DIR_CATEGORIES, FEATURED } from "@/lib/tools/directory-core";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, SOCIAL_LINKS } from "@/lib/site";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 
 export const metadata: Metadata = {
@@ -66,6 +66,7 @@ export default async function Home() {
           name: SITE_NAME,
           url: `${SITE_URL}/`,
           logo: `${SITE_URL}/apple-icon.png`,
+          sameAs: SOCIAL_LINKS.map((s) => s.href),
           description: SITE_DESCRIPTION,
         }}
       />

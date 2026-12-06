@@ -11,6 +11,13 @@ export const SITE_DESCRIPTION =
 // Optional public contact address. Left unset until the owner chooses one; pages degrade gracefully.
 export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "";
 
+/** Official ToProt profiles. The footer, contact page and Organization structured data all read this list. */
+export const SOCIAL_LINKS = [
+  { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/145522282/" },
+  { id: "x", label: "X", href: "https://x.com/theSkeptic73" },
+  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/profile.php?id=61596914377172" },
+] as const;
+
 /** True when at least one research guide is published (set at build time in next.config.ts). */
 export const HAS_PUBLISHED_GUIDES = process.env.NEXT_PUBLIC_HAS_PUBLISHED_GUIDES === "1";
 
