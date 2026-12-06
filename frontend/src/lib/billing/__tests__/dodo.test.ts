@@ -349,7 +349,7 @@ describe("fulfilDodoPayment", () => {
       const db = fakeDb({ order, productId: "pdt_pro", rpc: { billing_start_renewal_payment: { ok: true, tx_ref: "renewal-dodo-pay_4" + "0".repeat(8) }, billing_fulfill_payment: { ok: true, status: "succeeded", kind: "subscription" } } });
       const rpc = db.rpc.bind(db);
       // The old function refuses the two extra arguments, as PostgREST does when no function has them.
-      (db as unknown as { rpc: typeof rpc }).rpc = async (fn: string, args: Record<string, unknown> = {}) => {
+      (db as unknown as { rpc: (fn: string, args?: Record<string, unknown>) => Promise<unknown> }).rpc = async (fn, args = {}) => {
         calls.push({ fn, args });
         if (fn === "billing_start_renewal_payment" && "p_plan" in args) return { data: null, error: { message: "Could not find the function" } } as never;
         return rpc(fn, args);
