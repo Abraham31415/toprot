@@ -143,6 +143,7 @@ against the production project):
 | `20261213090000_group_email.sql` | Group email, replies from the address written to, the product news choice (see `docs/ADMIN.md`, Group email) |
 | `20261214090000_automatic_emails.sql` | Automatic emails (welcome, credit and plan notices, invitations to subscribe), all switched off (see `docs/AUTOMATIC_EMAILS.md`) |
 | `20261215090000_billing_plan_change.sql` | Upgrading a renewing plan in place (Pro to Advanced) without cancelling it; refunding an upgrade goes back to the old plan; renewals at the plan Dodo bills (see `docs/billing.md`, Upgrades and cancellation at Dodo). **Applied 2026-12-06** |
+| `20261216090000_approval_integrity.sql` | Fix: only a reviewer (supervisor) on the project can be recorded as approving a protocol version or an amendment, and only in their own name. Before this, a project owner could write a supervisor's id as the approver straight through the database API. Safe to apply before or after the code deploy; afterwards run the two checks at the end of the file (expect no rows). **Not applied yet** |
 
 - [x] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
   (if migrations were run by hand, check for the tables instead).
