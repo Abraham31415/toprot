@@ -47,7 +47,7 @@ async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: 
   }
 }
 
-const hasQuery = (p: SearchParams) => [p.keywords, p.title, p.author, p.journal, p.doi].some((v) => v && v.trim());
+const hasQuery = (p: SearchParams) => [p.keywords, p.title, p.author, p.journal, p.doi, p.source === "pubmed" ? p.query : undefined].some((v) => v && v.trim());
 
 export async function searchLiterature(params: SearchParams, env: Env = envFromProcess()): Promise<SearchResult> {
   if (!hasQuery(params)) throw new LiteratureError("Enter a keyword, title, author, journal or DOI to search.", 400);
@@ -81,9 +81,10 @@ export async function searchLiterature(params: SearchParams, env: Env = envFromP
   if (!built) throw new LiteratureError("Enter a keyword, title, author, journal or DOI to search.", 400);
   const es = pubmed.parseEsearch((await get(built.url, "pubmed", env)) as Parameters<typeof pubmed.parseEsearch>[0]);
   if (es.error) throw new LiteratureError(`PubMed could not run that search: ${es.error}`, 400);
-  if (!es.ids.length) return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works: [], notes: built.notes };
+  const meta = { notes: [...built.notes, ...es.warnings], queryTranslation: es.translation, sentQuery: built.term, webUrl: pubmed.pubmedWebUrl(built.term) };
+  if (!es.ids.length) return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works: [], ...meta };
   const sum = (await get(pubmed.buildEsummaryUrl(es.ids, env.ncbiKey), "pubmed", env)) as Parameters<typeof pubmed.parseEsummary>[0];
-  return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works: pubmed.parseEsummary(sum, es.ids), notes: built.notes };
+  return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works: pubmed.parseEsummary(sum, es.ids), ...meta };
 }
 
 /** The abstract for one PubMed record, fetched on demand. Returns undefined when PubMed has none. */

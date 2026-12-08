@@ -47,6 +47,8 @@ export type SortKey = "relevance" | "cited" | "newest";
 
 export type SearchParams = {
   source: LitSource;
+  /** PubMed only: a query in PubMed's own syntax (field tags, MeSH, Boolean grouping), sent as typed. Replaces the other text fields. */
+  query?: string;
   keywords?: string;
   title?: string;
   author?: string;
@@ -72,6 +74,11 @@ export type SearchResult = {
   works: Work[];
   /** Plain-language notes about how the query was interpreted, shown to the user. */
   notes: string[];
+  /** The query exactly as the source ran it, when the source reports it (PubMed's query translation). */
+  queryTranslation?: string;
+  /** The query string that was sent, and a link that reruns it on the source's own website, when there is one. */
+  sentQuery?: string;
+  webUrl?: string;
 };
 
 export class LiteratureError extends Error {
