@@ -1,0 +1,290 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { Download, Trash2 } from "lucide-react";
+import { FULL_TEXT_REASONS, prismaCounts, prismaSvg, searchStrategyText, type FullText, type TitleAbstract } from "@/lib/review/prisma";
+import { toCsv } from "@/lib/builders/instruments";
+import { deleteSearch, logSearch, saveReviewSettings, setScreening, updateSearch, type Decision, type SearchInput } from "./actions";
+
+export type ScreenRef = { id: string; label: string; title: string; authors: string; journal: string; abstract: string; collectionId: string | null; link: string };
+export type LoggedSearch = { id: string; source: string; kind: "database" | "register" | "other"; query: string; filters: string; searchedOn: string; resultsCount: number | null; recordsIdentified: number | null; note: string };
+type Settings = { collectionId: string | null; duplicates: number; automation: number; other: number };
+
+const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
+const field = "w-full rounded-md border border-navy/25 bg-white px-2.5 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
+const KIND_LABEL = { database: "Database", register: "Register", other: "Other source" } as const;
+const NONE: Decision = { titleAbstract: null, fullText: null, reason: "" };
+
+function download(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+const fileSafe = (t: string) => t.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 60) || "review";
+
+export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, searches: initialSearches, decisions: initialDecisions, settings: initialSettings }: {
+  studyId: string; studyTitle: string; canWrite: boolean; references: ScreenRef[]; collections: { id: string; name: string }[];
+  searches: LoggedSearch[]; decisions: Record<string, Decision>; settings: Settings;
+}) {
+  const [tab, setTab] = useState<"searches" | "screening" | "prisma">(initialSearches.length ? "screening" : "searches");
+  const [searches, setSearches] = useState(initialSearches);
+  const [decisions, setDecisions] = useState(initialDecisions);
+  const [settings, setSettings] = useState(initialSettings);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, start] = useTransition();
+
+  const reviewSet = useMemo(() => (settings.collectionId ? references.filter((r) => r.collectionId === settings.collectionId) : references), [references, settings.collectionId]);
+  const setIds = useMemo(() => new Set(reviewSet.map((r) => r.id)), [reviewSet]);
+  const counts = useMemo(() => prismaCounts(
+    searches, Object.entries(decisions).filter(([id]) => setIds.has(id)).map(([referenceId, d]) => ({ referenceId, ...d })),
+    { duplicates: settings.duplicates, automation: settings.automation, other: settings.other }, reviewSet.length,
+  ), [searches, decisions, settings, setIds, reviewSet.length]);
+
+  const fail = (text: string) => setMessage({ ok: false, text });
+
+  return (
+    <div className="mt-6">
+      <div role="tablist" aria-label="Review steps" className="flex flex-wrap gap-2">
+        {([["searches", `1. Searches (${searches.length})`], ["screening", "2. Screening"], ["prisma", "3. PRISMA flow diagram"]] as const).map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`rounded-md border px-4 py-2 text-sm font-medium ${tab === k ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>{l}</button>
+        ))}
+      </div>
+      {message && <p role={message.ok ? "status" : "alert"} className={`mt-3 rounded-md px-3 py-2 text-sm ${message.ok ? "bg-soft text-navy" : "border border-red-200 bg-red-50 text-red-800"}`}>{message.text}</p>}
+      {!canWrite && <p className="mt-3 text-sm text-navy/60">You can read this review. Only the project owner and editors can change it.</p>}
+
+      {tab === "searches" && <Searches studyId={studyId} studyTitle={studyTitle} canWrite={canWrite} searches={searches} setSearches={setSearches} onError={fail} onDone={(t) => setMessage({ ok: true, text: t })} />}
+
+      {tab === "screening" && (
+        <Screening studyId={studyId} canWrite={canWrite} refs={reviewSet} decisions={decisions} setDecisions={setDecisions} onError={fail}
+          collections={collections} collectionId={settings.collectionId} total={references.length}
+          onCollection={(collectionId) => {
+            const next = { ...settings, collectionId };
+            setSettings(next);
+            if (canWrite) start(async () => { const r = await saveReviewSettings(studyId, next); if (!r.ok) fail(r.error); });
+          }} />
+      )}
+
+      {tab === "prisma" && (
+        <section className="mt-4">
+          {counts.warnings.length > 0 && (
+            <div role="note" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <p className="font-medium">Before you report this diagram:</p>
+              <ul className="mt-1 list-disc pl-5">{counts.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            </div>
+          )}
+          <form className="mt-4 rounded-md border border-line bg-white p-4" onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await saveReviewSettings(studyId, settings); if (r.ok) setMessage({ ok: true, text: "Saved." }); else fail(r.error); }); }}>
+            <p className="text-sm font-medium text-navy">Records removed before screening</p>
+            <p className="mt-0.5 text-xs text-navy/60">Enter these from your own records, for example the duplicates your reference manager removed.</p>
+            <div className="mt-2 grid gap-3 sm:grid-cols-3">
+              {([["duplicates", "Duplicates removed"], ["automation", "Marked ineligible by automation tools"], ["other", "Removed for other reasons"]] as const).map(([k, l]) => (
+                <div key={k}><label htmlFor={`rm-${k}`} className="block text-xs text-navy/70">{l}</label>
+                  <input id={`rm-${k}`} type="number" min={0} inputMode="numeric" disabled={!canWrite} className={field} value={settings[k]} onChange={(e) => setSettings((s) => ({ ...s, [k]: Math.max(0, Math.trunc(Number(e.target.value) || 0)) }))} /></div>
+              ))}
+            </div>
+            {canWrite && <button type="submit" disabled={pending} className="mt-3 rounded-md bg-cobalt px-4 py-1.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">Save</button>}
+          </form>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className={btn} onClick={() => download(`${fileSafe(studyTitle)}_PRISMA_flow.svg`, new Blob([prismaSvg(counts)], { type: "image/svg+xml" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> SVG</button>
+            <button type="button" className={btn} onClick={() => void pngFromSvg(prismaSvg(counts)).then((b) => b && download(`${fileSafe(studyTitle)}_PRISMA_flow.png`, b))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> PNG (for Word)</button>
+          </div>
+          <div className="mt-3 overflow-x-auto rounded-md border border-line bg-white p-3" dangerouslySetInnerHTML={{ __html: prismaSvg(counts) }} />
+          <p className="mt-2 text-xs text-navy/60">Layout after the PRISMA 2020 flow diagram for new systematic reviews (Page MJ et al. BMJ 2021;372:n71). Records marked Maybe are not counted until you decide them.</p>
+        </section>
+      )}
+    </div>
+  );
+}
+
+async function pngFromSvg(svg: string): Promise<Blob | null> {
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  try {
+    const img = new Image();
+    await new Promise<void>((ok, bad) => { img.onload = () => ok(); img.onerror = () => bad(new Error("image")); img.src = url; });
+    const scale = 2, canvas = document.createElement("canvas");
+    canvas.width = img.width * scale; canvas.height = img.height * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.scale(scale, scale); ctx.drawImage(img, 0, 0);
+    return await new Promise((ok) => canvas.toBlob((b) => ok(b), "image/png"));
+  } catch { return null; } finally { URL.revokeObjectURL(url); }
+}
+
+// ---- Searches ----
+
+function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onError, onDone }: {
+  studyId: string; studyTitle: string; canWrite: boolean; searches: LoggedSearch[]; setSearches: (f: (s: LoggedSearch[]) => LoggedSearch[]) => void; onError: (t: string) => void; onDone: (t: string) => void;
+}) {
+  const blank: SearchInput = { source: "", kind: "database", query: "", filters: "", searchedOn: new Date().toISOString().slice(0, 10), resultsCount: null, note: "" };
+  const [form, setForm] = useState<SearchInput>(blank);
+  const [pending, start] = useTransition();
+
+  const add = () => start(async () => {
+    const r = await logSearch(studyId, { ...form, recordsIdentified: form.resultsCount ?? null });
+    if (!r.ok) { onError(r.error); return; }
+    setSearches((s) => [...s, { id: r.id, source: form.source.trim(), kind: form.kind ?? "database", query: form.query.trim(), filters: form.filters ?? "", searchedOn: form.searchedOn!, resultsCount: form.resultsCount ?? null, recordsIdentified: form.resultsCount ?? null, note: form.note ?? "" }]);
+    setForm(blank); onDone("Search logged.");
+  });
+  const saveIdentified = (s: LoggedSearch, v: number | null) => start(async () => {
+    const r = await updateSearch(studyId, s.id, { ...s, recordsIdentified: v });
+    if (!r.ok) { onError(r.error); return; }
+    setSearches((all) => all.map((x) => (x.id === s.id ? { ...x, recordsIdentified: v } : x)));
+  });
+  const remove = (s: LoggedSearch) => start(async () => {
+    const r = await deleteSearch(studyId, s.id);
+    if (!r.ok) { onError(r.error); return; }
+    setSearches((all) => all.filter((x) => x.id !== s.id));
+  });
+
+  return (
+    <section className="mt-4">
+      <p className="text-sm text-navy/70">Searches run in the <Link href="/literature" className="text-cobalt underline">Literature Explorer</Link> can be logged with &quot;Log this search&quot; under the results. Add searches in other databases here.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={btn} disabled={!searches.length} onClick={() => download(`${fileSafe(studyTitle)}_search_strategy.txt`, new Blob([searchStrategyText(searches)], { type: "text/plain;charset=utf-8" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Search strategy (text, for an appendix)</button>
+        <button type="button" className={btn} disabled={!searches.length} onClick={() => download(`${fileSafe(studyTitle)}_searches.csv`, new Blob([toCsv(["Date", "Source", "Type", "Query", "Limits", "Records found", "Records identified", "Note"], searches.map((s) => [s.searchedOn, s.source, KIND_LABEL[s.kind], s.query, s.filters, s.resultsCount == null ? "" : String(s.resultsCount), s.recordsIdentified == null ? "" : String(s.recordsIdentified), s.note]))], { type: "text/csv;charset=utf-8" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
+      </div>
+      {searches.length === 0 ? <p className="mt-4 rounded-md border border-dashed border-navy/25 bg-white p-6 text-center text-sm text-navy/60">No searches logged yet.</p> : (
+        <ol className="mt-4 space-y-3">
+          {searches.map((s, i) => (
+            <li key={s.id} className="rounded-md border border-line bg-white p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-sm font-medium text-navy">{i + 1}. {s.source} <span className="font-normal text-navy/60">· {KIND_LABEL[s.kind]} · {s.searchedOn}</span></p>
+                {canWrite && <button type="button" aria-label={`Delete search ${i + 1}`} disabled={pending} onClick={() => { if (window.confirm("Delete this logged search?")) remove(s); }} className="rounded p-1 text-navy/50 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>}
+              </div>
+              <p className="mt-1 whitespace-pre-wrap break-words rounded bg-paper p-2 font-mono text-xs text-navy/85">{s.query}</p>
+              {s.filters && <p className="mt-1 text-xs text-navy/70">Limits: {s.filters}</p>}
+              <div className="mt-2 flex flex-wrap items-end gap-4 text-xs text-navy/75">
+                <span>Records found: {s.resultsCount == null ? "not recorded" : s.resultsCount.toLocaleString("en-GB")}</span>
+                <label className="flex items-center gap-1.5">Records identified for PRISMA:
+                  <input type="number" min={0} disabled={!canWrite || pending} defaultValue={s.recordsIdentified ?? ""} onBlur={(e) => { const v = e.target.value === "" ? null : Math.max(0, Math.trunc(Number(e.target.value))); if (v !== s.recordsIdentified) saveIdentified(s, v); }} className="w-28 rounded border border-navy/25 px-2 py-0.5" />
+                </label>
+              </div>
+              {s.note && <p className="mt-1 text-xs text-navy/65">Note: {s.note}</p>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {canWrite && (
+        <form className="mt-5 rounded-md border border-line bg-white p-4" onSubmit={(e) => { e.preventDefault(); add(); }}>
+          <p className="text-sm font-medium text-navy">Add a search run elsewhere</p>
+          <div className="mt-2 grid gap-3 sm:grid-cols-3">
+            <div><label htmlFor="s-source" className="block text-xs text-navy/70">Database or source</label><input id="s-source" className={field} maxLength={80} placeholder="e.g. African Journals Online" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} /></div>
+            <div><label htmlFor="s-kind" className="block text-xs text-navy/70">Type</label><select id="s-kind" className={field} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as SearchInput["kind"] })}><option value="database">Database</option><option value="register">Register (e.g. a trials registry)</option><option value="other">Other (citation searching, websites)</option></select></div>
+            <div><label htmlFor="s-date" className="block text-xs text-navy/70">Date searched</label><input id="s-date" type="date" className={field} value={form.searchedOn} onChange={(e) => setForm({ ...form, searchedOn: e.target.value })} /></div>
+          </div>
+          <label htmlFor="s-query" className="mt-3 block text-xs text-navy/70">Search exactly as run</label>
+          <textarea id="s-query" rows={3} maxLength={4000} className={`${field} font-mono`} value={form.query} onChange={(e) => setForm({ ...form, query: e.target.value })} />
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2"><label htmlFor="s-limits" className="block text-xs text-navy/70">Limits (years, language, study type)</label><input id="s-limits" className={field} maxLength={1000} value={form.filters} onChange={(e) => setForm({ ...form, filters: e.target.value })} /></div>
+            <div><label htmlFor="s-count" className="block text-xs text-navy/70">Records found</label><input id="s-count" type="number" min={0} className={field} value={form.resultsCount ?? ""} onChange={(e) => setForm({ ...form, resultsCount: e.target.value === "" ? null : Math.max(0, Math.trunc(Number(e.target.value))) })} /></div>
+          </div>
+          <label htmlFor="s-note" className="mt-3 block text-xs text-navy/70">Note (optional)</label>
+          <input id="s-note" className={field} maxLength={1000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+          <button type="submit" disabled={pending || !form.source.trim() || !form.query.trim()} className="mt-3 rounded-md bg-cobalt px-4 py-1.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">Log search</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+// ---- Screening ----
+
+function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, collectionId, total, onCollection }: {
+  studyId: string; canWrite: boolean; refs: ScreenRef[]; decisions: Record<string, Decision>; setDecisions: (f: (d: Record<string, Decision>) => Record<string, Decision>) => void;
+  onError: (t: string) => void; collections: { id: string; name: string }[]; collectionId: string | null; total: number; onCollection: (id: string | null) => void;
+}) {
+  const [stage, setStage] = useState<"ta" | "ft">("ta");
+  const [show, setShow] = useState<"todo" | "include" | "maybe" | "exclude" | "not_retrieved" | "all">("todo");
+  const [reasonFor, setReasonFor] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const decide = async (id: string, next: Decision) => {
+    const prev = decisions[id] ?? NONE;
+    setDecisions((d) => ({ ...d, [id]: next }));
+    setBusy(id);
+    const r = await setScreening(studyId, id, next);
+    setBusy(null);
+    if (!r.ok) { setDecisions((d) => ({ ...d, [id]: prev })); onError(r.error); return; }
+    setDecisions((d) => ({ ...d, [id]: r.decision }));
+  };
+
+  const d = (id: string) => decisions[id] ?? NONE;
+  const pool = stage === "ta" ? refs : refs.filter((r) => d(r.id).titleAbstract === "include");
+  const status = (id: string): string => {
+    const x = d(id);
+    if (stage === "ta") return x.titleAbstract ?? "todo";
+    return x.fullText ?? "todo";
+  };
+  const shown = show === "all" ? pool : pool.filter((r) => status(r.id) === show);
+  const done = pool.filter((r) => status(r.id) !== "todo" && status(r.id) !== "maybe").length;
+  const options: [typeof show, string][] = stage === "ta"
+    ? [["todo", "To screen"], ["maybe", "Maybe"], ["include", "Included"], ["exclude", "Excluded"], ["all", "All"]]
+    : [["todo", "To assess"], ["include", "Included"], ["exclude", "Excluded"], ["not_retrieved", "Not retrieved"], ["all", "All"]];
+
+  return (
+    <section className="mt-4">
+      <div className="flex flex-wrap items-end gap-3 rounded-md border border-line bg-white p-3">
+        <div><label htmlFor="sc-set" className="block text-xs text-navy/70">Records to screen</label>
+          <select id="sc-set" className={field} value={collectionId ?? ""} disabled={!canWrite} onChange={(e) => onCollection(e.target.value || null)}>
+            <option value="">All references in the project ({total})</option>
+            {collections.map((c) => <option key={c.id} value={c.id}>Collection: {c.name}</option>)}
+          </select></div>
+        <div role="group" aria-label="Stage" className="flex gap-1">
+          {([["ta", "Title and abstract"], ["ft", "Full text"]] as const).map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={stage === k} onClick={() => { setStage(k); setShow("todo"); }} className={`rounded-md border px-3 py-1.5 text-sm ${stage === k ? "border-cobalt bg-soft font-medium text-cobalt" : "border-navy/25 text-navy"}`}>{l}</button>
+          ))}
+        </div>
+        <div><label htmlFor="sc-show" className="block text-xs text-navy/70">Show</label>
+          <select id="sc-show" className={field} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+        <p className="ml-auto text-sm text-navy/70" role="status">{done} of {pool.length} decided</p>
+      </div>
+      <p className="mt-2 text-xs text-navy/60">Put the records from your searches in one collection on the References tab if the project also holds background references. Import records with &quot;Import file or Zotero&quot; or save them from the Literature Explorer.</p>
+
+      {shown.length === 0 ? <p className="mt-4 rounded-md border border-dashed border-navy/25 bg-white p-6 text-center text-sm text-navy/60">{pool.length ? "Nothing here. Choose another filter above." : stage === "ft" ? "No records included at title and abstract yet." : "No references to screen yet."}</p> : (
+        <ul className="mt-3 space-y-3">
+          {shown.slice(0, 200).map((r) => {
+            const x = d(r.id);
+            return (
+              <li key={r.id} className="rounded-md border border-line bg-white p-3">
+                <p className="text-sm font-medium text-navy">{r.link ? <a href={r.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{r.title}</a> : r.title}</p>
+                <p className="text-xs text-navy/65">{r.authors}{r.journal ? ` · ${r.journal}` : ""}</p>
+                {stage === "ta" && (r.abstract ? <details className="mt-1.5 text-sm" open={!x.titleAbstract}><summary className="cursor-pointer text-xs text-navy/65">Abstract</summary><p className="mt-1 whitespace-pre-line text-navy/85">{r.abstract}</p></details> : <p className="mt-1 text-xs text-navy/50">No abstract saved with this reference.</p>)}
+                {stage === "ft" && x.fullText === "exclude" && <p className="mt-1 text-xs text-red-800">Excluded: {x.reason}</p>}
+                {canWrite && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {stage === "ta" ? ([["include", "Include"], ["maybe", "Maybe"], ["exclude", "Exclude"]] as [TitleAbstract, string][]).map(([v, l]) => (
+                      <button key={v} type="button" disabled={busy === r.id} aria-pressed={x.titleAbstract === v} onClick={() => void decide(r.id, { ...x, titleAbstract: x.titleAbstract === v ? null : v })}
+                        className={`rounded-md border px-3 py-1 text-xs font-medium ${x.titleAbstract === v ? (v === "exclude" ? "border-red-600 bg-red-600 text-white" : v === "maybe" ? "border-amber-500 bg-amber-500 text-white" : "border-teal bg-teal text-white") : "border-navy/25 text-navy hover:border-cobalt"}`}>{l}</button>
+                    )) : (
+                      <>
+                        <button type="button" disabled={busy === r.id} aria-pressed={x.fullText === "include"} onClick={() => void decide(r.id, { ...x, fullText: x.fullText === "include" ? null : "include", reason: "" })} className={`rounded-md border px-3 py-1 text-xs font-medium ${x.fullText === "include" ? "border-teal bg-teal text-white" : "border-navy/25 text-navy hover:border-cobalt"}`}>Include in review</button>
+                        <button type="button" disabled={busy === r.id} aria-pressed={x.fullText === "exclude"} onClick={() => { setReasonFor(reasonFor === r.id ? null : r.id); setReason(x.reason || FULL_TEXT_REASONS[0]); }} className={`rounded-md border px-3 py-1 text-xs font-medium ${x.fullText === "exclude" ? "border-red-600 bg-red-600 text-white" : "border-navy/25 text-navy hover:border-cobalt"}`}>Exclude...</button>
+                        <button type="button" disabled={busy === r.id} aria-pressed={x.fullText === "not_retrieved"} onClick={() => void decide(r.id, { ...x, fullText: x.fullText === "not_retrieved" ? null : "not_retrieved", reason: "" })} className={`rounded-md border px-3 py-1 text-xs font-medium ${x.fullText === "not_retrieved" ? "border-navy bg-navy text-white" : "border-navy/25 text-navy hover:border-cobalt"}`}>Could not get full text</button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {canWrite && reasonFor === r.id && (
+                  <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setReasonFor(null); void decide(r.id, { ...x, fullText: "exclude", reason }); }}>
+                    <div className="min-w-0 flex-1"><label htmlFor={`reason-${r.id}`} className="block text-xs text-navy/70">Reason for exclusion</label>
+                      <input id={`reason-${r.id}`} list="ft-reasons" maxLength={300} className={field} value={reason} onChange={(e) => setReason(e.target.value)} />
+                      <datalist id="ft-reasons">{FULL_TEXT_REASONS.map((x2) => <option key={x2} value={x2} />)}</datalist></div>
+                    <button type="submit" disabled={!reason.trim()} className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Exclude</button>
+                    <button type="button" onClick={() => setReasonFor(null)} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs text-navy">Cancel</button>
+                  </form>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {shown.length > 200 && <p className="mt-2 text-xs text-navy/60">Showing the first 200. Decide these and the next ones appear.</p>}
+    </section>
+  );
+}
+
+export type { FullText };

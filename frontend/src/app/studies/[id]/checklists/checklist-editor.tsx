@@ -9,7 +9,7 @@ export type SavedRow = { key: string; status: ItemStatus; location: string; note
 
 const STATUSES = Object.keys(STATUS_LABEL) as ItemStatus[];
 
-export function ChecklistEditor({ studyId, checklistId, saved, canWrite }: { studyId: string; checklistId: string; saved: SavedRow[]; canWrite: boolean }) {
+export function ChecklistEditor({ studyId, checklistId, saved, canWrite, headings = [] }: { studyId: string; checklistId: string; saved: SavedRow[]; canWrite: boolean; /** Manuscript headings offered as places an item is reported. */ headings?: string[] }) {
   const checklist = getChecklist(checklistId)!;
   const [rows, setRows] = useState(() => new Map(saved.map((r) => [r.key, r])));
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,7 +86,7 @@ export function ChecklistEditor({ studyId, checklistId, saved, canWrite }: { stu
                   </select>
                 </td>
                 <td className="py-2">
-                  <input aria-label={`Where item ${it.key} is reported`} defaultValue={r?.location ?? ""} disabled={!canWrite} maxLength={200} placeholder="e.g. Methods, page 6"
+                  <input aria-label={`Where item ${it.key} is reported`} list={headings.length ? "ck-headings" : undefined} defaultValue={r?.location ?? ""} disabled={!canWrite} maxLength={200} placeholder={headings.length ? "Choose a heading or type" : "e.g. Methods, page 6"}
                     onBlur={(e) => { if (e.target.value !== (r?.location ?? "")) void save(it.key, { location: e.target.value }); }}
                     className="w-full rounded border border-line px-2 py-1 text-sm text-navy disabled:bg-transparent" />
                 </td>
@@ -95,6 +95,7 @@ export function ChecklistEditor({ studyId, checklistId, saved, canWrite }: { stu
           })}
         </tbody>
       </table>
-    </section>
+    {headings.length > 0 && <datalist id="ck-headings">{headings.map((h) => <option key={h} value={h} />)}</datalist>}
+      </section>
   );
 }

@@ -15,7 +15,7 @@ import { shortCitation } from "@/lib/literature/convert";
 import { countWords, dropMissingCitations, outline, sectionWordCounts, safeHref, type CitationRef, type Doc } from "@/lib/writing/doc";
 import { formatManuscript, type FormattedManuscript } from "@/lib/writing/format";
 import { getTemplate, hintFor, type TemplateId } from "@/lib/writing/templates";
-import { loadLatest, overwriteManuscript, saveManuscript, setManuscriptStyle } from "@/app/studies/[id]/writing/actions";
+import { addReferenceForCitation, loadLatest, overwriteManuscript, saveManuscript, setManuscriptStyle } from "@/app/studies/[id]/writing/actions";
 import { buildExtensions, CitationCtx } from "./extensions";
 import { CitationDialog, type PickRef } from "./citation-dialog";
 import { HistoryPanel } from "./history-panel";
@@ -23,7 +23,9 @@ import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
 import { CommentsPanel, type CommentDraft } from "./comments-panel";
 import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
+import { MIN_WORDS, uncitedParagraphs } from "@/lib/writing/checks";
 import { downloadDocx, printAsPdf } from "./export";
+import { LayoutPanel, loadLayout } from "./layout-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 
 type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; revision: number; content: Doc };
@@ -64,10 +66,13 @@ function Btn({ label, onClick, active, disabled, children }: { label: string; on
 }
 const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 
-export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly, canComment = false, initialThread = null, userId }: {
+export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, readOnly, canComment = false, initialThread = null, userId }: {
   manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string;
 }) {
   const { id, studyId } = manuscript;
+  // References can grow while writing (added by DOI or PubMed ID from the citation dialog).
+  const [references, setReferences] = useState(initialReferences);
+  const openCite = useRef<() => void>(() => {});
   const [title, setTitle] = useState(manuscript.title);
   const [status, setStatus] = useState<Status>("saved");
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -85,6 +90,8 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
   const [tableDialog, setTableDialog] = useState(false);
   const [protocolDialog, setProtocolDialog] = useState(false);
   const [exporting, setExporting] = useState<null | "docx" | "pdf">(null);
+  const [layout, setLayout] = useState(() => loadLayout(manuscript.id));
+  const [showLayout, setShowLayout] = useState(false);
   const [saveLabel, setSaveLabel] = useState("");
   const [labelOpen, setLabelOpen] = useState(false);
 
@@ -151,7 +158,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
   // ---- Editor ----
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const editor = useEditor({
-    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id) }), []),
+    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id), onCite: () => openCite.current() }), []),
     content: manuscript.content,
     editable: !readOnly,
     immediatelyRender: false,
@@ -222,6 +229,14 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
     editor.chain().focus().insertContent({ type: "citation", attrs: { items: [{ id: refId }] } }).run();
   };
   useEffect(() => { selectThread.current = (tid: string) => { setActiveThread(tid); setTab("comments"); }; }, []);
+  useEffect(() => { openCite.current = () => { if (!readOnly) setCiteDialog({ pos: null, items: [] }); }; }, [readOnly]);
+  const addReferenceHere = async (identifier: string): Promise<{ id?: string; error?: string; existed?: boolean }> => {
+    const r = await addReferenceForCitation(studyId, identifier);
+    if (!r.row) return { error: r.error ?? "Could not add that reference." };
+    const row = r.row;
+    setReferences((all) => (all.some((x) => x.id === row.id) ? all : [...all, row]));
+    return { id: row.id, existed: r.existed };
+  };
   // The passage to comment on: the editor's selection, or the browser's when the editor is read-only and did not take it.
   const startComment = (whole = false) => {
     if (!editor) return;
@@ -300,8 +315,8 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
       if (!readOnly) await doSave();
       const json = editor.getJSON() as Doc;
       const fmt = currentFormatted();
-      if (kind === "docx") await downloadDocx(json, fmt, title);
-      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle); if (r.error) setMessage(r.error); }
+      if (kind === "docx") await downloadDocx(json, fmt, title, layout);
+      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) setMessage(r.error); }
     } catch { setMessage("The export failed. Try again, or use the other export format."); }
     finally { setExporting(null); }
   };
@@ -337,6 +352,13 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
   const goToHeading = (i: number) => { const p = headingPositions()[i]; if (p !== undefined && editor) editor.chain().focus().setTextSelection(p + 1).scrollIntoView().run(); };
 
   const heads = useMemo(() => outline(docSnap), [docSnap]);
+  const uncited = useMemo(() => uncitedParagraphs(docSnap), [docSnap]);
+  const goToBlock = (i: number) => {
+    if (!editor) return;
+    let pos = 0;
+    for (let k = 0; k < i && k < editor.state.doc.childCount; k++) pos += editor.state.doc.child(k).nodeSize;
+    editor.chain().focus().setTextSelection(pos + 1).scrollIntoView().run();
+  };
   const sections = useMemo(() => sectionWordCounts(docSnap), [docSnap]);
   const tpl = getTemplate(manuscript.template);
 
@@ -399,7 +421,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
           <Btn label="Insert table" onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><Table2 className="h-4 w-4" /></Btn>
           <Btn label="Insert figure" onClick={() => fileInput.current?.click()}><ImagePlus className="h-4 w-4" /></Btn>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/gif" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadFigure(f); }} />
-          <Btn label="Insert citation" onClick={() => setCiteDialog({ pos: null, items: [] })}><BookMarked className="h-4 w-4" /></Btn>
+          <Btn label="Insert citation (type [@ or press Ctrl+Shift+C)" onClick={() => setCiteDialog({ pos: null, items: [] })}><BookMarked className="h-4 w-4" /></Btn>
           <Sep />
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setProtocolDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Insert from protocol</button>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
@@ -438,9 +460,11 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
         <button type="button" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><History className="h-3.5 w-3.5" aria-hidden="true" /> History</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
+        <button type="button" onClick={() => setShowLayout((v) => !v)} aria-expanded={showLayout} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Page layout</button>
         <button type="button" onClick={() => setFocus((f) => !f)} aria-pressed={focus} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">{focus ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />} {focus ? "Exit focus (Esc)" : "Focus mode"}</button>
       </div>
 
+      {showLayout && <LayoutPanel manuscriptId={id} layout={layout} setLayout={setLayout} onClose={() => setShowLayout(false)} />}
       {showHistory && (
         <div className="mt-3">
           <HistoryPanel studyId={studyId} manuscriptId={id} readOnly={readOnly} items={items} style={styleState.style} getRevision={() => revision.current} flush={async () => { if (!dirty.current) return true; return doSave(); }} onRestored={restored} onClose={() => setShowHistory(false)} />
@@ -488,6 +512,17 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
                     </ol>
                   )}
                   {tpl.guideline && <p className="mt-3 text-xs text-navy/65">This template follows the headings of {tpl.guideline}</p>}
+                  {uncited.length > 0 && (
+                    <details className="mt-3 border-t border-line pt-2">
+                      <summary className="cursor-pointer text-xs font-medium text-navy">{uncited.length} paragraph{uncited.length === 1 ? "" : "s"} with no citation</summary>
+                      <p className="mt-1 text-xs text-navy/60">Paragraphs of {MIN_WORDS} words or more in the introduction, literature review or discussion that cite nothing. Some will be your own reasoning; check the others need a source.</p>
+                      <ul className="mt-1.5 space-y-1.5">
+                        {uncited.map((u) => (
+                          <li key={u.block}><button type="button" onClick={() => goToBlock(u.block)} className="block text-left text-xs text-navy hover:text-cobalt"><span className="text-navy/55">{u.section}:</span> {u.excerpt}</button></li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </>
               )}
               {tab === "refs" && (
@@ -538,7 +573,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
 
       {protocolDialog && editor && <ProtocolBlockDialog studyId={studyId} editor={editor} onClose={() => setProtocolDialog(false)} onMessage={setMessage} />}
       {tableDialog && editor && <LinkedTableDialog studyId={studyId} editor={editor} onClose={() => setTableDialog(false)} onMessage={setMessage} />}
-      {citeDialog && <CitationDialog refs={pickRefs} initial={citeDialog.items} studyId={studyId} onSubmit={insertCitation} onRemove={citeDialog.pos !== null ? removeCitation : undefined} onClose={() => setCiteDialog(null)} />}
+      {citeDialog && <CitationDialog refs={pickRefs} initial={citeDialog.items} studyId={studyId} onAdd={addReferenceHere} onSubmit={insertCitation} onRemove={citeDialog.pos !== null ? removeCitation : undefined} onClose={() => setCiteDialog(null)} />}
     </div>
   );
 }

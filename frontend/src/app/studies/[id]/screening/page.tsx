@@ -1,0 +1,77 @@
+import { redirect, notFound } from "next/navigation";
+import { getCurrentProfile } from "@/lib/supabase/profile";
+import { createClient } from "@/lib/supabase/server";
+import { StudyNav } from "@/components/study-nav";
+import { roleOf } from "@/lib/collab/access";
+import { can } from "@/lib/collab/roles";
+import { rowToRef, type RefRow } from "@/lib/refs/convert";
+import { shortCitation } from "@/lib/literature/convert";
+import type { FullText, TitleAbstract } from "@/lib/review/prisma";
+import { ScreeningWorkspace, type LoggedSearch, type ScreenRef } from "./workspace";
+
+export const metadata = { title: "Search and screening" };
+
+export default async function ScreeningPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id: studyId } = await params;
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/login");
+  const supabase = await createClient();
+  const { data: study } = await supabase.from("studies").select("id, title").eq("id", studyId).single();
+  if (!study) notFound();
+
+  const [refs, collections, searches, screening, settings, role] = await Promise.all([
+    supabase.from("study_references").select("id, doi, pmid, authors, author_details, title, journal, year, volume, issue, pages, abstract, collection_id").eq("study_id", studyId).order("display_order").limit(2000),
+    supabase.from("reference_collections").select("id, name").eq("study_id", studyId).order("name"),
+    supabase.from("study_searches").select("id, source, kind, query, filters, searched_on, results_count, records_identified, note").eq("study_id", studyId).order("searched_on").order("created_at"),
+    supabase.from("reference_screening").select("reference_id, title_abstract, full_text, exclusion_reason").eq("study_id", studyId),
+    supabase.from("study_review_settings").select("collection_id, duplicates_removed, automation_removed, other_removed").eq("study_id", studyId).maybeSingle(),
+    roleOf(supabase, studyId),
+  ]);
+  const unavailable = !!(searches.error || screening.error || settings.error);
+
+  const references: ScreenRef[] = ((refs.data ?? []) as (RefRow & { id: string; collection_id: string | null })[]).map((row) => {
+    const r = rowToRef(row);
+    const names = r.authors.map((a) => a.literal ?? [a.family, a.given?.replace(/[^A-Z]/g, "")].filter(Boolean).join(" ")).filter(Boolean);
+    return {
+      id: row.id, label: shortCitation(r.authors, r.year), title: r.title,
+      authors: names.length > 6 ? `${names.slice(0, 6).join(", ")}, et al.` : names.join(", "),
+      journal: [r.journal, r.year].filter(Boolean).join(" "), abstract: r.abstract ?? "", collectionId: row.collection_id ?? null,
+      link: r.doi ? `https://doi.org/${r.doi}` : r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : "",
+    };
+  });
+  const logged: LoggedSearch[] = (searches.data ?? []).map((s) => ({
+    id: s.id as string, source: s.source as string, kind: s.kind as LoggedSearch["kind"], query: s.query as string, filters: (s.filters as string) ?? "",
+    searchedOn: s.searched_on as string, resultsCount: s.results_count as number | null, recordsIdentified: s.records_identified as number | null, note: (s.note as string) ?? "",
+  }));
+  const decisions = Object.fromEntries((screening.data ?? []).map((d) => [d.reference_id as string, {
+    titleAbstract: d.title_abstract as TitleAbstract | null, fullText: d.full_text as FullText | null, reason: (d.exclusion_reason as string) ?? "",
+  }]));
+
+  return (
+    <div className="min-h-screen bg-paper">
+      <main className="mx-auto max-w-6xl px-6 py-10">
+        <StudyNav studyId={study.id} active="screening" />
+        <h1 className="text-xl font-semibold text-navy">Search and screening</h1>
+        <p className="mt-1 text-sm text-navy/65">{study.title}</p>
+        <p className="mt-3 max-w-3xl text-sm text-navy/65">
+          For a systematic or scoping review: log each database search, screen the records yourself at title and abstract and then at
+          full text, and get the PRISMA 2020 flow diagram from your own numbers. Nothing is screened automatically.
+        </p>
+        {unavailable ? (
+          <p role="alert" className="mt-6 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            Search and screening is not available yet. The database update that adds it has not been applied.
+          </p>
+        ) : (
+          <ScreeningWorkspace
+            studyId={study.id} studyTitle={study.title} canWrite={can(role, "write")} references={references}
+            collections={(collections.data ?? []) as { id: string; name: string }[]} searches={logged} decisions={decisions}
+            settings={{
+              collectionId: (settings.data?.collection_id as string | null) ?? null,
+              duplicates: (settings.data?.duplicates_removed as number) ?? 0, automation: (settings.data?.automation_removed as number) ?? 0, other: (settings.data?.other_removed as number) ?? 0,
+            }}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

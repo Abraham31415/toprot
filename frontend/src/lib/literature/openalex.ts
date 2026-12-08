@@ -1,11 +1,11 @@
 import { normalizeDoi, parsePersonName, stripMarkup, type RefType } from "../refs/model";
-import { clampPage, type SearchParams, type SortKey, type Work } from "./types";
+import { OPENALEX_ID, clampPage, type SearchParams, type SortKey, type Work } from "./types";
 
 export const OPENALEX_BASE = "https://api.openalex.org";
 
 const SELECT = [
   "id", "doi", "title", "publication_year", "publication_date", "type", "language", "cited_by_count", "authorships", "primary_location",
-  "open_access", "biblio", "ids", "abstract_inverted_index", "keywords",
+  "open_access", "biblio", "ids", "abstract_inverted_index", "keywords", "is_retracted", "referenced_works_count",
 ].join(",");
 
 const SORT: Record<SortKey, string> = { relevance: "relevance_score:desc", cited: "cited_by_count:desc", newest: "publication_date:desc" };
@@ -29,6 +29,13 @@ export function buildWorksUrl(p: SearchParams, opts: { apiKey?: string; sourceId
   if (p.yearTo) filters.push(`to_publication_date:${p.yearTo}-12-31`);
   if (p.openAccess) filters.push("is_oa:true");
   if (p.articleType && /^[a-z-]+$/.test(p.articleType)) filters.push(`type:${p.articleType}`);
+  if (p.citing && OPENALEX_ID.test(p.citing)) filters.push(`cites:${p.citing}`);
+  if (p.referencedBy && OPENALEX_ID.test(p.referencedBy)) filters.push(`cited_by:${p.referencedBy}`);
+  const codes = (p.countries ?? []).filter((c) => /^[a-z]{2}$/.test(c));
+  if ((p.countries ?? []).includes("africa")) filters.push("authorships.institutions.continent:africa");
+  else if (codes.length) filters.push(`institutions.country_code:${[...new Set(codes)].slice(0, 50).join("|")}`);
+  if (codes.length || (p.countries ?? []).includes("africa")) notes.push("The country filter uses the institutions authors list on each paper. Papers whose affiliations OpenAlex could not match are left out.");
+  if (p.excludeRetracted) filters.push("is_retracted:false");
   const q = new URLSearchParams();
   if (filters.length) q.set("filter", filters.join(","));
   q.set("select", SELECT);
@@ -73,6 +80,8 @@ type OAWork = {
   ids?: { pmid?: string | null } | null;
   abstract_inverted_index?: Record<string, number[]> | null;
   keywords?: { display_name?: string | null }[] | null;
+  is_retracted?: boolean | null;
+  referenced_works_count?: number | null;
 };
 
 export function parseWork(w: OAWork): Work | null {
@@ -94,7 +103,7 @@ export function parseWork(w: OAWork): Work | null {
     volume: b.volume ?? undefined, issue: b.issue ?? undefined, pages: first ? (last && last !== first ? `${first}-${last}` : first) : undefined,
     publisher: src?.host_organization_name ?? undefined, doi, pmid: pmidMatch ? pmidMatch[1] : undefined, openalexId: short, issn: src?.issn_l ?? undefined,
     language: w.language ?? undefined, abstract: reconstructAbstract(w.abstract_inverted_index), keywords: (w.keywords ?? []).map((k) => k.display_name ?? "").filter(Boolean),
-    citedBy: w.cited_by_count ?? undefined,
+    citedBy: w.cited_by_count ?? undefined, isRetracted: w.is_retracted === true ? true : undefined, referencesCount: w.referenced_works_count ?? undefined,
     landingUrl: doi ? `https://doi.org/${doi}` : w.primary_location?.landing_page_url ?? undefined,
     openAccess: oa ? { isOa: !!oa.is_oa, status: oa.oa_status ?? undefined, url: oa.is_oa ? oa.oa_url ?? undefined : undefined } : undefined,
   };

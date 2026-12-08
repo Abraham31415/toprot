@@ -9,6 +9,8 @@ import { countWords, validateDoc, DocError, type Doc } from "@/lib/writing/doc";
 import { buildTemplateDoc, isTemplateId } from "@/lib/writing/templates";
 import { isUuid } from "@/lib/refs/validate";
 import type { ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
+import type { RefRow } from "@/lib/refs/convert";
+import { normalizeDoi } from "@/lib/refs/model";
 
 // Every write goes through row-level security (owners and editors can write) and the Postgres functions
 // save_manuscript / restore_manuscript_version, which refuse a stale revision. Content is validated here first,
@@ -218,4 +220,32 @@ export async function getProtocolSnapshot(studyId: string): Promise<{ snapshot?:
   const { id: _id, version_number, ...fields } = v as Record<string, unknown> & { id: string; version_number: number };
   void _id;
   return { snapshot: { ...(fields as Omit<ProtocolSnapshot, "version" | "objectives" | "variables">), version: version_number, objectives: (objectives ?? []) as ProtocolSnapshot["objectives"], variables: (variables ?? []) as ProtocolSnapshot["variables"] } };
+}
+
+// --- Adding a reference while citing -------------------------------------------------------------------------------------------------
+
+/**
+ * Adds a reference to the study by DOI or PubMed ID from inside the citation dialog, and returns its saved row so it can be cited
+ * at once. The record is fetched from Crossref, OpenAlex or PubMed on the server (never from what the browser sent), and a record
+ * the study already holds is returned instead of being added twice.
+ */
+export async function addReferenceForCitation(studyId: string, identifier: string): Promise<{ row?: RefRow & { id: string }; existed?: boolean; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const raw = String(identifier ?? "").trim().slice(0, 300);
+  const doi = normalizeDoi(raw.replace(/^doi:\s*/i, ""));
+  const pmid = !doi && /^(pmid:?\s*)?\d{1,9}$/i.test(raw) ? raw.replace(/\D/g, "") : null;
+  if (!doi && !pmid) return { error: "Enter a DOI (10.xxxx/...) or a PubMed ID (digits only)." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { error: a.error };
+  const { saveWorksToStudy } = await import("@/app/literature/actions");
+  const r = await saveWorksToStudy(studyId, [doi ? { doi } : { pmid: pmid! }]);
+  if (r.error) return { error: r.error };
+  if (r.failed.length) return { error: r.failed[0].reason };
+  // Find the saved (or already present) row by its identifier.
+  const q = a.supabase.from("study_references").select("*").eq("study_id", studyId).limit(1);
+  const { data } = doi ? await q.ilike("doi", doi.replace(/[%_\\]/g, "\\$&")) : await q.eq("pmid", pmid!);
+  const row = (data ?? [])[0] as (RefRow & { id: string }) | undefined;
+  if (!row) return { error: r.skipped.length ? "This paper is already in the study under a slightly different record. Find it by title in the list." : "The reference was saved but could not be read back. Reload the page." };
+  revalidatePath(`/studies/${studyId}/references`);
+  return { row, existed: r.saved === 0 };
 }

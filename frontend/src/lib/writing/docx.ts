@@ -1,7 +1,8 @@
 import {
-  AlignmentType, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, HeadingLevel, ImageRun, LevelFormat, Paragraph, PageNumber,
-  ShadingType, Table, TableCell, TableRow, TextRun, WidthType,
+  AlignmentType, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, HeadingLevel, ImageRun, LevelFormat, PageBreak, Paragraph, PageNumber,
+  ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType,
 } from "docx";
+import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
 import { safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
 
@@ -12,6 +13,8 @@ export type DocxOptions = {
   bibliographyHeading?: string;
   /** Loads a figure's bytes by storage path. Return null if it cannot be loaded; the caption is still exported. */
   fetchImage?: (path: string) => Promise<FigureImage | null>;
+  /** Font, spacing, margins, title page and table of contents. Defaults to ToProt's standard layout. */
+  layout?: Layout;
 };
 
 const FONT = "Times New Roman";
@@ -24,7 +27,7 @@ const decode = (s: string) => s.replace(/&(?:amp|lt|gt|quot|nbsp|#38|#60|#62|#16
 type Fmt = { bold?: boolean; italics?: boolean; underline?: boolean; sup?: boolean; sub?: boolean; smallCaps?: boolean };
 
 /** Turns the small subset of HTML that CSL produces (i, b, sup, sub, span with font styles) into Word runs. */
-export function htmlToRuns(html: string, base: Fmt = {}): TextRun[] {
+export function htmlToRuns(html: string, base: Fmt = {}, font: string = FONT): TextRun[] {
   const runs: TextRun[] = [];
   const stack: Fmt[] = [base];
   const re = /<(\/?)([a-z][a-z0-9]*)\b([^>]*)>|([^<]+)/gi;
@@ -32,7 +35,7 @@ export function htmlToRuns(html: string, base: Fmt = {}): TextRun[] {
     if (m[4] !== undefined) {
       const f = stack[stack.length - 1];
       const text = decode(m[4]);
-      if (text) runs.push(new TextRun({ text, font: FONT, bold: f.bold, italics: f.italics, underline: f.underline ? {} : undefined, superScript: f.sup, subScript: f.sub, smallCaps: f.smallCaps }));
+      if (text) runs.push(new TextRun({ text, font, bold: f.bold, italics: f.italics, underline: f.underline ? {} : undefined, superScript: f.sup, subScript: f.sub, smallCaps: f.smallCaps }));
       continue;
     }
     const closing = m[1] === "/", tag = m[2].toLowerCase(), attrs = m[3] ?? "";
@@ -53,6 +56,9 @@ export function htmlToRuns(html: string, base: Fmt = {}): TextRun[] {
 }
 
 export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts: DocxOptions): Promise<Document> {
+  const layout = opts.layout ?? DEFAULT_LAYOUT;
+  const FONT = layout.font;
+  const SIZE = layout.size * 2; // half-points
   let citeIdx = 0, figN = 0;
   const footnotes: Record<number, { children: Paragraph[] }> = {};
   const orderedRefs: string[] = [];
@@ -89,10 +95,10 @@ export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts:
       if (!label) return [new TextRun({ text: "[missing reference]", font: FONT, color: "B00020" })];
       if (fmt?.kind === "note") {
         const id = Object.keys(footnotes).length + 1;
-        footnotes[id] = { children: [new Paragraph({ children: htmlToRuns(label) })] };
+        footnotes[id] = { children: [new Paragraph({ children: htmlToRuns(label, {}, FONT) })] };
         return [new FootnoteReferenceRun(id)];
       }
-      return htmlToRuns(label, marks);
+      return htmlToRuns(label, marks, FONT);
     }
     return (n.content ?? []).flatMap((c) => inline(c, marks));
   };
@@ -104,6 +110,7 @@ export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts:
       case "paragraph": {
         const p = new Paragraph({
           children: inlines(n),
+          ...(layout.justify && !listCtx ? { alignment: AlignmentType.JUSTIFIED } : {}),
           ...(listCtx ? (listCtx.bullet ? { bullet: { level: listCtx.level } } : { numbering: { reference: listCtx.ref, level: listCtx.level } }) : {}),
         });
         return [p];
@@ -156,16 +163,34 @@ export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts:
     }
   };
 
-  const children: Block[] = [
-    new Paragraph({ heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER, children: [new TextRun({ text: opts.title, font: FONT, bold: true, size: 40 })] }),
-    ...doc.content.flatMap((b) => block(b)),
-  ];
+  const centred = (text: string, size: number, opts2: { bold?: boolean; before?: number } = {}) =>
+    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: opts2.before ?? 0, after: 200 }, children: [new TextRun({ text, font: FONT, size, bold: opts2.bold })] });
+  const front: (Block | TableOfContents)[] = [];
+  const tp = layout.titlePage;
+  if (tp) {
+    // A title page of the researcher's own wording, then a new page.
+    front.push(centred(opts.title, 36, { bold: true, before: 2400 }));
+    if (tp.author) front.push(centred(tp.author, SIZE + 4, { bold: true, before: 600 }));
+    if (tp.statement) front.push(centred(tp.statement, SIZE, { before: 1200 }));
+    if (tp.supervisors) front.push(centred(tp.supervisors, SIZE, { before: 600 }));
+    if (tp.institution) front.push(centred(tp.institution, SIZE, { bold: true, before: 1200 }));
+    if (tp.date) front.push(centred(tp.date, SIZE, { before: 200 }));
+    front.push(new Paragraph({ children: [new PageBreak()] }));
+  } else {
+    front.push(new Paragraph({ heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER, children: [new TextRun({ text: opts.title, font: FONT, bold: true, size: 40 })] }));
+  }
+  if (layout.toc) {
+    front.push(new Paragraph({ children: [new TextRun({ text: "Table of contents", font: FONT, bold: true, size: 32 })], spacing: { after: 200 } }));
+    front.push(new TableOfContents("Table of contents", { hyperlink: true, headingStyleRange: "1-3" }));
+    front.push(new Paragraph({ children: [new PageBreak()] }));
+  }
+  const children: (Block | TableOfContents)[] = [...front, ...doc.content.flatMap((b) => block(b))];
   const entries = fmt?.bibliographyHtml ?? [];
   if (entries.length) {
     children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: opts.bibliographyHeading ?? "References", font: FONT })] }));
     for (const html of entries) {
       // Hanging indent, as most reference styles use. Numbered styles keep their number as part of the entry text.
-      children.push(new Paragraph({ children: htmlToRuns(html), indent: { left: 540, hanging: 540 }, spacing: { after: 120 } }));
+      children.push(new Paragraph({ children: htmlToRuns(html, {}, FONT), indent: { left: 540, hanging: 540 }, spacing: { after: 120 } }));
     }
   }
 
@@ -181,8 +206,10 @@ export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts:
     title: opts.title,
     numbering,
     footnotes,
+    // A table of contents is a field: Word fills it in when it asks to update fields on opening.
+    ...(layout.toc ? { features: { updateFields: true } } : {}),
     styles: {
-      default: { document: { run: { font: FONT, size: 24 }, paragraph: { spacing: { line: 360, after: 120 } } } },
+      default: { document: { run: { font: FONT, size: SIZE }, paragraph: { spacing: { line: Math.round(240 * layout.lineSpacing), after: 120 } } } },
       paragraphStyles: [
         { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 32, bold: true }, paragraph: { spacing: { before: 320, after: 120 }, keepNext: true } },
         { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 27, bold: true }, paragraph: { spacing: { before: 240, after: 100 }, keepNext: true } },
@@ -191,7 +218,7 @@ export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts:
       ],
     },
     sections: [{
-      properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1418, bottom: 1418, left: 1247, right: 1247 } } },
+      properties: { page: { size: { width: 11906, height: 16838 }, margin: MARGINS[layout.margins] } },
       footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], font: FONT, size: 20 })] })] }) },
       children,
     }],

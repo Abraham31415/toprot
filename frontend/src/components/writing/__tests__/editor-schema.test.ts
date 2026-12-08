@@ -95,4 +95,22 @@ describe("editor schema matches the stored document model", () => {
     expect(types).not.toContain("protocolBlock");
     e.destroy();
   });
+
+  it("opens the citation dialog when [@ is typed, removing the two characters", async () => {
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    let opened = 0;
+    const e = new Editor({ element: el, extensions: buildExtensions("", { onCite: () => { opened++; } }), content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Known " }] }] } });
+    e.commands.setTextSelection(e.state.doc.content.size - 1);
+    // Typing goes through the view's text input handler, which is where input rules run.
+    for (const ch of ["[", "@"]) {
+      const { from, to } = e.state.selection;
+      const handled = e.view.someProp("handleTextInput", (f) => f(e.view, from, to, ch, () => e.state.tr.insertText(ch, from, to)));
+      if (!handled) e.view.dispatch(e.state.tr.insertText(ch, from, to));
+    }
+    await new Promise((r) => setTimeout(r, 5));
+    expect(opened).toBe(1);
+    expect(e.getText()).toBe("Known ");
+    e.destroy();
+  });
 });

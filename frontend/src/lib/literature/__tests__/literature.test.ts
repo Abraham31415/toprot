@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import * as openalex from "../openalex";
 import * as crossref from "../crossref";
 import * as pubmed from "../pubmed";
-import { fetchPubmedAbstract, fetchVerifiedWork, searchLiterature, type Env } from "../search";
+import { fetchPubmedAbstract, fetchVerifiedWork, findRetracted, searchLiterature, type Env } from "../search";
 import { LiteratureError, type SearchParams } from "../types";
 
 const fx = (n: string) => readFileSync(path.join(__dirname, "fixtures", n), "utf8");
@@ -170,6 +170,52 @@ const stub = (status: number, body: unknown = {}, headers: Record<string, string
   fetch: (async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers })) as typeof fetch,
 });
 
+describe("citation chasing, country and retraction filters", () => {
+  it("adds OpenAlex filters for citing and cited works, author countries and retractions", () => {
+    const f = (o: Partial<SearchParams>) => q(openalex.buildWorksUrl(P({ keywords: "", ...o })).url).get("filter") ?? "";
+    expect(f({ citing: "W2741809807" })).toBe("cites:W2741809807");
+    expect(f({ referencedBy: "W2741809807" })).toBe("cited_by:W2741809807");
+    expect(f({ citing: "W1; drop" })).toBe("");
+    expect(f({ countries: ["ug", "ke", "ug", "XX"] })).toBe("institutions.country_code:ug|ke");
+    expect(f({ countries: ["africa", "ug"] })).toBe("authorships.institutions.continent:africa");
+    expect(f({ excludeRetracted: true })).toBe("is_retracted:false");
+  });
+  it("accepts a chase as the whole query, for OpenAlex only", async () => {
+    let url = "";
+    const env: Env = { fetch: (async (u: string) => { url = u; return new Response(JSON.stringify({ meta: { count: 0 }, results: [] })); }) as unknown as typeof fetch };
+    await searchLiterature(P({ keywords: "", citing: "W2741809807" }), env);
+    expect(q(url).get("filter")).toBe("cites:W2741809807");
+    await expect(searchLiterature(P({ source: "pubmed", keywords: "", citing: "W2741809807" }), env)).rejects.toThrow(/Enter a keyword/);
+  });
+  it("marks retracted works from OpenAlex and PubMed", () => {
+    expect(openalex.parseWork({ id: "https://openalex.org/W1", title: "T", is_retracted: true, referenced_works_count: 12 })).toMatchObject({ isRetracted: true, referencesCount: 12 });
+    expect(openalex.parseWork({ id: "https://openalex.org/W1", title: "T", is_retracted: false })?.isRetracted).toBeUndefined();
+    expect(pubmed.parseDoc({ uid: "1", title: "T", pubtype: ["Journal Article", "Retracted Publication"] })?.isRetracted).toBe(true);
+  });
+  it("reads several abstracts from one efetch response by PMID", () => {
+    const xml = `<PubmedArticleSet><PubmedArticle><MedlineCitation Status="x"><PMID Version="1">11</PMID><Abstract><AbstractText>One.</AbstractText></Abstract><CommentsCorrections><PMID>99</PMID></CommentsCorrections></MedlineCitation></PubmedArticle><PubmedArticle><MedlineCitation><PMID Version="1">22</PMID></MedlineCitation></PubmedArticle></PubmedArticleSet>`;
+    expect(pubmed.parseEfetchAbstracts(xml)).toEqual({ "11": "One." });
+  });
+});
+
+describe("retraction check for saved references", () => {
+  it("asks OpenAlex for retracted DOIs in batches and PubMed for retracted PMIDs", async () => {
+    const urls: string[] = [];
+    const env: Env = { fetch: (async (u: string) => {
+      urls.push(u);
+      if (u.includes("openalex")) return new Response(JSON.stringify({ results: [{ doi: "https://doi.org/10.1000/RETRACTED" }] }));
+      return new Response(JSON.stringify({ result: { uids: ["5", "6"], "5": { uid: "5", title: "A", pubtype: ["Retracted Publication"] }, "6": { uid: "6", title: "B", pubtype: ["Journal Article"] } } }));
+    }) as unknown as typeof fetch };
+    const dois = Array.from({ length: 60 }, (_, i) => `10.1000/x${i}`).concat("10.1000/retracted", "not a doi");
+    const r = await findRetracted({ dois, pmids: ["5", "6", "abc"] }, env);
+    expect([...r.dois]).toEqual(["10.1000/retracted"]);
+    expect([...r.pmids]).toEqual(["5"]);
+    expect(urls.filter((u) => u.includes("openalex"))).toHaveLength(2);
+    expect(q(urls[0]).get("filter")).toMatch(/^doi:10\.1000\/x0\|.*,is_retracted:true$/);
+    expect(r.checked).toBe(63);
+  });
+});
+
 describe("search orchestration and error handling", () => {
   it("rejects an empty search and a reversed year range before calling any source", async () => {
     await expect(searchLiterature({ source: "openalex" }, stub(200))).rejects.toThrow(/Enter a keyword/);
@@ -208,10 +254,14 @@ describe("search orchestration and error handling", () => {
   });
   it("runs PubMed as search then summary, and returns empty results without a second call", async () => {
     let calls = 0;
-    const env: Env = { fetch: (async (u: string) => { calls++; return new Response(JSON.stringify(u.includes("esearch") ? json("pubmed-esearch.json") : json("pubmed-esummary.json"))); }) as unknown as typeof fetch };
+    const env: Env = { fetch: (async (u: string) => { calls++; return new Response(u.includes("efetch") ? fx("pubmed-efetch.xml") : JSON.stringify(u.includes("esearch") ? json("pubmed-esearch.json") : json("pubmed-esummary.json"))); }) as unknown as typeof fetch };
     const r = await searchLiterature(P({ source: "pubmed" }), env);
-    expect(calls).toBe(2);
+    expect(calls).toBe(3); // search, summaries, and every abstract on the page in one request
     expect(r.works.length).toBeGreaterThan(0);
+    expect(r.works.find((w) => w.pmid === "38169175")?.abstract).toMatch(/^Background: Nutritional status/);
+    // If the abstracts request fails, the results still come back.
+    const flaky: Env = { fetch: (async (u: string) => (u.includes("efetch") ? new Response("", { status: 500 }) : new Response(JSON.stringify(u.includes("esearch") ? json("pubmed-esearch.json") : json("pubmed-esummary.json"))))) as unknown as typeof fetch };
+    expect((await searchLiterature(P({ source: "pubmed" }), flaky)).works.length).toBe(r.works.length);
     let c2 = 0;
     const empty: Env = { fetch: (async () => { c2++; return new Response(JSON.stringify({ esearchresult: { count: "0", idlist: [] } })); }) as unknown as typeof fetch };
     expect((await searchLiterature(P({ source: "pubmed" }), empty)).works).toEqual([]);
