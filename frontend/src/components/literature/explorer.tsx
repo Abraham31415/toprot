@@ -5,6 +5,7 @@ import { BookOpenCheck, ChevronLeft, ChevronRight, Download, ExternalLink, Folde
 import { listMyStudiesForTools } from "@/app/tools/actions";
 import { send as sendEvent } from "@/components/analytics/tracker";
 import { saveWorksToStudy } from "@/app/literature/actions";
+import { logSearch } from "@/app/studies/[id]/screening/actions";
 import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, type LitSource, type SearchResult, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
 import { writeRis } from "@/lib/refs/ris";
@@ -50,6 +51,7 @@ export function LiteratureExplorer() {
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
   const [studyId, setStudyId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [logMsg, setLogMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [alsoEvidence, setAlsoEvidence] = useState(true);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
@@ -93,6 +95,24 @@ export function LiteratureExplorer() {
       if (abortRef.current === ctl) setLoading(false);
     }
   }, [source, form, chase, info.filters.openAccess, info.filters.articleType, info.filters.studyType]);
+
+  /** Records this search in a project's search log: the query as the source ran it, the limits, today's date and the hit count. */
+  async function logThis() {
+    if (!result || !studyId) return;
+    const typeLabel = (source === "pubmed" ? PUBMED_STUDY_TYPES : typeOptions).find(([v]) => v === (source === "pubmed" ? form.studyType : form.articleType))?.[1];
+    const limits = [
+      form.yearFrom || form.yearTo ? `Years ${form.yearFrom || "any"} to ${form.yearTo || "any"}` : "",
+      form.openAccess && info.filters.openAccess ? "Open access only" : "",
+      typeLabel ? `Type: ${typeLabel}` : "",
+      source === "openalex" && form.country ? `Author country: ${COUNTRY_FILTERS.find(([v]) => v === form.country)?.[1]}` : "",
+      source === "openalex" && form.excludeRetracted ? "Retracted papers left out" : "",
+      chase && source === "openalex" ? `${chase.mode === "citing" ? "Papers citing" : "References of"}: ${chase.title}` : "",
+    ].filter(Boolean).join("; ");
+    const query = result.sentQuery || [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");
+    setLogMsg(null);
+    const r = await logSearch(studyId, { source: info.name, kind: "database", query, filters: limits, resultsCount: result.total, recordsIdentified: result.total, note: chase ? "Citation searching" : "" });
+    setLogMsg(r.ok ? { ok: true, text: `Logged to the project's search log (${result.total.toLocaleString("en-GB")} records found).` } : { ok: false, text: r.error });
+  }
 
   /** Citation chasing: the papers that cite this one, or the papers it cites. Other search fields narrow the list further. */
   const startChase = (w: Work, mode: Chase["mode"]) => {
@@ -231,6 +251,14 @@ export function LiteratureExplorer() {
               </details>
             )}
             {result.webUrl && <p className="mt-1 text-xs"><a href={result.webUrl} target="_blank" rel="noopener noreferrer" className="text-cobalt underline">Open this search on the {info.name} website</a></p>}
+            {studies.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <label htmlFor="lit-log-study" className="text-navy/70">For a review, record this search in</label>
+                <select id="lit-log-study" className="rounded border border-navy/25 bg-white px-2 py-1 text-xs text-navy" value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}</select>
+                <button type="button" className={btn} onClick={() => void logThis()}>Log this search</button>
+                {logMsg && <span role="status" className={logMsg.ok ? "text-teal-ink" : "text-red-700"}>{logMsg.text}</span>}
+              </div>
+            )}
           </>
         )}
       </div>

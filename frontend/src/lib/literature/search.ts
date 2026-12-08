@@ -47,6 +47,12 @@ async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: 
   }
 }
 
+/** The search part of an API request, readable, for the search log: no paging, keys or contact address. */
+function sentParams(url: string, keep: string[]): string {
+  const q = new URL(url).searchParams;
+  return keep.filter((k) => q.get(k)).map((k) => `${k}=${q.get(k)}`).join("&");
+}
+
 const hasQuery = (p: SearchParams) =>
   [p.keywords, p.title, p.author, p.journal, p.doi, p.source === "pubmed" ? p.query : undefined].some((v) => v && v.trim())
   || (p.source === "openalex" && !!(p.citing || p.referencedBy));
@@ -69,14 +75,14 @@ export async function searchLiterature(params: SearchParams, env: Env = envFromP
     const { url, notes: n } = openalex.buildWorksUrl(p, { apiKey: env.openAlexKey, sourceId });
     const json = (await get(url, "openalex", env)) as Parameters<typeof openalex.parseWorks>[0];
     const { total, works } = openalex.parseWorks(json);
-    return { source: "openalex", total, page: p.page!, pageSize: p.pageSize!, works, notes: [...notes, ...n] };
+    return { source: "openalex", total, page: p.page!, pageSize: p.pageSize!, works, notes: [...notes, ...n], sentQuery: sentParams(url, ["filter", "search"]) };
   }
 
   if (p.source === "crossref") {
     const { url, notes } = crossref.buildWorksUrl(p, env.mailto);
     const json = (await get(url, "crossref", env)) as Parameters<typeof crossref.parseWorks>[0];
     const { total, works } = crossref.parseWorks(json);
-    return { source: "crossref", total, page: p.page!, pageSize: p.pageSize!, works, notes };
+    return { source: "crossref", total, page: p.page!, pageSize: p.pageSize!, works, notes, sentQuery: sentParams(url, ["query.bibliographic", "query.title", "query.author", "query.container-title", "filter"]) };
   }
 
   const built = pubmed.buildEsearchUrl(p, env.ncbiKey);
