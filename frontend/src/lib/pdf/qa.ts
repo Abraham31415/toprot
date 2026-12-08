@@ -8,7 +8,7 @@ import { wrapUntrusted } from "@/lib/ai/untrusted";
 // "verified source information" (with its document and PDF page); anything else is shown as AI interpretation. The
 // model's own wording is never presented as a quotation, and nothing is verified because the model says it is.
 
-export type Passage = { n: number; documentId: string; title: string; page: number; text: string };
+export type Passage = { n: number; documentId: string; title: string; page: number; text: string; /** Some of the document's text was read by OCR. */ ocr?: boolean };
 
 // ---- Matching a quote against a passage ----
 
@@ -109,6 +109,8 @@ export type VerifiedPoint = {
   documentId?: string;
   title?: string;
   page?: number;
+  /** The quote matches text that may have been read by OCR, which can misread characters. */
+  ocr?: boolean;
   numbersNotInQuote: string[];
 };
 export type AskResult = { found: boolean; note: string | null; points: VerifiedPoint[]; sources: Passage[] };
@@ -121,7 +123,7 @@ function verifyOne(statement: string, passageN: number | null, quote: string | n
     // Prefer the passage the model cited, but accept the same words anywhere in the excerpts it was given.
     for (const p of cited ? [cited, ...passages.filter((x) => x !== cited)] : passages) {
       const found = locateQuote(p.text, q);
-      if (found) return { ...base, status: "verified", quote: found, documentId: p.documentId, title: p.title, page: p.page, numbersNotInQuote: unmatchedNumbers(base.statement, found) };
+      if (found) return { ...base, status: "verified", quote: found, documentId: p.documentId, title: p.title, page: p.page, ...(p.ocr ? { ocr: true } : {}), numbersNotInQuote: unmatchedNumbers(base.statement, found) };
     }
   }
   return { ...base, status: "unverified", ...(cited ? { documentId: cited.documentId, title: cited.title, page: cited.page } : {}) };
@@ -177,7 +179,7 @@ export function buildCompareUser(papers: ComparePaper[], passages: Passage[]): s
   return wrapUntrusted(body);
 }
 
-export type VerifiedCell = { field: CompareField; label: string; value: string; status: "verified" | "unverified" | "not_stated"; quote?: string; page?: number; numbersNotInQuote: string[] };
+export type VerifiedCell = { field: CompareField; label: string; value: string; status: "verified" | "unverified" | "not_stated"; quote?: string; page?: number; ocr?: boolean; numbersNotInQuote: string[] };
 export type VerifiedPaper = { n: number; documentId: string; title: string; cells: VerifiedCell[] };
 
 export function verifyComparison(out: CompareModelOutput, papers: ComparePaper[], passages: Passage[]): VerifiedPaper[] {
@@ -188,7 +190,7 @@ export function verifyComparison(out: CompareModelOutput, papers: ComparePaper[]
       const c = given?.cells.find((x) => x.field === f.id);
       if (!c || !c.value.trim() || c.value.trim().toLowerCase() === NOT_STATED.toLowerCase()) return { field: f.id, label: f.label, value: NOT_STATED, status: "not_stated" as const, numbersNotInQuote: [] };
       const v = verifyOne(c.value, c.passage, c.quote, mine); // only this paper's own excerpts can support its cell
-      return { field: f.id, label: f.label, value: v.statement, status: v.status, quote: v.quote, page: v.page, numbersNotInQuote: v.numbersNotInQuote };
+      return { field: f.id, label: f.label, value: v.statement, status: v.status, quote: v.quote, page: v.page, ...(v.ocr ? { ocr: true } : {}), numbersNotInQuote: v.numbersNotInQuote };
     });
     return { n: paper.n, documentId: paper.documentId, title: paper.title, cells };
   });

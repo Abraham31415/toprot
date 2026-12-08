@@ -47,7 +47,8 @@ export function CitationEditor() {
   const [text, setText] = useState(sampleText);
   const showingSample = refs === SAMPLE_REFS;
   const [doc, setDoc] = useState<DocResult | null>(null);
-  const [rendering, setRendering] = useState(false);
+  // Which inputs the shown result was formatted from; it is "rendering" while the inputs have moved on.
+  const [renderedFor, setRenderedFor] = useState<unknown>(null);
   const [lookup, setLookup] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [projects, setProjects] = useState<{ id: string; title: string }[]>([]);
@@ -60,19 +61,21 @@ export function CitationEditor() {
     listProjectsForCitations().then(setProjects).catch(() => {});
   }, []);
 
+  const inputs = useMemo(() => ({ style, items, text }), [style, items, text]);
+  const rendering = !!style && renderedFor !== inputs;
   useEffect(() => {
-    if (!style) return;
-    setRendering(true);
+    const { style: st, items: its, text: tx } = inputs;
+    if (!st) return;
     const t = setTimeout(() => {
       try {
-        const proc = getProcessor(style.id, style.xml, style.locales, items);
-        setDoc(renderDocument(text, items, style.xml, style.locales, undefined, proc));
+        const proc = getProcessor(st.id, st.xml, st.locales, its);
+        setDoc(renderDocument(tx, its, st.xml, st.locales, undefined, proc));
         setStyleError(null);
       } catch (e) { setStyleError(`This style could not format your references: ${(e as Error).message}`); setDoc(null); }
-      setRendering(false);
+      setRenderedFor(inputs);
     }, 300);
     return () => clearTimeout(t);
-  }, [style, items, text]);
+  }, [inputs, setStyleError]);
 
   function insert(key: string) {
     const el = area.current;

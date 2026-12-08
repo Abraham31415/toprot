@@ -34,7 +34,13 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   }, [task, text.length, picked.size, manuscriptId, thorough, studyId, options.pdfs]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending]);
-  useEffect(() => { setManuscriptId((m) => (msOptions.some((x) => x.id === m) ? m : "")); setPicked(new Set()); }, [studyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new study clears the manuscript (unless it belongs to that study) and the chosen documents. Adjusted while rendering.
+  const [contextStudy, setContextStudy] = useState(studyId);
+  if (contextStudy !== studyId) {
+    setContextStudy(studyId);
+    setManuscriptId((m) => (msOptions.some((x) => x.id === m) ? m : ""));
+    setPicked(new Set());
+  }
 
   const openThread = (id: string) => start(async () => {
     setError(null);

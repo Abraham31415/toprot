@@ -36,10 +36,14 @@ export const patchFromValue = (v: EditorValue) => ({
   publisher: v.publisher, doi: v.doi, pmid: v.pmid, url: v.url, issn: v.issn, abstract: v.abstract, keywords: split(v.keywordsText), tags: split(v.tagsText), notes: v.notes, collection_id: v.collection_id || null,
 });
 
+/** A field label. Defined outside RefEditor so React keeps the same element between renders. */
+function L({ id, children }: { id: string; children: string }) {
+  return <label htmlFor={`re-${id}`} className="block text-xs font-medium text-navy/70">{children}</label>;
+}
+
 export function RefEditor({ initial, collections, onSave, onCancel, busy, submitLabel = "Save" }: { initial: EditorValue; collections: { id: string; name: string }[]; onSave: (v: EditorValue) => void; onCancel: () => void; busy: boolean; submitLabel?: string }) {
   const [v, setV] = useState(initial);
   const set = <K extends keyof EditorValue>(k: K, val: EditorValue[K]) => setV((x) => ({ ...x, [k]: val }));
-  const L = ({ id, children }: { id: string; children: string }) => <label htmlFor={`re-${id}`} className="block text-xs font-medium text-navy/70">{children}</label>;
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(v); }} className="rounded-lg border border-cobalt/40 bg-paper p-3">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

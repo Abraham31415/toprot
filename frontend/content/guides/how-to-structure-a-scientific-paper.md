@@ -11,13 +11,14 @@ keywords: [IMRaD, scientific paper, manuscript structure]
 tools: [academic-editor, citation-formatter, reference-manager]
 related: [reporting-guidelines-explained, managing-references-and-citations]
 sources:
-  - citation: "Sollaci LB, Pereira MG. The introduction, methods, results, and discussion (IMRAD) structure: a fifty-year survey. J Med Libr Assoc. 2004;92(3):364-367."
+  - citation: "Sollaci LB, Pereira MG. The introduction, methods, results, and discussion (IMRAD) structure: a fifty-year survey. J Med Libr Assoc. 2004;92(3):364-371."
+    url: https://pmc.ncbi.nlm.nih.gov/articles/PMC442179/
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
-  - citation: International Committee of Medical Journal Editors. Recommendations for the Conduct, Reporting, Editing, and Publication of Scholarly Work in Medical Journals.
+    note: The end page was wrong in the earlier draft (367); corrected to 371. Checked by Claude (AI assistant) on 2026-12-08 against the PubMed Central record (PMC442179, PMID 15243643), which gives J Med Libr Assoc 2004 Jul;92(3):364-371. Not yet checked by a person, and the guide does not yet cite it in the text.
+  - citation: "International Committee of Medical Journal Editors. Recommendations for the Conduct, Reporting, Editing and Publication of Scholarly Work in Medical Journals. Updated January 2026."
     url: https://www.icmje.org/recommendations/
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against the ICMJE page, which titles the document this way (no comma after Editing) and says it was updated in January 2026. Not yet checked by a person.
 ---
 
 ## The IMRaD structure

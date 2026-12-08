@@ -11,18 +11,18 @@ keywords: [reference manager, citations, bibliography]
 tools: [reference-manager, citation-formatter, literature-explorer, academic-editor]
 related: [how-to-conduct-a-literature-review, how-to-structure-a-scientific-paper]
 sources:
-  - citation: "International Committee of Medical Journal Editors. Recommendations for the Conduct, Reporting, Editing, and Publication of Scholarly Work in Medical Journals: References."
+  - citation: "International Committee of Medical Journal Editors. Recommendations for the Conduct, Reporting, Editing and Publication of Scholarly Work in Medical Journals. Updated January 2026."
     url: https://www.icmje.org/recommendations/
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against the ICMJE page, which titles the document this way (no comma after Editing) and says it was updated in January 2026. The earlier draft added ": References", which is not part of the title; point to the section on references in the text if needed. Not yet checked by a person.
   - citation: Citation Style Language. An open XML-based language for describing citation and bibliography formatting.
     url: https://citationstyles.org/
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08; the site exists and describes itself as the home of the Citation Style Language, used to describe the formatting of citations and bibliographies. Not yet checked by a person.
   - citation: DOI Foundation. Digital Object Identifier system.
     url: https://www.doi.org/
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08; the address is the DOI Foundation's site. Not yet checked by a person.
 ---
 
 ## Why use a reference manager

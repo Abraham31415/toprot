@@ -59,9 +59,13 @@ export function ProtocolForm({
     [],
   );
 
-  useEffect(() => {
+  // Keep the live snapshot's variables in step with the variables list. Adjusted while rendering, as React recommends for
+  // state that follows a prop, rather than in an effect that renders twice.
+  const [syncedVariables, setSyncedVariables] = useState(variables);
+  if (syncedVariables !== variables) {
+    setSyncedVariables(variables);
     setSnapshot((s) => ({ ...s, variables }));
-  }, [variables]);
+  }
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">

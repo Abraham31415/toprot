@@ -13,7 +13,7 @@ export default async function LibraryPage() {
   const supabase = await createClient();
   const { data } = await supabase
     .from("pdf_documents")
-    .select("id, title, status, page_count, file_size, folder, tags, doi, study_id, reference_id, created_at")
+    .select("id, title, status, page_count, file_size, folder, tags, doi, study_id, reference_id, created_at, text_source, ocr_pending")
     .order("created_at", { ascending: false })
     // A library holds at most 100 PDFs; this is a second line of defence so the page can never load an unbounded list.
     .limit(200);

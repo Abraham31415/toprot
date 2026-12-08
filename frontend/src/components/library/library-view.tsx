@@ -5,14 +5,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileText, FileWarning, Search, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { registerPdf, searchLibrary, type SearchHit } from "@/app/library/actions";
+import { prepareUploads, registerPdf, searchLibrary, type SearchHit } from "@/app/library/actions";
 import { askDocuments, compareDocuments } from "@/app/library/ai-actions";
 import type { AskResult, VerifiedPaper } from "@/lib/pdf/qa";
 import { AnswerView, CompareView, Headline } from "./grounded-views";
+import { runOcr } from "./run-ocr";
 
 export type LibraryDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number;
   folder: string | null; tags: string[]; doi: string | null; study_id: string | null; reference_id: string | null; created_at: string;
+  text_source: "pdf" | "ocr" | "mixed"; ocr_pending: number[];
 };
 
 const MAX_BYTES = 20 * 1024 * 1024, QUOTA = 100 * 1024 * 1024, MAX_FILES = 100;
@@ -20,7 +22,7 @@ const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 
-type Upload = { key: string; name: string; state: "uploading" | "reading" | "done" | "error"; message?: string };
+type Upload = { key: string; name: string; state: "uploading" | "reading" | "ocr" | "done" | "error"; message?: string };
 
 export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: string }) {
   const router = useRouter();
@@ -50,7 +52,10 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
 
   async function addFiles(files: FileList | File[]) {
     const supabase = createClient();
+    // Clears out this user's own failed uploads first, so they stop counting toward the storage limit.
+    await prepareUploads().catch(() => undefined);
     let usedNow = used, count = docs.length;
+    const toOcr: { key: string; id: string; pages: number; total: number }[] = [];
     for (const file of Array.from(files)) {
       const key = crypto.randomUUID();
       setUploads((u) => [...u, { key, name: file.name, state: "uploading" }]);
@@ -67,10 +72,21 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
       const r = await registerPdf(id, file.name);
       if (r.ok) {
         usedNow += file.size; count++;
-        setUp(key, { state: "done", message: r.status === "no_text" ? "Added, but it has no searchable text (a scan?). There is no OCR, so search and questions cannot use it." : r.truncated ? `Added (${r.pages} pages). Very long text was cut off for search.` : `Added (${r.pages} pages).` });
+        if (r.ocrPages > 0) {
+          toOcr.push({ key, id: r.id, pages: r.ocrPages, total: r.pages });
+          setUp(key, { state: "ocr", message: `Added (${r.pages} pages). ${r.ocrPages} scanned page${r.ocrPages === 1 ? "" : "s"} will be read with OCR.` });
+        } else setUp(key, { state: "done", message: r.truncated ? `Added (${r.pages} pages). Very long text was cut off for search.` : `Added (${r.pages} pages).` });
       } else setUp(key, { state: "error", message: r.error });
     }
     router.refresh();
+    // OCR runs after every file is uploaded, one PDF at a time, a batch of pages per request.
+    for (const j of toOcr) {
+      const out = await runOcr(j.id, (left) => setUp(j.key, { state: "ocr", message: `Reading scanned pages with OCR: ${j.pages - left} of ${j.pages} done.` }));
+      setUp(j.key, out.ok
+        ? { state: "done", message: out.status === "ready" ? `Added (${j.total} pages). Scanned pages were read with OCR; check quotes from them against the original.` : `Added (${j.total} pages). OCR found no readable text, so search and questions cannot use it.` }
+        : { state: "error", message: out.error });
+    }
+    if (toOcr.length) router.refresh();
   }
 
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -102,7 +118,7 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
         <Upload className="mx-auto h-5 w-5 text-cobalt" aria-hidden="true" />
         <p className="mt-1 text-sm text-navy">Drop PDFs here, or <button type="button" onClick={() => input.current?.click()} className="font-medium text-cobalt underline">choose files</button></p>
         <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="sr-only" aria-label="Choose PDF files" onChange={(e) => { if (e.target.files?.length) void addFiles(e.target.files); e.target.value = ""; }} />
-        <p className="mt-1 text-xs text-navy/60">Up to 20 MB and 400 pages each. Library limit: 100 PDFs and 100 MB. Text is read from the file; scanned PDFs are stored but cannot be searched (no OCR).</p>
+        <p className="mt-1 text-xs text-navy/60">Up to 20 MB and 400 pages each. Library limit: 100 PDFs and 100 MB. Text is read from the file. Scanned pages are read with OCR (English, up to 150 pages per PDF), which can misread characters.</p>
         <div className="mx-auto mt-2 max-w-sm" aria-label={`Storage used: ${mb(used)} of 100 MB`}>
           <div className="h-1.5 overflow-hidden rounded bg-line"><div className={`h-full ${used > QUOTA * 0.9 ? "bg-red-600" : "bg-cobalt"}`} style={{ width: `${Math.min(100, (used / QUOTA) * 100)}%` }} /></div>
           <p className="mt-1 text-xs text-navy/60">{mb(used)} of 100 MB used · {docs.length} of {MAX_FILES} PDFs</p>
@@ -111,7 +127,7 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
           <ul className="mx-auto mt-3 max-w-xl space-y-1 text-left" aria-live="polite">
             {uploads.map((u) => (
               <li key={u.key} className={`text-xs ${u.state === "error" ? "text-red-700" : "text-navy/80"}`}>
-                <span className="font-medium">{u.name}</span>: {u.state === "uploading" ? "uploading..." : u.state === "reading" ? "reading the text..." : u.message}
+                <span className="font-medium">{u.name}</span>: {u.state === "uploading" ? "uploading..." : u.state === "reading" ? "reading the text..." : u.message}{u.state === "ocr" ? " Keep this page open." : ""}
               </li>
             ))}
           </ul>
@@ -142,7 +158,7 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
                 {d.status === "ready" ? <FileText className="mt-0.5 h-4 w-4 shrink-0 text-cobalt" aria-hidden="true" /> : <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />}
                 <div className="min-w-0 flex-1">
                   <Link href={`/library/${d.id}`} className="block truncate text-sm font-medium text-navy hover:text-cobalt">{d.title}</Link>
-                  <p className="text-xs text-navy/60">{d.page_count ?? "?"} pages · {mb(d.file_size)}{d.folder ? ` · ${d.folder}` : ""}{d.doi ? ` · DOI ${d.doi}` : ""}{d.reference_id ? " · linked to a reference" : ""}{d.status !== "ready" ? " · no searchable text" : ""}</p>
+                  <p className="text-xs text-navy/60">{d.page_count ?? "?"} pages · {mb(d.file_size)}{d.folder ? ` · ${d.folder}` : ""}{d.doi ? ` · DOI ${d.doi}` : ""}{d.reference_id ? " · linked to a reference" : ""}{d.ocr_pending.length > 0 ? ` · OCR not finished (${d.ocr_pending.length} pages left; open to continue)` : d.status !== "ready" ? " · no searchable text" : d.text_source !== "pdf" ? " · text read by OCR" : ""}</p>
                   {d.tags.length > 0 && <p className="mt-0.5 flex flex-wrap gap-1">{d.tags.map((t) => <span key={t} className="rounded bg-soft px-1.5 text-xs text-navy">{t}</span>)}</p>}
                 </div>
               </li>
