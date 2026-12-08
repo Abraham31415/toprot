@@ -114,6 +114,37 @@ describe("PubMed (real responses)", () => {
     expect(term).toBe('(a OR x) AND (t)[Title] AND (Black JA)[Author] AND (Lancet)[Journal] AND 2010:2020[dp] AND free full text[sb] AND "Randomized Controlled Trial"[pt]');
     expect(pubmed.buildTerm(P({ source: "pubmed", studyType: "Not A Real Type" })).term).toBe("(vitamin A)");
   });
+  it("keeps phrases, grouping and truncation in simple keywords so the Boolean order is not changed", () => {
+    const { term } = pubmed.buildTerm(P({ source: "pubmed", keywords: 'uganda AND (cataract OR "angle closure glaucoma") NOT child*' }));
+    expect(term).toBe('(uganda AND (cataract OR "angle closure glaucoma") NOT child*)');
+    const notes: string[] = [];
+    expect(pubmed.simpleKeywords("(cataract OR lens", notes)).toBe("cataract OR lens");
+    expect(notes[0]).toMatch(/did not match/);
+    const n2: string[] = [];
+    expect(pubmed.simpleKeywords("cataract[MeSH]", n2)).toBe("cataract");
+    expect(n2[0]).toMatch(/advanced query/);
+    expect(pubmed.simpleKeywords("cataract[MeSH Terms] AND uganda", [])).toBe("cataract AND uganda");
+    expect(pubmed.simpleKeywords("a ( ) b", [])).toBe("a b");
+  });
+  it("sends an advanced query as typed, and brackets it only when filters are added", () => {
+    const query = '("Cataract"[MeSH] OR cataract*[tiab]) AND Uganda[tiab]';
+    expect(pubmed.buildTerm(P({ source: "pubmed", keywords: "ignored", title: "ignored", query })).term).toBe(query);
+    expect(pubmed.buildTerm(P({ source: "pubmed", query: "a OR b", yearFrom: 2015, studyType: "Systematic Review" })).term).toBe('(a OR b) AND 2015:3000[dp] AND "Systematic Review"[pt]');
+    expect(pubmed.buildTerm(P({ source: "pubmed", keywords: "", query: "x".repeat(5000) })).term).toHaveLength(pubmed.MAX_ADVANCED_QUERY);
+  });
+  it("reports PubMed's query translation, warnings and a link to rerun the search", async () => {
+    const esearch = { esearchresult: { count: "0", idlist: [], querytranslation: '"cataract"[MeSH Terms]', errorlist: { phrasesnotfound: ["zzqx"], fieldsnotfound: [] }, warninglist: { phrasesignored: ["the"], quotedphrasesnotfound: [], outputmessages: [] } } };
+    const env: Env = { fetch: (async () => new Response(JSON.stringify(esearch))) as unknown as typeof fetch };
+    const r = await searchLiterature(P({ source: "pubmed", keywords: "", query: "cataract[MeSH] zzqx" }), env);
+    expect(r.queryTranslation).toBe('"cataract"[MeSH Terms]');
+    expect(r.sentQuery).toBe("cataract[MeSH] zzqx");
+    expect(new URL(r.webUrl!).searchParams.get("term")).toBe("cataract[MeSH] zzqx");
+    expect(r.notes.join(" ")).toMatch(/nothing for: zzqx/);
+    expect(r.notes.join(" ")).toMatch(/common words: the/);
+  });
+  it("does not treat an advanced query as a search term for other sources", async () => {
+    await expect(searchLiterature(P({ source: "openalex", keywords: "", query: "anything" }), stub(200, {}))).rejects.toThrow(/Enter a keyword/);
+  });
   it("parses esummary into works with PMID, DOI and honest open-access flags", () => {
     const ids = json("pubmed-esearch.json").esearchresult.idlist as string[];
     const works = pubmed.parseEsummary(json("pubmed-esummary.json"), ids);
