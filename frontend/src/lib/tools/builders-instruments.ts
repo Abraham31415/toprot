@@ -9,7 +9,7 @@ const REF = {
   cdisc: "Clinical Data Interchange Standards Consortium. CDISC Define-XML and data dictionary conventions. cdisc.org.",
   hulley: "Hulley SB, Cummings SR, Browner WS, Grady DG, Newman TB. Designing Clinical Research. 4th ed. Philadelphia: Lippincott Williams & Wilkins; 2013.",
   cioms: "Council for International Organizations of Medical Sciences. International Ethical Guidelines for Health-related Research Involving Humans. Geneva: CIOMS; 2016.",
-  helsinki: "World Medical Association. Declaration of Helsinki: ethical principles for medical research involving human subjects. JAMA. 2013;310(20):2191-2194.",
+  helsinki: "World Medical Association. World Medical Association Declaration of Helsinki: ethical principles for medical research involving human participants. JAMA. 2025;333(1):71-74.",
 };
 const txt = (id: string, label: string, def: string, help?: string, showIf?: Field["showIf"]): Field => ({ id, label, kind: "textarea", default: def, help, rows: 2, showIf });
 const YESNO = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
