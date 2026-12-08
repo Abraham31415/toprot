@@ -21,6 +21,7 @@ import { CitationDialog, type PickRef } from "./citation-dialog";
 import { HistoryPanel } from "./history-panel";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { downloadDocx, printAsPdf } from "./export";
+import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 
 type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; revision: number; content: Doc };
 type SavedRef = RefRow & { id: string };
@@ -60,7 +61,7 @@ function Btn({ label, onClick, active, disabled, children }: { label: string; on
 }
 const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 
-export function ManuscriptEditor({ manuscript, references, readOnly, userId }: { manuscript: Manuscript; references: SavedRef[]; readOnly: boolean; userId: string }) {
+export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly, userId }: { manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; readOnly: boolean; userId: string }) {
   const { id, studyId } = manuscript;
   const [title, setTitle] = useState(manuscript.title);
   const [status, setStatus] = useState<Status>("saved");
@@ -92,8 +93,8 @@ export function ManuscriptEditor({ manuscript, references, readOnly, userId }: {
   const items: CslItem[] = useMemo(() => references.map((r) => toCslItem(rowToRef(r), r.id)), [references]);
   const pickRefs: PickRef[] = useMemo(() => references.map((r) => {
     const ref = rowToRef(r);
-    return { id: r.id, title: ref.title, authorsText: ref.authors.map((a) => a.literal ?? a.family).filter(Boolean).slice(0, 3).join(", ") + (ref.authors.length > 3 ? " et al." : ""), year: ref.year ?? null };
-  }), [references]);
+    return { id: r.id, title: ref.title, authorsText: ref.authors.map((a) => a.literal ?? a.family).filter(Boolean).slice(0, 3).join(", ") + (ref.authors.length > 3 ? " et al." : ""), year: ref.year ?? null, notes: notesSummary(notes[r.id]) || undefined };
+  }), [references, notes]);
   const fallback = useMemo(() => Object.fromEntries(references.map((r) => { const ref = rowToRef(r); return [r.id, shortCitation(ref.authors, ref.year)]; })), [references]);
 
   // ---- Saving ----
@@ -205,6 +206,10 @@ export function ManuscriptEditor({ manuscript, references, readOnly, userId }: {
     if (citeDialog.pos === null) editor.chain().focus().insertContent({ type: "citation", attrs: { items: picked } }).run();
     else editor.chain().focus().setNodeSelection(citeDialog.pos).updateAttributes("citation", { items: picked }).run();
     setCiteDialog(null);
+  };
+  const citeNow = (refId: string) => {
+    if (!editor || readOnly) return;
+    editor.chain().focus().insertContent({ type: "citation", attrs: { items: [{ id: refId }] } }).run();
   };
   const removeCitation = () => {
     if (!editor || citeDialog?.pos == null) return;
@@ -452,11 +457,27 @@ export function ManuscriptEditor({ manuscript, references, readOnly, userId }: {
                   {!readOnly && <button type="button" onClick={() => setCiteDialog({ pos: null, items: [] })} className="mb-2 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark">Insert a citation</button>}
                   <p className="text-xs text-navy/65">{references.length} reference{references.length === 1 ? "" : "s"} in this study. {formatted ? `${formatted.uncited.length} not cited yet.` : ""}</p>
                   <ul className="mt-2 space-y-1.5">
-                    {pickRefs.map((r) => (
-                      <li key={r.id} className="text-xs text-navy"><span className={formatted?.uncited.includes(r.id) ? "text-navy/60" : "font-medium"}>{r.title}</span><span className="block text-navy/55">{r.authorsText}{r.year ? ` (${r.year})` : ""}{formatted?.uncited.includes(r.id) ? " · not cited" : ""}</span></li>
-                    ))}
+                    {pickRefs.map((r) => {
+                      const cells = notes[r.id];
+                      const filled = cells ? EVIDENCE_COLUMNS.filter((c) => cells[c.id]) : [];
+                      return (
+                        <li key={r.id} className="text-xs text-navy">
+                          <span className={formatted?.uncited.includes(r.id) ? "text-navy/60" : "font-medium"}>{r.title}</span>
+                          <span className="block text-navy/55">{r.authorsText}{r.year ? ` (${r.year})` : ""}{formatted?.uncited.includes(r.id) ? " · not cited" : ""}</span>
+                          {filled.length > 0 && (
+                            <details className="mt-1 rounded bg-paper px-2 py-1">
+                              <summary className="cursor-pointer text-teal-ink">Your notes{cells.findings ? `: ${cells.findings.slice(0, 80)}${cells.findings.length > 80 ? "..." : ""}` : ""}</summary>
+                              <dl className="mt-1 space-y-1">
+                                {filled.map((c) => <div key={c.id}><dt className="font-medium text-navy/75">{c.label}</dt><dd className="whitespace-pre-line text-navy/85">{cells[c.id]}</dd></div>)}
+                              </dl>
+                            </details>
+                          )}
+                          {!readOnly && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => citeNow(r.id)} className="mt-0.5 text-cobalt underline">Cite here</button>}
+                        </li>
+                      );
+                    })}
                   </ul>
-                  <p className="mt-3 text-xs"><Link href={`/studies/${studyId}/references`} className="text-cobalt underline">Manage references</Link> · <Link href="/literature" className="text-cobalt underline">Find papers</Link></p>
+                  <p className="mt-3 text-xs"><Link href={`/studies/${studyId}/references`} className="text-cobalt underline">Manage references</Link> · <Link href={`/studies/${studyId}/evidence`} className="text-cobalt underline">Evidence table</Link> · <Link href="/literature" className="text-cobalt underline">Find papers</Link></p>
                 </>
               )}
               {tab === "style" && (

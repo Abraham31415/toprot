@@ -48,6 +48,7 @@ export function LiteratureExplorer() {
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
   const [studyId, setStudyId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [alsoEvidence, setAlsoEvidence] = useState(true);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
   const abortRef = useRef<AbortController | null>(null);
@@ -99,11 +100,14 @@ export function LiteratureExplorer() {
     if (!studyId || !chosen.length) return;
     setSaving(true); setSaveMsg(null);
     try {
-      const r = await saveWorksToStudy(studyId, chosen.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, title: w.title })));
+      const r = await saveWorksToStudy(studyId, chosen.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, title: w.title })), { evidence: alsoEvidence });
       if (r.error) setSaveMsg({ ok: false, text: r.error });
       else {
-        const parts = [`${r.saved} saved`, r.skipped.length ? `${r.skipped.length} already in the study` : "", r.failed.length ? `${r.failed.length} could not be saved (${r.failed[0].reason})` : ""].filter(Boolean);
-        setSaveMsg({ ok: r.failed.length === 0, text: parts.join(", ") + "." });
+        const parts = [
+          `${r.saved} saved`, r.skipped.length ? `${r.skipped.length} already in the study` : "", r.failed.length ? `${r.failed.length} could not be saved (${r.failed[0].reason})` : "",
+          r.addedToEvidence ? `${r.addedToEvidence} added to the evidence table` : "",
+        ].filter(Boolean);
+        setSaveMsg({ ok: r.failed.length === 0 && !r.evidenceError, text: parts.join(", ") + "." + (r.evidenceError ? ` ${r.evidenceError}` : "") });
       }
     } catch { setSaveMsg({ ok: false, text: "Could not reach the server. Try again." }); }
     finally { setSaving(false); }
@@ -232,6 +236,7 @@ export function LiteratureExplorer() {
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-0 flex-1"><label htmlFor="lit-study-pick" className="block text-xs font-medium text-navy/70">Save to project</label>
                   <select id="lit-study-pick" className={input} value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</select></div>
+                <label className="flex w-full items-center gap-2 text-xs text-navy/75"><input type="checkbox" checked={alsoEvidence} onChange={(e) => setAlsoEvidence(e.target.checked)} /> Also add to the project&apos;s evidence table, to keep reading notes</label>
                 <button type="button" disabled={saving} onClick={save} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {saving ? "Saving..." : "Save"}</button>
               </div>
             )}
@@ -251,7 +256,7 @@ export function LiteratureExplorer() {
               <button type="button" className={btn} onClick={() => setEvidence([])}>Clear table</button>
             </div>
           </div>
-          <p className="mt-1 text-xs text-navy/60">Only the citation details are filled in. Read each paper and complete the other columns yourself. ToProt does not summarise findings.</p>
+          <p className="mt-1 text-xs text-navy/60">Only the citation details are filled in. Read each paper and complete the other columns yourself. ToProt does not summarise findings. This table is not saved: it is lost when you leave the page. To keep notes, save the papers to a project with &quot;Also add to the project&apos;s evidence table&quot; ticked.</p>
           <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-white">
             <table className="min-w-[1100px] w-full text-sm">
               <thead><tr className="bg-paper text-left text-xs text-navy/70"><th className="px-2 py-2">Study</th><th className="px-2 py-2">Journal and year</th>{EVIDENCE_COLUMNS.map((c) => <th key={c.id} className="px-2 py-2">{c.label}</th>)}<th className="px-2 py-2"><span className="sr-only">Remove</span></th></tr></thead>

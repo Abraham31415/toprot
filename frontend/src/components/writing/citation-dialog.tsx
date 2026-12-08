@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { CitationRef } from "@/lib/writing/doc";
 
-export type PickRef = { id: string; title: string; authorsText: string; year: number | null };
+export type PickRef = { id: string; title: string; authorsText: string; year: number | null; /** A line from the evidence table's reading notes, if any. */ notes?: string };
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
@@ -21,7 +21,7 @@ export function CitationDialog({ refs, initial, studyId, onSubmit, onRemove, onC
 
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase();
-    return n ? refs.filter((r) => `${r.title} ${r.authorsText} ${r.year ?? ""}`.toLowerCase().includes(n)) : refs;
+    return n ? refs.filter((r) => `${r.title} ${r.authorsText} ${r.year ?? ""} ${r.notes ?? ""}`.toLowerCase().includes(n)) : refs;
   }, [refs, q]);
   const byId = new Map(refs.map((r) => [r.id, r]));
   const toggle = (id: string) => setChosen((c) => (c.some((x) => x.id === id) ? c.filter((x) => x.id !== id) : [...c, { id }]));
@@ -38,7 +38,7 @@ export function CitationDialog({ refs, initial, studyId, onSubmit, onRemove, onC
         ) : (
           <>
             <label htmlFor="cite-q" className="mt-3 block text-xs font-medium text-navy">Search your references</label>
-            <input id="cite-q" className={`${field} mt-1`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title, author or year" autoFocus />
+            <input id="cite-q" className={`${field} mt-1`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title, author, year or your notes" autoFocus />
             <ul className="mt-2 max-h-64 overflow-y-auto rounded-md border border-line" aria-label="References">
               {shown.length === 0 && <li className="p-3 text-sm text-navy/60">No matches.</li>}
               {shown.map((r) => {
@@ -47,7 +47,7 @@ export function CitationDialog({ refs, initial, studyId, onSubmit, onRemove, onC
                   <li key={r.id} className="border-b border-line last:border-b-0">
                     <label className={`flex cursor-pointer items-start gap-2 p-2 text-sm hover:bg-soft/40 ${on ? "bg-soft/60" : ""}`}>
                       <input type="checkbox" checked={on} onChange={() => toggle(r.id)} className="mt-1" />
-                      <span className="min-w-0"><span className="block font-medium text-navy">{r.title}</span><span className="block text-xs text-navy/65">{r.authorsText || "No authors"}{r.year ? ` (${r.year})` : ""}</span></span>
+                      <span className="min-w-0"><span className="block font-medium text-navy">{r.title}</span><span className="block text-xs text-navy/65">{r.authorsText || "No authors"}{r.year ? ` (${r.year})` : ""}</span>{r.notes && <span className="mt-0.5 block text-xs text-teal-ink">Your notes: {r.notes}</span>}</span>
                     </label>
                   </li>
                 );
