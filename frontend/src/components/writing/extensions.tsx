@@ -13,6 +13,7 @@ import type { CitationRef } from "@/lib/writing/doc";
 import { blockLabel, contentText, textHash, type ProtocolBlockId } from "@/lib/writing/protocol-blocks";
 import type { DocNode } from "@/lib/writing/doc";
 import { signedFigureUrl } from "./figure-url";
+import { CommentHighlights } from "./comment-highlights";
 
 // What the editor needs to draw a citation: the formatted text, and a plain fallback while a style is loading.
 export type CitationContext = {
@@ -168,7 +169,7 @@ export const ProtocolBlock = Node.create({
   addNodeView() { return ReactNodeViewRenderer(ProtocolBlockView); },
 });
 
-export function buildExtensions(placeholder: string) {
+export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void } = {}) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: false, HTMLAttributes: { rel: "noopener noreferrer nofollow" } } }),
     Superscript,
@@ -190,5 +191,6 @@ export function buildExtensions(placeholder: string) {
     Citation,
     Figure,
     ProtocolBlock,
+    CommentHighlights.configure({ onSelect: (id: string) => opts.onSelectThread?.(id) }),
   ];
 }

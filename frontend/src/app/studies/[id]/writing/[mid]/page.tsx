@@ -12,8 +12,9 @@ import { cleanCells, type Cells } from "@/lib/evidence/model";
 
 export const metadata = { title: "Manuscript" };
 
-export default async function ManuscriptPage({ params }: { params: Promise<{ id: string; mid: string }> }) {
+export default async function ManuscriptPage({ params, searchParams }: { params: Promise<{ id: string; mid: string }>; searchParams: Promise<{ thread?: string }> }) {
   const { id: studyId, mid } = await params;
+  const { thread } = await searchParams;
   if (!isUuid(studyId) || !isUuid(mid)) notFound();
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
@@ -28,6 +29,7 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
   ]);
   const notes: Record<string, Cells> = Object.fromEntries((evidence ?? []).map((e) => [e.reference_id as string, cleanCells(e.cells)]));
   if (!study || !ms) notFound();
+  const role = await roleOf(supabase, study.id);
 
   return (
     <div className="min-h-screen bg-paper">
@@ -35,7 +37,9 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
         manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, revision: ms.revision, content: ms.content as Doc }}
         references={[...(refs ?? []), ...(((await supabase.rpc("study_linked_references", { p_study: studyId })).data as unknown[] | null) ?? []).map((r) => ({ ...(r as object), id: (r as { link_id: string }).link_id }))] as (RefRow & { id: string })[]}
         notes={notes}
-        readOnly={!can(await roleOf(supabase, study.id), "write")}
+        readOnly={!can(role, "write")}
+        canComment={can(role, "comment")}
+        initialThread={thread && isUuid(thread) ? thread : null}
         userId={profile.id}
       />
     </div>

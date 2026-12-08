@@ -179,3 +179,5 @@ body {
 .manuscript-bib .csl-entry { margin: 0 0 0.5rem; padding-left: 1.5rem; text-indent: -1.5rem; }
 .manuscript-bib .csl-left-margin { display: inline-block; min-width: 1.5rem; }
 .manuscript-body [data-protocol-block] > [data-node-view-content] > * + * { margin-top: 0.6rem; }
+.manuscript-body .comment-anchor { background: #fef3c7; border-bottom: 2px solid #f59e0b; cursor: pointer; }
+.manuscript-body .comment-anchor-active { background: #fde68a; }

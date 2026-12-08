@@ -5,7 +5,7 @@ import Link from "next/link";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import {
   ArrowLeft, Bold, BookMarked, Download, History, ImagePlus, Italic, List, ListOrdered, Maximize2, Minimize2, Minus, Printer, Redo2,
-  Save, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2,
+  Save, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2, MessageSquarePlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { loadStyle, type LoadedStyle } from "@/lib/csl/client";
@@ -21,6 +21,8 @@ import { CitationDialog, type PickRef } from "./citation-dialog";
 import { HistoryPanel } from "./history-panel";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
+import { CommentsPanel, type CommentDraft } from "./comments-panel";
+import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
 import { downloadDocx, printAsPdf } from "./export";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 
@@ -62,7 +64,9 @@ function Btn({ label, onClick, active, disabled, children }: { label: string; on
 }
 const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 
-export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly, userId }: { manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; readOnly: boolean; userId: string }) {
+export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly, canComment = false, initialThread = null, userId }: {
+  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string;
+}) {
   const { id, studyId } = manuscript;
   const [title, setTitle] = useState(manuscript.title);
   const [status, setStatus] = useState<Status>("saved");
@@ -70,7 +74,11 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
   const [message, setMessage] = useState<string | null>(null);
   const [words, setWords] = useState(() => countWords(manuscript.content));
   const [docSnap, setDocSnap] = useState<Doc>(manuscript.content);
-  const [tab, setTab] = useState<"outline" | "refs" | "style">("outline");
+  const [tab, setTab] = useState<"outline" | "refs" | "comments" | "style">(initialThread ? "comments" : "outline");
+  const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null);
+  const [activeThread, setActiveThread] = useState<string | null>(initialThread);
+  const [docTick, setDocTick] = useState(0);
+  const selectThread = useRef<(id: string) => void>(() => {});
   const [focus, setFocus] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [citeDialog, setCiteDialog] = useState<{ pos: number | null; items: CitationRef[] } | null>(null);
@@ -143,7 +151,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
   // ---- Editor ----
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const editor = useEditor({
-    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations."), []),
+    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id) }), []),
     content: manuscript.content,
     editable: !readOnly,
     immediatelyRender: false,
@@ -151,7 +159,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
     onUpdate: ({ editor: ed }) => {
       markDirty();
       if (snapTimer.current) clearTimeout(snapTimer.current);
-      snapTimer.current = setTimeout(() => { const json = ed.getJSON() as Doc; setDocSnap(json); setWords(countWords(json)); }, 400);
+      snapTimer.current = setTimeout(() => { const json = ed.getJSON() as Doc; setDocSnap(json); setWords(countWords(json)); setDocTick((n) => n + 1); }, 400);
     },
   });
   useEffect(() => { editorRef.current = editor; }, [editor]);
@@ -212,6 +220,28 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
   const citeNow = (refId: string) => {
     if (!editor || readOnly) return;
     editor.chain().focus().insertContent({ type: "citation", attrs: { items: [{ id: refId }] } }).run();
+  };
+  useEffect(() => { selectThread.current = (tid: string) => { setActiveThread(tid); setTab("comments"); }; }, []);
+  // The passage to comment on: the editor's selection, or the browser's when the editor is read-only and did not take it.
+  const startComment = (whole = false) => {
+    if (!editor) return;
+    if (whole) { setCommentDraft({ anchor: null }); setTab("comments"); setFocus(false); return; }
+    let { from, to } = editor.state.selection;
+    if (from === to) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && !sel.isCollapsed && editor.view.dom.contains(sel.anchorNode) && editor.view.dom.contains(sel.focusNode)) {
+        try {
+          const a = editor.view.posAtDOM(sel.anchorNode!, sel.anchorOffset), b = editor.view.posAtDOM(sel.focusNode!, sel.focusOffset);
+          from = Math.min(a, b); to = Math.max(a, b);
+        } catch { /* outside the text */ }
+      }
+    }
+    const index = buildTextIndex(editor.state.doc as never);
+    const chars = from < to ? charRange(index, from, to) : null;
+    const anchor = chars ? anchorFor(index, chars[0], chars[1]) : null;
+    if (!anchor) { setMessage("Select the words you want to comment on first, then choose Comment."); return; }
+    if (index.text.slice(chars![0], chars![1]).length > 1000) { setMessage("Select a shorter passage (up to 1,000 characters) to comment on."); return; }
+    setMessage(null); setCommentDraft({ anchor }); setTab("comments"); setFocus(false);
   };
   const removeCitation = () => {
     if (!editor || citeDialog?.pos == null) return;
@@ -336,7 +366,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
         </div>
       )}
       {message && status !== "conflict" && <p role="status" className="mt-2 rounded-md bg-soft px-3 py-2 text-sm text-navy">{message}</p>}
-      {readOnly && <p className="mt-2 rounded-md bg-soft px-3 py-2 text-sm text-navy">You are viewing this manuscript as a supervisor. Only the study owner can edit it.</p>}
+      {readOnly && <p className="mt-2 rounded-md bg-soft px-3 py-2 text-sm text-navy">You can read this manuscript but not edit it.{canComment ? " Select any words and choose Comment to leave a comment on that passage." : ""}</p>}
       {formatted && formatted.missing.length > 0 && !readOnly && (
         <p role="alert" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           {formatted.missing.length} cited reference{formatted.missing.length === 1 ? " is" : "s are"} no longer in this study&apos;s library. <button type="button" onClick={dropMissing} className="underline">Remove those citations</button>
@@ -404,6 +434,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
             ) : <button type="button" onClick={() => setLabelOpen(true)} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Save a named version</button>}
           </>
         )}
+        {canComment && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => startComment()} title="Comment on the selected words" className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" /> Comment</button>}
         <button type="button" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><History className="h-3.5 w-3.5" aria-hidden="true" /> History</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
@@ -435,7 +466,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
         {!focus && (
           <aside aria-label="Manuscript tools" className="min-w-0">
             <div role="tablist" aria-label="Side panel" className="flex rounded-md border border-line bg-white p-0.5 text-sm">
-              {([["outline", "Outline"], ["refs", "References"], ["style", "Style"]] as const).map(([k, l]) => (
+              {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Style"]] as const).map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex-1 rounded px-2 py-1.5 ${tab === k ? "bg-soft font-medium text-cobalt" : "text-navy hover:bg-soft/50"}`}>{l}</button>
               ))}
             </div>
@@ -485,6 +516,13 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
                     })}
                   </ul>
                   <p className="mt-3 text-xs"><Link href={`/studies/${studyId}/references`} className="text-cobalt underline">Manage references</Link> · <Link href={`/studies/${studyId}/evidence`} className="text-cobalt underline">Evidence table</Link> · <Link href="/literature" className="text-cobalt underline">Find papers</Link></p>
+                </>
+              )}
+              {tab === "comments" && (
+                <>
+                  <CommentsPanel studyId={studyId} manuscriptId={id} editor={editor} canComment={canComment} draft={commentDraft} onDraftDone={() => setCommentDraft(null)}
+                    active={activeThread} setActive={setActiveThread} docTick={docTick} />
+                  {canComment && !commentDraft && <button type="button" onClick={() => startComment(true)} className="mt-3 text-xs text-cobalt underline">Comment on the whole manuscript</button>}
                 </>
               )}
               {tab === "style" && (

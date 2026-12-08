@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addComment, decide, getOverview, isSection, reviewError, sectionLabel, submitForReview, REVIEW_DISCLAIMER, STATUS_LABEL } from "../review";
+import { addComment, decide, getManuscriptThreads, getOverview, isSection, reviewError, sectionLabel, submitForReview, REVIEW_DISCLAIMER, STATUS_LABEL } from "../review";
 import type { DbLike } from "../service";
 
 const STUDY = "11111111-1111-4111-8111-111111111111";
@@ -59,5 +59,29 @@ describe("review wrappers", () => {
     expect(!r.ok && r.error).toMatch(/permission/);
     const ov = await getOverview(fakeDb({ error: { message: "forbidden" } }).db, "u", STUDY);
     expect(ov.ok).toBe(false);
+  });
+
+  it("sends an anchor only for a new thread on a manuscript, and only when there is one", async () => {
+    const MS = "44444444-4444-4444-8444-444444444444";
+    const anchor = { exact: "prevalence was 12%", prefix: "the ", suffix: " in" };
+    const a = fakeDb({ data: { thread_id: THREAD } });
+    const r = await addComment(a.db, "u", STUDY, `manuscript:${MS}`, "Source?", null, anchor);
+    expect(r.ok && r.threadId).toBe(THREAD);
+    expect(a.calls[0].args.p_anchor).toEqual(anchor);
+    const b = fakeDb();
+    await addComment(b.db, "u", STUDY, "general", "Fine", null);
+    expect("p_anchor" in b.calls[0].args).toBe(false);
+    const c = fakeDb();
+    expect((await addComment(c.db, "u", STUDY, "general", "x", null, anchor)).ok).toBe(false);
+    expect((await addComment(c.db, "u", STUDY, `manuscript:${MS}`, "x", THREAD, anchor)).ok).toBe(false);
+    expect((await addComment(c.db, "u", STUDY, `manuscript:${MS}`, "x", null, { exact: " " })).ok).toBe(false);
+    expect(c.calls).toHaveLength(0);
+  });
+  it("lists a manuscript's threads and drops malformed anchors", async () => {
+    const MS = "44444444-4444-4444-8444-444444444444";
+    const { db } = fakeDb({ data: [{ id: THREAD, status: "open", anchor: { exact: "x", bad: 1 }, created_at: "", resolved_at: null, comments: [] }] });
+    const r = await getManuscriptThreads(db, "u", STUDY, MS);
+    expect(r.ok && r.threads[0].anchor).toBeNull();
+    expect((await getManuscriptThreads(db, "u", STUDY, "nope")).ok).toBe(false);
   });
 });
