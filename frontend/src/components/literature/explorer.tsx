@@ -5,15 +5,16 @@ import { BookOpenCheck, ChevronLeft, ChevronRight, Download, ExternalLink, Folde
 import { listMyStudiesForTools } from "@/app/tools/actions";
 import { send as sendEvent } from "@/components/analytics/tracker";
 import { saveWorksToStudy } from "@/app/literature/actions";
-import { ARTICLE_TYPES, PUBMED_STUDY_TYPES, SOURCE_INFO, type LitSource, type SearchResult, type Work } from "@/lib/literature/types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, type LitSource, type SearchResult, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
 import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
 
-type Form = { advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string };
-const EMPTY: Form = { advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance" };
+type Chase = { mode: "citing" | "referencedBy"; id: string; title: string };
+type Form = { country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string };
+const EMPTY: Form = { country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance" };
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
 
 function download(name: string, content: string, type: string) {
@@ -61,7 +62,8 @@ export function LiteratureExplorer() {
     return () => { live = false; };
   }, []);
 
-  const run = useCallback(async (page: number) => {
+  const [chase, setChase] = useState<Chase | null>(null);
+  const run = useCallback(async (page: number, chaseNow: Chase | null = chase) => {
     abortRef.current?.abort();
     const ctl = new AbortController();
     abortRef.current = ctl;
@@ -74,6 +76,12 @@ export function LiteratureExplorer() {
     if (form.openAccess && info.filters.openAccess) q.set("openAccess", "1");
     if (form.articleType && info.filters.articleType) q.set("articleType", form.articleType);
     if (form.studyType && info.filters.studyType) q.set("studyType", form.studyType);
+    if (source === "openalex") {
+      if (chaseNow) q.set(chaseNow.mode, chaseNow.id);
+      const country = COUNTRY_FILTERS.find(([v]) => v === form.country);
+      if (country) q.set("countries", country[2].join(","));
+      if (form.excludeRetracted) q.set("excludeRetracted", "1");
+    }
     try {
       const res = await fetch(`/api/literature/search?${q}`, { signal: ctl.signal });
       const data = await res.json();
@@ -84,7 +92,16 @@ export function LiteratureExplorer() {
     } finally {
       if (abortRef.current === ctl) setLoading(false);
     }
-  }, [source, form, info.filters.openAccess, info.filters.articleType, info.filters.studyType]);
+  }, [source, form, chase, info.filters.openAccess, info.filters.articleType, info.filters.studyType]);
+
+  /** Citation chasing: the papers that cite this one, or the papers it cites. Other search fields narrow the list further. */
+  const startChase = (w: Work, mode: Chase["mode"]) => {
+    if (!w.openalexId) return;
+    const c: Chase = { mode, id: w.openalexId, title: w.title };
+    setChase(c);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    void run(1, c);
+  };
 
   const toggle = (w: Work) => setSelected((m) => { const n = new Map(m); if (n.has(w.id)) n.delete(w.id); else n.set(w.id, w); return n; });
   const chosen = useMemo(() => [...selected.values()], [selected]);
@@ -127,7 +144,7 @@ export function LiteratureExplorer() {
     <div>
       <div role="tablist" aria-label="Source" className="flex flex-wrap gap-2">
         {(Object.keys(SOURCE_INFO) as LitSource[]).map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => { setSource(s); setResult(null); setError(null); }}
+          <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => { setSource(s); setResult(null); setError(null); if (s !== "openalex") setChase(null); }}
             className={`rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
             {SOURCE_INFO[s].name}
           </button>
@@ -179,11 +196,24 @@ export function LiteratureExplorer() {
             <div><label htmlFor="lit-type" className="block text-xs font-medium text-navy/70">Work type</label>
               <select id="lit-type" className={input} value={form.articleType} onChange={(e) => set("articleType", e.target.value)}><option value="">Any</option>{typeOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
           )}
+          {source === "openalex" && (
+            <>
+              <div><label htmlFor="lit-country" className="block text-xs font-medium text-navy/70">Author country</label>
+                <select id="lit-country" className={input} value={form.country} onChange={(e) => set("country", e.target.value)}><option value="">Any</option>{COUNTRY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+              <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.excludeRetracted} onChange={(e) => set("excludeRetracted", e.target.checked)} /> Leave out retracted papers</label>
+            </>
+          )}
           <div><label htmlFor="lit-sort" className="block text-xs font-medium text-navy/70">Sort by</label>
             <select id="lit-sort" className={input} value={form.sort} onChange={(e) => set("sort", e.target.value)}><option value="relevance">Relevance</option><option value="newest">Newest first</option>{source !== "pubmed" && <option value="cited">Most cited</option>}</select></div>
           <div className="flex items-end"><button type="submit" disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-60"><Search className="h-4 w-4" aria-hidden="true" />{loading ? "Searching..." : "Search"}</button></div>
         </div>
       </form>
+      {chase && source === "openalex" && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-cobalt/40 bg-soft/50 p-3 text-sm text-navy">
+          <span className="min-w-0 flex-1">{chase.mode === "citing" ? "Papers that cite" : "Papers cited by"}: <span className="font-medium">{chase.title}</span>. Other fields above narrow this list.</span>
+          <button type="button" className={btn} onClick={() => { setChase(null); setResult(null); }}>Clear</button>
+        </div>
+      )}
 
       <div aria-live="polite" className="mt-4">
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -219,6 +249,7 @@ export function LiteratureExplorer() {
                   <p className="mt-1 text-sm text-navy/75">{authorLine(w)}</p>
                   <p className="text-sm text-navy/65">{citationLine(w) || "No journal details supplied"}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    {w.isRetracted && <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800" title={`${SOURCE_INFO[w.source].name} records this paper as retracted. Check the publisher's notice before citing it.`}>Retracted</span>}
                     {w.sourceType && <span className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{w.sourceType}</span>}
                     {w.publicationTypes?.slice(0, 3).map((t) => <span key={t} className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{t}</span>)}
                     {w.citedBy != null && <span className="text-navy/60">Cited by {w.citedBy.toLocaleString("en-GB")}</span>}
@@ -228,6 +259,8 @@ export function LiteratureExplorer() {
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {w.landingUrl && <a href={w.landingUrl} target="_blank" rel="noopener noreferrer" className={btn}><ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open original</a>}
                     {w.openAccess?.isOa && w.openAccess.url && <a href={w.openAccess.url} target="_blank" rel="noopener noreferrer" className={`${btn} border-teal text-teal-ink`}><LockOpen className="h-3.5 w-3.5" aria-hidden="true" /> Free version (reported by {SOURCE_INFO[w.source].name})</a>}
+                    {w.openalexId && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "citing")}>Papers citing this{w.citedBy ? ` (${w.citedBy.toLocaleString("en-GB")})` : ""}</button>}
+                    {w.openalexId && w.referencesCount !== 0 && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "referencedBy")}>Its references{w.referencesCount ? ` (${w.referencesCount.toLocaleString("en-GB")})` : ""}</button>}
                     {!w.abstract && w.pmid && abs === undefined && <button type="button" className={btn} onClick={() => showAbstract(w)} disabled={abstracts[w.id] === "loading"}>{abstracts[w.id] === "loading" ? "Loading..." : "Show abstract"}</button>}
                   </div>
                   {abstracts[w.id] === null && <p className="mt-2 text-xs text-navy/60">PubMed has no abstract for this record.</p>}

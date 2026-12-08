@@ -365,3 +365,25 @@ export async function mergeReferences(studyId: string, keepId: string, removeIds
   touched(studyId);
   return {};
 }
+
+/**
+ * Checks the project's saved references against retraction records: OpenAlex (from the Retraction Watch database) for DOIs and
+ * PubMed for PubMed IDs. Nothing is stored; the answer is shown to the user. Read access is enough.
+ */
+export async function checkRetractions(studyId: string): Promise<{ retracted?: string[]; checked?: number; withoutIds?: number; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown project." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const { data, error } = await a.supabase.from("study_references").select("id, doi, pmid").eq("study_id", studyId).limit(1000);
+  if (error) return { error: "Could not read the references." };
+  const rows = (data ?? []) as { id: string; doi: string | null; pmid: string | null }[];
+  const { findRetracted } = await import("@/lib/literature/search");
+  const { normalizeDoi } = await import("@/lib/refs/model");
+  try {
+    const r = await findRetracted({ dois: rows.map((x) => x.doi ?? "").filter(Boolean), pmids: rows.filter((x) => !x.doi && x.pmid).map((x) => x.pmid!) });
+    const retracted = rows.filter((x) => (x.doi && r.dois.has(normalizeDoi(x.doi) ?? "")) || (!x.doi && x.pmid && r.pmids.has(x.pmid))).map((x) => x.id);
+    return { retracted, checked: r.checked, withoutIds: rows.filter((x) => !x.doi && !x.pmid).length };
+  } catch (e) {
+    return { error: e instanceof Error && e.message ? e.message : "The retraction check could not reach its sources. Try again later." };
+  }
+}

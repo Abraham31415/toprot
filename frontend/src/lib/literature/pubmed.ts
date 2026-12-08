@@ -88,8 +88,8 @@ export const buildEsummaryUrl = (ids: string[], apiKey?: string) => {
   return `${EUTILS}/esummary.fcgi?${q.toString()}`;
 };
 
-export const buildEfetchUrl = (id: string, apiKey?: string) => {
-  const q = new URLSearchParams({ db: "pubmed", retmode: "xml", rettype: "abstract", id, tool: "toprot" });
+export const buildEfetchUrl = (id: string | string[], apiKey?: string) => {
+  const q = new URLSearchParams({ db: "pubmed", retmode: "xml", rettype: "abstract", id: Array.isArray(id) ? id.join(",") : id, tool: "toprot" });
   if (apiKey) q.set("api_key", apiKey);
   return `${EUTILS}/efetch.fcgi?${q.toString()}`;
 };
@@ -151,12 +151,24 @@ export function parseDoc(d: PMDoc): Work | null {
     publicationTypes: d.pubtype, landingUrl: `https://pubmed.ncbi.nlm.nih.gov/${d.uid}/`,
     // PubMed marks a free full text copy with a PMC id. That link is an actual full-text location.
     openAccess: pmc ? { isOa: true, status: "pmc", url: `https://www.ncbi.nlm.nih.gov/pmc/articles/${pmc}/` } : undefined,
+    isRetracted: d.pubtype?.includes("Retracted Publication") ? true : undefined,
   };
 }
 
 export function parseEsummary(json: { result?: Record<string, unknown> & { uids?: string[] } }, orderedIds: string[]): Work[] {
   const r = json.result ?? {};
   return orderedIds.map((id) => parseDoc(r[id] as PMDoc)).filter((x): x is Work => x !== null);
+}
+
+/** Abstracts for several records from one efetch response, by PMID. Records without an abstract are left out. */
+export function parseEfetchAbstracts(xml: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [, block] of xml.matchAll(/<PubmedArticle>([\s\S]*?)<\/PubmedArticle>/g)) {
+    const pmid = /<MedlineCitation[^>]*>\s*<PMID[^>]*>(\d+)<\/PMID>/.exec(block)?.[1];
+    const abs = pmid ? parseEfetchAbstract(block) : undefined;
+    if (pmid && abs) out[pmid] = abs;
+  }
+  return out;
 }
 
 /** Pull the abstract text from an efetch XML record, keeping section labels. Returns undefined when there is none. */

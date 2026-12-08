@@ -21,6 +21,9 @@ export async function GET(req: NextRequest) {
     source, query: source === "pubmed" ? text(s.get("query"), MAX_ADVANCED_QUERY) : undefined, keywords: text(s.get("keywords")), title: text(s.get("title")), author: text(s.get("author")), journal: text(s.get("journal")), doi: text(s.get("doi")),
     yearFrom: num(s.get("yearFrom")), yearTo: num(s.get("yearTo")), openAccess: s.get("openAccess") === "1", articleType: text(s.get("articleType"), 40), studyType: text(s.get("studyType"), 60),
     sort: sort === "cited" || sort === "newest" ? (sort as SortKey) : "relevance", page: num(s.get("page")), pageSize: num(s.get("pageSize")),
+    citing: text(s.get("citing"), 20), referencedBy: text(s.get("referencedBy"), 20),
+    countries: (s.get("countries") ?? "").split(",").map((c) => c.trim().toLowerCase()).filter((c) => /^([a-z]{2}|africa)$/.test(c)).slice(0, 20),
+    excludeRetracted: s.get("excludeRetracted") === "1",
   };
   try {
     const result = await searchLiterature(params);
