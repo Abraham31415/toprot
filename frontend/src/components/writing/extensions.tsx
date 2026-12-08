@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { Node, mergeAttributes } from "@tiptap/core";
+import { Extension, InputRule, Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table";
@@ -169,7 +169,18 @@ export const ProtocolBlock = Node.create({
   addNodeView() { return ReactNodeViewRenderer(ProtocolBlockView); },
 });
 
-export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void } = {}) {
+/** Typing "[@" (the "[@" is removed) or pressing Ctrl/Cmd+Shift+C opens the citation dialog at the cursor. */
+export const CitationTrigger = Extension.create<{ onCite: () => void }>({
+  name: "citationTrigger",
+  addOptions() { return { onCite: () => {} }; },
+  addKeyboardShortcuts() { return { "Mod-Shift-c": () => { this.options.onCite(); return true; } }; },
+  addInputRules() {
+    const open = () => this.options.onCite();
+    return [new InputRule({ find: /\[@$/, handler: ({ range, chain }) => { chain().deleteRange(range).run(); setTimeout(open, 0); } })];
+  },
+});
+
+export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void; onCite?: () => void } = {}) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: false, HTMLAttributes: { rel: "noopener noreferrer nofollow" } } }),
     Superscript,
@@ -192,5 +203,6 @@ export function buildExtensions(placeholder: string, opts: { onSelectThread?: (t
     Figure,
     ProtocolBlock,
     CommentHighlights.configure({ onSelect: (id: string) => opts.onSelectThread?.(id) }),
+    CitationTrigger.configure({ onCite: () => opts.onCite?.() }),
   ];
 }

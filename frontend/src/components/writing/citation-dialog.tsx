@@ -9,13 +9,28 @@ export type PickRef = { id: string; title: string; authorsText: string; year: nu
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
 /** Choose one or more of the study's own references to cite, with an optional page. Uses the native dialog for focus handling and Esc. */
-export function CitationDialog({ refs, initial, studyId, onSubmit, onRemove, onClose }: {
+export function CitationDialog({ refs, initial, studyId, onAdd, onSubmit, onRemove, onClose }: {
   refs: PickRef[]; initial: CitationRef[]; studyId: string;
+  /** Adds a reference to the study by DOI or PubMed ID. Returns the new (or existing) reference's id. */
+  onAdd?: (identifier: string) => Promise<{ id?: string; error?: string; existed?: boolean }>;
   onSubmit: (items: CitationRef[]) => void; onRemove?: () => void; onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
   const [chosen, setChosen] = useState<CitationRef[]>(initial);
+  const [ident, setIdent] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const add = async () => {
+    if (!onAdd || !ident.trim()) return;
+    setAdding(true); setAddMsg(null);
+    const r = await onAdd(ident.trim());
+    setAdding(false);
+    if (!r.id) { setAddMsg({ ok: false, text: r.error ?? "Could not add that reference." }); return; }
+    setChosen((c) => (c.some((x) => x.id === r.id) ? c : [...c, { id: r.id! }]));
+    setIdent("");
+    setAddMsg({ ok: true, text: r.existed ? "Already in this study. Selected." : "Added to this study's references and selected." });
+  };
 
   useEffect(() => { ref.current?.showModal(); }, []);
 
@@ -31,6 +46,17 @@ export function CitationDialog({ refs, initial, studyId, onSubmit, onRemove, onC
     <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="cite-title" className="w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
       <div className="p-4">
         <h2 id="cite-title" className="text-base font-semibold text-navy">{initial.length ? "Edit citation" : "Insert citation"}</h2>
+        {onAdd && (
+          <div className="mt-3 rounded-md border border-line p-2">
+            <label htmlFor="cite-add" className="block text-xs font-medium text-navy">Not in your references yet? Add it by DOI or PubMed ID</label>
+            <div className="mt-1 flex gap-2">
+              <input id="cite-add" className={field} value={ident} onChange={(e) => setIdent(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} placeholder="e.g. 10.1016/S0140-6736(20)30183-5 or 32167524" maxLength={300} />
+              <button type="button" disabled={adding || !ident.trim()} onClick={() => void add()} className="shrink-0 rounded-md border border-navy/25 px-3 py-1.5 text-sm text-navy hover:border-cobalt disabled:opacity-50">{adding ? "Adding..." : "Add"}</button>
+            </div>
+            {addMsg && <p role="status" className={`mt-1 text-xs ${addMsg.ok ? "text-teal-ink" : "text-red-700"}`}>{addMsg.text}</p>}
+            <p className="mt-1 text-xs text-navy/55">Details are fetched from Crossref, OpenAlex or PubMed. Nothing is typed in or guessed.</p>
+          </div>
+        )}
         {refs.length === 0 ? (
           <p className="mt-3 text-sm text-navy/70">
             This study has no references yet. Add some from the <Link className="text-cobalt underline" href={`/studies/${studyId}/references`}>References tab</Link>, or find papers in the <Link className="text-cobalt underline" href="/literature">Literature Explorer</Link>. Citations only use references you have saved.
