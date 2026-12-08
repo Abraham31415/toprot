@@ -3,7 +3,7 @@ import ref from "./reference.json";
 import { betaPpf, chi2Ppf, chi2Sf, fCdf, normPpf, tCdf, tPpf } from "../dist";
 import { analyzeDiagnostic, analyzeExposure, incidenceRate, wilson } from "../epi";
 import {
-  chiSquare, clopperPearson, describe as describeData, fisherExact, linearRegression, logisticRegression,
+  chiSquare, chiSquareGof, clopperPearson, describe as describeData, fisherExact, linearRegression, logisticRegression,
   oneSampleT, oneWayAnova, pairedT, pearson, quantile, sd, spearman, twoSampleT,
 } from "../tests";
 import {
@@ -51,6 +51,17 @@ describe("categorical tests match SciPy", () => {
     close(a.chi2, R.chi2.nocorr[0], 1e-9); close(a.p, R.chi2.nocorr[1], 1e-7);
     close(b.chi2, R.chi2.yates[0], 1e-9); close(b.p, R.chi2.yates[1], 1e-7);
     close(c.chi2, R.chi2.r3[0], 1e-9); close(c.p, R.chi2.r3[1], 1e-7); expect(c.df).toBe(R.chi2.r3[2]);
+  });
+  it("adjusted residuals and goodness of fit", () => {
+    // statsmodels Table(table3).standardized_resids; scipy.stats.chisquare with and without f_exp.
+    const c = chiSquare(R.chi2.table3);
+    const want = [[-2.95858605, 0.15521263, 2.57237987], [2.95858605, -0.15521263, -2.57237987]];
+    want.forEach((row, i) => row.forEach((v, j) => close(c.residuals[i][j], v, 1e-7)));
+    const eq = chiSquareGof([18, 22, 30, 30]);
+    close(eq.chi2, 4.32, 1e-9); close(eq.p, 0.22891886433610517, 1e-7); expect(eq.df).toBe(3);
+    const custom = chiSquareGof([44, 36, 20], [0.5, 0.3, 0.2]);
+    close(custom.chi2, 1.92, 1e-9); close(custom.p, 0.3828928859751121, 1e-7);
+    expect(chiSquareGof([44, 36, 20], [50, 30, 20]).chi2).toBeCloseTo(1.92, 9);
   });
   it("Fisher exact two-sided p", () => {
     for (const { t, p } of R.fisher) close(fisherExact(t[0][0], t[0][1], t[1][0], t[1][1]).pTwoSided, p, 1e-9);

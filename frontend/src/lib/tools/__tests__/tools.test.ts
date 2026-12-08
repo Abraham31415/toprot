@@ -1,7 +1,7 @@
 import { publicSlugFor } from "../aliases";
 import { describe, expect, it } from "vitest";
 import { ALL_TOOLS, CALCULATORS, CATEGORIES, getCalculator, toolHref } from "../registry";
-import { parseList, parseNumbers } from "../helpers";
+import { parseCountTable, parseGrid, parseList, parseNumbers, serializeGrid } from "../helpers";
 
 const defaults = (slug: string) => {
   const t = getCalculator(slug)!;
@@ -82,7 +82,7 @@ describe("input validation", () => {
     expect(runWith("two-sample-t-test", { x: "1 2 3", y: "a b" }).error).toMatch(/not a number/);
     expect(runWith("one-way-anova", { groups: "1 2 3\n4 5 6" }).error).toMatch(/at least three groups/);
     expect(runWith("simple-logistic-regression", { x: "1 2 3 4 5 6", y: "0 0 0 1 1 1" }).error).toMatch(/separation/);
-    expect(runWith("chi-square-test", { a: "-1" }).error).toBeDefined();
+    expect(runWith("chi-square-test", { table: "-1\t10\n15\t25" }).error).toMatch(/Row 1, column 1: counts must be whole numbers/);
     expect(runWith("epidemiology-2x2-table", { a: "0", b: "0" }).error).toMatch(/at least one observation/);
     expect(runWith("sample-size-proportion", { nonresponse: "0.99" }).error).toMatch(/at most 0.95/);
   });
@@ -118,5 +118,80 @@ describe("headline results on known inputs", () => {
   it("cumulative incidence and incidence rate", () => {
     expect(runWith("prevalence-calculator").headline?.value).toBe("8.40%");
     expect(runWith("incidence-rate-calculator").headline?.value).toBe("3.529");
+  });
+});
+
+describe("chi-square calculator", () => {
+  // Reference values from SciPy 1.13 (scipy.stats.chi2_contingency, chisquare, chi2.sf / chi2.isf) and statsmodels
+  // (Table.standardized_resids) for the adjusted residuals.
+  const row = (r: { rows?: [string, string][] }, k: string) => r.rows?.find(([key]) => key === k)?.[1];
+
+  it("runs a 2 x 2 table by default, matching Pearson's chi-square", () => {
+    const r = runWith("chi-square-test");
+    expect(r.headline?.value).toBe("0.0007");
+    expect(row(r, "Chi-square")).toBe("11.4286");
+    expect(r.table?.rows[0]).toEqual(["Row 1", "22.5 (+3.38)", "17.5 (-3.38)"]);
+    expect(r.methods).toContain("2 x 2 table");
+  });
+
+  it("runs a larger table with adjusted residuals and the right degrees of freedom", () => {
+    const r = runWith("chi-square-test", { table: "10\t20\t30\n20\t15\t12" });
+    expect(row(r, "Chi-square")).toBe("10.335");
+    expect(row(r, "Degrees of freedom")).toBe("2");
+    expect(r.headline?.value).toBe("0.0057");
+    expect(r.table?.head).toEqual(["Expected (adjusted residual)", "Column 1", "Column 2", "Column 3"]);
+    expect(r.table?.rows[0].slice(1).map((c) => c.split(" ")[1])).toEqual(["(-2.96)", "(+0.16)", "(+2.57)"]);
+  });
+
+  it("ignores Yates for tables larger than 2 x 2 and says so", () => {
+    const r = runWith("chi-square-test", { table: "10\t20\t30\n20\t15\t12", yates: "yes" });
+    expect(row(r, "Correction")).toBe("None");
+    expect(r.notes?.join(" ")).toMatch(/applies only to 2 x 2 tables/);
+  });
+
+  it("warns when too many expected counts are small", () => {
+    const r = runWith("chi-square-test", { table: "1\t2\t9\n2\t1\t8\n3\t1\t20" });
+    expect(r.notes?.[0]).toMatch(/cells have an expected count below 5/);
+  });
+
+  it("names the cell, row or column that is wrong", () => {
+    expect(runWith("chi-square-test", { table: "30\t\n15\t25" }).error).toMatch(/Row 1, column 2 is empty/);
+    expect(runWith("chi-square-test", { table: "30\t10\n0\t0" }).error).toMatch(/Row 2 has no observations/);
+    expect(runWith("chi-square-test", { table: "0\t10\n0\t25" }).error).toMatch(/Column 1 has no observations/);
+    expect(runWith("chi-square-test", { table: "30\t10" }).error).toMatch(/at least 2 rows and 2 columns/);
+  });
+
+  it("tests goodness of fit against equal or stated proportions", () => {
+    const eq = runWith("chi-square-test", { mode: "gof", observed: "18 22 30 30" });
+    expect(row(eq, "Chi-square")).toBe("4.32");
+    expect(eq.headline?.value).toBe("0.2289");
+    const custom = runWith("chi-square-test", { mode: "gof", observed: "44 36 20", expected: "50 30 20" });
+    expect(row(custom, "Chi-square")).toBe("1.92");
+    expect(custom.headline?.value).toBe("0.3829");
+    expect(custom.notes?.[0]).toMatch(/add up to 100/);
+    expect(runWith("chi-square-test", { mode: "gof", observed: "44 36 20", expected: "0.5 0.5" }).error).toMatch(/one expected value per category/);
+  });
+
+  it("gives the p-value and critical values for a statistic", () => {
+    const r = runWith("chi-square-test", { mode: "stat", stat: "7.5", df: "3" });
+    expect(r.headline?.value).toBe("0.0576");
+    expect(row(r, "Critical value, alpha = 0.05")).toBe("7.815");
+    expect(row(r, "Critical value, alpha = 0.01")).toBe("11.345");
+    expect(runWith("chi-square-test", { mode: "stat", stat: "3", df: "2.5" }).error).toMatch(/whole number/);
+  });
+
+  it("only checks the inputs of the chosen test", () => {
+    expect(runWith("chi-square-test", { mode: "stat", table: "", observed: "" }).error).toBeUndefined();
+    expect(runWith("chi-square-test", { mode: "gof", stat: "", df: "" }).error).toBeUndefined();
+  });
+
+  it("reads grids typed with spaces or pasted with tabs, keeping empty cells in place", () => {
+    expect(parseGrid("1 2 3\n4,5,6\n")).toEqual([["1", "2", "3"], ["4", "5", "6"]]);
+    expect(parseGrid("1\t\t3\r\n4\t5\t6\r\n")).toEqual([["1", "", "3"], ["4", "5", "6"]]);
+    expect(parseGrid(serializeGrid([["", "2"], ["3", ""]]))).toEqual([["", "2"], ["3", ""]]);
+    const lim = { minRows: 2, maxRows: 3, minCols: 2, maxCols: 3 };
+    expect(parseCountTable("1 2\n3 4", lim)).toEqual([[1, 2], [3, 4]]);
+    expect(parseCountTable("1 2 3 4\n1 2 3 4", lim)).toMatch(/at most 3 rows and 3 columns/);
+    expect(parseCountTable("1 2.5\n3 4", lim)).toMatch(/Row 1, column 2: counts must be whole numbers/);
   });
 });

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Download, FilePlus2, FolderPlus, Printer } from "lucide-react";
 import { applyToolAction, insertMethodsIntoProtocol, listMyStudiesForTools, saveCalculationToStudy } from "@/app/tools/actions";
+import { GridEditor } from "./grid-editor";
 import { RowsEditor } from "./rows-editor";
 import { trackCalculator } from "@/components/analytics/tracker";
 import { getCalculator } from "@/lib/tools/registry";
@@ -17,7 +18,7 @@ function escapeHtml(s: string) {
 
 /** Plain HTML of the result. Word opens this as a document when saved with a .doc extension. */
 function resultToHtml(tool: Calculator, values: Record<string, string>, r: ToolResult): string {
-  const inputs = tool.fields.filter((f) => visible(f, values)).map((f) => `<tr><td>${escapeHtml(f.label)}</td><td>${escapeHtml(values[f.id] ?? "")}</td></tr>`).join("");
+  const inputs = tool.fields.filter((f) => visible(f, values)).map((f) => `<tr><td>${escapeHtml(f.label)}</td><td>${escapeHtml(values[f.id] ?? "").replace(/\t/g, " ").replace(/\n/g, "<br>")}</td></tr>`).join("");
   const rows = (r.rows ?? []).map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`).join("");
   const steps = (r.steps ?? []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
   const refs = tool.references.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
@@ -126,6 +127,8 @@ export function ToolRunner({ slug }: { slug: string }) {
 
   const renderField = (f: Field) => f.kind === "rows" ? (
     <RowsEditor key={f.id} field={f} value={values[f.id] ?? "[]"} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
+  ) : f.kind === "grid" ? (
+    <GridEditor key={f.id} field={f} value={values[f.id] ?? ""} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
   ) : (
     <div key={f.id}>
       <label htmlFor={`f-${f.id}`} className="block text-sm font-medium text-navy">{f.label}</label>

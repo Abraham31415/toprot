@@ -12,6 +12,8 @@ const REQUESTED = [
   "sample-size-calculator", "chi-square-calculator", "odds-ratio-calculator", "diagnostic-accuracy-calculator", "statistical-power-calculator",
   // Added from Search Console demand (December 2026).
   "relative-risk-calculator", "design-effect", "incidence-rate-calculator", "two-sample-t-test", "questionnaire-builder",
+  // Pages Search Console showed near the first page of results (December 2026).
+  "prevalence-calculator", "sample-size-cluster-trial", "sample-size-pre-post", "simple-logistic-regression", "nonresponse-adjustment", "sample-size-paired-means",
 ];
 
 describe("search-friendly calculator pages", () => {
@@ -39,6 +41,15 @@ describe("search-friendly calculator pages", () => {
       expect(p.whenToUse.length).toBeGreaterThanOrEqual(2);
       expect(p.steps.length).toBeGreaterThanOrEqual(3);
       expect(p.interpret.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("gives the six near-first-page calculators full landing content on their existing addresses", () => {
+    for (const slug of REQUESTED.slice(-6)) {
+      const p = getSeoPage(slug)!;
+      expect(p, slug).toBeDefined();
+      expect(p.tool, slug).toBe(slug);
+      expect(TOOL_TITLES[slug], slug).toBeUndefined();
     }
   });
 
