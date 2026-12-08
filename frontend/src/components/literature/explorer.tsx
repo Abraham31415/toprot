@@ -12,8 +12,9 @@ import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
 
-type Form = { keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string };
-const EMPTY: Form = { keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance" };
+type Form = { advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string };
+const EMPTY: Form = { advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance" };
+const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
 
 function download(name: string, content: string, type: string) {
   const a = document.createElement("a");
@@ -65,7 +66,10 @@ export function LiteratureExplorer() {
     abortRef.current = ctl;
     setLoading(true); setError(null);
     const q = new URLSearchParams({ source, page: String(page), pageSize: "20", sort: form.sort });
-    for (const k of ["keywords", "title", "author", "journal", "doi", "yearFrom", "yearTo"] as const) if (form[k].trim()) q.set(k, form[k].trim());
+    const advanced = source === "pubmed" && form.advanced;
+    if (advanced) { if (form.query.trim()) q.set("query", form.query.trim()); }
+    else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (form[k].trim()) q.set(k, form[k].trim());
+    for (const k of ["yearFrom", "yearTo"] as const) if (form[k].trim()) q.set(k, form[k].trim());
     if (form.openAccess && info.filters.openAccess) q.set("openAccess", "1");
     if (form.articleType && info.filters.articleType) q.set("articleType", form.articleType);
     if (form.studyType && info.filters.studyType) q.set("studyType", form.studyType);
@@ -128,6 +132,25 @@ export function LiteratureExplorer() {
       <p className="mt-2 text-sm text-navy/70">{info.blurb}</p>
 
       <form onSubmit={(e) => { e.preventDefault(); void run(1); }} className="mt-4 rounded-xl border border-line bg-white p-4" aria-label="Search">
+        {source === "pubmed" && (
+          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <label className="flex items-center gap-2 text-sm font-medium text-navy">
+              <input type="checkbox" checked={form.advanced} onChange={(e) => set("advanced", e.target.checked)} /> Advanced query (PubMed syntax)
+            </label>
+            <span className="text-xs text-navy/60">{form.advanced ? "Sent to PubMed exactly as typed: MeSH, field tags, quotes, brackets and truncation all work." : "Keywords keep quotes, brackets, AND, OR, NOT and *. Use the advanced query for MeSH and field tags."}</span>
+          </div>
+        )}
+        {source === "pubmed" && form.advanced ? (
+          <div className="min-w-0">
+            <label htmlFor="lit-query" className="block text-xs font-medium text-navy/70">PubMed query</label>
+            <textarea id="lit-query" rows={4} spellCheck={false} className={`${input} font-mono`} value={form.query} onChange={(e) => set("query", e.target.value)} maxLength={4000} placeholder={ADVANCED_EXAMPLE} />
+            <p className="mt-1 text-xs text-navy/60">You can paste a search strategy built in PubMed&apos;s Advanced Search. The year, study type and free full text filters below are added with AND.</p>
+            <div className="mt-3 grid max-w-xs grid-cols-2 gap-2">
+              <div><label htmlFor="lit-from" className="block text-xs font-medium text-navy/70">Year from</label><input id="lit-from" inputMode="numeric" className={input} value={form.yearFrom} onChange={(e) => set("yearFrom", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
+              <div><label htmlFor="lit-to" className="block text-xs font-medium text-navy/70">Year to</label><input id="lit-to" inputMode="numeric" className={input} value={form.yearTo} onChange={(e) => set("yearTo", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {([["keywords", "Keywords"], ["title", "Title words"], ["author", source === "pubmed" ? "Author (Surname Initials)" : "Author"], ["journal", "Journal"], ["doi", "DOI"]] as const).map(([k, label]) => (
             <div key={k} className="min-w-0">
@@ -140,6 +163,7 @@ export function LiteratureExplorer() {
             <div><label htmlFor="lit-to" className="block text-xs font-medium text-navy/70">Year to</label><input id="lit-to" inputMode="numeric" className={input} value={form.yearTo} onChange={(e) => set("yearTo", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
           </div>
         </div>
+        )}
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className={`flex items-center gap-2 text-sm ${info.filters.openAccess ? "text-navy" : "text-navy/40"}`} title={info.filters.openAccess ? undefined : `${info.name} does not record open access reliably`}>
             <input type="checkbox" disabled={!info.filters.openAccess} checked={form.openAccess && info.filters.openAccess} onChange={(e) => set("openAccess", e.target.checked)} /> Open access only
@@ -166,6 +190,13 @@ export function LiteratureExplorer() {
               {result.total > 10000 && " Only the first 10,000 can be paged through. Narrow the search to see the rest."}
             </p>
             {result.notes.map((n) => <p key={n} className="mt-1 text-xs text-navy/60">{n}</p>)}
+            {result.queryTranslation && (
+              <details className="mt-2 text-xs text-navy/70">
+                <summary className="cursor-pointer">How {info.name} read this search</summary>
+                <p className="mt-1 break-words rounded bg-paper p-2 font-mono text-navy/80">{result.queryTranslation}</p>
+              </details>
+            )}
+            {result.webUrl && <p className="mt-1 text-xs"><a href={result.webUrl} target="_blank" rel="noopener noreferrer" className="text-cobalt underline">Open this search on the {info.name} website</a></p>}
           </>
         )}
       </div>
