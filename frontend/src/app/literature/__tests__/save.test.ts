@@ -2,17 +2,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Work } from "@/lib/literature/types";
 
 type Row = Record<string, unknown>;
-const state: { profile: { id: string; role: string | null } | null; existing: Row[]; inserted: Row[]; insertError: string | null; readError: string | null; verified: Record<string, Work | null | Error> } = {
-  profile: null, existing: [], inserted: [], insertError: null, readError: null, verified: {},
+const state: { profile: { id: string; role: string | null } | null; existing: Row[]; inserted: Row[]; insertError: string | null; readError: string | null; verified: Record<string, Work | null | Error>; evidence: Row[]; evidenceInserted: Row[] } = {
+  profile: null, existing: [], inserted: [], insertError: null, readError: null, verified: {}, evidence: [], evidenceInserted: [],
 };
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/profile", () => ({ getCurrentProfile: async () => state.profile }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => ({
-      select: () => { const c: Record<string, unknown> = {}; c.eq = () => c; c.order = () => c; c.then = (r: (v: unknown) => unknown) => r({ data: state.existing, error: state.readError ? { message: state.readError } : null }); return c; },
-      insert: async (row: Row) => { if (state.insertError) return { error: { message: state.insertError } }; state.inserted.push(row); return { error: null }; },
+    from: (table: string) => ({
+      select: () => { const c: Record<string, unknown> = {}; c.eq = () => c; c.order = () => c; c.then = (r: (v: unknown) => unknown) => r({ data: table === "study_evidence" ? state.evidence : state.existing, error: state.readError ? { message: state.readError } : null }); return c; },
+      insert: async (row: Row | Row[]) => {
+        if (table === "study_evidence") { state.evidenceInserted.push(...(Array.isArray(row) ? row : [row])); return { error: null }; }
+        if (state.insertError) return { error: { message: state.insertError } }; state.inserted.push(row as Row); return { error: null };
+      },
     }),
   }),
 }));
@@ -48,7 +51,7 @@ const W = (over: Partial<Work> = {}): Work => ({ id: "crossref:10.1000/a", sourc
 
 beforeEach(() => {
   state.profile = { id: "u1", role: "student" };
-  state.existing = []; state.inserted = []; state.insertError = null; state.readError = null;
+  state.existing = []; state.inserted = []; state.insertError = null; state.readError = null; state.evidence = []; state.evidenceInserted = [];
   state.verified = { "10.1000/a": W(), "10.1000/b": W({ id: "crossref:10.1000/b", doi: "10.1000/b", title: "Malaria in pregnancy", year: 2018, authors: [{ family: "Jones", given: "B." }] }) };
 });
 
@@ -123,5 +126,26 @@ describe("saveWorksToStudy", () => {
     expect(r.failed[0].reason).toBe("row-level security");
     state.readError = "boom";
     expect((await saveWorksToStudy("s1", [{ doi: "10.1000/a" }])).error).toBe("boom");
+  });
+
+  it("adds saved records, and records already in the study, to the evidence table when asked, once each", async () => {
+    state.verified["123"] = W({ id: "pubmed:123", source: "pubmed", doi: undefined, pmid: "123", title: "Trachoma in Karamoja", year: 2019, publicationTypes: ["Journal Article", "Observational Study"] });
+    state.existing = [{ id: "r-old", doi: "10.1000/b", pmid: null, authors: ["Jones B"], title: "Malaria in pregnancy", journal: null, year: 2018, volume: null, issue: null, pages: null, display_order: 4 }];
+    state.evidence = [{ reference_id: "r-other", display_order: 7 }];
+    const r = await saveWorksToStudy("s1", [{ pmid: "123" }, { doi: "10.1000/b" }], { evidence: true });
+    expect(r).toMatchObject({ saved: 1, addedToEvidence: 2 });
+    expect(state.evidenceInserted).toHaveLength(2);
+    const newId = state.inserted[0].id;
+    expect(state.evidenceInserted[0]).toMatchObject({ study_id: "s1", reference_id: newId, cells: { design: "Observational Study" }, display_order: 8, updated_by: "u1" });
+    expect(state.evidenceInserted[1]).toMatchObject({ reference_id: "r-old", display_order: 9 });
+    state.evidence = [{ reference_id: "r-old", display_order: 0 }];
+    state.evidenceInserted = [];
+    const again = await saveWorksToStudy("s1", [{ doi: "10.1000/b" }], { evidence: true });
+    expect(again.addedToEvidence).toBe(0);
+    expect(state.evidenceInserted).toHaveLength(0);
+  });
+  it("does not touch the evidence table unless asked", async () => {
+    await saveWorksToStudy("s1", [{ doi: "10.1000/a" }]);
+    expect(state.evidenceInserted).toHaveLength(0);
   });
 });

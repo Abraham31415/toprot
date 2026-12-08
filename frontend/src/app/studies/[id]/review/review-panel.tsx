@@ -145,7 +145,7 @@ export function ReviewPanel({ studyId, userId, overview, tasks, assignees }: { s
             {(["open", "all"] as const).map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`rounded-control px-3 py-1 ${filter === f ? "bg-surface-soft font-medium text-primary-hover" : "text-ink-soft hover:bg-hover"}`}>{f === "open" ? "Open" : "All"}</button>)}
           </div>
         </div>
-        <p className="mb-3 text-sm text-ink-soft">Comments attach to a section of the protocol or to a manuscript. Highlighting text inside the manuscript editor is not available.</p>
+        <p className="mb-3 text-sm text-ink-soft">Comments attach to a section of the protocol or to a manuscript. To comment on a particular passage, select it in the manuscript editor and choose Comment.</p>
 
         {canComment && (
           <form className="mb-4 rounded-card border border-line bg-surface p-4" onSubmit={(e) => { e.preventDefault(); run(() => postComment(studyId, section, body, null), () => setBody("")); }}>
@@ -188,6 +188,12 @@ function Thread({ t, studyId, manuscripts, canComment, run, pending, assignees, 
           {canComment && <Button variant="secondary" size="sm" disabled={pending} onClick={() => run(() => setThreadResolved(studyId, t.id, t.status === "open"))}>{t.status === "open" ? "Resolve" : "Reopen"}</Button>}
         </div>
       </div>
+      {t.anchor && (
+        <blockquote className="mt-2 border-l-2 border-line-strong pl-2 text-sm italic text-ink-soft">
+          &ldquo;{t.anchor.exact.length > 240 ? `${t.anchor.exact.slice(0, 240)}...` : t.anchor.exact}&rdquo;
+          {t.section.startsWith("manuscript:") && <a href={`/studies/${studyId}/writing/${t.section.slice(11)}?thread=${t.id}`} className="ml-2 not-italic text-xs text-primary underline">Show in the manuscript</a>}
+        </blockquote>
+      )}
       <ul className="mt-2 flex flex-col gap-2">
         {t.comments.map((c) => (
           <li key={c.id} className="text-sm"><span className="font-medium text-ink">{c.author ?? "Former member"}</span><span className="text-xs text-ink-soft"> {when(c.at)}</span><p className="whitespace-pre-wrap text-ink">{c.body}</p>

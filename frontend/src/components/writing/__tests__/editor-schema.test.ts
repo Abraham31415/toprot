@@ -81,4 +81,18 @@ describe("editor schema matches the stored document model", () => {
     expect(countWords(e.getJSON() as Doc)).toBe(1);
     e.destroy();
   });
+
+  it("round-trips a protocol block, and Unlink-style replacement leaves ordinary text", async () => {
+    const { protocolBlockNode } = await import("@/lib/writing/protocol-blocks");
+    const node = protocolBlockNode("population", { version: 2, target_population: "adults", inclusion_criteria: ["Aged 50 or more"] })!;
+    const e = make({ type: "doc", content: [node] });
+    const out = validateDoc(e.getJSON(), MS);
+    expect(out.content[0]).toEqual(node);
+    const pm = e.state.doc.child(0);
+    e.view.dispatch(e.state.tr.replaceWith(0, pm.nodeSize, pm.content));
+    const types = validateDoc(e.getJSON(), MS).content.map((n) => n.type);
+    expect(types.slice(0, 3)).toEqual(["paragraph", "paragraph", "bulletList"]);
+    expect(types).not.toContain("protocolBlock");
+    e.destroy();
+  });
 });

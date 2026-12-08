@@ -8,6 +8,7 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { countWords, validateDoc, DocError, type Doc } from "@/lib/writing/doc";
 import { buildTemplateDoc, isTemplateId } from "@/lib/writing/templates";
 import { isUuid } from "@/lib/refs/validate";
+import type { ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
 
 // Every write goes through row-level security (owners and editors can write) and the Postgres functions
 // save_manuscript / restore_manuscript_version, which refuse a stale revision. Content is validated here first,
@@ -192,4 +193,29 @@ export async function getLinkedTable(studyId: string, analysisId: string, tableI
   const t = (data?.result as { tables?: LinkedTableData[] } | null)?.tables?.[tableIndex];
   if (!data || data.status !== "completed" || !t) return { error: "That analysis or table no longer exists in Data Studio." };
   return { table: { title: t.title, columns: t.columns, rows: t.rows, kinds: t.kinds, notes: t.notes, analysisTitle: data.title as string, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0 } };
+}
+
+// --- Protocol blocks ----------------------------------------------------------------------------------------------------------------
+
+/**
+ * The fields of the study's current protocol (the newest draft or registered version) that protocol blocks are worded from.
+ * Read access is enough. Nothing is generated here: the editor words each block from these values (lib/writing/protocol-blocks.ts).
+ */
+export async function getProtocolSnapshot(studyId: string): Promise<{ snapshot?: ProtocolSnapshot; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const { data: v } = await a.supabase.from("protocol_versions")
+    .select(`id, version_number, research_question, study_design, site, setting, anticipated_start_date, anticipated_end_date, target_population,
+      inclusion_criteria, exclusion_criteria, calculated_sample_size, sample_size_method, data_collection_methods, data_sources, data_management_plan,
+      statistical_methods, primary_analysis, significance_level, analysis_software, ethical_approval_body, consent_process, risks_and_benefits, confidentiality_plan`)
+    .eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle();
+  if (!v) return { error: "This study has no protocol yet. Fill in the Protocol tab first." };
+  const [{ data: objectives }, { data: variables }] = await Promise.all([
+    a.supabase.from("protocol_objectives").select("objective_type, description").eq("protocol_version_id", v.id).order("display_order"),
+    a.supabase.from("protocol_variables").select("variable_name, variable_type, role, unit, measurement_timepoint, description").eq("protocol_version_id", v.id).order("display_order"),
+  ]);
+  const { id: _id, version_number, ...fields } = v as Record<string, unknown> & { id: string; version_number: number };
+  void _id;
+  return { snapshot: { ...(fields as Omit<ProtocolSnapshot, "version" | "objectives" | "variables">), version: version_number, objectives: (objectives ?? []) as ProtocolSnapshot["objectives"], variables: (variables ?? []) as ProtocolSnapshot["variables"] } };
 }

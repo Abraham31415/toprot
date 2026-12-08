@@ -6,7 +6,8 @@ import { requireProject } from "@/lib/collab/access";
 import { dispatchNotificationEmails } from "@/lib/collab/notify-email";
 import { isUuid } from "@/lib/collab/roles";
 import { DETAILS_MAX, TITLE_MAX, isIsoDate, isTaskStatus, taskErrorMessage } from "@/lib/collab/tasks";
-import { addComment, decide, resolveThread, submitForReview, type Decision, type ReviewResult } from "@/lib/collab/review";
+import { addComment, decide, getManuscriptThreads, resolveThread, submitForReview, type Decision, type ManuscriptThread, type ReviewResult } from "@/lib/collab/review";
+import type { Anchor } from "@/lib/writing/anchors";
 
 // Every action here re-checks the project role on the server AND the database function checks it again, so the screen is only a convenience.
 
@@ -33,10 +34,11 @@ export async function reviewDecision(studyId: string, to: Decision, input: { not
   return await done(studyId, to === "under_review" ? "You are now reviewing the latest submission." : to === "changes_requested" ? "Changes requested. The researcher has been notified." : "Approved. This is recorded as an internal ToProt approval.");
 }
 
-export async function postComment(studyId: string, section: string, body: string, threadId: string | null): Promise<Out> {
+export async function postComment(studyId: string, section: string, body: string, threadId: string | null, anchor: Anchor | null = null): Promise<Out> {
   const a = await requireProject(studyId, "comment");
   if (!a.ok) return { error: a.error };
-  const r = await addComment(createAdminClient(), a.userId, studyId, section, body, threadId);
+  const r = await addComment(createAdminClient(), a.userId, studyId, section, body, threadId, anchor);
+  if (r.ok && section.startsWith("manuscript:")) revalidatePath(`/studies/${studyId}/writing/${section.slice(11)}`);
   return r.ok ? await done(studyId, "Comment posted.") : fail(r);
 }
 
@@ -45,6 +47,14 @@ export async function setThreadResolved(studyId: string, threadId: string, resol
   if (!a.ok) return { error: a.error };
   const r = await resolveThread(createAdminClient(), a.userId, studyId, threadId, resolved);
   return r.ok ? await done(studyId, resolved ? "Thread resolved." : "Thread reopened.") : fail(r);
+}
+
+/** The comment threads on one manuscript, for the editor. Anyone who can read the project can read them. */
+export async function listManuscriptThreads(studyId: string, manuscriptId: string): Promise<{ threads?: ManuscriptThread[]; error?: string }> {
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const r = await getManuscriptThreads(createAdminClient(), a.userId, studyId, manuscriptId);
+  return r.ok ? { threads: r.threads } : { error: r.error };
 }
 
 // --- Tasks from comments ---------------------------------------------------------------------------------------------------------------

@@ -143,6 +143,7 @@ against the production project):
 | `20261213090000_group_email.sql` | Group email, replies from the address written to, the product news choice (see `docs/ADMIN.md`, Group email) |
 | `20261214090000_automatic_emails.sql` | Automatic emails (welcome, credit and plan notices, invitations to subscribe), all switched off (see `docs/AUTOMATIC_EMAILS.md`) |
 | `20261215090000_billing_plan_change.sql` | Upgrading a renewing plan in place (Pro to Advanced) without cancelling it; refunding an upgrade goes back to the old plan; renewals at the plan Dodo bills (see `docs/billing.md`, Upgrades and cancellation at Dodo). **Applied 2026-12-06** |
+| `20261216090000_evidence_and_inline_comments.sql` | Evidence table (`study_evidence`) and comments on manuscript passages (`review_threads.anchor`, `collab_manuscript_threads`). Apply before deploying the code that uses it; the code already live keeps working with it. |
 
 - [x] Before applying, check which of these are already there: `select * from supabase_migrations.schema_migrations order by version desc limit 20;`
   (if migrations were run by hand, check for the tables instead).

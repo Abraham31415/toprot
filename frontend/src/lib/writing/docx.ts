@@ -120,6 +120,7 @@ export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts:
         return (n.content ?? []).flatMap((li) => (li.content ?? []).flatMap((c) => block(c, { ref, level: Math.min(level, 5), bullet })));
       }
       case "blockquote": return (n.content ?? []).flatMap((c) => block(c)).map((b) => b);
+      case "protocolBlock": return (n.content ?? []).flatMap((c) => block(c, listCtx));
       case "codeBlock": return [new Paragraph({ children: [new TextRun({ text: (n.content ?? []).map((c) => c.text ?? "").join(""), font: "Consolas", size: 20 })], shading: { type: ShadingType.CLEAR, fill: "F2F2F2", color: "auto" } })];
       case "horizontalRule": return [new Paragraph({ border: { bottom: { style: "single", size: 6, color: "999999", space: 1 } }, children: [] })];
       case "table": {
