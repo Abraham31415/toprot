@@ -69,7 +69,7 @@ export function ReportPanel({
     return (
       <p className="text-sm text-navy/65">
         This study has no registered protocol yet. Register a version before generating an
-        end-of-study deviation report — there's nothing to compare against otherwise.
+        end-of-study deviation report — there&apos;s nothing to compare against otherwise.
       </p>
     );
   }

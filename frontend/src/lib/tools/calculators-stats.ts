@@ -1,9 +1,10 @@
 import { analyzeDiagnostic, analyzeExposure, incidenceRate, validateTable, wilson } from "../stats/epi";
+import { chi2Ppf, chi2Sf } from "../stats/dist";
 import {
-  chiSquare, clopperPearson, describe as describeData, fisherExact, linearRegression, logisticRegression, meanCi,
+  chiSquare, chiSquareGof, clopperPearson, describe as describeData, fisherExact, linearRegression, logisticRegression, meanCi,
   oneSampleT, oneWayAnova, pairedT, pearson, spearman, tukeyHsd, twoSampleT, type TTestResult,
 } from "../stats/tests";
-import { CONF_FIELD, ci, confText, fmt, fmtP, parseList, pct, pctCi } from "./helpers";
+import { CONF_FIELD, ci, confText, fmt, fmtP, parseCountTable, parseList, pct, pctCi } from "./helpers";
 import type { Calculator, Field, ToolResult } from "./types";
 
 const REF = {
@@ -24,6 +25,7 @@ const REF = {
   tukey: "Tukey JW. Comparing individual means in the analysis of variance. Biometrics. 1949;5(2):99-114.",
   kramer: "Kramer CY. Extension of multiple range tests to group means with unequal numbers of replications. Biometrics. 1956;12(3):307-310.",
   garwood: "Garwood F. Fiducial limits for the Poisson distribution. Biometrika. 1936;28:437-442.",
+  cochran: "Cochran WG. Some methods for strengthening the common chi-square tests. Biometrics. 1954;10(4):417-451.",
 };
 
 const NOTE = "Use these results alongside your study design. They do not replace review by a qualified statistician.";
@@ -48,6 +50,110 @@ function ttestResult(r: TTestResult, conf: number, groupNote: string): ToolResul
     rows: [["Test", r.method], ["t statistic", fmt(r.t, 4)], ["Degrees of freedom", fmt(r.df, 2)], ["Mean difference", fmt(r.meanDiff, 4)], [`${confText(conf)} CI for the difference`, ci(r.ci, 4)], ["Standardised effect (Cohen's d)", fmt(r.cohenD, 3)]],
     notes: [groupNote, NOTE],
     methods: `${r.method}: t(${fmt(r.df, 1)}) = ${fmt(r.t, 2)}, p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}; mean difference ${fmt(r.meanDiff, 2)} (${confText(conf)} CI ${ci(r.ci, 2)}).`,
+  };
+}
+
+const CHI_GRID = { minRows: 2, maxRows: 10, minCols: 2, maxCols: 10 };
+const pText = (p: number) => (p < 0.0001 ? "< 0.0001" : `= ${fmtP(p)}`);
+const signed = (x: number) => `${x > 0 ? "+" : ""}${fmt(x, 2)}`;
+const tailStep = (chi2: number, df: number, p: number) => `p = P(chi2 with ${df} df >= ${fmt(chi2, 4)}) = ${fmtP(p)}`;
+
+function chiIndependence(raw: Record<string, string>): ToolResult {
+  const t = parseCountTable(raw.table ?? "", CHI_GRID);
+  if (typeof t === "string") return { error: t };
+  const zeroRow = t.findIndex((row) => row.every((x) => x === 0));
+  if (zeroRow >= 0) return { error: `Row ${zeroRow + 1} has no observations. Remove it or enter its counts.` };
+  const zeroCol = t[0].findIndex((_, j) => t.every((row) => row[j] === 0));
+  if (zeroCol >= 0) return { error: `Column ${zeroCol + 1} has no observations. Remove it or enter its counts.` };
+
+  const yatesAsked = raw.yates === "yes";
+  const r = chiSquare(t, yatesAsked);
+  const nRows = t.length, nCols = t[0].length, cells = nRows * nCols;
+  const notes: string[] = [];
+  if (nRows === 2 && nCols === 2) {
+    if (r.minExpected < 5) notes.push(`The smallest expected count is ${fmt(r.minExpected, 2)} (below 5). Prefer Fisher's exact test.`);
+  } else if (r.minExpected < 1 || r.cellsBelow5 / cells > 0.2) {
+    notes.push(`${r.cellsBelow5} of ${cells} cells have an expected count below 5${r.minExpected < 1 ? " and at least one is below 1" : ""}. The chi-square approximation may be poor: combine sparse categories where that makes sense, or use an exact test.`);
+  }
+  if (yatesAsked && !r.yates) notes.push("The Yates correction applies only to 2 x 2 tables, so it was not used.");
+  notes.push("Each cell shows the expected count with the adjusted residual in brackets. A residual beyond plus or minus 1.96 marks a cell with more (+) or fewer (-) observations than independence predicts.", NOTE);
+
+  const e2 = (i: number, j: number) => fmt(r.expected[i][j], 2);
+  const terms = t.flatMap((row, i) => row.map((o, j) => (r.yates ? `(|${o} - ${e2(i, j)}| - 0.5)^2 / ${e2(i, j)}` : `(${o} - ${e2(i, j)})^2 / ${e2(i, j)}`)));
+  return {
+    headline: { label: "p-value", value: fmtP(r.p) },
+    rows: [
+      ["Chi-square", fmt(r.chi2, 4)], ["Degrees of freedom", String(r.df)], ["Table", `${nRows} rows x ${nCols} columns, N = ${r.n}`],
+      ["Smallest expected count", fmt(r.minExpected, 2)], ["Cells with expected count below 5", `${r.cellsBelow5} of ${cells}`],
+      ["Cramer's V", fmt(r.cramersV, 3)], ["Correction", r.yates ? "Yates" : "None"],
+    ],
+    table: { head: ["Expected (adjusted residual)", ...t[0].map((_, j) => `Column ${j + 1}`)], rows: r.expected.map((row, i) => [`Row ${i + 1}`, ...row.map((e, j) => `${fmt(e, 2)} (${signed(r.residuals[i][j])})`)]) },
+    steps: [
+      `Row totals: ${r.rowTotals.join(", ")}. Column totals: ${r.colTotals.join(", ")}. N = ${r.n}.`,
+      `Expected count = row total x column total / N. Row 1, column 1: ${r.rowTotals[0]} x ${r.colTotals[0]} / ${r.n} = ${fmt(r.expected[0][0], 4)}.`,
+      cells <= 6 ? `chi2 = ${terms.join(" + ")} = ${fmt(r.chi2, 4)}` : `chi2 = sum of ${r.yates ? "(|O - E| - 0.5)^2 / E" : "(O - E)^2 / E"} over all ${cells} cells = ${fmt(r.chi2, 4)}`,
+      `df = (${nRows} - 1) x (${nCols} - 1) = ${r.df}`,
+      tailStep(r.chi2, r.df, r.p),
+    ],
+    notes,
+    methods: `A chi-square test of independence on a ${nRows} x ${nCols} table${r.yates ? " with Yates' continuity correction" : ""} gave χ²(${r.df}) = ${fmt(r.chi2, 2)}, p ${pText(r.p)}, Cramér's V = ${fmt(r.cramersV, 2)} (N = ${r.n}).`,
+  };
+}
+
+function chiGof(raw: Record<string, string>): ToolResult {
+  const obs = parseList(raw.observed ?? "", "Observed counts");
+  if (typeof obs === "string") return { error: obs };
+  if (obs.length > 50) return { error: "Enter at most 50 categories." };
+  const bad = obs.findIndex((x) => x < 0 || !Number.isInteger(x));
+  if (bad >= 0) return { error: `Category ${bad + 1}: counts must be whole numbers of 0 or more.` };
+  if (obs.every((x) => x === 0)) return { error: "Enter at least one observation." };
+  let weights: number[] | undefined;
+  if ((raw.expected ?? "").trim() !== "") {
+    const e = parseList(raw.expected, "Expected proportions");
+    if (typeof e === "string") return { error: e };
+    if (e.length !== obs.length) return { error: `Enter one expected value per category: there are ${obs.length} counts and ${e.length} expected values.` };
+    if (e.some((x) => x <= 0)) return { error: "Expected values must be greater than 0." };
+    weights = e;
+  }
+  const r = chiSquareGof(obs, weights);
+  const k = obs.length;
+  const notes: string[] = [];
+  const W = weights ? weights.reduce((a, b) => a + b, 0) : 1;
+  if (weights && Math.abs(W - 1) > 1e-9) notes.push(`The expected values add up to ${fmt(W, 4)}, so each was divided by ${fmt(W, 4)} to give a proportion.`);
+  const low = r.expected.filter((e) => e < 5).length;
+  if (low > 0) notes.push(`${low} of ${k} categories have an expected count below 5 (smallest ${fmt(r.minExpected, 2)}). The chi-square approximation may be poor: combine sparse categories, or use an exact multinomial test.`);
+  notes.push(NOTE);
+  return {
+    headline: { label: "p-value", value: fmtP(r.p) },
+    rows: [
+      ["Chi-square", fmt(r.chi2, 4)], ["Degrees of freedom", String(r.df)], ["Categories", String(k)], ["Total (N)", String(r.n)],
+      ["Expected proportions", weights ? "As entered" : "Equal"], ["Smallest expected count", fmt(r.minExpected, 2)], ["Effect size (Cohen's w)", fmt(r.cohenW, 3)],
+    ],
+    table: { head: ["Category", "Observed", "Expected proportion", "Expected count", "(O - E)^2 / E"], rows: obs.map((o, i) => [String(i + 1), String(o), fmt(r.proportions[i], 4), fmt(r.expected[i], 2), fmt(r.contributions[i], 4)]) },
+    steps: [
+      k <= 12 ? `N = ${obs.join(" + ")} = ${r.n}` : `N = ${r.n}`,
+      `Expected count = N x expected proportion. Category 1: ${r.n} x ${fmt(r.proportions[0], 4)} = ${fmt(r.expected[0], 4)}.`,
+      k <= 8 ? `chi2 = sum((O - E)^2 / E) = ${r.contributions.map((c) => fmt(c, 4)).join(" + ")} = ${fmt(r.chi2, 4)}` : `chi2 = sum((O - E)^2 / E) over ${k} categories = ${fmt(r.chi2, 4)}`,
+      `df = ${k} - 1 = ${r.df}`,
+      tailStep(r.chi2, r.df, r.p),
+    ],
+    notes,
+    methods: `A chi-square goodness-of-fit test comparing the counts in ${k} categories with ${weights ? "the expected proportions" : "equal proportions"} gave χ²(${r.df}) = ${fmt(r.chi2, 2)}, p ${pText(r.p)} (N = ${r.n}).`,
+  };
+}
+
+function chiFromStat(stat: number, df: number): ToolResult {
+  if (!Number.isInteger(df)) return { error: "Degrees of freedom must be a whole number." };
+  const p = chi2Sf(stat, df);
+  const alphas = [0.1, 0.05, 0.01, 0.001];
+  const crit = alphas.map((a) => chi2Ppf(1 - a, df));
+  const above = stat >= crit[1];
+  return {
+    headline: { label: "p-value", value: fmtP(p) },
+    rows: [["Chi-square", fmt(stat, 4)], ["Degrees of freedom", String(df)], ...alphas.map((a, i): [string, string] => [`Critical value, alpha = ${a}`, fmt(crit[i], 3)])],
+    steps: [tailStep(stat, df, p), `Critical value at alpha = 0.05: ${fmt(crit[1], 3)}. The statistic is ${above ? "at or above" : "below"} it, so p ${above ? "<=" : ">"} 0.05.`],
+    notes: ["Large values of chi-square are evidence against the null hypothesis, so the p-value is the upper tail of the distribution.", NOTE],
+    methods: `For χ²(${df}) = ${fmt(stat, 2)}, the p-value is ${p < 0.0001 ? "< 0.0001" : fmtP(p)}.`,
   };
 }
 
@@ -150,24 +256,24 @@ export const STAT_CALCULATORS: Calculator[] = [
     },
   },
   {
-    slug: "chi-square-test", name: "Chi-Square Test of Independence", category: "statistical", kind: "calculator",
-    summary: "Test for association in a 2x2 table, with optional Yates correction and expected counts.",
-    keywords: ["chi-square", "association", "contingency table", "Yates", "Cramer"],
-    description: "Enter observed counts for a 2 x 2 table. Rows could be exposed and unexposed; columns outcome and no outcome.",
-    fields: [cell("a", "Row 1, column 1", "30"), cell("b", "Row 1, column 2", "10"), cell("c", "Row 2, column 1", "15"), cell("d", "Row 2, column 2", "25"), { id: "yates", label: "Continuity correction", kind: "select", default: "no", options: [{ value: "no", label: "None (Pearson)" }, { value: "yes", label: "Yates" }] }],
-    tableLabels: { title: "Observed counts", rows: ["Row 1", "Row 2"], cols: ["Column 1", "Column 2"] },
-    formula: "chi2 = sum((O - E)^2 / E), E = row total x column total / N, df = (r - 1)(c - 1). Yates: (|O - E| - 0.5)^2 / E.",
-    assumptions: ["Independent observations.", "Expected counts of at least 5 in most cells (at least 80% of cells, none below 1)."],
-    limitations: ["Use Fisher's exact test when expected counts are small."],
-    references: [REF.agresti, REF.pagano],
-    run: (n, raw) => {
-      const err = validateTable({ a: n.a, b: n.b, c: n.c, d: n.d });
-      if (err) return { error: err };
-      const r = chiSquare([[n.a, n.b], [n.c, n.d]], raw.yates === "yes");
-      const notes = [NOTE];
-      if (r.minExpected < 5) notes.unshift(`The smallest expected count is ${fmt(r.minExpected, 2)} (below 5). Prefer Fisher's exact test.`);
-      return { headline: { label: "p-value", value: fmtP(r.p) }, rows: [["Chi-square", fmt(r.chi2, 4)], ["Degrees of freedom", String(r.df)], ["Smallest expected count", fmt(r.minExpected, 2)], ["Cramer's V", fmt(r.cramersV, 3)], ["Correction", r.yates ? "Yates" : "None"]], table: { head: ["Expected", "Column 1", "Column 2"], rows: r.expected.map((row, i) => [`Row ${i + 1}`, fmt(row[0], 2), fmt(row[1], 2)]) }, notes, methods: `A chi-square test of independence${r.yates ? " with Yates' continuity correction" : ""} gave χ²(${r.df}) = ${fmt(r.chi2, 2)}, p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}.` };
-    },
+    slug: "chi-square-test", name: "Chi-Square Test", category: "statistical", kind: "calculator",
+    summary: "Chi-square test of independence for a table of any size, goodness of fit, or the p-value and critical values for a chi-square statistic.",
+    keywords: ["chi-square", "association", "contingency table", "Yates", "Cramer", "goodness of fit", "r x c table", "critical value", "chi-square distribution"],
+    description: "Test of independence: enter the observed counts with one group per row, adding rows or columns as needed. Goodness of fit: compare the counts in each category with expected proportions. From a statistic: get the p-value and critical values for a chi-square value.",
+    fields: [
+      { id: "mode", label: "Test", kind: "select", default: "independence", options: [{ value: "independence", label: "Independence (table of counts)" }, { value: "gof", label: "Goodness of fit" }, { value: "stat", label: "p-value from a statistic" }] },
+      { id: "table", label: "Observed counts", kind: "grid", default: "30\t10\n15\t25", grid: CHI_GRID, help: "One group per row. Add rows or columns for larger tables, or paste a table from a spreadsheet.", showIf: { id: "mode", equals: "independence" } },
+      { id: "yates", label: "Continuity correction", kind: "select", default: "no", options: [{ value: "no", label: "None (Pearson)" }, { value: "yes", label: "Yates (2 x 2 tables only)" }], showIf: { id: "mode", equals: "independence" } },
+      { id: "observed", label: "Observed count in each category", kind: "textarea", default: "18 22 30 30", rows: 2, placeholder: "Separate with spaces, commas or new lines", showIf: { id: "mode", equals: "gof" } },
+      { id: "expected", label: "Expected proportions (optional)", kind: "textarea", default: "", rows: 2, placeholder: "Leave blank to test equal proportions", help: "One value per category, in the same order. Proportions, percentages or expected counts all work: they are rescaled to the total.", showIf: { id: "mode", equals: "gof" } },
+      { id: "stat", label: "Chi-square statistic", kind: "number", default: "7.5", min: 0, showIf: { id: "mode", equals: "stat" } },
+      { id: "df", label: "Degrees of freedom", kind: "number", default: "3", min: 1, max: 1000, step: 1, showIf: { id: "mode", equals: "stat" } },
+    ],
+    formula: "Independence: chi2 = sum((O - E)^2 / E), E = row total x column total / N, df = (r - 1)(c - 1); Yates (2 x 2 only): (|O - E| - 0.5)^2 / E. Adjusted residual = (O - E) / sqrt(E (1 - row total / N)(1 - column total / N)). Goodness of fit: E = N x expected proportion, df = k - 1. p = upper tail of the chi-square distribution.",
+    assumptions: ["Independent observations: each participant is counted in one cell only.", "Expected counts of at least 5 in at least 80% of cells and none below 1 (Cochran's rule).", "For goodness of fit, the expected proportions are set before looking at the data."],
+    limitations: ["Use Fisher's exact test for a 2 x 2 table with small expected counts.", "Paired or matched counts (the same people measured twice) need McNemar's test instead.", "A significant result shows that an association exists, not its cause; the adjusted residuals show which cells differ most."],
+    references: [REF.agresti, REF.pagano, REF.cochran],
+    run: (n, raw) => (raw.mode === "gof" ? chiGof(raw) : raw.mode === "stat" ? chiFromStat(n.stat, n.df) : chiIndependence(raw)),
   },
   {
     slug: "fishers-exact-test", name: "Fisher's Exact Test", category: "statistical", kind: "calculator",

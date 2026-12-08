@@ -6,18 +6,59 @@ export const EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils";
 /** Remove characters that PubMed treats as query syntax so user text is searched as plain words. */
 const plain = (s: string) => s.replace(/["\[\]()*:]/g, " ").replace(/\s+/g, " ").trim();
 
+/** Longest advanced query accepted. PubMed itself takes much longer strings, but a URL has limits. */
+export const MAX_ADVANCED_QUERY = 4000;
+
+function balancedParens(s: string): boolean {
+  let depth = 0;
+  for (const ch of s) {
+    if (ch === "(") depth++;
+    else if (ch === ")" && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/**
+ * Keywords in the simple form. Phrases in double quotes, grouping with parentheses, AND/OR/NOT and truncation with * are kept,
+ * so "uganda AND (cataract OR glaucoma)" means what it says. Field tags and anything unbalanced are removed, with a note,
+ * because a stray bracket or quote would change the whole query.
+ */
+export function simpleKeywords(raw: string, notes: string[]): string {
+  let s = raw;
+  if (/[\[\]:]/.test(s)) {
+    // A tag written straight after a word ("cataract[MeSH]") is dropped; other bracketed words are kept as words.
+    s = s.replace(/(\S)\[[^\]]*\]/g, "$1 ").replace(/[\[\]:]/g, " ");
+    notes.push("Field tags such as [MeSH] or [tiab] are only read in an advanced query, so the brackets were removed from the keywords.");
+  }
+  if ((s.match(/"/g) ?? []).length % 2 === 1) {
+    s = s.replace(/"/g, " ");
+    notes.push("A quotation mark was not closed, so the keywords were searched as separate words.");
+  }
+  if (!balancedParens(s)) {
+    s = s.replace(/[()]/g, " ");
+    notes.push("The brackets in the keywords did not match, so they were removed. Check how the words are grouped.");
+  }
+  return s.replace(/\(\s*\)/g, " ").replace(/\s+/g, " ").trim();
+}
+
 const SORT = { relevance: "relevance", cited: "relevance", newest: "pub_date" } as const;
 
 export function buildTerm(p: SearchParams): { term: string; notes: string[] } {
   const parts: string[] = [];
   const notes: string[] = [];
-  const doi = normalizeDoi(p.doi);
-  if (p.doi?.trim() && !doi) notes.push("The DOI was not in a recognised form (10.xxxx/...), so it was ignored.");
-  if (doi) parts.push(`"${doi}"[AID]`);
-  if (p.keywords?.trim()) parts.push(`(${plain(p.keywords)})`);
-  if (p.title?.trim()) parts.push(`(${plain(p.title)})[Title]`);
-  if (p.author?.trim()) { parts.push(`(${plain(p.author)})[Author]`); notes.push("PubMed author search works best as 'Surname Initials', for example 'Black JA'."); }
-  if (p.journal?.trim()) parts.push(`(${plain(p.journal)})[Journal]`);
+  const advanced = p.query?.trim().slice(0, MAX_ADVANCED_QUERY);
+  if (advanced) {
+    // Sent exactly as typed. It is bracketed only when filters are added to it, so its own AND/OR order is kept.
+    parts.push(advanced);
+  } else {
+    const doi = normalizeDoi(p.doi);
+    if (p.doi?.trim() && !doi) notes.push("The DOI was not in a recognised form (10.xxxx/...), so it was ignored.");
+    if (doi) parts.push(`"${doi}"[AID]`);
+    if (p.keywords?.trim()) { const k = simpleKeywords(p.keywords, notes); if (k) parts.push(`(${k})`); }
+    if (p.title?.trim()) parts.push(`(${plain(p.title)})[Title]`);
+    if (p.author?.trim()) { parts.push(`(${plain(p.author)})[Author]`); notes.push("PubMed author search works best as 'Surname Initials', for example 'Black JA'."); }
+    if (p.journal?.trim()) parts.push(`(${plain(p.journal)})[Journal]`);
+  }
   if (p.yearFrom || p.yearTo) parts.push(`${p.yearFrom ?? 1000}:${p.yearTo ?? 3000}[dp]`);
   if (p.openAccess) parts.push("free full text[sb]");
   if (p.studyType) {
@@ -25,10 +66,11 @@ export function buildTerm(p: SearchParams): { term: string; notes: string[] } {
     if (known) parts.push(`"${known[0]}"[pt]`);
   }
   if (p.sort === "cited") notes.push("PubMed cannot sort by citation count, so results are shown by relevance.");
+  if (advanced && parts.length > 1) parts[0] = `(${advanced})`;
   return { term: parts.join(" AND "), notes };
 }
 
-export function buildEsearchUrl(p: SearchParams, apiKey?: string): { url: string; notes: string[] } | null {
+export function buildEsearchUrl(p: SearchParams, apiKey?: string): { url: string; term: string; notes: string[] } | null {
   const { term, notes } = buildTerm(p);
   if (!term) return null;
   const size = clampPage(p.pageSize, 1, 25, 20);
@@ -37,7 +79,7 @@ export function buildEsearchUrl(p: SearchParams, apiKey?: string): { url: string
     sort: SORT[p.sort ?? "relevance"], tool: "toprot",
   });
   if (apiKey) q.set("api_key", apiKey);
-  return { url: `${EUTILS}/esearch.fcgi?${q.toString()}`, notes };
+  return { url: `${EUTILS}/esearch.fcgi?${q.toString()}`, term, notes };
 }
 
 export const buildEsummaryUrl = (ids: string[], apiKey?: string) => {
@@ -46,17 +88,45 @@ export const buildEsummaryUrl = (ids: string[], apiKey?: string) => {
   return `${EUTILS}/esummary.fcgi?${q.toString()}`;
 };
 
-export const buildEfetchUrl = (id: string, apiKey?: string) => {
-  const q = new URLSearchParams({ db: "pubmed", retmode: "xml", rettype: "abstract", id, tool: "toprot" });
+export const buildEfetchUrl = (id: string | string[], apiKey?: string) => {
+  const q = new URLSearchParams({ db: "pubmed", retmode: "xml", rettype: "abstract", id: Array.isArray(id) ? id.join(",") : id, tool: "toprot" });
   if (apiKey) q.set("api_key", apiKey);
   return `${EUTILS}/efetch.fcgi?${q.toString()}`;
 };
 
-export const parseEsearch = (json: { esearchresult?: { count?: string; idlist?: string[]; ERROR?: string; errorlist?: unknown } }) => ({
-  total: parseInt(json.esearchresult?.count ?? "0", 10) || 0,
-  ids: json.esearchresult?.idlist ?? [],
-  error: json.esearchresult?.ERROR,
-});
+type EsearchJson = {
+  esearchresult?: {
+    count?: string; idlist?: string[]; ERROR?: string; querytranslation?: string;
+    errorlist?: { phrasesnotfound?: string[]; fieldsnotfound?: string[] };
+    warninglist?: { phrasesignored?: string[]; quotedphrasesnotfound?: string[]; outputmessages?: string[] };
+  };
+};
+
+const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : []);
+
+export function parseEsearch(json: EsearchJson) {
+  const r = json.esearchresult;
+  const warnings: string[] = [];
+  const notFound = list(r?.errorlist?.phrasesnotfound);
+  if (notFound.length) warnings.push(`PubMed found nothing for: ${notFound.join(", ")}. Those terms were left out.`);
+  const badFields = list(r?.errorlist?.fieldsnotfound);
+  if (badFields.length) warnings.push(`PubMed does not know these field tags: ${badFields.join(", ")}.`);
+  const quoted = list(r?.warninglist?.quotedphrasesnotfound);
+  if (quoted.length) warnings.push(`No record contains the exact phrase ${quoted.join(", ")}.`);
+  const ignored = list(r?.warninglist?.phrasesignored);
+  if (ignored.length) warnings.push(`PubMed ignored these common words: ${ignored.join(", ")}.`);
+  for (const m of list(r?.warninglist?.outputmessages)) warnings.push(m);
+  return {
+    total: parseInt(r?.count ?? "0", 10) || 0,
+    ids: r?.idlist ?? [],
+    error: r?.ERROR,
+    translation: r?.querytranslation?.trim() || undefined,
+    warnings,
+  };
+}
+
+/** The same search on the PubMed website, so the user can check or rerun it there. */
+export const pubmedWebUrl = (term: string) => `https://pubmed.ncbi.nlm.nih.gov/?${new URLSearchParams({ term }).toString()}`;
 
 type PMDoc = {
   uid?: string; error?: string; title?: string; fulljournalname?: string; source?: string; pubdate?: string; epubdate?: string; volume?: string; issue?: string; pages?: string;
@@ -81,12 +151,24 @@ export function parseDoc(d: PMDoc): Work | null {
     publicationTypes: d.pubtype, landingUrl: `https://pubmed.ncbi.nlm.nih.gov/${d.uid}/`,
     // PubMed marks a free full text copy with a PMC id. That link is an actual full-text location.
     openAccess: pmc ? { isOa: true, status: "pmc", url: `https://www.ncbi.nlm.nih.gov/pmc/articles/${pmc}/` } : undefined,
+    isRetracted: d.pubtype?.includes("Retracted Publication") ? true : undefined,
   };
 }
 
 export function parseEsummary(json: { result?: Record<string, unknown> & { uids?: string[] } }, orderedIds: string[]): Work[] {
   const r = json.result ?? {};
   return orderedIds.map((id) => parseDoc(r[id] as PMDoc)).filter((x): x is Work => x !== null);
+}
+
+/** Abstracts for several records from one efetch response, by PMID. Records without an abstract are left out. */
+export function parseEfetchAbstracts(xml: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [, block] of xml.matchAll(/<PubmedArticle>([\s\S]*?)<\/PubmedArticle>/g)) {
+    const pmid = /<MedlineCitation[^>]*>\s*<PMID[^>]*>(\d+)<\/PMID>/.exec(block)?.[1];
+    const abs = pmid ? parseEfetchAbstract(block) : undefined;
+    if (pmid && abs) out[pmid] = abs;
+  }
+  return out;
 }
 
 /** Pull the abstract text from an efetch XML record, keeping section labels. Returns undefined when there is none. */

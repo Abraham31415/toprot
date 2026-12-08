@@ -47,7 +47,15 @@ async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: 
   }
 }
 
-const hasQuery = (p: SearchParams) => [p.keywords, p.title, p.author, p.journal, p.doi].some((v) => v && v.trim());
+/** The search part of an API request, readable, for the search log: no paging, keys or contact address. */
+function sentParams(url: string, keep: string[]): string {
+  const q = new URL(url).searchParams;
+  return keep.filter((k) => q.get(k)).map((k) => `${k}=${q.get(k)}`).join("&");
+}
+
+const hasQuery = (p: SearchParams) =>
+  [p.keywords, p.title, p.author, p.journal, p.doi, p.source === "pubmed" ? p.query : undefined].some((v) => v && v.trim())
+  || (p.source === "openalex" && !!(p.citing || p.referencedBy));
 
 export async function searchLiterature(params: SearchParams, env: Env = envFromProcess()): Promise<SearchResult> {
   if (!hasQuery(params)) throw new LiteratureError("Enter a keyword, title, author, journal or DOI to search.", 400);
@@ -67,23 +75,30 @@ export async function searchLiterature(params: SearchParams, env: Env = envFromP
     const { url, notes: n } = openalex.buildWorksUrl(p, { apiKey: env.openAlexKey, sourceId });
     const json = (await get(url, "openalex", env)) as Parameters<typeof openalex.parseWorks>[0];
     const { total, works } = openalex.parseWorks(json);
-    return { source: "openalex", total, page: p.page!, pageSize: p.pageSize!, works, notes: [...notes, ...n] };
+    return { source: "openalex", total, page: p.page!, pageSize: p.pageSize!, works, notes: [...notes, ...n], sentQuery: sentParams(url, ["filter", "search"]) };
   }
 
   if (p.source === "crossref") {
     const { url, notes } = crossref.buildWorksUrl(p, env.mailto);
     const json = (await get(url, "crossref", env)) as Parameters<typeof crossref.parseWorks>[0];
     const { total, works } = crossref.parseWorks(json);
-    return { source: "crossref", total, page: p.page!, pageSize: p.pageSize!, works, notes };
+    return { source: "crossref", total, page: p.page!, pageSize: p.pageSize!, works, notes, sentQuery: sentParams(url, ["query.bibliographic", "query.title", "query.author", "query.container-title", "filter"]) };
   }
 
   const built = pubmed.buildEsearchUrl(p, env.ncbiKey);
   if (!built) throw new LiteratureError("Enter a keyword, title, author, journal or DOI to search.", 400);
   const es = pubmed.parseEsearch((await get(built.url, "pubmed", env)) as Parameters<typeof pubmed.parseEsearch>[0]);
   if (es.error) throw new LiteratureError(`PubMed could not run that search: ${es.error}`, 400);
-  if (!es.ids.length) return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works: [], notes: built.notes };
+  const meta = { notes: [...built.notes, ...es.warnings], queryTranslation: es.translation, sentQuery: built.term, webUrl: pubmed.pubmedWebUrl(built.term) };
+  if (!es.ids.length) return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works: [], ...meta };
   const sum = (await get(pubmed.buildEsummaryUrl(es.ids, env.ncbiKey), "pubmed", env)) as Parameters<typeof pubmed.parseEsummary>[0];
-  return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works: pubmed.parseEsummary(sum, es.ids), notes: built.notes };
+  const works = pubmed.parseEsummary(sum, es.ids);
+  // All the page's abstracts in one request. If it fails, the results still show and each abstract can be opened on its own.
+  try {
+    const abstracts = pubmed.parseEfetchAbstracts((await get(pubmed.buildEfetchUrl(es.ids, env.ncbiKey), "pubmed", env, "text")) as string);
+    for (const w of works) if (w.pmid && abstracts[w.pmid]) w.abstract = abstracts[w.pmid];
+  } catch { /* abstracts stay on demand */ }
+  return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works, ...meta };
 }
 
 /** The abstract for one PubMed record, fetched on demand. Returns undefined when PubMed has none. */
@@ -119,4 +134,29 @@ export async function fetchVerifiedWork(ref: WorkRef, env: Env = envFromProcess(
   }
   if (lastError instanceof LiteratureError && lastError.status !== 404) throw lastError;
   return null;
+}
+
+/**
+ * Which of these records are known to be retracted: DOIs are checked in OpenAlex (which takes retractions from the Retraction
+ * Watch database), PubMed IDs in PubMed (its "Retracted Publication" type). A record not found is not reported as retracted.
+ */
+export async function findRetracted(ids: { dois: string[]; pmids: string[] }, env: Env = envFromProcess()): Promise<{ dois: Set<string>; pmids: Set<string>; checked: number }> {
+  const dois = [...new Set(ids.dois.map((d) => normalizeDoi(d)).filter((d): d is string => !!d && !/[|,]/.test(d)))];
+  const pmids = [...new Set(ids.pmids.filter((p) => /^\d{1,9}$/.test(p)))];
+  const out = { dois: new Set<string>(), pmids: new Set<string>(), checked: 0 };
+  for (let i = 0; i < dois.length; i += 50) {
+    const batch = dois.slice(i, i + 50);
+    const q = new URLSearchParams({ filter: `doi:${batch.join("|")},is_retracted:true`, select: "id,doi", "per-page": "50" });
+    if (env.openAlexKey) q.set("api_key", env.openAlexKey);
+    const json = (await get(`${openalex.OPENALEX_BASE}/works?${q.toString()}`, "openalex", env)) as { results?: { doi?: string | null }[] };
+    for (const r of json.results ?? []) { const d = normalizeDoi(r.doi); if (d) out.dois.add(d); }
+    out.checked += batch.length;
+  }
+  for (let i = 0; i < pmids.length; i += 200) {
+    const batch = pmids.slice(i, i + 200);
+    const json = (await get(pubmed.buildEsummaryUrl(batch, env.ncbiKey), "pubmed", env)) as Parameters<typeof pubmed.parseEsummary>[0];
+    for (const w of pubmed.parseEsummary(json, batch)) if (w.isRetracted && w.pmid) out.pmids.add(w.pmid);
+    out.checked += batch.length;
+  }
+  return out;
 }

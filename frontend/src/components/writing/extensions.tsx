@@ -1,16 +1,19 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { Node, mergeAttributes } from "@tiptap/core";
-import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
+import { Extension, InputRule, Node, mergeAttributes } from "@tiptap/core";
+import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table";
 import Superscript from "@tiptap/extension-superscript";
 import Subscript from "@tiptap/extension-subscript";
 import Placeholder from "@tiptap/extension-placeholder";
-import { ImageOff } from "lucide-react";
+import { ImageOff, Link2Off } from "lucide-react";
 import type { CitationRef } from "@/lib/writing/doc";
+import { blockLabel, contentText, textHash, type ProtocolBlockId } from "@/lib/writing/protocol-blocks";
+import type { DocNode } from "@/lib/writing/doc";
 import { signedFigureUrl } from "./figure-url";
+import { CommentHighlights } from "./comment-highlights";
 
 // What the editor needs to draw a citation: the formatted text, and a plain fallback while a style is loading.
 export type CitationContext = {
@@ -122,7 +125,62 @@ export const Figure = Node.create({
   addNodeView() { return ReactNodeViewRenderer(FigureView); },
 });
 
-export function buildExtensions(placeholder: string) {
+function ProtocolBlockView(props: ReactNodeViewProps) {
+  const { field, version, hash } = props.node.attrs as { field: ProtocolBlockId; version: number; hash: string };
+  // Edited here since it was placed or last updated: its text no longer matches what the protocol produced.
+  const edited = textHash(contentText((props.node.toJSON().content ?? []) as DocNode[])) !== hash;
+  const editable = props.editor.isEditable;
+  const unlink = () => {
+    const pos = props.getPos();
+    if (pos === undefined) return;
+    props.editor.chain().focus().command(({ tr }) => {
+      const node = tr.doc.nodeAt(pos);
+      if (!node) return false;
+      tr.replaceWith(pos, pos + node.nodeSize, node.content);
+      return true;
+    }).run();
+  };
+  return (
+    <NodeViewWrapper className={`my-3 rounded-r-md border-l-4 bg-soft/30 py-1 pl-3 pr-2 ${props.selected ? "border-cobalt" : "border-teal"}`} data-protocol-block="">
+      <div contentEditable={false} className="flex flex-wrap items-center gap-2 font-sans text-xs text-navy/65 select-none">
+        <span>From protocol: <span className="font-medium text-navy/80">{blockLabel(field)}</span>, version {version}{edited ? " (edited here)" : ""}</span>
+        {editable && <button type="button" onClick={unlink} className="ml-auto inline-flex items-center gap-1 rounded border border-navy/20 bg-white px-1.5 py-0.5 hover:border-cobalt hover:text-cobalt" title="Turn this into ordinary text that Update from protocol will not change"><Link2Off className="h-3 w-3" aria-hidden="true" /> Unlink</button>}
+      </div>
+      <NodeViewContent />
+    </NodeViewWrapper>
+  );
+}
+
+export const ProtocolBlock = Node.create({
+  name: "protocolBlock",
+  group: "block",
+  content: "(paragraph|bulletList|orderedList)+",
+  defining: true,
+  isolating: true,
+  addAttributes() {
+    return {
+      field: { default: "methods_paragraph", parseHTML: (el) => el.getAttribute("data-field"), renderHTML: (a) => ({ "data-field": a.field }) },
+      version: { default: 1, parseHTML: (el) => Number(el.getAttribute("data-version") ?? 1), renderHTML: (a) => ({ "data-version": String(a.version) }) },
+      hash: { default: "00000000", parseHTML: (el) => el.getAttribute("data-hash") ?? "00000000", renderHTML: (a) => ({ "data-hash": a.hash }) },
+    };
+  },
+  parseHTML() { return [{ tag: "div[data-protocol-block-node]" }]; },
+  renderHTML({ HTMLAttributes }) { return ["div", mergeAttributes({ "data-protocol-block-node": "" }, HTMLAttributes), 0]; },
+  addNodeView() { return ReactNodeViewRenderer(ProtocolBlockView); },
+});
+
+/** Typing "[@" (the "[@" is removed) or pressing Ctrl/Cmd+Shift+C opens the citation dialog at the cursor. */
+export const CitationTrigger = Extension.create<{ onCite: () => void }>({
+  name: "citationTrigger",
+  addOptions() { return { onCite: () => {} }; },
+  addKeyboardShortcuts() { return { "Mod-Shift-c": () => { this.options.onCite(); return true; } }; },
+  addInputRules() {
+    const open = () => this.options.onCite();
+    return [new InputRule({ find: /\[@$/, handler: ({ range, chain }) => { chain().deleteRange(range).run(); setTimeout(open, 0); } })];
+  },
+});
+
+export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void; onCite?: () => void } = {}) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: false, HTMLAttributes: { rel: "noopener noreferrer nofollow" } } }),
     Superscript,
@@ -143,5 +201,8 @@ export function buildExtensions(placeholder: string) {
     Placeholder.configure({ placeholder }),
     Citation,
     Figure,
+    ProtocolBlock,
+    CommentHighlights.configure({ onSelect: (id: string) => opts.onSelectThread?.(id) }),
+    CitationTrigger.configure({ onCite: () => opts.onCite?.() }),
   ];
 }

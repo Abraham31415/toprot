@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 
 // The real Dodo webhook route, with the database and Dodo's API replaced by fakes and real Standard Webhooks signatures.
 
@@ -112,7 +113,7 @@ describe("POST /api/billing/dodo-webhook", () => {
 });
 
 describe("GET /billing/return (Dodo)", () => {
-  const get = (qs: string) => new (require("next/server").NextRequest)(`https://toprot.test/billing/return${qs}`);
+  const get = (qs: string) => new NextRequest(`https://toprot.test/billing/return${qs}`);
   it("confirms a purchase from Dodo's payment id alone, when Dodo does not pass our reference back", async () => {
     const { GET } = await import("@/app/billing/return/route");
     const res = await GET(get("?payment_id=pay_1&status=succeeded"));

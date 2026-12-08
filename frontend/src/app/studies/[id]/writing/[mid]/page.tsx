@@ -8,29 +8,38 @@ import type { TemplateId } from "@/lib/writing/templates";
 import { isUuid } from "@/lib/refs/validate";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
+import { cleanCells, type Cells } from "@/lib/evidence/model";
 
 export const metadata = { title: "Manuscript" };
 
-export default async function ManuscriptPage({ params }: { params: Promise<{ id: string; mid: string }> }) {
+export default async function ManuscriptPage({ params, searchParams }: { params: Promise<{ id: string; mid: string }>; searchParams: Promise<{ thread?: string }> }) {
   const { id: studyId, mid } = await params;
+  const { thread } = await searchParams;
   if (!isUuid(studyId) || !isUuid(mid)) notFound();
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
   const supabase = await createClient();
 
-  const [{ data: study }, { data: ms }, { data: refs }] = await Promise.all([
+  const [{ data: study }, { data: ms }, { data: refs }, { data: evidence }] = await Promise.all([
     supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single(),
     supabase.from("manuscripts").select("id, study_id, title, template, style_id, revision, content").eq("id", mid).eq("study_id", studyId).single(),
     supabase.from("study_references").select("*").eq("study_id", studyId).order("display_order", { ascending: true }),
+    // Reading notes from the evidence table, shown beside each reference while writing. Empty if the table is not set up yet.
+    supabase.from("study_evidence").select("reference_id, cells").eq("study_id", studyId),
   ]);
+  const notes: Record<string, Cells> = Object.fromEntries((evidence ?? []).map((e) => [e.reference_id as string, cleanCells(e.cells)]));
   if (!study || !ms) notFound();
+  const role = await roleOf(supabase, study.id);
 
   return (
     <div className="min-h-screen bg-paper">
       <ManuscriptEditor
         manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, revision: ms.revision, content: ms.content as Doc }}
         references={[...(refs ?? []), ...(((await supabase.rpc("study_linked_references", { p_study: studyId })).data as unknown[] | null) ?? []).map((r) => ({ ...(r as object), id: (r as { link_id: string }).link_id }))] as (RefRow & { id: string })[]}
-        readOnly={!can(await roleOf(supabase, study.id), "write")}
+        notes={notes}
+        readOnly={!can(role, "write")}
+        canComment={can(role, "comment")}
+        initialThread={thread && isUuid(thread) ? thread : null}
         userId={profile.id}
       />
     </div>

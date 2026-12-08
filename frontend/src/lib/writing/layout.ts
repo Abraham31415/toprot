@@ -1,0 +1,56 @@
+// Page layout for exported manuscripts. Universities set their own thesis formats, so these are choices, not a house style:
+// the defaults match ToProt's export before these settings existed.
+
+export const FONTS = ["Times New Roman", "Arial", "Calibri", "Cambria", "Georgia"] as const;
+export type FontName = (typeof FONTS)[number];
+
+export type TitlePage = {
+  /** The author's name as it should appear. */
+  author?: string;
+  /** For example "A dissertation submitted in partial fulfilment of the requirements for the award of ...". */
+  statement?: string;
+  institution?: string;
+  supervisors?: string;
+  date?: string;
+};
+
+export type Layout = {
+  font: FontName;
+  size: 11 | 12;
+  lineSpacing: 1 | 1.5 | 2;
+  /** default: 2.5 cm top and bottom, 2.2 cm sides. normal: 2.54 cm all round. binding: 3.81 cm left for binding, 2.54 cm elsewhere. */
+  margins: "default" | "normal" | "binding";
+  justify: boolean;
+  /** A table of contents built by Word from the headings (Word asks to update fields when the file opens). Word only. */
+  toc: boolean;
+  titlePage: TitlePage | null;
+};
+
+export const DEFAULT_LAYOUT: Layout = { font: "Times New Roman", size: 12, lineSpacing: 1.5, margins: "default", justify: false, toc: false, titlePage: null };
+
+/** Margins in twentieths of a point (twips): 567 per centimetre. */
+export const MARGINS: Record<Layout["margins"], { top: number; bottom: number; left: number; right: number }> = {
+  default: { top: 1418, bottom: 1418, left: 1247, right: 1247 },
+  normal: { top: 1440, bottom: 1440, left: 1440, right: 1440 },
+  binding: { top: 1440, bottom: 1440, left: 2160, right: 1440 },
+};
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/** Reads a saved or sent layout, keeping only valid values; anything else falls back to the default. */
+export function cleanLayout(input: unknown): Layout {
+  const o = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const tp = (typeof o.titlePage === "object" && o.titlePage !== null ? o.titlePage : null) as Record<string, unknown> | null;
+  const titlePage = tp ? {
+    author: str(tp.author, 200), statement: str(tp.statement, 500), institution: str(tp.institution, 300), supervisors: str(tp.supervisors, 500), date: str(tp.date, 60),
+  } : null;
+  return {
+    font: (FONTS as readonly string[]).includes(o.font as string) ? (o.font as FontName) : DEFAULT_LAYOUT.font,
+    size: o.size === 11 || o.size === 12 ? o.size : DEFAULT_LAYOUT.size,
+    lineSpacing: o.lineSpacing === 1 || o.lineSpacing === 1.5 || o.lineSpacing === 2 ? o.lineSpacing : DEFAULT_LAYOUT.lineSpacing,
+    margins: o.margins === "normal" || o.margins === "binding" || o.margins === "default" ? o.margins : DEFAULT_LAYOUT.margins,
+    justify: o.justify === true,
+    toc: o.toc === true,
+    titlePage,
+  };
+}

@@ -15,7 +15,7 @@ const SHIM = path.resolve(__dirname, "../../ai/__tests__/fixtures/supabase-shim.
 const STORAGE_SHIM = `
 create schema if not exists storage;
 create table storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text, owner uuid, metadata jsonb);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text, owner uuid, metadata jsonb, created_at timestamptz default now());
 alter table storage.objects enable row level security;
 create or replace function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
 grant usage on schema storage to authenticated, anon;
@@ -207,12 +207,14 @@ describe("restore_manuscript_version", () => {
   });
 });
 
-const insertPdf = (c: PoolClient, over: Record<string, unknown> = {}) => {
+// Library entries and their text are created by the server (service role), never from the browser. The test pool is a superuser, which
+// stands in for the service role here: it bypasses row-level security as the service role does.
+const insertPdf = (owner: string, over: Record<string, unknown> = {}) => {
   const id = (over.id as string) ?? randomUUID();
-  return c.query(
-    `insert into pdf_documents (id, title, original_filename, storage_path, file_size, sha256, page_count, status, study_id, reference_id)
-     values ($1, $2, 'a.pdf', $3, $4, $5, 3, 'ready', $6, $7) returning id`,
-    [id, over.title ?? "Paper", over.path ?? `${randomUUID()}/${id}.pdf`, over.size ?? 1000, over.sha ?? null, over.study ?? null, over.ref ?? null],
+  return pool.query(
+    `insert into pdf_documents (id, owner_id, title, original_filename, storage_path, file_size, sha256, page_count, status)
+     values ($1, $2, $3, 'a.pdf', $4, $5, $6, 3, $7) returning id`,
+    [id, owner, over.title ?? "Paper", over.path ?? `${owner}/${id}.pdf`, over.size ?? 1000, over.sha ?? null, over.status ?? "ready"],
   );
 };
 const sha = () => randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
@@ -220,58 +222,70 @@ const sha = () => randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, ""
 describe("pdf_documents", () => {
   it("is private to its owner", async () => {
     const a = await newUser(), b = await newUser();
-    await asUser(a, (c) => insertPdf(c));
+    await insertPdf(a);
     expect((await asUser(a, (c) => c.query("select id from pdf_documents"))).rowCount).toBe(1);
     expect((await asUser(b, (c) => c.query("select id from pdf_documents"))).rowCount).toBe(0);
-    await expect(asUser(b, (c) => c.query("insert into pdf_documents (owner_id, title, original_filename, storage_path, file_size, status) values ($1, 'x', 'x.pdf', 'p', 10, 'ready')", [a]))).rejects.toThrow(/row-level security/);
+  });
+
+  it("cannot be created or have its text facts changed from the browser", async () => {
+    const a = await newUser();
+    await expect(asUser(a, (c) => c.query("insert into pdf_documents (owner_id, title, original_filename, storage_path, file_size, status) values ($1, 'x', 'x.pdf', 'p', 10, 'ready')", [a]))).rejects.toThrow(/permission denied/);
+    const id = (await insertPdf(a, { status: "no_text" })).rows[0].id;
+    for (const set of ["status = 'ready'", "char_count = 99", "sha256 = null", `storage_path = '${a}/other.pdf'`, "file_size = 1", "page_count = 1", "metadata = '{}'", "text_source = 'pdf'", "ocr_pending = '{}'", "ocr_claimed_until = now()", "owner_id = owner_id"]) {
+      await expect(asUser(a, (c) => c.query(`update pdf_documents set ${set} where id = $1`, [id]))).rejects.toThrow(/permission denied/);
+    }
+    await asUser(a, (c) => c.query("update pdf_documents set title = 'T', folder = 'F', tags = '{x}', notes = 'n', doi = '10.1/x', updated_at = now() where id = $1", [id]));
+    expect((await pool.query("select title, folder, status from pdf_documents where id = $1", [id])).rows[0]).toEqual({ title: "T", folder: "F", status: "no_text" });
+    await asUser(a, (c) => c.query("delete from pdf_documents where id = $1", [id]));
+    expect((await pool.query("select 1 from pdf_documents where id = $1", [id])).rowCount).toBe(0);
   });
 
   it("rejects over-size files, bad hashes and bad status", async () => {
     const a = await newUser();
-    await expect(asUser(a, (c) => insertPdf(c, { size: 20971521 }))).rejects.toThrow(/check/);
-    await expect(asUser(a, (c) => insertPdf(c, { size: 0 }))).rejects.toThrow(/check/);
-    await expect(asUser(a, (c) => insertPdf(c, { sha: "nothex" }))).rejects.toThrow(/check/);
-    await expect(asUser(a, (c) => c.query("insert into pdf_documents (title, original_filename, storage_path, file_size, status) values ('x', 'x.pdf', 'p2', 10, 'weird')"))).rejects.toThrow(/check/);
+    await expect(insertPdf(a, { size: 20971521 })).rejects.toThrow(/check/);
+    await expect(insertPdf(a, { size: 0 })).rejects.toThrow(/check/);
+    await expect(insertPdf(a, { sha: "nothex" })).rejects.toThrow(/check/);
+    await expect(insertPdf(a, { status: "weird" })).rejects.toThrow(/check/);
   });
 
   it("blocks the same file twice for one user but not across users", async () => {
     const a = await newUser(), b = await newUser(), h = sha();
-    await asUser(a, (c) => insertPdf(c, { sha: h }));
-    await expect(asUser(a, (c) => insertPdf(c, { sha: h }))).rejects.toThrow(/owner_hash/);
-    await asUser(b, (c) => insertPdf(c, { sha: h }));
+    await insertPdf(a, { sha: h });
+    await expect(insertPdf(a, { sha: h })).rejects.toThrow(/owner_hash/);
+    await insertPdf(b, { sha: h });
   });
 
   it("enforces the 100 MB library quota", async () => {
     const a = await newUser();
-    for (let i = 0; i < 5; i++) await asUser(a, (c) => insertPdf(c, { size: 20971520 }));
-    await expect(asUser(a, (c) => insertPdf(c, { size: 1 }))).rejects.toThrow(/pdf_quota_exceeded/);
+    for (let i = 0; i < 5; i++) await insertPdf(a, { size: 20971520 });
+    await expect(insertPdf(a, { size: 1 })).rejects.toThrow(/pdf_quota_exceeded/);
     const other = await newUser();
-    await asUser(other, (c) => insertPdf(c, { size: 20971520 }));
+    await insertPdf(other, { size: 20971520 });
   });
 
   it("enforces the 100 file cap", async () => {
     const a = await newUser();
-    await asUser(a, async (c) => { for (let i = 0; i < 100; i++) await insertPdf(c, { size: 10 }); });
-    await expect(asUser(a, (c) => insertPdf(c, { size: 10 }))).rejects.toThrow(/pdf_library_full/);
+    for (let i = 0; i < 100; i++) await insertPdf(a, { size: 10 });
+    await expect(insertPdf(a, { size: 10 })).rejects.toThrow(/pdf_library_full/);
   });
 
   it("only links to the owner's own study and references", async () => {
     const a = await newStudy(), b = await newStudy();
-    await asUser(a.owner, (c) => insertPdf(c, { study: a.study }));
-    await expect(asUser(a.owner, (c) => insertPdf(c, { study: b.study }))).rejects.toThrow(/pdf_link_forbidden/);
+    const link = (id: string, study: string | null, ref: string | null) => asUser(a.owner, (c) => c.query("update pdf_documents set study_id = $2, reference_id = $3 where id = $1", [id, study, ref]));
+    const d = (await insertPdf(a.owner)).rows[0].id;
+    await link(d, a.study, null);
+    await expect(link(d, b.study, null)).rejects.toThrow(/pdf_link_forbidden/);
     const ref = (await pool.query("insert into study_references (study_id, identifier_type, title, authors) values ($1, 'manual', 'R', '{}') returning id", [b.study])).rows[0].id;
-    await expect(asUser(a.owner, (c) => insertPdf(c, { ref }))).rejects.toThrow(/pdf_link_forbidden/);
+    await expect(link(d, null, ref)).rejects.toThrow(/pdf_link_forbidden/);
     const mine = (await pool.query("insert into study_references (study_id, identifier_type, title, authors) values ($1, 'manual', 'R', '{}') returning id", [a.study])).rows[0].id;
-    await asUser(a.owner, (c) => insertPdf(c, { ref: mine }));
-    // A re-link on update is checked too.
-    const d = (await asUser(a.owner, (c) => insertPdf(c))).rows[0].id;
-    await expect(asUser(a.owner, (c) => c.query("update pdf_documents set study_id = $2 where id = $1", [d, b.study]))).rejects.toThrow(/pdf_link_forbidden/);
+    await link(d, a.study, mine);
   });
 
   it("keeps the PDF when its study or reference is deleted", async () => {
     const a = await newStudy();
     const ref = (await pool.query("insert into study_references (study_id, identifier_type, title, authors) values ($1, 'manual', 'R', '{}') returning id", [a.study])).rows[0].id;
-    const id = (await asUser(a.owner, (c) => insertPdf(c, { study: a.study, ref }))).rows[0].id;
+    const id = (await insertPdf(a.owner)).rows[0].id;
+    await asUser(a.owner, (c) => c.query("update pdf_documents set study_id = $2, reference_id = $3 where id = $1", [id, a.study, ref]));
     await pool.query("delete from study_references where id = $1", [ref]);
     await pool.query("delete from studies where id = $1", [a.study]);
     const r = (await pool.query("select study_id, reference_id from pdf_documents where id = $1", [id])).rows[0];
@@ -279,23 +293,29 @@ describe("pdf_documents", () => {
   });
 });
 
-async function addChunks(owner: string, id: string, rows: { page: number; idx: number; text: string }[]) {
-  await asUser(owner, async (c) => { for (const r of rows) await c.query("insert into pdf_chunks (document_id, page, idx, text) values ($1, $2, $3, $4)", [id, r.page, r.idx, r.text]); });
+async function addChunks(id: string, rows: { page: number; idx: number; text: string }[]) {
+  for (const r of rows) await pool.query("insert into pdf_chunks (document_id, page, idx, text) values ($1, $2, $3, $4)", [id, r.page, r.idx, r.text]);
 }
 
 describe("pdf_chunks and search", () => {
-  it("only the owner can write or read chunks", async () => {
+  it("lets only the owner read chunks, and nobody write them from the browser", async () => {
     const a = await newUser(), b = await newUser();
-    const id = (await asUser(a, (c) => insertPdf(c))).rows[0].id;
-    await addChunks(a, id, [{ page: 1, idx: 0, text: "Malaria prevalence was 12 percent." }]);
+    const id = (await insertPdf(a)).rows[0].id;
+    await addChunks(id, [{ page: 1, idx: 0, text: "Malaria prevalence was 12 percent." }]);
+    expect((await asUser(a, (c) => c.query("select id from pdf_chunks where document_id = $1", [id]))).rowCount).toBe(1);
     expect((await asUser(b, (c) => c.query("select id from pdf_chunks"))).rowCount).toBe(0);
-    await expect(asUser(b, (c) => c.query("insert into pdf_chunks (document_id, page, idx, text) values ($1, 1, 5, 'x')", [id]))).rejects.toThrow(/row-level security/);
+    for (const u of [a, b]) {
+      await expect(asUser(u, (c) => c.query("insert into pdf_chunks (document_id, page, idx, text) values ($1, 1, 5, 'x')", [id]))).rejects.toThrow(/permission denied/);
+      await expect(asUser(u, (c) => c.query("update pdf_chunks set text = 'Malaria prevalence was 90 percent.' where document_id = $1", [id]))).rejects.toThrow(/permission denied/);
+      await expect(asUser(u, (c) => c.query("delete from pdf_chunks where document_id = $1", [id]))).rejects.toThrow(/permission denied/);
+    }
+    expect((await pool.query("select text from pdf_chunks where document_id = $1", [id])).rows[0].text).toBe("Malaria prevalence was 12 percent.");
   });
 
   it("finds passages by natural-language question and reports the page", async () => {
     const a = await newUser();
-    const id = (await asUser(a, (c) => insertPdf(c))).rows[0].id;
-    await addChunks(a, id, [
+    const id = (await insertPdf(a)).rows[0].id;
+    await addChunks(id, [
       { page: 1, idx: 0, text: "Background. Retinopathy of prematurity is a leading cause of childhood blindness." },
       { page: 4, idx: 0, text: "Results. Among 300 infants the prevalence of retinopathy of prematurity was 18 percent." },
       { page: 5, idx: 0, text: "Methods for statistical analysis used logistic regression." },
@@ -308,18 +328,18 @@ describe("pdf_chunks and search", () => {
 
   it("never returns another user's passages, even when asked for their document id", async () => {
     const a = await newUser(), b = await newUser();
-    const id = (await asUser(a, (c) => insertPdf(c))).rows[0].id;
-    await addChunks(a, id, [{ page: 1, idx: 0, text: "Confidential trial results for the cohort." }]);
+    const id = (await insertPdf(a)).rows[0].id;
+    await addChunks(id, [{ page: 1, idx: 0, text: "Confidential trial results for the cohort." }]);
     const r = await asUser(b, (c) => c.query("select * from search_pdf_chunks('cohort results', $1::uuid[], 10)", [[id]]));
     expect(r.rowCount).toBe(0);
   });
 
   it("restricts to the chosen documents and handles empty or stop-word-only queries", async () => {
     const a = await newUser();
-    const d1 = (await asUser(a, (c) => insertPdf(c))).rows[0].id;
-    const d2 = (await asUser(a, (c) => insertPdf(c))).rows[0].id;
-    await addChunks(a, d1, [{ page: 1, idx: 0, text: "Sepsis mortality fell after the intervention." }]);
-    await addChunks(a, d2, [{ page: 2, idx: 0, text: "Sepsis incidence was unchanged." }]);
+    const d1 = (await insertPdf(a)).rows[0].id;
+    const d2 = (await insertPdf(a)).rows[0].id;
+    await addChunks(d1, [{ page: 1, idx: 0, text: "Sepsis mortality fell after the intervention." }]);
+    await addChunks(d2, [{ page: 2, idx: 0, text: "Sepsis incidence was unchanged." }]);
     expect((await asUser(a, (c) => c.query("select document_id from search_pdf_chunks('sepsis', $1::uuid[], 10)", [[d2]]))).rows).toEqual([{ document_id: d2 }]);
     expect((await asUser(a, (c) => c.query("select 1 from search_pdf_chunks('', null, 10)"))).rowCount).toBe(0);
     expect((await asUser(a, (c) => c.query("select 1 from search_pdf_chunks('the and of', null, 10)"))).rowCount).toBe(0);
@@ -327,21 +347,21 @@ describe("pdf_chunks and search", () => {
 
   it("is safe against query syntax in the question", async () => {
     const a = await newUser();
-    const id = (await asUser(a, (c) => insertPdf(c))).rows[0].id;
-    await addChunks(a, id, [{ page: 1, idx: 0, text: "Dose response was linear." }]);
+    const id = (await insertPdf(a)).rows[0].id;
+    await addChunks(id, [{ page: 1, idx: 0, text: "Dose response was linear." }]);
     for (const q of ["dose'; drop table pdf_chunks; --", "dose & | ! ( ) :*", "\"dose response\" -linear", "<->"]) {
       await asUser(a, (c) => c.query("select * from search_pdf_chunks($1, null, 5)", [q]));
     }
     expect((await pool.query("select count(*)::int n from pdf_chunks")).rows[0].n).toBeGreaterThan(0);
   });
 
-  it("rejects empty and oversize passages and deletes chunks with the document", async () => {
+  it("rejects empty and oversize passages, and the owner deleting a document deletes its chunks", async () => {
     const a = await newUser();
-    const id = (await asUser(a, (c) => insertPdf(c))).rows[0].id;
-    await expect(addChunks(a, id, [{ page: 1, idx: 0, text: "" }])).rejects.toThrow(/check/);
-    await expect(addChunks(a, id, [{ page: 1, idx: 0, text: "x".repeat(6001) }])).rejects.toThrow(/check/);
-    await expect(addChunks(a, id, [{ page: 0, idx: 0, text: "x" }])).rejects.toThrow(/check/);
-    await addChunks(a, id, [{ page: 1, idx: 0, text: "kept" }]);
+    const id = (await insertPdf(a)).rows[0].id;
+    await expect(addChunks(id, [{ page: 1, idx: 0, text: "" }])).rejects.toThrow(/check/);
+    await expect(addChunks(id, [{ page: 1, idx: 0, text: "x".repeat(6001) }])).rejects.toThrow(/check/);
+    await expect(addChunks(id, [{ page: 0, idx: 0, text: "x" }])).rejects.toThrow(/check/);
+    await addChunks(id, [{ page: 1, idx: 0, text: "kept" }]);
     await asUser(a, (c) => c.query("delete from pdf_documents where id = $1", [id]));
     expect((await pool.query("select 1 from pdf_chunks where document_id = $1", [id])).rowCount).toBe(0);
   });
@@ -350,7 +370,7 @@ describe("pdf_chunks and search", () => {
 describe("pdf_annotations", () => {
   it("lets the owner annotate, requires a quote or a note, and hides them from others", async () => {
     const a = await newUser(), b = await newUser();
-    const id = (await asUser(a, (c) => insertPdf(c))).rows[0].id;
+    const id = (await insertPdf(a)).rows[0].id;
     await asUser(a, (c) => c.query("insert into pdf_annotations (document_id, page, quote, note) values ($1, 2, 'a passage', 'check this')", [id]));
     await expect(asUser(a, (c) => c.query("insert into pdf_annotations (document_id, page) values ($1, 2)", [id]))).rejects.toThrow(/check/);
     await expect(asUser(a, (c) => c.query("insert into pdf_annotations (document_id, page, note, color) values ($1, 2, 'n', 'red')", [id]))).rejects.toThrow(/check/);
@@ -365,23 +385,77 @@ describe("storage bucket and policies", () => {
     expect(b).toEqual({ public: false, file_size_limit: "20971520", allowed_mime_types: ["application/pdf"] });
   });
 
-  it("limits each user to their own folder", async () => {
+  it("limits each user to their own folder, in the shape the server registers, and never lets them delete", async () => {
     const a = await newUser(), b = await newUser();
-    const put = (u: string, folder: string) => asUser(u, (c) => c.query("insert into storage.objects (bucket_id, name, metadata) values ('research-pdfs', $1, '{\"size\": 1000}')", [`${folder}/${randomUUID()}.pdf`]));
-    await put(a, a);
-    await expect(put(a, b)).rejects.toThrow(/row-level security/);
+    const put = (u: string, name: string) => asUser(u, (c) => c.query("insert into storage.objects (bucket_id, name, metadata) values ('research-pdfs', $1, '{\"size\": 1000}')", [name]));
+    await put(a, `${a}/${randomUUID()}.pdf`);
+    await expect(put(a, `${b}/${randomUUID()}.pdf`)).rejects.toThrow(/row-level security/);
+    for (const bad of [`${a}/notes.pdf`, `${a}/${randomUUID()}.pdf.exe`, `${a}/x/${randomUUID()}.pdf`, `${a}/${randomUUID().toUpperCase()}.pdf`]) {
+      await expect(put(a, bad)).rejects.toThrow(/row-level security/);
+    }
     expect((await asUser(b, (c) => c.query("select name from storage.objects where bucket_id = 'research-pdfs'"))).rowCount).toBe(0);
     expect((await asUser(a, (c) => c.query("select name from storage.objects where bucket_id = 'research-pdfs'"))).rowCount).toBe(1);
+    // No delete policy: a browser delete matches nothing, so a stored file cannot be swapped for a different one.
     await asUser(a, (c) => c.query("delete from storage.objects where bucket_id = 'research-pdfs'"));
-    expect((await pool.query("select 1 from storage.objects where bucket_id = 'research-pdfs'")).rowCount).toBe(0);
+    expect((await pool.query("select 1 from storage.objects where bucket_id = 'research-pdfs' and name like $1", [`${a}/%`])).rowCount).toBe(1);
   });
 
-  it("stops uploads once the user has used 100 MB", async () => {
+  it("stops uploads at 100 MB, but abandoned uploads stop counting after a day", async () => {
     const a = await newUser();
     const put = (size: number) => asUser(a, (c) => c.query("insert into storage.objects (bucket_id, name, metadata) values ('research-pdfs', $1, $2::jsonb)", [`${a}/${randomUUID()}.pdf`, JSON.stringify({ size })]));
     await put(60_000_000);
     await put(44_857_600);
     await expect(put(10)).rejects.toThrow(/row-level security/);
+    // Both uploads are a day old and were never registered: they no longer count.
+    await pool.query("update storage.objects set created_at = now() - interval '25 hours' where name like $1", [`${a}/%`]);
+    await put(10);
+    // A registered file always counts, however old.
+    const id = randomUUID();
+    await pool.query("insert into storage.objects (bucket_id, name, metadata, created_at) values ('research-pdfs', $1, '{\"size\": 104857600}', now() - interval '3 days')", [`${a}/${id}.pdf`]);
+    await insertPdf(a, { id, path: `${a}/${id}.pdf`, size: 20971520 });
+    await expect(put(10)).rejects.toThrow(/row-level security/);
+  });
+
+  it("lists abandoned uploads for the server only", async () => {
+    const a = await newUser(), b = await newUser();
+    const old = `${a}/${randomUUID()}.pdf`, fresh = `${a}/${randomUUID()}.pdf`, otherUser = `${b}/${randomUUID()}.pdf`;
+    const kept = randomUUID();
+    await pool.query(
+      `insert into storage.objects (bucket_id, name, metadata, created_at) values
+         ('research-pdfs', $1, '{}', now() - interval '2 hours'), ('research-pdfs', $2, '{}', now()),
+         ('research-pdfs', $3, '{}', now() - interval '2 hours'), ('research-pdfs', $4, '{}', now() - interval '2 hours')`,
+      [old, fresh, otherUser, `${a}/${kept}.pdf`],
+    );
+    await insertPdf(a, { id: kept, path: `${a}/${kept}.pdf` });
+    const mine = (await pool.query("select name from research_pdf_orphans(interval '1 hour', $1, 100)", [a])).rows.map((r) => r.name);
+    expect(mine).toEqual([old]);
+    const all = (await pool.query("select name from research_pdf_orphans(interval '1 hour', null, 1000)")).rows.map((r) => r.name);
+    expect(all).toEqual(expect.arrayContaining([old, otherUser]));
+    expect(all).not.toContain(fresh);
+    await expect(asUser(a, (c) => c.query("select * from research_pdf_orphans(interval '1 second', null, 10)"))).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("ocr claim", () => {
+  it("hands the pending pages to one request at a time, for the server only", async () => {
+    const a = await newUser();
+    const id = (await insertPdf(a, { status: "no_text" })).rows[0].id;
+    const claim = async () => (await pool.query("select pdf_ocr_claim($1, 60) as p", [id])).rows[0].p as number[] | null;
+    expect(await claim()).toBeNull();
+    await pool.query("update pdf_documents set ocr_pending = '{1,2,3}' where id = $1", [id]);
+    expect(await claim()).toEqual([1, 2, 3]);
+    expect(await claim()).toBeNull();
+    await pool.query("update pdf_documents set ocr_claimed_until = now() - interval '1 second' where id = $1", [id]);
+    expect(await claim()).toEqual([1, 2, 3]);
+    await expect(asUser(a, (c) => c.query("select pdf_ocr_claim($1, 60)", [id]))).rejects.toThrow(/permission denied/);
+    await expect(pool.query("update pdf_documents set ocr_pending = $2 where id = $1", [id, Array.from({ length: 401 }, (_, i) => i + 1)])).rejects.toThrow(/check/);
+  });
+
+  it("marks OCR passages", async () => {
+    const a = await newUser();
+    const id = (await insertPdf(a)).rows[0].id;
+    await pool.query("insert into pdf_chunks (document_id, page, idx, text, ocr) values ($1, 1, 0, 'Read by OCR', true)", [id]);
+    expect((await asUser(a, (c) => c.query("select ocr from pdf_chunks where document_id = $1", [id]))).rows).toEqual([{ ocr: true }]);
   });
 });
 

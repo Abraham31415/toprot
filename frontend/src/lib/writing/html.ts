@@ -1,5 +1,6 @@
 import { safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
+import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -54,6 +55,7 @@ export function renderBody(doc: Doc, fmt: FormattedManuscript | null, opts: Rend
       case "orderedList": { const s = Number(n.attrs?.start ?? 1); return `<ol${s !== 1 ? ` start="${s}"` : ""}>${kids()}</ol>`; }
       case "listItem": return `<li>${kids()}</li>`;
       case "blockquote": return `<blockquote>${kids()}</blockquote>`;
+      case "protocolBlock": return kids();
       case "codeBlock": return `<pre><code>${esc((n.content ?? []).map((c) => c.text ?? "").join(""))}</code></pre>`;
       case "horizontalRule": return "<hr>";
       case "table": return `<table>${kids()}</table>`;
@@ -101,7 +103,22 @@ figcaption { font-size: 10.5pt; margin-top: 4pt; text-align: left; }
 sup.fn { font-size: 8pt; }
 `;
 
+/** CSS for the chosen layout, laid over PRINT_CSS. The font name comes from a fixed list, so it is safe in a style sheet. */
+export function layoutCss(l: Layout): string {
+  const m = MARGINS[l.margins], mm = (tw: number) => `${(tw / 56.7).toFixed(1)}mm`;
+  return `@page { margin: ${mm(m.top)} ${mm(m.right)} ${mm(m.bottom)} ${mm(m.left)}; }
+body { font-family: "${l.font}", serif; font-size: ${l.size}pt; line-height: ${l.lineSpacing === 1 ? 1.2 : l.lineSpacing === 1.5 ? 1.6 : 2.1}; }
+${l.justify ? "p { text-align: justify; }" : ""}
+.title-page { height: 240mm; display: flex; flex-direction: column; align-items: center; text-align: center; break-after: page; padding-top: 40mm; }
+.title-page h1 { font-size: 18pt; margin: 0 0 18mm; } .title-page .author { font-weight: bold; font-size: ${l.size + 2}pt; margin-bottom: 18mm; }
+.title-page p { margin: 0 0 8mm; } .title-page .institution { font-weight: bold; margin-top: auto; }`;
+}
+
 /** A complete HTML document ready to be opened in a window and printed ("Save as PDF"). */
-export function renderPrintDocument(doc: Doc, fmt: FormattedManuscript | null, opts: RenderOptions & { subtitle?: string }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(opts.title)}</title><style>${PRINT_CSS}</style></head><body><h1 class="title">${esc(opts.title)}</h1>${opts.subtitle ? `<p style="text-align:center;color:#444">${esc(opts.subtitle)}</p>` : ""}${renderBody(doc, fmt, opts)}</body></html>`;
+export function renderPrintDocument(doc: Doc, fmt: FormattedManuscript | null, opts: RenderOptions & { subtitle?: string; layout?: Layout }): string {
+  const l = opts.layout ?? DEFAULT_LAYOUT, tp = l.titlePage;
+  const head = tp
+    ? `<section class="title-page"><h1>${esc(opts.title)}</h1>${tp.author ? `<p class="author">${esc(tp.author)}</p>` : ""}${tp.statement ? `<p>${esc(tp.statement)}</p>` : ""}${tp.supervisors ? `<p>${esc(tp.supervisors)}</p>` : ""}${tp.institution ? `<p class="institution">${esc(tp.institution)}</p>` : ""}${tp.date ? `<p>${esc(tp.date)}</p>` : ""}</section>`
+    : `<h1 class="title">${esc(opts.title)}</h1>${opts.subtitle ? `<p style="text-align:center;color:#444">${esc(opts.subtitle)}</p>` : ""}`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(opts.title)}</title><style>${PRINT_CSS}\n${layoutCss(l)}</style></head><body>${head}${renderBody(doc, fmt, opts)}</body></html>`;
 }

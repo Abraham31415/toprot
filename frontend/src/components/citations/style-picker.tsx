@@ -13,23 +13,29 @@ const KEY = "toprot-csl-style";
 export function useStyle(initial = "apa") {
   const [styleId, setStyleId] = useState(initial);
   const [style, setStyle] = useState<LoadedStyle | null>(null);
-  const [busy, setBusy] = useState(true);
+  // Which style id finished loading. Busy is derived from it, so the loading effect never sets state synchronously.
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorFor, setErrorFor] = useState(styleId);
+  if (errorFor !== styleId) { setErrorFor(styleId); setError(null); }
 
   useEffect(() => {
+    // Browser storage only exists after hydration, so the remembered style is read here, once, rather than during render
+    // (which would make the server and browser render different styles).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     try { const s = localStorage.getItem(KEY); if (s && /^[a-z0-9-]+$/.test(s)) setStyleId(s); } catch { /* storage unavailable */ }
   }, []);
 
   useEffect(() => {
     let live = true;
-    setBusy(true); setError(null);
     loadStyle(styleId)
       .then((s) => { if (live) { setStyle(s); try { localStorage.setItem(KEY, styleId); } catch { /* ignore */ } } })
       .catch((e: Error) => { if (live) setError(e.message); })
-      .finally(() => { if (live) setBusy(false); });
+      .finally(() => { if (live) setLoadedId(styleId); });
     return () => { live = false; };
   }, [styleId]);
 
+  const busy = loadedId !== styleId;
   return { styleId, setStyleId, style, busy, error, setError };
 }
 
@@ -37,8 +43,10 @@ export function StylePicker({ styleId, setStyleId, style, busy, error, idPrefix 
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; title: string; dependent: boolean }[]>([]);
 
+  const searching = q.trim().length >= 2;
+  const shownHits = searching ? hits : [];
   useEffect(() => {
-    if (q.trim().length < 2) { setHits([]); return; }
+    if (q.trim().length < 2) return;
     const ctl = new AbortController();
     const t = setTimeout(() => {
       fetch(`/api/csl/styles?q=${encodeURIComponent(q)}`, { signal: ctl.signal }).then((r) => r.json()).then((d) => setHits(d.styles ?? [])).catch(() => {});
@@ -59,9 +67,9 @@ export function StylePicker({ styleId, setStyleId, style, busy, error, idPrefix 
         <label htmlFor={`${idPrefix}-search`} className="sr-only">Search all official CSL styles</label>
         <input id={`${idPrefix}-search`} className={`${field} pl-9`} placeholder="Search all official CSL styles, e.g. a journal name" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      {hits.length > 0 && (
+      {shownHits.length > 0 && (
         <ul className="mt-2 max-h-52 overflow-auto rounded-md border border-line text-sm">
-          {hits.map((h) => (
+          {shownHits.map((h) => (
             <li key={h.id}><button type="button" className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-soft" onClick={() => { setStyleId(h.id); setQ(""); setHits([]); }}><span>{h.title}</span>{h.dependent && <span className="shrink-0 text-xs text-navy/50">journal style</span>}</button></li>
           ))}
         </ul>

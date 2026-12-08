@@ -27,7 +27,11 @@ export function HistoryPanel({ studyId, manuscriptId, readOnly, items, style, ge
     const r = await listVersions(manuscriptId);
     if ("error" in r) setError(r.error); else setVersions(r.versions);
   }, [manuscriptId]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let live = true;
+    listVersions(manuscriptId).then((r) => { if (!live) return; if ("error" in r) setError(r.error); else setVersions(r.versions); });
+    return () => { live = false; };
+  }, [manuscriptId]);
 
   const open = async (v: VersionRow) => {
     setSelected(v); setPreview(null); setError(null);

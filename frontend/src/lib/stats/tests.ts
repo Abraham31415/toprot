@@ -66,6 +66,9 @@ export function twoSampleT(x: number[], y: number[], equalVar: boolean, conf = 0
 
 export type ChiSquareResult = {
   chi2: number; df: number; p: number; expected: number[][]; minExpected: number; cellsBelow5: number; cramersV: number; yates: boolean;
+  rowTotals: number[]; colTotals: number[]; n: number;
+  /** Adjusted standardized residuals, (O - E) / sqrt(E (1 - row/N)(1 - col/N)); roughly standard normal under independence. */
+  residuals: number[][];
 };
 
 /** Pearson chi-square test of independence for an r x c table (Yates correction optional for 2x2). */
@@ -85,10 +88,25 @@ export function chiSquare(table: number[][], yates = false): ChiSquareResult {
     }
   const df = (r - 1) * (c - 1);
   const flat = expected.flat();
+  const residuals = table.map((row, i) => row.map((o, j) => (o - expected[i][j]) / Math.sqrt(expected[i][j] * (1 - rowT[i] / N) * (1 - colT[j] / N))));
   return {
     chi2, df, p: chi2Sf(chi2, df), expected, minExpected: Math.min(...flat), cellsBelow5: flat.filter((e) => e < 5).length,
-    cramersV: Math.sqrt(chi2 / (N * Math.min(r - 1, c - 1))), yates: useYates,
+    cramersV: Math.sqrt(chi2 / (N * Math.min(r - 1, c - 1))), yates: useYates, rowTotals: rowT, colTotals: colT, n: N, residuals,
   };
+}
+
+export type ChiSquareGofResult = { chi2: number; df: number; p: number; n: number; proportions: number[]; expected: number[]; contributions: number[]; minExpected: number; cohenW: number };
+
+/** Pearson chi-square goodness-of-fit test. Expected values (proportions, percentages or counts) are rescaled to the total; equal when omitted. */
+export function chiSquareGof(observed: number[], expectedWeights?: number[]): ChiSquareGofResult {
+  const k = observed.length, N = sum(observed);
+  const w = expectedWeights ?? observed.map(() => 1);
+  const W = sum(w);
+  const proportions = w.map((x) => x / W);
+  const expected = proportions.map((p) => p * N);
+  const contributions = observed.map((o, i) => (o - expected[i]) ** 2 / expected[i]);
+  const chi2 = sum(contributions), df = k - 1;
+  return { chi2, df, p: chi2Sf(chi2, df), n: N, proportions, expected, contributions, minExpected: Math.min(...expected), cohenW: Math.sqrt(chi2 / N) };
 }
 
 const lnFact = (n: number) => lnGamma(n + 1);

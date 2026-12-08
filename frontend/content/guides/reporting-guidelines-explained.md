@@ -12,22 +12,25 @@ tools: [diagnostic-accuracy-calculator, protocol-builder, academic-editor]
 related: [how-to-choose-a-study-design, how-to-structure-a-scientific-paper]
 sources:
   - citation: "von Elm E, Altman DG, Egger M, Pocock SJ, Gotzsche PC, Vandenbroucke JP. The Strengthening the Reporting of Observational Studies in Epidemiology (STROBE) statement: guidelines for reporting observational studies. Lancet. 2007;370(9596):1453-1457."
+    doi: 10.1016/S0140-6736(07)61602-X
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against the Crossref record; authors, title, journal, year, volume, issue and pages match. Not yet checked by a person.
   - citation: "Hopewell S, Chan AW, Collins GS, Hróbjartsson A, Moher D, Schulz KF, et al. CONSORT 2025 statement: updated guideline for reporting randomised trials. BMJ. 2025;389:e081123."
     doi: 10.1136/bmj-2024-081123
     verified: false
-    note: Updated from CONSORT 2010 on 2026-12-01. The DOI was found at Crossref with matching title, journal, year, volume and authors; confirm with verify-dois when this guide is reviewed.
+    note: Updated from CONSORT 2010 on 2026-12-01. Checked by Claude (AI assistant) on 2026-12-08 against the Crossref record; title, journal, year, volume, article number and the first six authors match. Not yet checked by a person.
   - citation: "Page MJ, McKenzie JE, Bossuyt PM, et al. The PRISMA 2020 statement: an updated guideline for reporting systematic reviews. BMJ. 2021;372:n71."
+    doi: 10.1136/bmj.n71
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against the Crossref record and the PubMed Central record (BMJ 2021 Mar 29;372:n71); authors, title, journal, year, volume and article number match. Not yet checked by a person.
   - citation: "Bossuyt PM, Reitsma JB, Bruns DE, et al. STARD 2015: an updated list of essential items for reporting diagnostic accuracy studies. BMJ. 2015;351:h5527."
+    doi: 10.1136/bmj.h5527
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against the BMJ article page and the PubMed Central record (PMC4623764, PMID 26511519); authors, title, journal, year, volume and article number match. Not yet checked by a person.
   - citation: EQUATOR Network. Enhancing the QUAlity and Transparency Of health Research.
     url: https://www.equator-network.org/
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against the EQUATOR site, which expands the name exactly this way. Not yet checked by a person.
 ---
 
 ## What they are

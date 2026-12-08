@@ -8,6 +8,9 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { countWords, validateDoc, DocError, type Doc } from "@/lib/writing/doc";
 import { buildTemplateDoc, isTemplateId } from "@/lib/writing/templates";
 import { isUuid } from "@/lib/refs/validate";
+import type { ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
+import type { RefRow } from "@/lib/refs/convert";
+import { normalizeDoi } from "@/lib/refs/model";
 
 // Every write goes through row-level security (owners and editors can write) and the Postgres functions
 // save_manuscript / restore_manuscript_version, which refuse a stale revision. Content is validated here first,
@@ -192,4 +195,57 @@ export async function getLinkedTable(studyId: string, analysisId: string, tableI
   const t = (data?.result as { tables?: LinkedTableData[] } | null)?.tables?.[tableIndex];
   if (!data || data.status !== "completed" || !t) return { error: "That analysis or table no longer exists in Data Studio." };
   return { table: { title: t.title, columns: t.columns, rows: t.rows, kinds: t.kinds, notes: t.notes, analysisTitle: data.title as string, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0 } };
+}
+
+// --- Protocol blocks ----------------------------------------------------------------------------------------------------------------
+
+/**
+ * The fields of the study's current protocol (the newest draft or registered version) that protocol blocks are worded from.
+ * Read access is enough. Nothing is generated here: the editor words each block from these values (lib/writing/protocol-blocks.ts).
+ */
+export async function getProtocolSnapshot(studyId: string): Promise<{ snapshot?: ProtocolSnapshot; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const { data: v } = await a.supabase.from("protocol_versions")
+    .select(`id, version_number, research_question, study_design, site, setting, anticipated_start_date, anticipated_end_date, target_population,
+      inclusion_criteria, exclusion_criteria, calculated_sample_size, sample_size_method, data_collection_methods, data_sources, data_management_plan,
+      statistical_methods, primary_analysis, significance_level, analysis_software, ethical_approval_body, consent_process, risks_and_benefits, confidentiality_plan`)
+    .eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle();
+  if (!v) return { error: "This study has no protocol yet. Fill in the Protocol tab first." };
+  const [{ data: objectives }, { data: variables }] = await Promise.all([
+    a.supabase.from("protocol_objectives").select("objective_type, description").eq("protocol_version_id", v.id).order("display_order"),
+    a.supabase.from("protocol_variables").select("variable_name, variable_type, role, unit, measurement_timepoint, description").eq("protocol_version_id", v.id).order("display_order"),
+  ]);
+  const { id: _id, version_number, ...fields } = v as Record<string, unknown> & { id: string; version_number: number };
+  void _id;
+  return { snapshot: { ...(fields as Omit<ProtocolSnapshot, "version" | "objectives" | "variables">), version: version_number, objectives: (objectives ?? []) as ProtocolSnapshot["objectives"], variables: (variables ?? []) as ProtocolSnapshot["variables"] } };
+}
+
+// --- Adding a reference while citing -------------------------------------------------------------------------------------------------
+
+/**
+ * Adds a reference to the study by DOI or PubMed ID from inside the citation dialog, and returns its saved row so it can be cited
+ * at once. The record is fetched from Crossref, OpenAlex or PubMed on the server (never from what the browser sent), and a record
+ * the study already holds is returned instead of being added twice.
+ */
+export async function addReferenceForCitation(studyId: string, identifier: string): Promise<{ row?: RefRow & { id: string }; existed?: boolean; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const raw = String(identifier ?? "").trim().slice(0, 300);
+  const doi = normalizeDoi(raw.replace(/^doi:\s*/i, ""));
+  const pmid = !doi && /^(pmid:?\s*)?\d{1,9}$/i.test(raw) ? raw.replace(/\D/g, "") : null;
+  if (!doi && !pmid) return { error: "Enter a DOI (10.xxxx/...) or a PubMed ID (digits only)." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { error: a.error };
+  const { saveWorksToStudy } = await import("@/app/literature/actions");
+  const r = await saveWorksToStudy(studyId, [doi ? { doi } : { pmid: pmid! }]);
+  if (r.error) return { error: r.error };
+  if (r.failed.length) return { error: r.failed[0].reason };
+  // Find the saved (or already present) row by its identifier.
+  const q = a.supabase.from("study_references").select("*").eq("study_id", studyId).limit(1);
+  const { data } = doi ? await q.ilike("doi", doi.replace(/[%_\\]/g, "\\$&")) : await q.eq("pmid", pmid!);
+  const row = (data ?? [])[0] as (RefRow & { id: string }) | undefined;
+  if (!row) return { error: r.skipped.length ? "This paper is already in the study under a slightly different record. Find it by title in the list." : "The reference was saved but could not be read back. Reload the page." };
+  revalidatePath(`/studies/${studyId}/references`);
+  return { row, existed: r.saved === 0 };
 }

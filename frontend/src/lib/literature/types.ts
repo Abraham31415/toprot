@@ -41,12 +41,18 @@ export type Work = {
   /** Publication types as labelled by PubMed (for example "Randomized Controlled Trial"). */
   publicationTypes?: string[];
   openAccess?: { isOa: boolean; status?: string; url?: string };
+  /** True when the source records the work as retracted (OpenAlex from Retraction Watch; PubMed's "Retracted Publication" type). */
+  isRetracted?: boolean;
+  /** How many works this one cites, when the source says (OpenAlex). */
+  referencesCount?: number;
 };
 
 export type SortKey = "relevance" | "cited" | "newest";
 
 export type SearchParams = {
   source: LitSource;
+  /** PubMed only: a query in PubMed's own syntax (field tags, MeSH, Boolean grouping), sent as typed. Replaces the other text fields. */
+  query?: string;
   keywords?: string;
   title?: string;
   author?: string;
@@ -59,6 +65,14 @@ export type SearchParams = {
   articleType?: string;
   /** PubMed publication type filter. */
   studyType?: string;
+  /** OpenAlex only: works that cite this OpenAlex work id (forward citation chasing). */
+  citing?: string;
+  /** OpenAlex only: works that this OpenAlex work id cites, its reference list (backward citation chasing). */
+  referencedBy?: string;
+  /** OpenAlex only: at least one author's institution is in one of these countries (ISO codes), or "africa" for the continent. */
+  countries?: string[];
+  /** OpenAlex only: leave out works known to be retracted. */
+  excludeRetracted?: boolean;
   sort?: SortKey;
   page?: number;
   pageSize?: number;
@@ -72,6 +86,11 @@ export type SearchResult = {
   works: Work[];
   /** Plain-language notes about how the query was interpreted, shown to the user. */
   notes: string[];
+  /** The query exactly as the source ran it, when the source reports it (PubMed's query translation). */
+  queryTranslation?: string;
+  /** The query string that was sent, and a link that reruns it on the source's own website, when there is one. */
+  sentQuery?: string;
+  webUrl?: string;
 };
 
 export class LiteratureError extends Error {
@@ -96,6 +115,20 @@ export const PUBMED_STUDY_TYPES = [
   ["Case Reports", "Case report"],
   ["Practice Guideline", "Guideline"],
 ] as const;
+
+/** Author-country filter choices for OpenAlex. Country codes are ISO 3166-1 alpha-2. */
+export const COUNTRY_FILTERS: [string, string, string[]][] = [
+  ["ug", "Uganda", ["ug"]],
+  ["eac", "East African Community", ["ug", "ke", "tz", "rw", "bi", "ss", "cd", "so"]],
+  ["ke", "Kenya", ["ke"]],
+  ["tz", "Tanzania", ["tz"]],
+  ["rw", "Rwanda", ["rw"]],
+  ["et", "Ethiopia", ["et"]],
+  ["ng", "Nigeria", ["ng"]],
+  ["za", "South Africa", ["za"]],
+  ["africa", "Africa (any country)", ["africa"]],
+];
+export const OPENALEX_ID = /^W\d{1,12}$/;
 
 export const clampPage = (n: unknown, min: number, max: number, dflt: number) => {
   const v = typeof n === "number" ? n : parseInt(String(n ?? ""), 10);

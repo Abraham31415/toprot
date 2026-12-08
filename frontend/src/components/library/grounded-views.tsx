@@ -7,27 +7,26 @@ import type { AskResult, VerifiedCell, VerifiedPaper, VerifiedPoint } from "@/li
 /** Renders search headlines where matches are wrapped in [[ ]] without using innerHTML. */
 export function Headline({ text }: { text: string }) {
   const parts = text.split(/(\[\[|\]\])/);
+  const out: React.ReactNode[] = [];
   let on = false;
-  return (
-    <>
-      {parts.map((p, i) => {
-        if (p === "[[") { on = true; return null; }
-        if (p === "]]") { on = false; return null; }
-        return on ? <mark key={i} className="rounded bg-yellow-200 px-0.5">{p}</mark> : <span key={i}>{p}</span>;
-      })}
-    </>
-  );
+  parts.forEach((p, i) => {
+    if (p === "[[") on = true;
+    else if (p === "]]") on = false;
+    else out.push(on ? <mark key={i} className="rounded bg-yellow-200 px-0.5">{p}</mark> : <span key={i}>{p}</span>);
+  });
+  return <>{out}</>;
 }
 
-function SourceQuote({ quote, title, page, documentId }: { quote: string; title?: string; page?: number; documentId?: string }) {
+function SourceQuote({ quote, title, page, documentId, ocr }: { quote: string; title?: string; page?: number; documentId?: string; ocr?: boolean }) {
   return (
     <figure className="mt-2 rounded-md border-l-4 border-teal bg-teal/5 p-3">
       <figcaption className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-teal-ink">
-        <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" /> Verified in the document
+        <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" /> {ocr ? "Found in the OCR text" : "Verified in the document"}
         {title && <span className="font-normal text-navy/70">{title}{page ? `, PDF page ${page}` : ""}</span>}
         {documentId && page && <Link className="font-normal text-cobalt underline" href={`/library/${documentId}?page=${page}`}>Open page</Link>}
       </figcaption>
       <blockquote className="mt-1 text-sm italic text-navy">&ldquo;{quote}&rdquo;</blockquote>
+      {ocr && <p className="mt-1 text-xs text-navy/70">{OCR_CAUTION}</p>}
     </figure>
   );
 }
@@ -45,11 +44,13 @@ function Point({ p }: { p: VerifiedPoint }) {
   return (
     <li className="rounded-md border border-line bg-white p-3">
       <p className="flex items-start gap-1.5 text-sm text-navy"><Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cobalt" aria-label="AI wording" /> <span>{p.statement}</span></p>
-      {p.status === "verified" && p.quote ? <SourceQuote quote={p.quote} title={p.title} page={p.page} documentId={p.documentId} /> : <Unverified>No matching quote was found in the document for this statement. Treat it as AI interpretation, not as something the paper says.</Unverified>}
+      {p.status === "verified" && p.quote ? <SourceQuote quote={p.quote} title={p.title} page={p.page} documentId={p.documentId} ocr={p.ocr} /> : <Unverified>No matching quote was found in the document for this statement. Treat it as AI interpretation, not as something the paper says.</Unverified>}
       <Numbers numbers={p.numbersNotInQuote} />
     </li>
   );
 }
+
+export const OCR_CAUTION = "This text was read from a scanned page by OCR, which can misread letters and numbers. Check it against the original page before you quote it.";
 
 export const AI_NOTE = "Statements marked with the sparkle are written by AI. Only the green quoted passages are checked word for word against your PDF's extracted text. Page numbers are PDF pages, which can differ from the printed page numbers.";
 
@@ -107,7 +108,7 @@ export function CompareView({ papers }: { papers: VerifiedPaper[] }) {
                         <>
                           <span className="flex items-start gap-1 text-navy"><Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-cobalt" aria-label="AI wording" />{c.value}</span>
                           {c.status === "verified" && c.quote ? (
-                            <span className="mt-1 block rounded border-l-2 border-teal bg-teal/5 px-2 py-1 text-xs italic text-navy/80"><span className="not-italic font-semibold text-teal-ink">{STATUS_LABEL.verified}{c.page ? `, p. ${c.page}` : ""}: </span>&ldquo;{c.quote}&rdquo;</span>
+                            <span className="mt-1 block rounded border-l-2 border-teal bg-teal/5 px-2 py-1 text-xs italic text-navy/80"><span className="not-italic font-semibold text-teal-ink">{c.ocr ? "Found in the OCR text" : STATUS_LABEL.verified}{c.page ? `, p. ${c.page}` : ""}: </span>&ldquo;{c.quote}&rdquo;</span>
                           ) : <span className="mt-1 block text-xs text-amber-900">{STATUS_LABEL.unverified}: no matching quote found. Treat as AI interpretation.</span>}
                           {c.numbersNotInQuote.length > 0 && <span className="mt-1 block text-xs text-amber-900">Numbers not in the quote: {c.numbersNotInQuote.join(", ")}</span>}
                         </>
@@ -120,7 +121,7 @@ export function CompareView({ papers }: { papers: VerifiedPaper[] }) {
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-navy/60">The comparison uses only the most relevant passages of each PDF (the opening pages and the passages that best match each field), not the full text. &ldquo;Not stated&rdquo; means the retrieved passages did not say, not that the paper does not. {AI_NOTE}</p>
+      <p className="mt-2 text-xs text-navy/60">The comparison uses only the most relevant passages of each PDF (the opening pages and the passages that best match each field), not the full text. &ldquo;Not stated&rdquo; means the retrieved passages did not say, not that the paper does not. {papers.some((p) => p.cells.some((c) => c.ocr)) ? `${OCR_CAUTION} ` : ""}{AI_NOTE}</p>
     </section>
   );
 }

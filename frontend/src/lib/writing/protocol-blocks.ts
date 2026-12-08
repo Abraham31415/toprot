@@ -1,0 +1,198 @@
+import type { DocNode } from "./doc";
+
+// Protocol blocks: parts of the study's protocol placed in a manuscript, worded from the protocol fields and nothing else.
+// A block stays linked to the protocol ("From protocol: Eligibility, version 3"), so "Update from protocol" can bring in later
+// changes. The text inside a block can be edited; a block whose text was edited is only replaced if the user agrees, and
+// "Unlink" turns a block into ordinary text. Fields that are empty in the protocol are left out, never filled with placeholders.
+
+export const PROTOCOL_BLOCKS = [
+  { id: "research_question", label: "Research question" },
+  { id: "objectives", label: "Objectives" },
+  { id: "design_setting", label: "Study design and setting" },
+  { id: "population", label: "Population and eligibility" },
+  { id: "sample_size", label: "Sample size" },
+  { id: "variables", label: "Variables" },
+  { id: "data_collection", label: "Data collection and management" },
+  { id: "analysis", label: "Statistical analysis" },
+  { id: "ethics", label: "Ethical considerations" },
+  { id: "methods_paragraph", label: "Methods summary paragraph" },
+] as const;
+
+export type ProtocolBlockId = (typeof PROTOCOL_BLOCKS)[number]["id"];
+export const isProtocolBlockId = (v: unknown): v is ProtocolBlockId => typeof v === "string" && PROTOCOL_BLOCKS.some((b) => b.id === v);
+export const blockLabel = (id: string) => PROTOCOL_BLOCKS.find((b) => b.id === id)?.label ?? "Protocol";
+
+/** The protocol fields a block can use. Everything is optional: an empty field is simply not written. */
+export type ProtocolSnapshot = {
+  version: number;
+  research_question?: string | null;
+  study_design?: string | null;
+  site?: string | null;
+  setting?: string | null;
+  anticipated_start_date?: string | null;
+  anticipated_end_date?: string | null;
+  target_population?: string | null;
+  inclusion_criteria?: string[] | null;
+  exclusion_criteria?: string[] | null;
+  calculated_sample_size?: number | null;
+  sample_size_method?: string | null;
+  data_collection_methods?: string | null;
+  data_sources?: string | null;
+  data_management_plan?: string | null;
+  statistical_methods?: string | null;
+  primary_analysis?: string | null;
+  significance_level?: number | null;
+  analysis_software?: string | null;
+  ethical_approval_body?: string | null;
+  consent_process?: string | null;
+  risks_and_benefits?: string | null;
+  confidentiality_plan?: string | null;
+  objectives?: { objective_type: "primary" | "secondary"; description: string }[];
+  variables?: { variable_name: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
+};
+
+// ---- Building the content ----
+
+const clean = (s: string | null | undefined) => (s ?? "").replace(/\r\n?/g, "\n").trim();
+const txt = (t: string, bold = false): DocNode => (bold ? { type: "text", text: t, marks: [{ type: "bold" }] } : { type: "text", text: t });
+const para = (...parts: DocNode[]): DocNode => ({ type: "paragraph", content: parts.filter((p) => p.text) });
+const list = (items: string[], ordered = false): DocNode => ({
+  type: ordered ? "orderedList" : "bulletList",
+  ...(ordered ? { attrs: { start: 1 } } : {}),
+  content: items.map((i) => ({ type: "listItem", content: [para(txt(i))] })),
+});
+const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+
+/** A labelled field. A long answer written in paragraphs keeps its paragraphs, with the label on the first. */
+function labelled(label: string, value: string | null | undefined): DocNode[] {
+  const v = clean(value);
+  if (!v) return [];
+  const parts = v.split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+  return parts.map((p, i) => (i === 0 ? para(txt(`${label}: `, true), txt(sentence(p))) : para(txt(sentence(p)))));
+}
+
+const items = (xs: string[] | null | undefined) => (xs ?? []).map((x) => clean(x)).filter(Boolean);
+
+function dateText(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  if (!m) return "";
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+const ROLE_ORDER: [string, string][] = [["outcome", "Outcome variables"], ["exposure", "Exposure variables"], ["covariate", "Covariates"], ["other", "Other variables"]];
+
+function variableLine(v: NonNullable<ProtocolSnapshot["variables"]>[number]): string {
+  const extra = [v.variable_type, clean(v.unit) && `unit: ${clean(v.unit)}`, clean(v.measurement_timepoint) && `measured at ${clean(v.measurement_timepoint)}`].filter(Boolean).join("; ");
+  const desc = clean(v.description);
+  return `${clean(v.variable_name)}${extra ? ` (${extra})` : ""}${desc ? `: ${desc.replace(/\s*\n\s*/g, " ")}` : ""}`;
+}
+
+/** The same sentences as the methods paragraph output (service/app/generate/methods_paragraph.py), so both read alike. */
+export function methodsSentences(p: ProtocolSnapshot): string[] {
+  const s: string[] = [];
+  const design = clean(p.study_design), site = clean(p.site), pop = clean(p.target_population);
+  let opening = design ? `This ${design} study` : "This study";
+  if (site) opening += ` will be conducted at ${site}`;
+  if (pop) opening += ` among ${pop}`;
+  if (design || site || pop) s.push(`${opening}.`);
+  const inc = items(p.inclusion_criteria), exc = items(p.exclusion_criteria);
+  if (inc.length) s.push(`Eligible participants must meet the following inclusion criteria: ${inc.join("; ")}.`);
+  if (exc.length) s.push(`Participants will be excluded if they meet any of the following: ${exc.join("; ")}.`);
+  if (p.calculated_sample_size) {
+    let x = `A total sample size of ${p.calculated_sample_size} participants was determined necessary for this study`;
+    if (clean(p.sample_size_method)) x += `, calculated based on ${clean(p.sample_size_method)}`;
+    s.push(`${x}.`);
+  }
+  if (clean(p.primary_analysis)) {
+    let x = `The primary analysis will be ${clean(p.primary_analysis)}`;
+    if (clean(p.statistical_methods)) x += `, using ${clean(p.statistical_methods)}`;
+    if (clean(p.analysis_software)) x += ` performed in ${clean(p.analysis_software)}`;
+    if (p.significance_level) x += `, with statistical significance set at alpha = ${p.significance_level}`;
+    s.push(`${x}.`);
+  }
+  return s.map((x) => x.replace(/\s*\n\s*/g, " ").replace(/\.\.$/, "."));
+}
+
+/** The block's content, or an empty list when the protocol has nothing for it yet. */
+export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): DocNode[] {
+  switch (id) {
+    case "research_question": {
+      const q = clean(p.research_question);
+      return q ? [para(txt(q.replace(/\s*\n\s*/g, " ")))] : [];
+    }
+    case "objectives": {
+      const prim = (p.objectives ?? []).filter((o) => o.objective_type === "primary").map((o) => clean(o.description)).filter(Boolean);
+      const sec = (p.objectives ?? []).filter((o) => o.objective_type === "secondary").map((o) => clean(o.description)).filter(Boolean);
+      const out: DocNode[] = [];
+      if (prim.length === 1) out.push(para(txt("Primary objective: ", true), txt(sentence(prim[0]))));
+      else if (prim.length) out.push(para(txt("Primary objectives", true)), list(prim, true));
+      if (sec.length) out.push(para(txt(sec.length === 1 ? "Secondary objective" : "Secondary objectives", true)), list(sec, true));
+      return out;
+    }
+    case "design_setting": {
+      const start = dateText(p.anticipated_start_date), end = dateText(p.anticipated_end_date);
+      const period = start && end ? `${start} to ${end}` : start ? `from ${start}` : end ? `until ${end}` : "";
+      return [...labelled("Study design", p.study_design), ...labelled("Study site", p.site), ...labelled("Setting", p.setting), ...labelled("Study period", period)];
+    }
+    case "population": {
+      const inc = items(p.inclusion_criteria), exc = items(p.exclusion_criteria);
+      return [
+        ...labelled("Study population", p.target_population),
+        ...(inc.length ? [para(txt("Inclusion criteria", true)), list(inc)] : []),
+        ...(exc.length ? [para(txt("Exclusion criteria", true)), list(exc)] : []),
+      ];
+    }
+    case "sample_size": {
+      const n = p.calculated_sample_size;
+      return [...(n ? [para(txt("Sample size: ", true), txt(`${n.toLocaleString("en-GB")} participants.`))] : []), ...labelled("Calculation", p.sample_size_method)];
+    }
+    case "variables": {
+      const vars = (p.variables ?? []).filter((v) => v.role !== "identifier" && clean(v.variable_name));
+      return ROLE_ORDER.flatMap(([role, label]) => {
+        const these = vars.filter((v) => (role === "other" ? !["outcome", "exposure", "covariate"].includes(v.role) : v.role === role));
+        return these.length ? [para(txt(label, true)), list(these.map(variableLine))] : [];
+      });
+    }
+    case "data_collection":
+      return [...labelled("Data collection", p.data_collection_methods), ...labelled("Data sources", p.data_sources), ...labelled("Data management", p.data_management_plan)];
+    case "analysis":
+      return [
+        ...labelled("Statistical methods", p.statistical_methods), ...labelled("Primary analysis", p.primary_analysis),
+        ...(p.significance_level ? [para(txt("Significance level: ", true), txt(`p < ${p.significance_level}.`))] : []),
+        ...labelled("Software", p.analysis_software),
+      ];
+    case "ethics":
+      return [
+        ...labelled("Ethical approval", p.ethical_approval_body), ...labelled("Consent", p.consent_process),
+        ...labelled("Risks and benefits", p.risks_and_benefits), ...labelled("Confidentiality", p.confidentiality_plan),
+      ];
+    case "methods_paragraph": {
+      const s = methodsSentences(p);
+      return s.length ? [para(txt(s.join(" ")))] : [];
+    }
+  }
+}
+
+// ---- Linking ----
+
+/** Plain text of block content, used to tell whether the user has edited a block since it was inserted. */
+export function contentText(nodes: DocNode[]): string {
+  const walk = (n: DocNode): string => (n.type === "text" ? n.text ?? "" : (n.content ?? []).map(walk).join(n.type === "paragraph" ? "" : "\n"));
+  return nodes.map(walk).join("\n").replace(/\s+/g, " ").trim();
+}
+
+/** A short FNV-1a hash, enough to notice an edit. Not a security measure. */
+export function textHash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+export function protocolBlockNode(id: ProtocolBlockId, p: ProtocolSnapshot): DocNode | null {
+  const content = buildBlockContent(id, p);
+  if (!content.length) return null;
+  return { type: "protocolBlock", attrs: { field: id, version: p.version, hash: textHash(contentText(content)) }, content };
+}
+
+export const PROTOCOL_BLOCK_CHILDREN = new Set(["paragraph", "bulletList", "orderedList"]);

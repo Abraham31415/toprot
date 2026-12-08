@@ -12,7 +12,7 @@ import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { writeRis } from "@/lib/refs/ris";
 import { personToString, type Ref } from "@/lib/refs/model";
 import { toCsv } from "@/lib/builders/instruments";
-import { addTagsToReferences, assignCollection, createCollection, deleteCollection, deleteReferences, importReferences, lookupReference, mergeReferences, renameCollection, updateReference } from "./actions";
+import { checkRetractions, addTagsToReferences, assignCollection, createCollection, deleteCollection, deleteReferences, importReferences, lookupReference, mergeReferences, renameCollection, updateReference } from "./actions";
 import { RefEditor, authorsFromText, emptyValue, patchFromValue, valueFromRow, type EditorValue } from "./ref-editor";
 import { ImportPanel } from "./import-panel";
 
@@ -41,6 +41,7 @@ export function ReferenceManager({ studyId, references, collections, readOnly }:
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [retraction, setRetraction] = useState<Set<string> | "checking" | null>(null);
   const [query, setQuery] = useState("");
   const [collFilter, setCollFilter] = useState("all");
   const [tagFilter, setTagFilter] = useState("");
@@ -172,6 +173,15 @@ export function ReferenceManager({ studyId, references, collections, readOnly }:
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btn} onClick={() => setSelected(selected.size === visible.length ? new Set() : new Set(visible.map((r) => r.id)))}>{selected.size === visible.length && visible.length ? "Clear selection" : "Select all shown"}</button>
           <button type="button" className={btn} onClick={() => setShowDups((v) => !v)}>Check for duplicates</button>
+          <button type="button" className={btn} disabled={retraction === "checking"} onClick={async () => {
+            setRetraction("checking");
+            const r = await checkRetractions(studyId);
+            if (r.error) { setRetraction(null); setMsg({ ok: false, text: r.error }); return; }
+            setRetraction(new Set(r.retracted));
+            setMsg({ ok: !r.retracted?.length, text: r.retracted?.length
+              ? `${r.retracted.length} reference${r.retracted.length === 1 ? " is" : "s are"} recorded as retracted (marked below). Read the retraction notice before citing ${r.retracted.length === 1 ? "it" : "them"}.`
+              : `No retractions found among ${r.checked} references with a DOI or PubMed ID.${r.withoutIds ? ` ${r.withoutIds} without either could not be checked.` : ""}` });
+          }}>{retraction === "checking" ? "Checking..." : "Check for retractions"}</button>
           <button type="button" className={btn} onClick={() => setShowBib((v) => !v)}>Formatted bibliography</button>
         </div>
       </div>
@@ -227,6 +237,7 @@ export function ReferenceManager({ studyId, references, collections, readOnly }:
                   <p className="text-sm text-navy/75">{authorLine(r)}</p>
                   <p className="text-sm text-navy/65">{[r.journal, r.year, [r.volume && `${r.volume}${r.issue ? `(${r.issue})` : ""}`, r.pages].filter(Boolean).join(":")].filter(Boolean).join(". ")}</p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                    {retraction instanceof Set && retraction.has(r.id) && <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">Retracted</span>}
                     {r.source && <span className="rounded-full bg-paper px-2 py-0.5 text-navy/60">{SOURCE_LABEL[r.source] ?? r.source}</span>}
                     {collName(r.collection_id) && <span className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{collName(r.collection_id)}</span>}
                     {(r.tags ?? []).map((t) => <button key={t} type="button" onClick={() => setTagFilter(t)} className="rounded-full border border-navy/20 px-2 py-0.5 text-navy/70 hover:border-cobalt">{t}</button>)}

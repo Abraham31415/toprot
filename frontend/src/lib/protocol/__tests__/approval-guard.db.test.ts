@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminDb } from "@/lib/admin/__tests__/db-harness";
 import { makeHelpers } from "@/lib/collab/__tests__/helpers";
 
-// 20261216090000_approval_integrity.sql: a browser session can record only ITSELF as an approver, and only as a reviewer (supervisor) on
+// 20261219090000_approval_integrity.sql: a browser session can record only ITSELF as an approver, and only as a reviewer (supervisor) on
 // the project. Each statement below is what a signed-in person could send straight to the database API, without the app.
 let db: AdminDb;
 const { person, project, join, as } = makeHelpers(() => db);

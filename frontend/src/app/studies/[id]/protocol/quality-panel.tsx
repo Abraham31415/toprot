@@ -103,14 +103,14 @@ export function QualityPanel({
         </div>
         <p className="mt-1 text-xs text-navy/65">
           Questions a reviewer or committee member might raise, for your own judgement. Not a
-          verdict, and not a substitute for your supervisor's read.
+          verdict, and not a substitute for your supervisor&apos;s read.
         </p>
 
         {tier3Error && <p className="mt-2 text-xs text-red-600">{tier3Error}</p>}
 
         {considerations && considerations.length === 0 && !tier3Error && (
           <p className="mt-2 text-xs text-navy/65">
-            No specific considerations raised for what's filled in so far.
+            No specific considerations raised for what&apos;s filled in so far.
           </p>
         )}
 

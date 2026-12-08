@@ -1,6 +1,7 @@
 import { collabErrorMessage } from "./errors";
 import { isUuid } from "./roles";
 import type { DbLike } from "./service";
+import { isAnchor, type Anchor } from "@/lib/writing/anchors";
 
 // Supervision review workflow: types, labels and thin server wrappers over the database functions.
 // This is an INTERNAL ToProt workflow. It is not ethics committee approval, institutional approval or journal peer review.
@@ -23,7 +24,7 @@ export const STATUS_TONE: Record<ReviewStatus, "neutral" | "info" | "warning" | 
   draft: "neutral", submitted: "info", under_review: "info", changes_requested: "warning", resubmitted: "info", approved: "success",
 };
 
-/** Comment sections a reviewer can attach a thread to. Section level only: the manuscript editor has no reliable anchor API. */
+/** Comment sections a reviewer can attach a thread to. A manuscript thread can also point at a passage (an anchor, lib/writing/anchors.ts). */
 export const PROTOCOL_SECTIONS: { key: string; label: string }[] = [
   { key: "research_question", label: "Research question" },
   { key: "study_design", label: "Study design" },
@@ -59,8 +60,12 @@ export type ReviewOverview = {
     history: { from: string | null; to: string; note: string | null; at: string; submission: number | null }[];
     approvals: { number: number; at: string; statement: string | null; submission: number; content_hash: string; current: boolean }[];
   }[];
-  threads: { id: string; section: string; status: "open" | "resolved"; created_at: string; submission: number | null; resolved_at: string | null; comments: { id: string; author: string | null; author_id: string | null; body: string; at: string }[] }[];
+  threads: { id: string; section: string; status: "open" | "resolved"; created_at: string; submission: number | null; resolved_at: string | null; anchor?: Anchor | null; comments: ThreadComment[] }[];
 };
+
+export type ThreadComment = { id: string; author: string | null; author_id: string | null; body: string; at: string };
+/** A comment thread on one manuscript, as the editor's Comments panel shows it. */
+export type ManuscriptThread = { id: string; status: "open" | "resolved"; anchor: Anchor | null; created_at: string; resolved_at: string | null; comments: ThreadComment[] };
 
 export type ReviewResult<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -76,6 +81,7 @@ const MESSAGES: Record<string, string> = {
   not_allowed: "You do not have permission to do that on this project.",
   invalid_comment: "A comment needs between 1 and 4000 characters.",
   invalid_section: "Choose a section to comment on.",
+  invalid_anchor: "Select a passage of up to 1,000 characters to comment on.",
   thread_not_found: "That comment thread no longer exists.",
   rate_limited: "You are commenting very quickly. Wait a moment and try again.",
 };
@@ -112,11 +118,22 @@ export async function decide(db: DbLike, actor: string, studyId: string, to: Dec
   return r.error ? { ok: false, error: r.error } : { ok: true };
 }
 
-export async function addComment(db: DbLike, actor: string, studyId: string, section: string, body: string, threadId: string | null): Promise<ReviewResult> {
+export async function addComment(db: DbLike, actor: string, studyId: string, section: string, body: string, threadId: string | null, anchor: Anchor | null = null): Promise<ReviewResult<{ threadId: string }>> {
   if (!isUuid(studyId) || (threadId !== null && !isUuid(threadId))) return { ok: false, error: "Unknown project." };
   if (threadId === null && !isSection(section)) return { ok: false, error: reviewError("invalid_section") };
-  const r = await run<unknown>(db, "collab_comment_add", { p_actor: actor, p_study: studyId, p_section: section, p_body: body, p_thread: threadId });
-  return r.error ? { ok: false, error: r.error } : { ok: true };
+  if (anchor !== null && (threadId !== null || !section.startsWith("manuscript:") || !isAnchor(anchor))) return { ok: false, error: reviewError("invalid_anchor") };
+  // The anchor argument is only sent when there is one, so this also works against a database without the anchor migration.
+  const args: Record<string, unknown> = { p_actor: actor, p_study: studyId, p_section: section, p_body: body, p_thread: threadId };
+  if (anchor) args.p_anchor = { exact: anchor.exact, prefix: anchor.prefix ?? "", suffix: anchor.suffix ?? "" };
+  const r = await run<{ thread_id: string }>(db, "collab_comment_add", args);
+  return r.error ? { ok: false, error: r.error } : { ok: true, threadId: r.data?.thread_id ?? threadId ?? "" };
+}
+
+export async function getManuscriptThreads(db: DbLike, actor: string, studyId: string, manuscriptId: string): Promise<ReviewResult<{ threads: ManuscriptThread[] }>> {
+  if (!isUuid(studyId) || !isUuid(manuscriptId)) return { ok: false, error: "Unknown manuscript." };
+  const r = await run<ManuscriptThread[]>(db, "collab_manuscript_threads", { p_actor: actor, p_study: studyId, p_manuscript: manuscriptId });
+  if (r.error) return { ok: false, error: r.error };
+  return { ok: true, threads: (r.data ?? []).map((t) => ({ ...t, anchor: isAnchor(t.anchor) ? t.anchor : null })) };
 }
 
 export async function resolveThread(db: DbLike, actor: string, studyId: string, threadId: string, resolved: boolean): Promise<ReviewResult> {

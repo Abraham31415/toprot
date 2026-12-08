@@ -20,10 +20,11 @@ type Row = { chunk_id: number; document_id: string; page: number; idx: number; t
 const ASK_CHARS = 16_000, ASK_COUNT = 10;
 const COMPARE_QUERY = "study design setting participants population sample size exposure intervention outcome measured results findings conclusion limitations";
 
-async function loadDocs(db: Db, ids: string[]): Promise<{ id: string; title: string; status: string }[]> {
-  const q = db.from("pdf_documents").select("id, title, status").eq("status", "ready");
+type DocRow = { id: string; title: string; status: string; text_source: "pdf" | "ocr" | "mixed" };
+async function loadDocs(db: Db, ids: string[]): Promise<DocRow[]> {
+  const q = db.from("pdf_documents").select("id, title, status, text_source").eq("status", "ready");
   const { data } = ids.length ? await q.in("id", ids) : await q.limit(100);
-  return (data ?? []) as { id: string; title: string; status: string }[];
+  return (data ?? []) as DocRow[];
 }
 
 async function search(db: Db, query: string, ids: string[], limit: number): Promise<Row[]> {
@@ -52,13 +53,14 @@ export async function askDocuments(question: string, documentIds: string[], idem
   const docs = await loadDocs(a.db, ids);
   if (!docs.length) return { error: ids.length ? "None of the selected PDFs has searchable text." : "Your library has no PDFs with searchable text yet." };
   const titles = new Map(docs.map((d) => [d.id, d.title]));
+  const ocr = new Set(docs.filter((d) => d.text_source !== "pdf").map((d) => d.id));
   const rows = await search(a.db, q, docs.map((d) => d.id), 14);
   const picked = takeWithinBudget(rows, ASK_CHARS, ASK_COUNT);
   if (!picked.length) {
     // Nothing matched, so there is nothing to ground an answer in and no AI call (and no charge) is made.
     return { usedAi: false, result: { found: false, note: "No passage in the selected PDFs matches your question. Try different words, or select more documents.", points: [], sources: [] } };
   }
-  const passages: Passage[] = picked.map((r, i) => ({ n: i + 1, documentId: r.document_id, title: titles.get(r.document_id) ?? "PDF", page: r.page, text: r.text }));
+  const passages: Passage[] = picked.map((r, i) => ({ n: i + 1, documentId: r.document_id, title: titles.get(r.document_id) ?? "PDF", page: r.page, text: r.text, ...(ocr.has(r.document_id) ? { ocr: true } : {}) }));
 
   const system = ASK_SYSTEM + UNTRUSTED_SYSTEM_NOTICE;
   const user = buildAskUser(q, passages);
@@ -89,7 +91,7 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
   const ids = [...new Set(documentIds.filter(isUuid))];
   if (ids.length < 2 || ids.length > 4) return { error: "Choose 2 to 4 PDFs to compare." };
   const docs = await loadDocs(a.db, ids);
-  if (docs.length !== ids.length) return { error: "Every PDF you compare needs searchable text. A scanned PDF cannot be compared." };
+  if (docs.length !== ids.length) return { error: "Every PDF you compare needs searchable text. A scanned PDF can be compared once OCR has read it." };
 
   const perDocChars = Math.floor(60_000 / ids.length);
   const passages: Passage[] = [];
@@ -107,7 +109,7 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
     merged.sort((x, y) => x.page - y.page || x.idx - y.idx);
     const chosen = takeWithinBudget(merged, perDocChars, 10);
     papers.push({ n: i + 1, documentId: d.id, title: d.title });
-    for (const r of chosen) passages.push({ n: passages.length + 1, documentId: d.id, title: d.title, page: r.page, text: r.text });
+    for (const r of chosen) passages.push({ n: passages.length + 1, documentId: d.id, title: d.title, page: r.page, text: r.text, ...(d.text_source !== "pdf" ? { ocr: true } : {}) });
   }
 
   const system = COMPARE_SYSTEM + UNTRUSTED_SYSTEM_NOTICE;
