@@ -5,7 +5,7 @@ summary: A protocol is the written plan for a study. This guide explains each se
 category: methodology
 status: published
 author: ToProt editorial team
-updatedOn: 2026-11-12
+updatedOn: 2026-12-08
 featured: true
 keywords: [research protocol, study protocol, research proposal, SPIRIT, STROBE, objectives, PICO]
 tools: [protocol-builder, research-question-builder, study-design-assistant, statistical-analysis-plan-generator, sample-size-calculator, consent-ethics-template-builder]
@@ -14,14 +14,14 @@ reviewedBy: ToProt editorial team
 reviewedOn: 2026-11-12
 publishedOn: 2026-11-12
 sources:
-  - citation: "Chan A-W, Tetzlaff JM, Altman DG, et al. SPIRIT 2013 statement: defining standard protocol items for clinical trials. Ann Intern Med. 2013;158(3):200-207."
-    doi: 10.7326/0003-4819-158-3-201302050-00583
+  - citation: "Chan A-W, Boutron I, Hopewell S, Moher D, Schulz KF, Collins GS, et al. SPIRIT 2025 statement: updated guideline for protocols of randomised trials. BMJ. 2025;389:e081477."
+    doi: 10.1136/bmj-2024-081477
     verified: true
-    note: Record found at Crossref on 2026-11-12; title, journal, year, volume and pages match.
-  - citation: "Chan A-W, Tetzlaff JM, Gotzsche PC, et al. SPIRIT 2013 explanation and elaboration: guidance for protocols of clinical trials. BMJ. 2013;346:e7586."
-    doi: 10.1136/bmj.e7586
+    note: Replaces SPIRIT 2013 (Ann Intern Med 2013;158(3):200-207). Checked by Claude (AI assistant) on 2026-12-08 against the publisher's citation line (BMJ 2025;389:e081477) and the University of Glasgow and UCL repository records; title, journal, year, volume, article number and first six authors match. Confirm when approving this change.
+  - citation: "Hróbjartsson A, Boutron I, Hopewell S, Moher D, Schulz KF, Collins GS, et al. SPIRIT 2025 explanation and elaboration: updated guideline for protocols of randomised trials. BMJ. 2025;389:e081660."
+    doi: 10.1136/bmj-2024-081660
     verified: true
-    note: Record found at Crossref on 2026-11-12; title, journal, year and article number match.
+    note: Replaces the SPIRIT 2013 explanation and elaboration (BMJ 2013;346:e7586). Checked by Claude (AI assistant) on 2026-12-08 against the PubMed Central record (PMC12128891) and the UCL repository record; title, journal, year, volume, article number and first six authors match. Confirm when approving this change.
   - citation: "von Elm E, Altman DG, Egger M, Pocock SJ, Gotzsche PC, Vandenbroucke JP. The Strengthening the Reporting of Observational Studies in Epidemiology (STROBE) statement: guidelines for reporting observational studies. Lancet. 2007;370(9596):1453-1457."
     doi: 10.1016/S0140-6736(07)61602-X
     verified: true
@@ -30,10 +30,10 @@ sources:
     doi: 10.1371/journal.pmed.0040297
     verified: true
     note: Record found at Crossref on 2026-11-12; title, journal, year, volume and article number match.
-  - citation: "World Medical Association. World Medical Association Declaration of Helsinki: ethical principles for medical research involving human subjects. JAMA. 2013;310(20):2191-2194."
-    doi: 10.1001/jama.2013.281053
+  - citation: "World Medical Association. World Medical Association Declaration of Helsinki: ethical principles for medical research involving human participants. JAMA. 2025;333(1):71-74."
+    doi: 10.1001/jama.2024.21972
     verified: true
-    note: Record found at Crossref on 2026-11-12; title, journal, year and first page match. The end page is given from the journal's usual citation and is not in the Crossref record.
+    note: The 2024 revision (75th WMA General Assembly, Helsinki, October 2024), which replaces the 2013 version (JAMA 2013;310(20):2191-2194). Checked by Claude (AI assistant) on 2026-12-08 against the JAMA print page (JAMA January 7, 2025, volume 333, number 1, page 71) and the PubMed listing (JAMA 2025;333(1):71-74, doi 10.1001/jama.2024.21972). Confirm when approving this change.
 ---
 
 ## What a research protocol is for
@@ -42,7 +42,7 @@ A research protocol is the written plan for a study, prepared before any data ar
 
 A protocol also protects the research. When the question, the primary outcome and the analysis are written down in advance, it is much harder to change them after seeing the results, which is one of the commonest sources of misleading findings.
 
-The standard checklist for trial protocols is SPIRIT [1,2]. Observational studies have no protocol checklist of their own, but the STROBE reporting guideline [3,4] lists what a finished observational report must contain, so a protocol that plans for those items is easier to write up later.
+The standard checklist for trial protocols is SPIRIT, updated in 2025 [1,2]. Observational studies have no protocol checklist of their own, but the STROBE reporting guideline [3,4] lists what a finished observational report must contain, so a protocol that plans for those items is easier to write up later.
 
 ## Start with a question you can answer
 

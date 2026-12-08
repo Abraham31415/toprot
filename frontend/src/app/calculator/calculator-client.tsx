@@ -54,7 +54,7 @@ function SaveToStudyPanel({
   if (!studies.length) {
     return (
       <div className="rounded-lg border border-line p-3 text-sm text-navy/75">
-        You don't have a study to save this into yet.{" "}
+        You don&apos;t have a study to save this into yet.{" "}
         <Link href="/dashboard" className="font-medium text-navy underline">Start one</Link>, then come back.
       </div>
     );
@@ -93,7 +93,7 @@ function SaveToStudyPanel({
           {pending ? "Saving..." : "Save"}
         </button>
       </div>
-      {saved && <p className="text-sm text-green-600">Saved to Section 6 of that study's protocol.</p>}
+      {saved && <p className="text-sm text-green-600">Saved to Section 6 of that study&apos;s protocol.</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
     </div>
   );

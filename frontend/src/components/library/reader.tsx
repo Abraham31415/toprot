@@ -68,9 +68,13 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
   const pageAnn = annotations.filter((a) => a.page === page);
   const segs = useMemo(() => (text ? segments(text, pageAnn) : []), [text, pageAnn]);
 
+  // Moving to another page or document clears the text shown, while rendering; the effect below only fetches.
+  const pageKey = `${doc.id}:${doc.status}:${page}`;
+  const [shownKey, setShownKey] = useState(pageKey);
+  if (shownKey !== pageKey) { setShownKey(pageKey); setText(null); setLoadError(null); }
+
   useEffect(() => {
     let live = true;
-    setText(null); setLoadError(null);
     if (doc.status !== "ready") return;
     getPageText(doc.id, page).then((r) => { if (!live) return; if ("error" in r) setLoadError(r.error); else setText(r.text); });
     return () => { live = false; };

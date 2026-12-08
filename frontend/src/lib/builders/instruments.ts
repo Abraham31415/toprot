@@ -1,3 +1,4 @@
+import { safeCsvField } from "../csv-safe";
 import { uniqueSlug } from "../protocol/slug";
 
 export type QType = "single" | "multi" | "yesno" | "number" | "text" | "date" | "scale";
@@ -91,8 +92,8 @@ export function questionnaireText(qs: Question[]): string {
   return out.join("\n").trim();
 }
 
-const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-export const toCsv = (head: string[], rows: string[][]) => [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\n");
+/** CSV for downloads made from user text (codebooks, dictionaries, references, evidence tables). Formula-like cells are neutralised. */
+export const toCsv = (head: string[], rows: string[][]) => [head, ...rows].map((r) => r.map(safeCsvField).join(",")).join("\n");
 
 export function codebookCsv(qs: Question[]): string {
   const byN = new Map(qs.map((q) => [q.n, q]));

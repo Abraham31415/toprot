@@ -13,13 +13,13 @@ related: [understanding-p-values-and-confidence-intervals, how-to-calculate-samp
 sources:
   - citation: "Altman DG. Practical Statistics for Medical Research. London: Chapman and Hall; 1991."
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against library catalogue records (London; New York: Chapman and Hall, 1991, 1st edition). Not checked against a copy of the book or by a person.
   - citation: "Bland M. An Introduction to Medical Statistics. 4th ed. Oxford: Oxford University Press; 2015."
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against library catalogue records and the author's page (fourth edition, Oxford University Press, July 2015). Not checked against a copy of the book or by a person.
   - citation: "Agresti A. Categorical Data Analysis. 3rd ed. Hoboken: Wiley; 2013."
     verified: false
-    note: Carried over from the earlier draft. Not checked against the original source. Confirm the details before publishing.
+    note: Checked by Claude (AI assistant) on 2026-12-08 against library catalogue records and the author's book page (third edition, Wiley, Hoboken NJ, 2013). Not checked against a copy of the book or by a person.
 ---
 
 ## Ask three questions

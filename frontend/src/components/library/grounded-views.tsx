@@ -7,16 +7,14 @@ import type { AskResult, VerifiedCell, VerifiedPaper, VerifiedPoint } from "@/li
 /** Renders search headlines where matches are wrapped in [[ ]] without using innerHTML. */
 export function Headline({ text }: { text: string }) {
   const parts = text.split(/(\[\[|\]\])/);
+  const out: React.ReactNode[] = [];
   let on = false;
-  return (
-    <>
-      {parts.map((p, i) => {
-        if (p === "[[") { on = true; return null; }
-        if (p === "]]") { on = false; return null; }
-        return on ? <mark key={i} className="rounded bg-yellow-200 px-0.5">{p}</mark> : <span key={i}>{p}</span>;
-      })}
-    </>
-  );
+  parts.forEach((p, i) => {
+    if (p === "[[") on = true;
+    else if (p === "]]") on = false;
+    else out.push(on ? <mark key={i} className="rounded bg-yellow-200 px-0.5">{p}</mark> : <span key={i}>{p}</span>);
+  });
+  return <>{out}</>;
 }
 
 function SourceQuote({ quote, title, page, documentId }: { quote: string; title?: string; page?: number; documentId?: string }) {
