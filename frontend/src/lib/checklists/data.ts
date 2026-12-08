@@ -1,6 +1,7 @@
 // Reporting guidelines as checklists. Each item is a short topic label written for ToProt, numbered as in the official checklist, so a
 // researcher can find the matching item in the official document (linked below) and read its full wording there. The official wording
 // is not reproduced. Nothing here is scored: the researcher marks each item themselves.
+import { formulaSafe } from "@/lib/csv-safe";
 
 export type ChecklistId = "strobe" | "consort" | "consort2010" | "prisma" | "stard" | "care";
 export type ChecklistItem = { key: string; section: string; topic: string };
@@ -288,7 +289,8 @@ export function tally(checklist: Checklist, marks: Map<string, ItemStatus>): Rec
 
 /** The checklist with the researcher's marks as CSV, for a journal submission or a supervisor. */
 export function checklistCsv(checklist: Checklist, rows: Map<string, { status: ItemStatus; location: string; note: string }>): string {
-  const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
+  // Every field quoted; formula-like text (the researcher's notes) is neutralised so the file is safe to open in a spreadsheet.
+  const q = (s: string) => `"${formulaSafe(s).replace(/"/g, '""')}"`;
   const lines = [["Item", "Section", "Topic", "Status", "Where reported", "Note"].map(q).join(",")];
   for (const it of checklist.items) {
     const r = rows.get(it.key);
