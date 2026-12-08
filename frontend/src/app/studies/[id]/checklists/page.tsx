@@ -6,6 +6,7 @@ import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
 import { checklistsFor, getChecklist, isItemStatus, suggestChecklist, type ItemStatus } from "@/lib/checklists/data";
 import { ChecklistEditor, type SavedRow } from "./checklist-editor";
+import { outline, type Doc } from "@/lib/writing/doc";
 
 export const metadata = { title: "Reporting checklists" };
 
@@ -18,11 +19,15 @@ export default async function ChecklistsPage({ params, searchParams }: { params:
   const { data: study } = await supabase.from("studies").select("id, title").eq("id", studyId).single();
   if (!study) notFound();
 
-  const [{ data: version }, { data: rows }, role] = await Promise.all([
+  const [{ data: version }, { data: rows }, role, { data: manuscripts }] = await Promise.all([
     supabase.from("protocol_versions").select("study_design").eq("study_id", studyId).order("version_number", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("reporting_checklist_items").select("checklist, item_key, status, location, note, updated_at").eq("study_id", studyId),
     roleOf(supabase, studyId),
+    supabase.from("manuscripts").select("title, content").eq("study_id", studyId).order("updated_at", { ascending: false }).limit(10),
   ]);
+  // Headings of the study's manuscripts, offered when marking where an item is reported.
+  const many = (manuscripts ?? []).length > 1;
+  const headings = [...new Set((manuscripts ?? []).flatMap((m) => outline(m.content as Doc).map((h) => (many ? `${m.title as string}: ${h.text}` : h.text).slice(0, 200)).filter((t) => t.trim())))].slice(0, 300);
   const suggested = suggestChecklist(version?.study_design as string | null);
   const started = new Set((rows ?? []).map((r) => r.checklist as string));
   const offered = checklistsFor(started);
@@ -57,7 +62,7 @@ export default async function ChecklistsPage({ params, searchParams }: { params:
             2010 statement. For a new report, use <a href={`/studies/${study.id}/checklists?c=${replacement.id}`} className="text-primary underline">{replacement.name}</a>; its items are numbered differently, so mark them afresh.
           </p>
         )}
-        <ChecklistEditor studyId={study.id} checklistId={chosen.id} saved={saved} canWrite={can(role, "write")} />
+        <ChecklistEditor studyId={study.id} checklistId={chosen.id} saved={saved} canWrite={can(role, "write")} headings={headings} />
       </main>
     </div>
   );

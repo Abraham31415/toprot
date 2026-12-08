@@ -25,6 +25,7 @@ import { CommentsPanel, type CommentDraft } from "./comments-panel";
 import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
 import { MIN_WORDS, uncitedParagraphs } from "@/lib/writing/checks";
 import { downloadDocx, printAsPdf } from "./export";
+import { LayoutPanel, loadLayout } from "./layout-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 
 type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; revision: number; content: Doc };
@@ -89,6 +90,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   const [tableDialog, setTableDialog] = useState(false);
   const [protocolDialog, setProtocolDialog] = useState(false);
   const [exporting, setExporting] = useState<null | "docx" | "pdf">(null);
+  const [layout, setLayout] = useState(() => loadLayout(manuscript.id));
+  const [showLayout, setShowLayout] = useState(false);
   const [saveLabel, setSaveLabel] = useState("");
   const [labelOpen, setLabelOpen] = useState(false);
 
@@ -312,8 +315,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       if (!readOnly) await doSave();
       const json = editor.getJSON() as Doc;
       const fmt = currentFormatted();
-      if (kind === "docx") await downloadDocx(json, fmt, title);
-      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle); if (r.error) setMessage(r.error); }
+      if (kind === "docx") await downloadDocx(json, fmt, title, layout);
+      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) setMessage(r.error); }
     } catch { setMessage("The export failed. Try again, or use the other export format."); }
     finally { setExporting(null); }
   };
@@ -457,9 +460,11 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         <button type="button" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><History className="h-3.5 w-3.5" aria-hidden="true" /> History</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
+        <button type="button" onClick={() => setShowLayout((v) => !v)} aria-expanded={showLayout} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Page layout</button>
         <button type="button" onClick={() => setFocus((f) => !f)} aria-pressed={focus} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">{focus ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />} {focus ? "Exit focus (Esc)" : "Focus mode"}</button>
       </div>
 
+      {showLayout && <LayoutPanel manuscriptId={id} layout={layout} setLayout={setLayout} onClose={() => setShowLayout(false)} />}
       {showHistory && (
         <div className="mt-3">
           <HistoryPanel studyId={studyId} manuscriptId={id} readOnly={readOnly} items={items} style={styleState.style} getRevision={() => revision.current} flush={async () => { if (!dirty.current) return true; return doSave(); }} onRestored={restored} onClose={() => setShowHistory(false)} />

@@ -1,6 +1,7 @@
 import type { Doc } from "@/lib/writing/doc";
 import type { FormattedManuscript } from "@/lib/writing/format";
 import type { FigureImage } from "@/lib/writing/docx";
+import type { Layout } from "@/lib/writing/layout";
 import { signedFigureUrl, signedFigureUrls } from "./figure-url";
 
 function sniff(bytes: Uint8Array): FigureImage["type"] | null {
@@ -23,9 +24,9 @@ async function fetchFigure(path: string): Promise<FigureImage | null> {
 
 const safeName = (title: string) => (title.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 80) || "manuscript");
 
-export async function downloadDocx(doc: Doc, fmt: FormattedManuscript | null, title: string): Promise<void> {
+export async function downloadDocx(doc: Doc, fmt: FormattedManuscript | null, title: string, layout?: Layout): Promise<void> {
   const [{ buildDocx }, { Packer }] = await Promise.all([import("@/lib/writing/docx"), import("docx")]);
-  const built = await buildDocx(doc, fmt, { title, fetchImage: fetchFigure });
+  const built = await buildDocx(doc, fmt, { title, fetchImage: fetchFigure, layout });
   const blob = await Packer.toBlob(built);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -41,7 +42,7 @@ export async function downloadDocx(doc: Doc, fmt: FormattedManuscript | null, ti
  * "Save as PDF" uses the browser's own print engine, so the PDF has selectable text and exact fonts.
  * The window is opened before any asynchronous work so pop-up blockers treat it as the user's click.
  */
-export async function printAsPdf(doc: Doc, fmt: FormattedManuscript | null, title: string, subtitle?: string): Promise<{ error?: string }> {
+export async function printAsPdf(doc: Doc, fmt: FormattedManuscript | null, title: string, subtitle?: string, layout?: Layout): Promise<{ error?: string }> {
   const win = window.open("", "_blank");
   if (!win) return { error: "Your browser blocked the print window. Allow pop-ups for this site and try again." };
   win.document.write("<!doctype html><title>Preparing...</title><p style=\"font-family:sans-serif\">Preparing your document...</p>");
@@ -51,7 +52,7 @@ export async function printAsPdf(doc: Doc, fmt: FormattedManuscript | null, titl
     const find = (n: { type: string; attrs?: Record<string, unknown>; content?: unknown[] }) => { if (n.type === "figure") paths.push(String(n.attrs?.path)); (n.content as typeof n[] | undefined)?.forEach(find); };
     find(doc as never);
     const figureUrls = await signedFigureUrls(paths);
-    const html = renderPrintDocument(doc, fmt, { title, subtitle, figureUrls });
+    const html = renderPrintDocument(doc, fmt, { title, subtitle, figureUrls, layout });
     win.document.open();
     win.document.write(html);
     win.document.close();
