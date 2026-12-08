@@ -7,12 +7,14 @@ import { resendSender } from "@/lib/ai/alerts";
 import { loadDodoConfig } from "@/lib/billing/dodo";
 import { activeProvider } from "@/lib/billing/provider";
 import { syncDueTeamSeats } from "@/lib/billing/team-seats";
+import { cleanupAbandonedUploads } from "@/lib/pdf/store";
 
 // Scheduled housekeeping (Vercel Cron sends `Authorization: Bearer $CRON_SECRET`):
 //   1. re-check payments still pending with Flutterwave, in case a webhook was missed
 //   2. close checkouts that were never completed
 //   3. expire purchased credits past their expiry date
 //   4. bring the seat add-on on Teams subscriptions at Dodo in line with each team's seat count, where an earlier attempt failed
+//   5. delete PDF uploads that never became library entries (a failed or abandoned upload), so they stop taking up storage
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -30,7 +32,7 @@ export async function GET(req: Request) {
   if (!authorised(req)) return new NextResponse("unauthorized", { status: 401 });
   const db = createAdminClient();
   const cfg = loadFlwConfig();
-  const out = { rechecked: 0, fulfilled: 0, closed: 0, expiredLots: 0, eventsPruned: 0, newAlerts: 0, teamsLapsed: 0, teamSeatsSynced: 0, teamSeatsSyncFailed: 0, teamPoolSettled: 0, teamPoolDriftFixed: 0 };
+  const out = { rechecked: 0, fulfilled: 0, closed: 0, expiredLots: 0, eventsPruned: 0, newAlerts: 0, teamsLapsed: 0, teamSeatsSynced: 0, teamSeatsSyncFailed: 0, teamPoolSettled: 0, teamPoolDriftFixed: 0, pdfUploadsRemoved: 0 };
   // Each run is recorded, so the admin console can show when the job last ran and whether it failed.
   const started = new Date().toISOString();
   const run = await db.rpc("job_run_start", { p_job: "billing_maintenance" });
@@ -63,6 +65,8 @@ export async function GET(req: Request) {
     const recon = await db.rpc("team_ai_reconcile");
     out.teamPoolSettled = Number((recon.data as { settled?: number } | null)?.settled ?? 0);
     out.teamPoolDriftFixed = Number((recon.data as { drift_fixed?: number } | null)?.drift_fixed ?? 0);
+    // Never throws: a file it cannot delete now is tried again on the next run.
+    out.pdfUploadsRemoved = await cleanupAbandonedUploads(db, { olderThanMinutes: 60, limit: 1000 });
     // Admin console housekeeping. These functions exist only once the admin migration is applied; until then they are skipped.
     const pruned = await db.rpc("analytics_prune", { p_days: 400 });
     out.eventsPruned = Number(pruned.data ?? 0);

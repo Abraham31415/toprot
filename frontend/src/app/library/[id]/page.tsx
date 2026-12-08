@@ -13,7 +13,7 @@ export default async function ReaderPage({ params, searchParams }: { params: Pro
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
   const supabase = await createClient();
-  const { data: doc } = await supabase.from("pdf_documents").select("id, title, status, page_count, file_size, folder, tags, notes, doi, study_id, reference_id, original_filename, metadata, created_at").eq("id", id).single();
+  const { data: doc } = await supabase.from("pdf_documents").select("id, title, status, page_count, file_size, folder, tags, notes, doi, study_id, reference_id, original_filename, metadata, created_at, text_source, ocr_pending").eq("id", id).single();
   if (!doc) notFound();
   const [{ data: annotations }, { data: studies }, { data: refs }] = await Promise.all([
     supabase.from("pdf_annotations").select("id, page, quote, note, color, created_at").eq("document_id", id).order("page").order("created_at"),

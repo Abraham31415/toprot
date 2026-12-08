@@ -29,8 +29,9 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
-  // PDF.js (inside unpdf) loads its own worker and wasm files, so keep it out of the bundle and load it from node_modules.
-  serverExternalPackages: ["unpdf"],
+  // PDF.js (inside unpdf) loads its own worker and wasm files, so keep it out of the bundle and load it from node_modules. The same for OCR:
+  // Tesseract runs its wasm core in a worker thread, and the page images are drawn with the native canvas package.
+  serverExternalPackages: ["unpdf", "tesseract.js", "tesseract.js-core", "@napi-rs/canvas"],
   poweredByHeader: false,
   env: { NEXT_PUBLIC_HAS_PUBLISHED_GUIDES: hasPublishedGuides() ? "1" : "0" },
   async headers() {
@@ -50,6 +51,14 @@ const nextConfig: NextConfig = {
     "/resources/preview/[slug]": ["./content/guides/**/*"],
     // The publication package formats manuscripts on the server with the bundled citation styles and locales.
     "/api/studies/[id]/package": ["./public/csl/**/*"],
+    // OCR loads its worker script, wasm core and English model by file path at run time, which the tracer cannot follow.
+    "/api/library/ocr": [
+      "./node_modules/tesseract.js/src/**/*",
+      // Packages the worker script requires: it runs in its own thread, so nothing traces from it.
+      "./node_modules/{bmp-js,zlibjs,wasm-feature-detect,is-url,idb-keyval,regenerator-runtime,node-fetch,whatwg-url,tr46,webidl-conversions}/**/*",
+      "./node_modules/tesseract.js-core/*.{js,wasm}",
+      "./node_modules/@tesseract.js-data/eng/4.0.0_best_int/**/*",
+    ],
   },
 };
 

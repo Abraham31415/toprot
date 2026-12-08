@@ -5,12 +5,16 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { chunkDocument, MAX_CHUNKS } from "@/lib/pdf/chunk";
 import { extractPdf, guessTitle, PdfError } from "@/lib/pdf/extract";
+import { ocrEnabled, pagesNeedingOcr } from "@/lib/pdf/ocr";
+import { adminDb, cleanupAbandonedUploads, insertChunks, PDF_BUCKET, removeStoredFiles } from "@/lib/pdf/store";
 import { cleanTags, isUuid } from "@/lib/refs/validate";
 import { lookupReference, addReference } from "@/app/studies/[id]/references/actions";
 
 // The PDF library is private to its owner. Files live in the research-pdfs bucket under "<user id>/<document id>.pdf";
 // every table is protected by row-level security. Text is extracted here on the server from the stored file, never
-// taken from the browser, so what search and question answering see is what is really in the PDF.
+// taken from the browser, so what search and question answering see is what is really in the PDF. The browser can read its own entries
+// and change their title, folder, tags, notes, DOI and links, but cannot create an entry, write text or delete or replace a stored file:
+// those writes are made here with the service role, after the user's ownership is established.
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 async function me(): Promise<{ db: Db; userId: string } | { error: string }> {
@@ -19,18 +23,31 @@ async function me(): Promise<{ db: Db; userId: string } | { error: string }> {
   if (!user) return { error: "Sign in to use your PDF library." };
   return { db, userId: user.id };
 }
-const BUCKET = "research-pdfs";
 
-export type RegisterResult = { ok: true; id: string; status: "ready" | "no_text"; pages: number; truncated: boolean } | { ok: false; error: string; duplicateOf?: string };
+export type RegisterResult =
+  | { ok: true; id: string; status: "ready" | "no_text"; pages: number; truncated: boolean; ocrPages: number }
+  | { ok: false; error: string; duplicateOf?: string };
+
+/**
+ * Call before uploading: deletes the user's own abandoned uploads (an upload whose registration failed or timed out) so they stop
+ * taking up space. Uploads younger than 15 minutes are left alone, in case another tab is still registering one.
+ */
+export async function prepareUploads(): Promise<{ removed: number }> {
+  const m = await me();
+  if ("error" in m) return { removed: 0 };
+  return { removed: await cleanupAbandonedUploads(adminDb(), { userId: m.userId }) };
+}
 
 export async function registerPdf(id: string, filename: string, studyId?: string | null): Promise<RegisterResult> {
   const m = await me();
   if ("error" in m) return { ok: false, error: m.error };
   if (!isUuid(id)) return { ok: false, error: "Invalid upload." };
+  // The path is built from the signed-in user's id, so only a file in their own folder can ever be registered for them.
   const path = `${m.userId}/${id}.pdf`;
-  const discard = async () => { await m.db.storage.from(BUCKET).remove([path]); };
+  const admin = adminDb();
+  const discard = async () => { await removeStoredFiles(admin, [path]); };
 
-  const { data: blob, error: dlError } = await m.db.storage.from(BUCKET).download(path);
+  const { data: blob, error: dlError } = await m.db.storage.from(PDF_BUCKET).download(path);
   if (dlError || !blob) return { ok: false, error: "The upload did not arrive. Try again." };
   const bytes = new Uint8Array(await blob.arrayBuffer());
 
@@ -44,25 +61,33 @@ export async function registerPdf(id: string, filename: string, studyId?: string
 
   const chunks = chunkDocument(ex.pages).slice(0, MAX_CHUNKS);
   const title = guessTitle(ex.info, ex.pages[0] ?? "", filename);
-  const { error: insError } = await m.db.from("pdf_documents").insert({
-    id, owner_id: m.userId, study_id: studyId && isUuid(studyId) ? studyId : null,
+  // Pages with no text layer are read by OCR afterwards, a batch at a time (see /api/library/ocr). Not when the text was cut off for length.
+  const ocrPending = ocrEnabled() && !ex.truncated ? pagesNeedingOcr(ex.pages) : [];
+  // Only the server creates library entries and writes their text (the browser cannot), so search and AI answers see only what the server
+  // extracted from the stored file.
+  const { error: insError } = await admin.from("pdf_documents").insert({
+    id, owner_id: m.userId,
     title, original_filename: filename.slice(0, 255), storage_path: path, file_size: bytes.length, sha256,
     page_count: ex.pageCount, char_count: ex.pages.reduce((n, p) => n + p.length, 0), status: ex.status,
-    metadata: { info: ex.info, truncated: ex.truncated }, doi: ex.doi ?? null,
+    metadata: { info: ex.info, truncated: ex.truncated }, doi: ex.doi ?? null, ocr_pending: ocrPending,
   });
   if (insError) {
     await discard();
     if (insError.message.includes("pdf_quota_exceeded")) return { ok: false, error: "Your library is full (100 MB). Delete some PDFs to upload more." };
     if (insError.message.includes("pdf_library_full")) return { ok: false, error: "Your library holds the maximum of 100 PDFs. Delete some to upload more." };
-    if (insError.message.includes("pdf_link_forbidden")) return { ok: false, error: "You can only link a PDF to your own study." };
+    if (insError.message.includes("owner_hash")) return { ok: false, error: "You already have this file in your library." };
     return { ok: false, error: "Could not add the PDF to your library." };
   }
-  for (let i = 0; i < chunks.length; i += 400) {
-    const { error } = await m.db.from("pdf_chunks").insert(chunks.slice(i, i + 400).map((c) => ({ document_id: id, page: c.page, idx: c.idx, text: c.text })));
-    if (error) { await m.db.from("pdf_documents").delete().eq("id", id); await discard(); return { ok: false, error: "Could not index the PDF text. Try again." }; }
+  const chunkError = await insertChunks(admin, id, chunks);
+  if (chunkError) {
+    await admin.from("pdf_documents").delete().eq("id", id).eq("owner_id", m.userId);
+    await discard();
+    return { ok: false, error: "Could not index the PDF text. Try again." };
   }
+  // A study link is made as the user, so the database checks the study is theirs.
+  if (studyId && isUuid(studyId)) await linkPdf(id, studyId, null);
   revalidatePath("/library");
-  return { ok: true, id, status: ex.status, pages: ex.pageCount, truncated: ex.truncated };
+  return { ok: true, id, status: ex.status, pages: ex.pageCount, truncated: ex.truncated, ocrPages: ocrPending.length };
 }
 
 export async function updatePdf(id: string, patch: { title?: string; folder?: string | null; tags?: string[]; notes?: string | null; doi?: string | null }): Promise<{ error?: string }> {
@@ -89,7 +114,9 @@ export async function deletePdf(id: string): Promise<{ error?: string }> {
   if (!row) return { error: "That PDF no longer exists." };
   const { error } = await m.db.from("pdf_documents").delete().eq("id", id);
   if (error) return { error: "Could not delete the PDF." };
-  await m.db.storage.from(BUCKET).remove([row.storage_path as string]);
+  // The browser cannot delete stored files, so the server does, now that the user's own (row-level secured) delete has succeeded.
+  // If this fails the file has no library entry any more, so the cleanup removes it later.
+  await removeStoredFiles(adminDb(), [row.storage_path as string]);
   revalidatePath("/library");
   return {};
 }
@@ -131,13 +158,13 @@ export async function addReferenceFromPdf(id: string, studyId: string): Promise<
   return linked.error ? linked : { referenceId: refId };
 }
 
-export async function getPageText(id: string, page: number): Promise<{ text: string; page: number } | { error: string }> {
+export async function getPageText(id: string, page: number): Promise<{ text: string; page: number; ocr: boolean } | { error: string }> {
   const m = await me();
   if ("error" in m) return m;
   if (!isUuid(id) || !Number.isInteger(page) || page < 1) return { error: "Invalid request." };
-  const { data, error } = await m.db.from("pdf_chunks").select("text").eq("document_id", id).eq("page", page).order("idx", { ascending: true });
+  const { data, error } = await m.db.from("pdf_chunks").select("text, ocr").eq("document_id", id).eq("page", page).order("idx", { ascending: true });
   if (error) return { error: "Could not load that page." };
-  return { text: (data ?? []).map((c) => c.text as string).join("\n\n"), page };
+  return { text: (data ?? []).map((c) => c.text as string).join("\n\n"), page, ocr: (data ?? []).some((c) => c.ocr === true) };
 }
 
 export async function getOriginalUrl(id: string): Promise<{ url: string } | { error: string }> {
@@ -146,7 +173,7 @@ export async function getOriginalUrl(id: string): Promise<{ url: string } | { er
   if (!isUuid(id)) return { error: "Invalid request." };
   const { data: row } = await m.db.from("pdf_documents").select("storage_path").eq("id", id).single();
   if (!row) return { error: "That PDF no longer exists." };
-  const { data, error } = await m.db.storage.from(BUCKET).createSignedUrl(row.storage_path as string, 900);
+  const { data, error } = await m.db.storage.from(PDF_BUCKET).createSignedUrl(row.storage_path as string, 900);
   if (error || !data) return { error: "Could not open the file." };
   return { url: data.signedUrl };
 }
