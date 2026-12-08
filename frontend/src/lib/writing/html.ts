@@ -54,6 +54,7 @@ export function renderBody(doc: Doc, fmt: FormattedManuscript | null, opts: Rend
       case "orderedList": { const s = Number(n.attrs?.start ?? 1); return `<ol${s !== 1 ? ` start="${s}"` : ""}>${kids()}</ol>`; }
       case "listItem": return `<li>${kids()}</li>`;
       case "blockquote": return `<blockquote>${kids()}</blockquote>`;
+      case "protocolBlock": return kids();
       case "codeBlock": return `<pre><code>${esc((n.content ?? []).map((c) => c.text ?? "").join(""))}</code></pre>`;
       case "horizontalRule": return "<hr>";
       case "table": return `<table>${kids()}</table>`;

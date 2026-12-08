@@ -178,3 +178,4 @@ body {
 .manuscript-body .cite-missing { color: #b00020; }
 .manuscript-bib .csl-entry { margin: 0 0 0.5rem; padding-left: 1.5rem; text-indent: -1.5rem; }
 .manuscript-bib .csl-left-margin { display: inline-block; min-width: 1.5rem; }
+.manuscript-body [data-protocol-block] > [data-node-view-content] > * + * { margin-top: 0.6rem; }

@@ -1,0 +1,94 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import type { Editor } from "@tiptap/react";
+import type { DocNode } from "@/lib/writing/doc";
+import { PROTOCOL_BLOCKS, buildBlockContent, contentText, protocolBlockNode, textHash, type ProtocolBlockId, type ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
+import { getProtocolSnapshot } from "@/app/studies/[id]/writing/actions";
+
+/** Picks a part of the protocol and places it, linked, at the cursor. */
+export function ProtocolBlockDialog({ studyId, editor, onClose, onMessage }: { studyId: string; editor: Editor; onClose: () => void; onMessage: (m: string) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [snap, setSnap] = useState<ProtocolSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => {
+    let live = true;
+    getProtocolSnapshot(studyId).then((r) => { if (!live) return; if (r.snapshot) setSnap(r.snapshot); else setError(r.error ?? "Could not load the protocol."); });
+    return () => { live = false; };
+  }, [studyId]);
+
+  const previews = useMemo(() => (snap ? PROTOCOL_BLOCKS.map((b) => ({ ...b, text: contentText(buildBlockContent(b.id, snap)) })) : []), [snap]);
+
+  function insert(id: ProtocolBlockId) {
+    if (!snap) return;
+    const node = protocolBlockNode(id, snap);
+    if (!node) return;
+    editor.chain().focus().insertContent(node).run();
+    onMessage(`Placed "${PROTOCOL_BLOCKS.find((b) => b.id === id)?.label}" from protocol version ${snap.version}. It stays linked: use Update from protocol after you change the protocol.`);
+    onClose();
+  }
+
+  return (
+    <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="pb-title" className="w-[min(40rem,calc(100vw-2rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
+      <div className="p-5">
+        <h2 id="pb-title" className="text-base font-semibold text-navy">Insert from protocol</h2>
+        <p className="mt-1 text-sm text-navy/65">Worded only from what your protocol says. Parts you have not filled in are left out. You can edit the text after placing it.</p>
+        {error && <p role="alert" className="mt-3 text-sm text-red-700">{error} {error.includes("Protocol tab") && <Link href={`/studies/${studyId}/protocol`} className="text-cobalt underline">Open the protocol</Link>}</p>}
+        {!snap && !error && <p role="status" className="mt-4 text-sm text-navy/60">Loading the protocol...</p>}
+        {snap && <p className="mt-2 text-xs text-navy/60">Protocol version {snap.version}.</p>}
+        <ul className="mt-3 max-h-[55vh] divide-y divide-line overflow-y-auto rounded-md border border-line">
+          {previews.map((b) => (
+            <li key={b.id} className="flex items-start gap-3 p-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-navy">{b.label}</p>
+                <p className="mt-0.5 line-clamp-2 text-xs text-navy/65">{b.text || "Not filled in the protocol yet."}</p>
+              </div>
+              <button type="button" disabled={!b.text} onClick={() => insert(b.id)} className="shrink-0 rounded-md border border-navy/25 px-3 py-1 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-40">Insert</button>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-4 flex justify-end">
+          <button type="button" onClick={onClose} className="rounded-md border border-navy/25 px-3 py-1.5 text-sm text-navy hover:border-cobalt">Close</button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+/**
+ * Rewords every protocol block from the current protocol. A block edited in the manuscript is only replaced if the user agrees,
+ * so their own wording is never lost without asking. Returns a summary for the user.
+ */
+export async function updateProtocolBlocks(studyId: string, editor: Editor, confirmReplaceEdited: (n: number) => boolean): Promise<string> {
+  const found: { pos: number; size: number; field: ProtocolBlockId; edited: boolean }[] = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === "protocolBlock") {
+      const content = (node.toJSON().content ?? []) as DocNode[];
+      found.push({ pos, size: node.nodeSize, field: node.attrs.field as ProtocolBlockId, edited: textHash(contentText(content)) !== node.attrs.hash });
+      return false;
+    }
+    return true;
+  });
+  if (!found.length) return "This manuscript has no protocol blocks. Use Insert from protocol to place one.";
+  const r = await getProtocolSnapshot(studyId);
+  if (!r.snapshot) return r.error ?? "Could not load the protocol.";
+  const editedCount = found.filter((f) => f.edited).length;
+  const replaceEdited = editedCount > 0 && confirmReplaceEdited(editedCount);
+  let tr = editor.state.tr, updated = 0, keptEdited = 0, empty = 0;
+  for (let k = found.length - 1; k >= 0; k--) {
+    const f = found[k];
+    if (f.edited && !replaceEdited) { keptEdited++; continue; }
+    const json = protocolBlockNode(f.field, r.snapshot);
+    if (!json) { empty++; continue; }
+    tr = tr.replaceWith(f.pos, f.pos + f.size, editor.schema.nodeFromJSON(json));
+    updated++;
+  }
+  if (updated) editor.view.dispatch(tr);
+  const parts = [`${updated} protocol block${updated === 1 ? "" : "s"} updated from protocol version ${r.snapshot.version}`];
+  if (keptEdited) parts.push(`${keptEdited} you had edited ${keptEdited === 1 ? "was" : "were"} left as ${keptEdited === 1 ? "it is" : "they are"}`);
+  if (empty) parts.push(`${empty} left unchanged because that part of the protocol is now empty`);
+  return parts.join("; ") + ".";
+}

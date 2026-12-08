@@ -2,6 +2,8 @@
 // Everything that reaches the database goes through validateDoc, so stored content only ever holds
 // node and mark types this app knows how to edit, render and export.
 
+import { PROTOCOL_BLOCK_CHILDREN, isProtocolBlockId } from "./protocol-blocks";
+
 export type Mark = { type: string; attrs?: Record<string, unknown> };
 export type CitationRef = { id: string; locator?: string };
 export type DocNode = {
@@ -20,7 +22,7 @@ const MAX_NODES = 150_000;
 const MAX_DEPTH = 24;
 const MAX_TEXT = 200_000;
 
-const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock", "horizontalRule", "table", "tableRow", "tableCell", "tableHeader", "figure"]);
+const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock", "horizontalRule", "table", "tableRow", "tableCell", "tableHeader", "figure", "protocolBlock"]);
 const INLINES = new Set(["text", "hardBreak", "citation"]);
 const MARKS = new Set(["bold", "italic", "underline", "strike", "code", "superscript", "subscript", "link"]);
 
@@ -60,6 +62,11 @@ function cleanAttrs(node: DocNode, manuscriptId: string | null): Record<string, 
       if (a.linkedAnalysis == null) return undefined;
       if (typeof a.linkedAnalysis !== "string" || !UUID.test(a.linkedAnalysis)) throw new DocError("A linked table points to an unknown analysis.");
       return { linkedAnalysis: a.linkedAnalysis, linkedTable: int(a.linkedTable, 0, 50, 0) };
+    }
+    case "protocolBlock": {
+      // Text placed from the protocol, which remembers which part and version it came from (lib/writing/protocol-blocks.ts).
+      if (!isProtocolBlockId(a.field)) throw new DocError("A protocol block points to an unknown part of the protocol.");
+      return { field: a.field, version: int(a.version, 1, 100000, 1), hash: typeof a.hash === "string" && /^[0-9a-f]{8}$/.test(a.hash) ? a.hash : "00000000" };
     }
     case "figure": {
       const path = typeof a.path === "string" ? a.path : "";
@@ -123,6 +130,9 @@ function cleanNode(n: unknown, depth: number, budget: Budget, manuscriptId: stri
     if (!Array.isArray(node.content)) throw new DocError("Invalid content.");
     if (type === "horizontalRule" || type === "hardBreak" || type === "figure" || type === "citation") throw new DocError(`${type} cannot hold content.`);
     out.content = node.content.map((c) => cleanNode(c, depth + 1, budget, manuscriptId));
+  }
+  if (type === "protocolBlock" && (!out.content?.length || out.content.some((c) => !PROTOCOL_BLOCK_CHILDREN.has(c.type)))) {
+    throw new DocError("A protocol block can only hold paragraphs and lists.");
   }
   return out;
 }

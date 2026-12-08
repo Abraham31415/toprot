@@ -20,6 +20,7 @@ import { buildExtensions, CitationCtx } from "./extensions";
 import { CitationDialog, type PickRef } from "./citation-dialog";
 import { HistoryPanel } from "./history-panel";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
+import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
 import { downloadDocx, printAsPdf } from "./export";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 
@@ -74,6 +75,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
   const [showHistory, setShowHistory] = useState(false);
   const [citeDialog, setCiteDialog] = useState<{ pos: number | null; items: CitationRef[] } | null>(null);
   const [tableDialog, setTableDialog] = useState(false);
+  const [protocolDialog, setProtocolDialog] = useState(false);
   const [exporting, setExporting] = useState<null | "docx" | "pdf">(null);
   const [saveLabel, setSaveLabel] = useState("");
   const [labelOpen, setLabelOpen] = useState(false);
@@ -369,6 +371,11 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/gif" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadFigure(f); }} />
           <Btn label="Insert citation" onClick={() => setCiteDialog({ pos: null, items: [] })}><BookMarked className="h-4 w-4" /></Btn>
           <Sep />
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setProtocolDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Insert from protocol</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
+            if (editor) setMessage(await updateProtocolBlocks(studyId, editor, (n) => window.confirm(`${n} protocol block${n === 1 ? " has" : "s have"} been edited in this manuscript. Replace ${n === 1 ? "it" : "them"} with the current protocol text too? Choose Cancel to keep your edits.`)));
+          }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update from protocol</button>
+          <Sep />
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setTableDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio table</button>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => { if (editor) setMessage(await updateLinkedTables(studyId, editor)); }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update linked tables</button>
           {tb?.table && (
@@ -491,6 +498,7 @@ export function ManuscriptEditor({ manuscript, references, notes = {}, readOnly,
         )}
       </div>
 
+      {protocolDialog && editor && <ProtocolBlockDialog studyId={studyId} editor={editor} onClose={() => setProtocolDialog(false)} onMessage={setMessage} />}
       {tableDialog && editor && <LinkedTableDialog studyId={studyId} editor={editor} onClose={() => setTableDialog(false)} onMessage={setMessage} />}
       {citeDialog && <CitationDialog refs={pickRefs} initial={citeDialog.items} studyId={studyId} onSubmit={insertCitation} onRemove={citeDialog.pos !== null ? removeCitation : undefined} onClose={() => setCiteDialog(null)} />}
     </div>
