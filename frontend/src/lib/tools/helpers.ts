@@ -41,6 +41,41 @@ export function parseList(text: string, label: string, min = 2): number[] | stri
   return out;
 }
 
+/**
+ * Cells of a grid value: one row per line. A line with tabs (what the grid editor writes and what a spreadsheet pastes) is split on
+ * tabs, so empty cells keep their place; a typed line without tabs is split on spaces, commas or semicolons.
+ */
+export function parseGrid(text: string): string[][] {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  while (lines.length > 1 && lines[lines.length - 1].trim() === "") lines.pop();
+  return lines.map((line) => (line.includes("\t") ? line.split("\t").map((c) => c.trim()) : line.trim() === "" ? [""] : line.trim().split(/[\s,;]+/)));
+}
+
+export const serializeGrid = (cells: string[][]): string => cells.map((row) => row.join("\t")).join("\n");
+
+/** A table of non-negative whole-number counts from a grid value, or an error naming the first bad cell. */
+export function parseCountTable(text: string, limits: { minRows: number; maxRows: number; minCols: number; maxCols: number }): number[][] | string {
+  const cells = parseGrid(text);
+  const cols = Math.max(...cells.map((r) => r.length));
+  if (cells.length < limits.minRows || cols < limits.minCols) return `Enter at least ${limits.minRows} rows and ${limits.minCols} columns of counts.`;
+  if (cells.length > limits.maxRows || cols > limits.maxCols) return `The table can have at most ${limits.maxRows} rows and ${limits.maxCols} columns.`;
+  const out: number[][] = [];
+  for (let i = 0; i < cells.length; i++) {
+    const row: number[] = [];
+    for (let j = 0; j < cols; j++) {
+      const t = cells[i][j] ?? "";
+      const where = `Row ${i + 1}, column ${j + 1}`;
+      if (t === "") return `${where} is empty. Enter a count, or remove the row or column.`;
+      const v = Number(t);
+      if (!Number.isFinite(v)) return `${where}: "${t}" is not a number.`;
+      if (v < 0 || !Number.isInteger(v)) return `${where}: counts must be whole numbers of 0 or more.`;
+      row.push(v);
+    }
+    out.push(row);
+  }
+  return out;
+}
+
 export const CONF_FIELD: Field = {
   id: "conf", label: "Confidence level", kind: "number", default: "0.95", min: 0.5, max: 0.999, step: 0.01,
   help: "0.95 is the usual choice. It sets the two-sided significance level (alpha = 1 - confidence).",

@@ -44,7 +44,7 @@ export type DirItem = {
 
 export const FEATURED: { slug: string; label: string; blurb: string; icon: IconKey; category: DirCategoryId; href: string }[] = [
   { slug: "sample-size-calculator", label: "Sample Size Calculator", blurb: "Find how many participants your design needs.", icon: "calculator", category: "sample-size", href: "/tools/sample-size-calculator" },
-  { slug: "chi-square-calculator", label: "Chi-Square Calculator", blurb: "Test for association in a 2x2 table.", icon: "grid", category: "statistics", href: "/tools/chi-square-calculator" },
+  { slug: "chi-square-calculator", label: "Chi-Square Calculator", blurb: "Association in a table of any size, or goodness of fit.", icon: "grid", category: "statistics", href: "/tools/chi-square-calculator" },
   { slug: "odds-ratio-calculator", label: "Odds Ratio Calculator", blurb: "Odds ratio with a confidence interval.", icon: "git-compare", category: "epidemiology", href: "/tools/odds-ratio-calculator" },
   { slug: "diagnostic-accuracy-calculator", label: "Diagnostic Accuracy Calculator", blurb: "Sensitivity, specificity and likelihood ratios.", icon: "stethoscope", category: "epidemiology", href: "/tools/diagnostic-accuracy-calculator" },
 ];
