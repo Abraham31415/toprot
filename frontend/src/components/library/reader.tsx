@@ -8,11 +8,13 @@ import {
   addAnnotation, addReferenceFromPdf, deleteAnnotation, deletePdf, getOriginalUrl, getPageText, linkPdf, searchLibrary, updateAnnotation, updatePdf, type SearchHit,
 } from "@/app/library/actions";
 import { locateQuote } from "@/lib/pdf/qa";
-import { Headline } from "./grounded-views";
+import { Headline, OCR_CAUTION } from "./grounded-views";
+import { runOcr } from "./run-ocr";
 
 export type ReaderDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number; folder: string | null; tags: string[];
   notes: string | null; doi: string | null; study_id: string | null; reference_id: string | null; original_filename: string; metadata: { info?: Record<string, string>; truncated?: boolean }; created_at: string;
+  text_source: "pdf" | "ocr" | "mixed"; ocr_pending: number[];
 };
 export type Annotation = { id: string; page: number; quote: string | null; note: string | null; color: "yellow" | "green" | "blue" | "pink"; created_at: string };
 export type StudyOption = { id: string; title: string };
@@ -64,6 +66,21 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
   const [tags, setTags] = useState(doc.tags.join(", "));
   const [notes, setNotes] = useState(doc.notes ?? "");
   const textRef = useRef<HTMLDivElement>(null);
+  const [pageOcr, setPageOcr] = useState(false);
+  // OCR of scanned pages continues whenever the PDF is opened with pages still waiting.
+  const [ocrLeft, setOcrLeft] = useState(doc.ocr_pending.length);
+  const [ocrRunning, setOcrRunning] = useState(doc.ocr_pending.length > 0);
+  const [ocrError, setOcrError] = useState<string | null>(null);
+  const ocrStarted = useRef(false);
+  useEffect(() => {
+    if (ocrStarted.current || doc.ocr_pending.length === 0) return;
+    ocrStarted.current = true;
+    runOcr(doc.id, setOcrLeft).then((r) => {
+      setOcrRunning(false);
+      if (!r.ok) setOcrError(r.error);
+      router.refresh();
+    });
+  }, [doc.id, doc.ocr_pending.length, router]);
 
   const pageAnn = annotations.filter((a) => a.page === page);
   const segs = useMemo(() => (text ? segments(text, pageAnn) : []), [text, pageAnn]);
@@ -76,7 +93,7 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
   useEffect(() => {
     let live = true;
     if (doc.status !== "ready") return;
-    getPageText(doc.id, page).then((r) => { if (!live) return; if ("error" in r) setLoadError(r.error); else setText(r.text); });
+    getPageText(doc.id, page).then((r) => { if (!live) return; if ("error" in r) setLoadError(r.error); else { setText(r.text); setPageOcr(r.ocr); } });
     return () => { live = false; };
   }, [doc.id, doc.status, page]);
 
@@ -117,6 +134,11 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
       <h1 className="mt-2 text-lg font-semibold text-navy">{doc.title}</h1>
       <p className="text-xs text-navy/60">{doc.original_filename} · {total} pages · {(doc.file_size / 1048576).toFixed(1)} MB</p>
       {message && <p role="status" className="mt-2 rounded-md bg-soft px-3 py-2 text-sm text-navy">{message}</p>}
+      {(ocrRunning || ocrError) && (
+        <p role="status" className={`mt-2 rounded-md px-3 py-2 text-sm ${ocrError ? "bg-amber-50 text-amber-900" : "bg-soft text-navy"}`}>
+          {ocrError ?? `Reading scanned pages with OCR: ${doc.ocr_pending.length - ocrLeft} of ${doc.ocr_pending.length} done. Keep this page open; the text appears when it finishes.`}
+        </p>
+      )}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <section aria-label="Document" className="min-w-0">
@@ -137,12 +159,13 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
           {view === "text" ? (
             <div className="mt-3 rounded-md border border-line bg-white p-4">
               {doc.status !== "ready" ? (
-                <p className="text-sm text-navy/70">This PDF has no extractable text, usually because it is a scan. ToProt does not do OCR. Open the original PDF to read it; notes can still be added.</p>
+                <p className="text-sm text-navy/70">{doc.ocr_pending.length > 0 ? "This PDF is a scan. Its pages are being read with OCR; the text will show here when that finishes." : "This PDF has no readable text: it has no text layer and OCR found none. Open the original PDF to read it; notes can still be added."}</p>
               ) : loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : text === null ? <p className="text-sm text-navy/60">Loading page {page}...</p> : text === "" ? <p className="text-sm text-navy/60">No text on this page (it may be an image or figure).</p> : (
                 <div ref={textRef} className="whitespace-pre-wrap text-sm leading-relaxed text-navy" data-testid="page-text">
                   {segs.map((s, i) => (s.color ? <mark key={i} className={`${COLOR[s.color]} rounded px-0.5`}>{s.text}</mark> : <span key={i}>{s.text}</span>))}
                 </div>
               )}
+              {pageOcr && text ? <p className="mt-3 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">{OCR_CAUTION}</p> : null}
               <p className="mt-3 border-t border-line pt-2 text-xs text-navy/55">Text is extracted from the PDF and may differ in layout, line breaks and tables. Page numbers are PDF pages. Select text and use Highlight to save a passage.</p>
             </div>
           ) : (
