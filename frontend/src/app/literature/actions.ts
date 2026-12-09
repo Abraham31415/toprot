@@ -16,6 +16,8 @@ export type SaveWorksResult = {
   saved: number;
   skipped: { title: string; reason: string }[];
   failed: { title: string; reason: string }[];
+  /** For each item, in order: the id of the reference it was saved as, or that the study already had; null if it failed or was not reached. */
+  referenceIds?: (string | null)[];
   /** Rows added to the project's evidence table, when that was asked for. */
   addedToEvidence?: number;
   evidenceError?: string;
@@ -36,6 +38,8 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   if (!Array.isArray(items) || !items.length) return { ...out, error: "Select at least one record." };
   if (items.length > MAX_BATCH) return { ...out, error: `Save at most ${MAX_BATCH} records at a time.` };
 
+  const ids: (string | null)[] = items.map(() => null);
+  out.referenceIds = ids;
   const supabase = await createClient();
   const { data: existing, error: readError } = await supabase.from("study_references").select("*").eq("study_id", studyId).order("display_order");
   if (readError) return { ...out, error: readError.message };
@@ -46,7 +50,7 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   const forEvidence = new Map<string, string>(); // reference id -> design hint
   let order = have.reduce((m, r) => Math.max(m, r.display_order ?? 0), -1) + 1;
 
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
     const label = (item.title ?? item.doi ?? item.pmid ?? item.openalexId ?? "record").slice(0, 140);
     let work;
     try {
@@ -62,7 +66,8 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
     const group = dups.find((g) => g.indexes.includes(pool.length));
     if (group) {
       out.skipped.push({ title: work.title, reason: "Already in this study." });
-      const existingId = poolIds[group.indexes.find((i) => i !== pool.length) ?? -1];
+      const existingId = poolIds[group.indexes.find((x) => x !== pool.length) ?? -1];
+      if (existingId) ids[i] = existingId;
       if (existingId && !forEvidence.has(existingId)) forEvidence.set(existingId, designHint(work.publicationTypes));
       continue;
     }
@@ -78,6 +83,7 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
     if (error) { out.failed.push({ title: work.title, reason: error.message }); continue; }
     pool.push(ref);
     poolIds.push(newId);
+    ids[i] = newId;
     forEvidence.set(newId, designHint(work.publicationTypes));
     out.saved++;
   }

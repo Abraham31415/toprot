@@ -4,7 +4,8 @@ import { cleanPageText } from "./chunk";
 // Server-side text and metadata extraction. Only text that is really in the PDF is extracted: there is no OCR,
 // so a scanned or image-only PDF yields status "no_text" rather than invented content.
 
-export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+// The most any plan allows per file (the plan's own limit is checked when the PDF is registered).
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
 export const MAX_PAGES = 400;
 export const MAX_TOTAL_CHARS = 2_500_000;
 /** A PDF whose text averages fewer characters per page than this is treated as a scan. */
@@ -49,7 +50,7 @@ function parsePdfDate(v: unknown): string | undefined {
 }
 
 export async function extractPdf(bytes: Uint8Array): Promise<Extracted> {
-  if (bytes.length > MAX_PDF_BYTES) throw new PdfError("too_large", "That PDF is over 20 MB.");
+  if (bytes.length > MAX_PDF_BYTES) throw new PdfError("too_large", "That PDF is over 50 MB.");
   if (!looksLikePdf(bytes)) throw new PdfError("not_pdf", "That file is not a PDF.");
   let pdf;
   try {

@@ -66,8 +66,11 @@ function Btn({ label, onClick, active, disabled, children }: { label: string; on
 }
 const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 
-export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, readOnly, canComment = false, initialThread = null, userId }: {
-  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string;
+/** A PDF linked to a reference (the user's own, or shared with the project team), with the passages its owner highlighted. */
+export type RefPdf = { id: string; title: string; highlights: { page: number; quote: string; note: string | null }[] };
+
+export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId }: {
+  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; pdfs?: Record<string, RefPdf[]>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string;
 }) {
   const { id, studyId } = manuscript;
   // References can grow while writing (added by DOI or PubMed ID from the citation dialog).
@@ -545,6 +548,23 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                               </dl>
                             </details>
                           )}
+                          {(pdfs[r.id] ?? []).map((pdf) => (
+                            <details key={pdf.id} className="mt-1 rounded bg-paper px-2 py-1">
+                              <summary className="cursor-pointer text-navy/80">PDF{pdf.highlights.length ? `: ${pdf.highlights.length} highlight${pdf.highlights.length === 1 ? "" : "s"}` : ""}</summary>
+                              <a href={`/library/${pdf.id}`} target="_blank" rel="noopener" className="text-cobalt underline">Open the PDF</a>
+                              {pdf.highlights.length > 0 && (
+                                <ul className="mt-1 space-y-1.5">
+                                  {pdf.highlights.map((h, i) => (
+                                    <li key={i}>
+                                      <span className="block italic text-navy/85">&ldquo;{h.quote}&rdquo;</span>
+                                      {h.note && <span className="block text-navy/70">{h.note}</span>}
+                                      <a href={`/library/${pdf.id}?page=${h.page}`} target="_blank" rel="noopener" className="text-cobalt underline">PDF page {h.page}</a>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </details>
+                          ))}
                           {!readOnly && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => citeNow(r.id)} className="mt-0.5 text-cobalt underline">Cite here</button>}
                         </li>
                       );
