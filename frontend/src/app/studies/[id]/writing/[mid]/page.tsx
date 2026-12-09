@@ -9,6 +9,7 @@ import { isUuid } from "@/lib/refs/validate";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
 import { cleanCells, type Cells } from "@/lib/evidence/model";
+import type { RefPdf } from "@/components/writing/manuscript-editor";
 
 export const metadata = { title: "Manuscript" };
 
@@ -29,6 +30,16 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
   ]);
   const notes: Record<string, Cells> = Object.fromEntries((evidence ?? []).map((e) => [e.reference_id as string, cleanCells(e.cells)]));
   if (!study || !ms) notFound();
+  // The user's own PDFs linked to this study's references, with their highlights (the library is private: only the owner's PDFs are found).
+  const pdfs: Record<string, RefPdf[]> = {};
+  const { data: linkedPdfs } = await supabase.from("pdf_documents").select("id, title, reference_id").eq("study_id", studyId).not("reference_id", "is", null).limit(500);
+  if (linkedPdfs?.length) {
+    const { data: hl } = await supabase.from("pdf_annotations").select("document_id, page, quote, note").in("document_id", linkedPdfs.map((d) => d.id as string)).not("quote", "is", null).order("page").order("created_at").limit(2000);
+    for (const d of linkedPdfs) {
+      const highlights = (hl ?? []).filter((h) => h.document_id === d.id).map((h) => ({ page: h.page as number, quote: h.quote as string, note: (h.note as string | null) ?? null }));
+      (pdfs[d.reference_id as string] ??= []).push({ id: d.id as string, title: d.title as string, highlights });
+    }
+  }
   const role = await roleOf(supabase, study.id);
 
   return (
@@ -37,6 +48,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
         manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, revision: ms.revision, content: ms.content as Doc }}
         references={[...(refs ?? []), ...(((await supabase.rpc("study_linked_references", { p_study: studyId })).data as unknown[] | null) ?? []).map((r) => ({ ...(r as object), id: (r as { link_id: string }).link_id }))] as (RefRow & { id: string })[]}
         notes={notes}
+        pdfs={pdfs}
         readOnly={!can(role, "write")}
         canComment={can(role, "comment")}
         initialThread={thread && isUuid(thread) ? thread : null}
