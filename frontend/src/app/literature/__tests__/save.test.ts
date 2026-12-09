@@ -144,6 +144,11 @@ describe("saveWorksToStudy", () => {
     expect(again.addedToEvidence).toBe(0);
     expect(state.evidenceInserted).toHaveLength(0);
   });
+  it("reports, for each item in order, the reference it was saved as or already had", async () => {
+    state.existing = [{ id: "r-old", doi: "10.1000/b", pmid: null, authors: ["Jones B"], title: "Malaria in pregnancy", journal: null, year: 2018, volume: null, issue: null, pages: null, display_order: 0 }];
+    const r = await saveWorksToStudy("s1", [{ doi: "10.1000/a" }, { doi: "10.1000/b" }, { doi: "10.1000/none" }]);
+    expect(r.referenceIds).toEqual([state.inserted[0].id, "r-old", null]);
+  });
   it("does not touch the evidence table unless asked", async () => {
     await saveWorksToStudy("s1", [{ doi: "10.1000/a" }]);
     expect(state.evidenceInserted).toHaveLength(0);
