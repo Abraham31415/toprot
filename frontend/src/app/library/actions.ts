@@ -12,6 +12,7 @@ import { normalizeDoi } from "@/lib/refs/model";
 import { samePaperAs, type SamePaper } from "@/lib/pdf/duplicates";
 import { chooseReference, escapeLike, type AutoLink, type RefMatch } from "@/lib/pdf/link";
 import { saveWorksToStudy } from "@/app/literature/actions";
+import { parseLimits, refusalMessage, uploadVerdict } from "@/lib/pdf/limits";
 
 // The PDF library is private to its owner. Files live in the research-pdfs bucket under "<user id>/<document id>.pdf";
 // every table is protected by row-level security. Text is extracted here on the server from the stored file, never
@@ -71,6 +72,11 @@ export async function registerPdf(id: string, filename: string, studyId?: string
   const { data: blob, error: dlError } = await m.db.storage.from(PDF_BUCKET).download(path);
   if (dlError || !blob) return { ok: false, error: "The upload did not arrive. Try again." };
   const bytes = new Uint8Array(await blob.arrayBuffer());
+  // The plan's limits (the database checks them again when the entry is created).
+  const { data: rawLimits } = await admin.rpc("pdf_library_usage", { p_user: m.userId });
+  const limits = parseLimits(rawLimits);
+  const tooBig = bytes.length > limits.maxFileBytes ? uploadVerdict({ ...limits, documents: 0, bytes: 0 }, bytes.length) : null;
+  if (tooBig) { await discard(); return { ok: false, error: tooBig }; }
 
   let ex;
   try { ex = await extractPdf(bytes); }
@@ -97,8 +103,8 @@ export async function registerPdf(id: string, filename: string, studyId?: string
   });
   if (insError) {
     await discard();
-    if (insError.message.includes("pdf_quota_exceeded")) return { ok: false, error: "Your library is full (100 MB). Delete some PDFs to upload more." };
-    if (insError.message.includes("pdf_library_full")) return { ok: false, error: "Your library holds the maximum of 100 PDFs. Delete some to upload more." };
+    const refused = refusalMessage(limits, insError.message, bytes.length);
+    if (refused) return { ok: false, error: refused };
     if (insError.message.includes("owner_hash")) return { ok: false, error: "You already have this file in your library." };
     return { ok: false, error: "Could not add the PDF to your library." };
   }
