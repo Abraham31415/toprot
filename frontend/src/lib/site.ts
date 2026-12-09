@@ -161,6 +161,7 @@ export const FEATURES: Feature[] = [
       "Text and basic metadata are read from each PDF. Scanned pages are read with OCR (English), which can misread characters, so quotes from them are marked.",
       "Search inside your PDFs, read page by page, highlight passages, add notes, and link a PDF to one of a study's references.",
       "Questions and paper comparisons use AI credits. Answers are drawn only from passages found in your PDFs, and every quote is checked against the PDF text. Verified quotes are shown separately from the AI's own wording, with the PDF page.",
+      "Save an answer or comparison as a private note; its quotes are checked against your PDFs again when you save it. Download a comparison as a CSV file for a spreadsheet.",
     ],
   },
   {

@@ -13,6 +13,7 @@ import { meaningSearchStatus, prepareMeaningSearch, searchByMeaning } from "@/ap
 import type { AskResult, VerifiedPaper } from "@/lib/pdf/qa";
 import { AnswerView, CompareView, Headline } from "./grounded-views";
 import { runOcr } from "./run-ocr";
+import { DownloadCsvButton, SaveNoteButton } from "./ai-note-buttons";
 import { formatBytes, limitsLine, uploadVerdict, type LibraryLimits } from "@/lib/pdf/limits";
 
 export type LibraryDoc = {
@@ -42,7 +43,7 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState<{ result: AskResult; usedAi: boolean } | null>(null);
+  const [answer, setAnswer] = useState<{ result: AskResult; usedAi: boolean; question: string } | null>(null);
   const [papers, setPapers] = useState<VerifiedPaper[] | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -131,8 +132,9 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
   });
   const ask = () => start(async () => {
     setAiError(null); setAnswer(null); setPapers(null);
-    const r = await askDocuments(question, chosen, crypto.randomUUID());
-    if ("error" in r) setAiError(r.error); else setAnswer(r);
+    const asked = question;
+    const r = await askDocuments(asked, chosen, crypto.randomUUID());
+    if ("error" in r) setAiError(r.error); else setAnswer({ ...r, question: asked });
   });
   const compare = () => start(async () => {
     setAiError(null); setAnswer(null); setPapers(null);
@@ -246,7 +248,9 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
             </div>
             {aiError && <p role="alert" className="mt-3 text-sm text-red-700">{aiError}</p>}
             {answer && <AnswerView result={answer.result} canSend={canSend} />}
+            {answer && answer.result.found && <div className="mt-3"><SaveNoteButton key={answer.question + answer.result.points.length} input={{ kind: "answer", question: answer.question, result: answer.result }} /></div>}
             {papers && <CompareView papers={papers} canSend={canSend} />}
+            {papers && <div className="mt-3 flex flex-wrap items-start gap-2"><SaveNoteButton key={papers.map((p) => p.documentId).join()} input={{ kind: "comparison", papers }} /><DownloadCsvButton papers={papers} /></div>}
           </section>
         </>
       )}

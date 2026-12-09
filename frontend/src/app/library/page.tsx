@@ -38,6 +38,8 @@ export default async function LibraryPage() {
     .eq("shared_with_project", true)
     .order("created_at", { ascending: false })
     .limit(500);
+  // The user's saved AI answers and comparisons (newest first).
+  const { data: notes } = await supabase.from("pdf_ai_notes").select("id, kind, title, created_at").eq("owner_id", profile.id).order("created_at", { ascending: false }).limit(200);
   const sharedStudies = [...new Set((sharedRows ?? []).map((r) => r.study_id as string))];
   const { data: studyRows } = sharedStudies.length ? await supabase.from("studies").select("id, title").in("id", sharedStudies) : { data: [] };
   const studyTitle = new Map((studyRows ?? []).map((s) => [s.id as string, s.title as string]));
@@ -51,6 +53,20 @@ export default async function LibraryPage() {
         <div className="mt-6">
           <LibraryView docs={data} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} />
         </div>
+        {(notes ?? []).length > 0 && (
+          <section aria-labelledby="notes-h" className="mt-8">
+            <h2 id="notes-h" className="text-base font-semibold text-navy">Saved AI notes</h2>
+            <p className="mt-1 text-xs text-navy/60">Answers and comparisons you saved. Private to you.</p>
+            <ul className="mt-2 divide-y divide-line rounded-md border border-line bg-white">
+              {(notes ?? []).map((n) => (
+                <li key={n.id as string} className="px-3 py-2 text-sm">
+                  <Link href={`/library/notes/${n.id}`} className="font-medium text-cobalt hover:underline">{n.title as string}</Link>
+                  <span className="block text-xs text-navy/60">{n.kind === "comparison" ? "Comparison" : "Answer"} · saved {new Date(n.created_at as string).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {(sharedRows ?? []).length > 0 && (
           <section aria-labelledby="shared-h" className="mt-8">
             <h2 id="shared-h" className="text-base font-semibold text-navy">Shared with your project teams</h2>
