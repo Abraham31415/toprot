@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { LibraryView, type LibraryDoc } from "@/components/library/library-view";
+import { parseLimits } from "@/lib/pdf/limits";
 
 export const metadata = { title: "PDF library" };
 // Text extraction runs on the server when a PDF is added; give large files time.
@@ -11,12 +12,22 @@ export default async function LibraryPage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("pdf_documents")
-    .select("id, title, status, page_count, file_size, folder, tags, doi, study_id, reference_id, created_at, text_source, ocr_pending")
-    .order("created_at", { ascending: false })
-    // A library holds at most 100 PDFs; this is a second line of defence so the page can never load an unbounded list.
-    .limit(200);
+  const { data: rawLimits } = await supabase.rpc("pdf_library_limits");
+  const limits = parseLimits(rawLimits);
+  // The user's own PDFs, a page of rows at a time, up to their plan's maximum (a second line of defence so the list is never unbounded).
+  const data: LibraryDoc[] = [];
+  const PAGE = 1000, cap = Math.min(Math.max(limits.maxDocuments, 100), 10_000);
+  for (let from = 0; from < cap; from += PAGE) {
+    const { data: rows } = await supabase
+      .from("pdf_documents")
+      .select("id, title, status, page_count, file_size, folder, tags, doi, study_id, reference_id, created_at, text_source, ocr_pending")
+      .eq("owner_id", profile.id)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, Math.min(from + PAGE, cap) - 1);
+    data.push(...((rows ?? []) as LibraryDoc[]));
+    if (!rows || rows.length < PAGE) break;
+  }
   return (
     <div className="min-h-screen bg-paper">
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
@@ -25,7 +36,7 @@ export default async function LibraryPage() {
           Your private collection of papers. Search inside them, add notes, compare them and ask questions answered from their own text. Only you can see your PDFs.
         </p>
         <div className="mt-6">
-          <LibraryView docs={(data ?? []) as LibraryDoc[]} userId={profile.id} />
+          <LibraryView docs={data} userId={profile.id} limits={limits} />
         </div>
       </main>
     </div>

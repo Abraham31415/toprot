@@ -12,6 +12,7 @@ import { askDocuments, compareDocuments } from "@/app/library/ai-actions";
 import type { AskResult, VerifiedPaper } from "@/lib/pdf/qa";
 import { AnswerView, CompareView, Headline } from "./grounded-views";
 import { runOcr } from "./run-ocr";
+import { formatBytes, limitsLine, uploadVerdict, type LibraryLimits } from "@/lib/pdf/limits";
 
 export type LibraryDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number;
@@ -19,15 +20,14 @@ export type LibraryDoc = {
   text_source: "pdf" | "ocr" | "mixed"; ocr_pending: number[];
 };
 
-const MAX_BYTES = 20 * 1024 * 1024, QUOTA = 100 * 1024 * 1024, MAX_FILES = 100;
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
-const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
+const mb = formatBytes;
 
 type Upload = { key: string; name: string; state: "uploading" | "reading" | "ocr" | "done" | "error"; message?: string; id?: string; linkNote?: string; samePaper?: SamePaper[] };
 const REASON: Record<SamePaper["reason"], string> = { doi: "same DOI", title: "a very similar title" };
 
-export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: string }) {
+export function LibraryView({ docs, userId, limits }: { docs: LibraryDoc[]; userId: string; limits: LibraryLimits }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -45,7 +45,8 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
   const [pending, start] = useTransition();
   const [drag, setDrag] = useState(false);
 
-  const used = docs.reduce((n, d) => n + d.file_size, 0);
+  // For a team allowance this includes the other members' PDFs.
+  const used = limits.bytes, quota = limits.maxStorageBytes;
   const folders = useMemo(() => [...new Set(docs.map((d) => d.folder).filter((f): f is string => !!f))].sort(), [docs]);
   const tags = useMemo(() => [...new Set(docs.flatMap((d) => d.tags))].sort(), [docs]);
   const shown = docs.filter((d) => (!folder || d.folder === folder) && (!tag || d.tags.includes(tag)) && (!filter.trim() || `${d.title} ${d.doi ?? ""} ${d.tags.join(" ")}`.toLowerCase().includes(filter.trim().toLowerCase())));
@@ -61,20 +62,19 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
     const supabase = createClient();
     // Clears out this user's own failed uploads first, so they stop counting toward the storage limit.
     await prepareUploads().catch(() => undefined);
-    let usedNow = used, count = docs.length;
+    let usedNow = used, count = limits.documents;
     const toOcr: { key: string; id: string; pages: number; total: number }[] = [];
     for (const file of Array.from(files)) {
       const key = crypto.randomUUID();
       setUploads((u) => [...u, { key, name: file.name, state: "uploading" }]);
       const looksPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
       if (!looksPdf) { setUp(key, { state: "error", message: "Only PDF files can be added." }); continue; }
-      if (file.size > MAX_BYTES) { setUp(key, { state: "error", message: `Over the 20 MB limit (${mb(file.size)}).` }); continue; }
       if (file.size === 0) { setUp(key, { state: "error", message: "The file is empty." }); continue; }
-      if (count >= MAX_FILES) { setUp(key, { state: "error", message: "Your library holds the maximum of 100 PDFs." }); continue; }
-      if (usedNow + file.size > QUOTA) { setUp(key, { state: "error", message: "This would go over your 100 MB library limit." }); continue; }
+      const refused = uploadVerdict({ ...limits, documents: count, bytes: usedNow }, file.size);
+      if (refused) { setUp(key, { state: "error", message: refused }); continue; }
       const id = crypto.randomUUID();
       const { error } = await supabase.storage.from("research-pdfs").upload(`${userId}/${id}.pdf`, file, { contentType: "application/pdf", upsert: false });
-      if (error) { setUp(key, { state: "error", message: "Upload failed. Check your connection and the 100 MB limit." }); continue; }
+      if (error) { setUp(key, { state: "error", message: "Upload failed. Check your connection and your library's storage limit." }); continue; }
       setUp(key, { state: "reading" });
       const r = await registerPdf(id, file.name);
       if (r.ok) {
@@ -126,10 +126,10 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
         <Upload className="mx-auto h-5 w-5 text-cobalt" aria-hidden="true" />
         <p className="mt-1 text-sm text-navy">Drop PDFs here, or <button type="button" onClick={() => input.current?.click()} className="font-medium text-cobalt underline">choose files</button></p>
         <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="sr-only" aria-label="Choose PDF files" onChange={(e) => { if (e.target.files?.length) void addFiles(e.target.files); e.target.value = ""; }} />
-        <p className="mt-1 text-xs text-navy/60">Up to 20 MB and 400 pages each. Library limit: 100 PDFs and 100 MB. Text is read from the file. Scanned pages are read with OCR (English, up to 150 pages per PDF), which can misread characters.</p>
-        <div className="mx-auto mt-2 max-w-sm" aria-label={`Storage used: ${mb(used)} of 100 MB`}>
-          <div className="h-1.5 overflow-hidden rounded bg-line"><div className={`h-full ${used > QUOTA * 0.9 ? "bg-red-600" : "bg-cobalt"}`} style={{ width: `${Math.min(100, (used / QUOTA) * 100)}%` }} /></div>
-          <p className="mt-1 text-xs text-navy/60">{mb(used)} of 100 MB used · {docs.length} of {MAX_FILES} PDFs</p>
+        <p className="mt-1 text-xs text-navy/60">Up to {mb(limits.maxFileBytes)} and 400 pages each. {limitsLine(limits)}{limits.plan === "free" ? <> <Link href="/pricing" className="text-cobalt underline">More room on paid plans</Link>.</> : null} Text is read from the file. Scanned pages are read with OCR (English, up to 150 pages per PDF), which can misread characters.</p>
+        <div className="mx-auto mt-2 max-w-sm" aria-label={`Storage used: ${mb(used)} of ${mb(quota)}`}>
+          <div className="h-1.5 overflow-hidden rounded bg-line"><div className={`h-full ${used > quota * 0.9 ? "bg-red-600" : "bg-cobalt"}`} style={{ width: `${Math.min(100, (used / quota) * 100)}%` }} /></div>
+          <p className="mt-1 text-xs text-navy/60">{mb(used)} of {mb(quota)} used · {limits.documents.toLocaleString("en-US")} of {limits.maxDocuments.toLocaleString("en-US")} PDFs{limits.scope === "team" ? " (whole team)" : ""}</p>
         </div>
         {uploads.length > 0 && (
           <ul className="mx-auto mt-3 max-w-xl space-y-1 text-left" aria-live="polite">
