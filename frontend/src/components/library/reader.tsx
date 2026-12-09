@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Highlighter, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Highlighter, Search, Trash2 } from "lucide-react";
 import {
   addAnnotation, addReferenceFromPdf, deleteAnnotation, deletePdf, getOriginalUrl, getPageText, linkPdf, searchLibrary, updateAnnotation, updatePdf, type SearchHit,
 } from "@/app/library/actions";
 import { locateQuote } from "@/lib/pdf/qa";
 import { Headline, OCR_CAUTION } from "./grounded-views";
+import { PdfPageView, type PageHighlight } from "./pdf-page-view";
 import { runOcr } from "./run-ocr";
 
 export type ReaderDoc = {
@@ -50,10 +51,10 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
   const router = useRouter();
   const total = Math.max(doc.page_count ?? 1, 1);
   const [page, setPage] = useState(initialPage);
-  const [view, setView] = useState<"text" | "original">("text");
+  // The page as printed is the default view; the Text view shows the extracted text (and is the only one with text for a scanned page).
+  const [view, setView] = useState<"text" | "page">("page");
   const [text, setText] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [origUrl, setOrigUrl] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [color, setColor] = useState<Annotation["color"]>("yellow");
@@ -66,6 +67,7 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
   const [tags, setTags] = useState(doc.tags.join(", "));
   const [notes, setNotes] = useState(doc.notes ?? "");
   const textRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const [pageOcr, setPageOcr] = useState(false);
   // OCR of scanned pages continues whenever the PDF is opened with pages still waiting.
   const [ocrLeft, setOcrLeft] = useState(doc.ocr_pending.length);
@@ -82,8 +84,9 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
     });
   }, [doc.id, doc.ocr_pending.length, router]);
 
-  const pageAnn = annotations.filter((a) => a.page === page);
+  const pageAnn = useMemo(() => annotations.filter((a) => a.page === page), [annotations, page]);
   const segs = useMemo(() => (text ? segments(text, pageAnn) : []), [text, pageAnn]);
+  const pageHighlights = useMemo<PageHighlight[]>(() => pageAnn.filter((a) => a.quote).map((a) => ({ id: a.id, quote: a.quote as string, color: a.color, note: a.note })), [pageAnn]);
 
   // Moving to another page or document clears the text shown, while rendering; the effect below only fetches.
   const pageKey = `${doc.id}:${doc.status}:${page}`;
@@ -97,18 +100,15 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
     return () => { live = false; };
   }, [doc.id, doc.status, page]);
 
-  const openOriginal = useCallback(async () => {
-    setView("original");
-    const r = await getOriginalUrl(doc.id);
-    if ("error" in r) setMessage(r.error); else setOrigUrl(r.url);
-  }, [doc.id]);
-
+  const loadFile = useCallback(() => getOriginalUrl(doc.id), [doc.id]);
   const go = (p: number) => { const n = Math.min(Math.max(p, 1), total); setPage(n); window.history.replaceState(null, "", `?page=${n}`); };
 
   const selectedQuote = (): string => {
+    // Text selected in the Text view, or on the page itself (pdf.js's text layer).
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !textRef.current) return "";
-    if (!textRef.current.contains(sel.anchorNode) || !textRef.current.contains(sel.focusNode)) return "";
+    const root = view === "text" ? textRef.current : pageRef.current;
+    if (!sel || sel.isCollapsed || !root) return "";
+    if (!root.contains(sel.anchorNode) || !root.contains(sel.focusNode)) return "";
     return sel.toString().replace(/\s+/g, " ").trim();
   };
   const run = (fn: () => Promise<{ error?: string } | void>, ok?: string) => start(async () => {
@@ -120,7 +120,7 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
   });
   const highlight = () => {
     const quote = selectedQuote();
-    if (!quote && !note.trim()) { setMessage("Select some text on the page first, or write a note."); return; }
+    if (!quote && !note.trim()) { setMessage("Select some text on the page first (in the Page or Text view), or write a note."); return; }
     run(async () => { const r = await addAnnotation(doc.id, { page, quote: quote || undefined, note: note || undefined, color }); if (!r.error) setNote(""); return r; }, "Annotation saved.");
   };
   const doSearch = () => start(async () => { const r = await searchLibrary(q, [doc.id]); setHits("hits" in r ? r.hits : []); if ("error" in r) setMessage(r.error); });
@@ -144,8 +144,8 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
         <section aria-label="Document" className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <div role="tablist" aria-label="View" className="flex rounded-md border border-line bg-white p-0.5 text-sm">
+              <button role="tab" type="button" aria-selected={view === "page"} onClick={() => setView("page")} className={`rounded px-3 py-1 ${view === "page" ? "bg-soft font-medium text-cobalt" : "text-navy"}`}>Page</button>
               <button role="tab" type="button" aria-selected={view === "text"} onClick={() => setView("text")} className={`rounded px-3 py-1 ${view === "text" ? "bg-soft font-medium text-cobalt" : "text-navy"}`}>Text</button>
-              <button role="tab" type="button" aria-selected={view === "original"} onClick={openOriginal} className={`rounded px-3 py-1 ${view === "original" ? "bg-soft font-medium text-cobalt" : "text-navy"}`}>Original PDF</button>
             </div>
             <div className="ml-auto flex items-center gap-1">
               <button type="button" className={btn} onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous page"><ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /></button>
@@ -159,7 +159,7 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
           {view === "text" ? (
             <div className="mt-3 rounded-md border border-line bg-white p-4">
               {doc.status !== "ready" ? (
-                <p className="text-sm text-navy/70">{doc.ocr_pending.length > 0 ? "This PDF is a scan. Its pages are being read with OCR; the text will show here when that finishes." : "This PDF has no readable text: it has no text layer and OCR found none. Open the original PDF to read it; notes can still be added."}</p>
+                <p className="text-sm text-navy/70">{doc.ocr_pending.length > 0 ? "This PDF is a scan. Its pages are being read with OCR; the text will show here when that finishes." : "This PDF has no readable text: it has no text layer and OCR found none. Read it in the Page view; notes can still be added."}</p>
               ) : loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : text === null ? <p className="text-sm text-navy/60">Loading page {page}...</p> : text === "" ? <p className="text-sm text-navy/60">No text on this page (it may be an image or figure).</p> : (
                 <div ref={textRef} className="whitespace-pre-wrap text-sm leading-relaxed text-navy" data-testid="page-text">
                   {segs.map((s, i) => (s.color ? <mark key={i} className={`${COLOR[s.color]} rounded px-0.5`}>{s.text}</mark> : <span key={i}>{s.text}</span>))}
@@ -169,13 +169,8 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
               <p className="mt-3 border-t border-line pt-2 text-xs text-navy/55">Text is extracted from the PDF and may differ in layout, line breaks and tables. Page numbers are PDF pages. Select text and use Highlight to save a passage.</p>
             </div>
           ) : (
-            <div className="mt-3 rounded-md border border-line bg-white">
-              {origUrl ? (
-                <>
-                  <iframe title="Original PDF" src={`${origUrl}#page=${page}`} className="h-[75vh] w-full rounded-md" />
-                  <p className="px-3 py-2 text-xs text-navy/60">If nothing shows (some phones cannot display PDFs inline), <a className="text-cobalt underline" href={origUrl} target="_blank" rel="noopener noreferrer">open the PDF in a new tab <ExternalLink className="inline h-3 w-3" aria-hidden="true" /></a>. The link expires in 15 minutes.</p>
-                </>
-              ) : <p className="p-4 text-sm text-navy/60">Loading the file...</p>}
+            <div className="mt-3 overflow-hidden rounded-md border border-line bg-white">
+              <PdfPageView loadFile={loadFile} page={page} highlights={pageHighlights} selectionRef={pageRef} />
             </div>
           )}
         </section>
@@ -191,7 +186,7 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
               </div>
               {hits && (hits.length === 0 ? <p className="mt-2 text-xs text-navy/60">No matches.</p> : (
                 <ul className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
-                  {hits.map((h, i) => <li key={i} className="text-xs"><button type="button" onClick={() => { go(h.page); setView("text"); }} className="font-medium text-cobalt hover:underline">Page {h.page}</button> <span className="text-navy/80"><Headline text={h.headline} /></span></li>)}
+                  {hits.map((h, i) => <li key={i} className="text-xs"><button type="button" onClick={() => go(h.page)} className="font-medium text-cobalt hover:underline">Page {h.page}</button> <span className="text-navy/80"><Headline text={h.headline} /></span></li>)}
                 </ul>
               ))}
             </div>
@@ -213,7 +208,7 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
               <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto">
                 {annotations.map((a) => (
                   <li key={a.id} className="rounded border border-line p-2 text-xs">
-                    <div className="flex items-center justify-between gap-2"><button type="button" onClick={() => { go(a.page); setView("text"); }} className="font-medium text-cobalt hover:underline">Page {a.page}</button>
+                    <div className="flex items-center justify-between gap-2"><button type="button" onClick={() => go(a.page)} className="font-medium text-cobalt hover:underline">Page {a.page}</button>
                       <button type="button" aria-label="Delete annotation" onClick={() => run(() => deleteAnnotation(a.id))} className="text-navy/50 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button></div>
                     {a.quote && <p className={`mt-1 rounded px-1 ${COLOR[a.color]} text-navy`}>{a.quote}</p>}
                     <AnnNote ann={a} onSave={(n) => run(() => updateAnnotation(a.id, { note: n }))} />
