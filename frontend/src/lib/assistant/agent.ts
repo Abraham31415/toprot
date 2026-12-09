@@ -60,6 +60,15 @@ const FINAL = "final_answer";
 const FINAL_SCHEMA = z.toJSONSchema(FinalAnswerSchema) as Record<string, unknown>;
 const zero = (): UsageReport => ({ input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, toolUsage: {}, iterations: 0 });
 const charsOf = (m: Message[]) => JSON.stringify(m).length;
+export const FINAL_NOTE = "No more tool calls are available. Call final_answer now with what you have read so far.";
+
+/** Adds a text note to the last (user) message: after its tool results, or after its text. */
+function appendNote(messages: Message[], note: string): void {
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== "user") return;
+  if (typeof last.content === "string") last.content = [{ type: "text", text: last.content }, { type: "text", text: note }];
+  else if (Array.isArray(last.content)) last.content = [...last.content, { type: "text", text: note }];
+}
 
 export async function runAgent(o: AgentOptions): Promise<AgentResult> {
   const messages: Message[] = [...(o.history ?? []).map((h) => ({ role: h.role, content: h.content })), { role: "user", content: o.initialUser }];
@@ -85,11 +94,14 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
     const mustAnswer = iterations >= o.maxIterations || overInput || toolOutputChars >= o.maxTotalToolOutputChars;
     if (overInput && iterations === 1) return done("input_budget");
 
+    // Current Sonnet and Opus models reject a forced tool_choice, so the last pass asks for the answer in words instead: a note at the
+    // end of the newest user turn (not yet sent, so nothing already sent is edited).
+    if (mustAnswer) appendNote(messages, FINAL_NOTE);
     let resp: ModelResponse;
     try {
       resp = await o.create({
         model: o.model, max_tokens: Math.min(outputLeft, 4096), system: o.system, messages: messages.slice(), tools, signal: o.signal,
-        tool_choice: mustAnswer ? { type: "tool", name: FINAL } : { type: "auto" },
+        tool_choice: { type: "auto" },
       });
     } catch (e) {
       if (o.signal.aborted) throw e;

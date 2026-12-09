@@ -1,0 +1,336 @@
+import { z } from "zod";
+import { locateQuote } from "@/lib/pdf/qa";
+import { redactUnverifiedCitations, type KnownRef } from "@/lib/assistant/citations";
+import type { CitationRef, Doc, DocNode } from "./doc";
+
+// AI help inside the manuscript editor: rewriting a passage, reviewing a section, finding support for a claim, checking Methods against
+// the protocol, and drafting a section from the project's own material. This module holds the prompts, the output schemas and the
+// checks. Every model output is checked here against the text it was given before the user sees it: quotes must be found word for
+// word, numbers must be traceable to a source, citations can only be references saved in the project, and citation-shaped text that
+// is not a saved reference is removed. Nothing here changes a manuscript; the editor applies what the user accepts.
+
+// ---- Reading the document ----
+
+const inline = (n: DocNode): string => (n.type === "text" ? n.text ?? "" : n.type === "hardBreak" ? " " : (n.content ?? []).map(inline).join(""));
+const TEXT_BLOCKS = new Set(["paragraph", "heading", "codeBlock"]);
+
+/** Text of a list of blocks, one line per paragraph. Tables are included when `tables` is true. */
+function blocksText(blocks: DocNode[], tables: boolean): string {
+  const lines: string[] = [];
+  const walk = (n: DocNode) => {
+    if (n.type === "table" && !tables) return;
+    if (TEXT_BLOCKS.has(n.type)) { const t = inline(n).trim(); if (t) lines.push(t); return; }
+    if (n.type === "figure") { const c = String(n.attrs?.caption ?? "").trim(); if (c) lines.push(c); return; }
+    if (n.type === "tableRow") { const cells = (n.content ?? []).map((c) => blocksText(c.content ?? [], true).replace(/\n/g, " ")); lines.push(cells.join(" | ")); return; }
+    n.content?.forEach(walk);
+  };
+  blocks.forEach(walk);
+  return lines.join("\n");
+}
+
+export type Section = { index: number; title: string; level: number; text: string };
+
+/** Every section: a heading and the blocks under it, up to the next heading at the same or a higher level (subsections included). */
+export function docSections(doc: Doc): Section[] {
+  const heads: { at: number; level: number; title: string }[] = [];
+  doc.content.forEach((b, at) => { if (b.type === "heading") heads.push({ at, level: Number(b.attrs?.level ?? 2), title: inline(b).trim() }); });
+  return heads.map((h, index) => {
+    let end = doc.content.length;
+    for (let k = index + 1; k < heads.length; k++) if (heads[k].level <= h.level) { end = heads[k].at; break; }
+    return { index, title: h.title, level: h.level, text: blocksText(doc.content.slice(h.at + 1, end), true) };
+  });
+}
+
+/** The text of every table in the document, row by row. */
+export function tablesText(doc: Doc): string {
+  return blocksText(doc.content.filter((b) => b.type === "table"), true);
+}
+
+// ---- Numbers ----
+
+const NUMBER = /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g;
+const LABEL_BEFORE = /(table|figure|fig\.?|supplementary|appendix|section|step|model|chapter|page|version|wave|round|phase|day|week|month|year|grade|stage|level)\s*$/i;
+
+/** Numbers in a text, without thousands separators. Labels such as "Table 2" are skipped. */
+export function numbersIn(text: string, skipLabels = false): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(NUMBER)) {
+    if (skipLabels && LABEL_BEFORE.test(text.slice(Math.max(0, m.index! - 14), m.index!))) continue;
+    out.push(m[0].replace(/,/g, ""));
+  }
+  return out;
+}
+
+/** True when `n` is one of `pool`, also when a pool number rounds to `n` at n's decimal places (18.04 in a table, "18.0" in text). */
+export function traced(n: string, pool: number[]): boolean {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return true;
+  const decimals = n.includes(".") ? n.split(".")[1].length : 0;
+  const f = 10 ** decimals;
+  return pool.some((p) => p === v || Math.round(p * f) / f === v);
+}
+
+const isYear = (n: string) => /^\d{4}$/.test(n) && Number(n) >= 1900 && Number(n) <= 2100;
+const pool = (texts: string[]) => texts.flatMap((t) => numbersIn(t)).map(Number).filter(Number.isFinite);
+
+export type NumberIssue = { section: string; number: string; excerpt: string };
+
+/**
+ * Numbers written in a results or findings section that appear in no table of the manuscript and in none of `sources` (for example
+ * the protocol). No AI: a plain comparison. Small whole numbers (0 to 10) and years are skipped, since they are usually counts in words.
+ */
+export function untracedResultNumbers(doc: Doc, sources: string[] = []): NumberIssue[] {
+  const known = pool([tablesText(doc), ...sources]);
+  const out: NumberIssue[] = [];
+  for (const s of docSections(doc)) {
+    if (!/\b(results?|findings)\b/i.test(s.title) || /discussion/i.test(s.title)) continue;
+    const prose = s.text.split("\n").filter((l) => !l.includes(" | "));
+    for (const line of prose) {
+      for (const n of new Set(numbersIn(line, true))) {
+        if (isYear(n) || (/^\d+$/.test(n) && Number(n) <= 10) || traced(n, known)) continue;
+        const at = line.indexOf(n);
+        out.push({ section: s.title, number: n, excerpt: line.slice(Math.max(0, at - 60), at + n.length + 60).trim() });
+      }
+    }
+  }
+  return out;
+}
+
+// ---- 1. Rewriting a passage ----
+
+export const REWRITE_MODES = {
+  clarify: { label: "Clarify", task: "Make the passage clearer and easier to follow. Keep the same length or shorter." },
+  shorten: { label: "Shorten", task: "Make the passage noticeably shorter (about a third shorter) without losing any point it makes." },
+  formal: { label: "Academic tone", task: "Rewrite the passage in a formal academic register suitable for a journal article or thesis." },
+  grammar: { label: "Fix grammar", task: "Correct grammar, spelling and punctuation only. Change as little as possible." },
+} as const;
+export type RewriteMode = keyof typeof REWRITE_MODES;
+export const isRewriteMode = (v: unknown): v is RewriteMode => typeof v === "string" && v in REWRITE_MODES;
+export const MAX_REWRITE_CHARS = 3000;
+
+export const REWRITE_SYSTEM = `You are an editor helping a student or researcher improve one passage of their own manuscript. You return one rewritten version of the passage.
+
+Rules:
+- Preserve the meaning exactly. Do not add, remove or change any fact, number, unit, result, claim or hedge ("may", "suggests").
+- Never add citations, author names with years, DOIs, or references of any kind.
+- Keep technical terms, variable names and abbreviations as the author wrote them.
+- Write in the same language and spelling variety (for example British or American English) as the passage.
+- "changes" lists up to 5 short notes on what you changed and why, for the author to learn from.`;
+
+export const RewriteSchema = z.object({
+  rewrite: z.string().describe("The rewritten passage, as plain text"),
+  changes: z.array(z.string()).max(5).describe("Short notes on what changed and why"),
+});
+
+export type RewriteResult = { text: string; changes: string[]; newNumbers: string[]; removedCitations: string[]; canApply: boolean };
+
+/** A rewrite may be applied only if it adds no number and no citation that the original did not have. */
+export function verifyRewrite(original: string, out: z.infer<typeof RewriteSchema>, known: KnownRef[]): RewriteResult {
+  const red = redactUnverifiedCitations(out.rewrite.trim(), known);
+  const had = pool([original]);
+  const newNumbers = [...new Set(numbersIn(red.text))].filter((n) => !traced(n, had));
+  const tooLong = red.text.length > original.length * 2 + 200;
+  return {
+    text: red.text, changes: out.changes.map((c) => c.trim()).filter(Boolean).slice(0, 5), newNumbers, removedCitations: red.removed,
+    canApply: !!red.text && !newNumbers.length && !red.removed.length && !tooLong,
+  };
+}
+
+// ---- 2. Reviewing a section ----
+
+export const MAX_SECTION_CHARS = 40_000;
+
+export const REVIEW_SYSTEM = `You review one section of a student's or researcher's own manuscript, the way a careful supervisor would before a meeting. You return specific comments the author can act on.
+
+Rules:
+- Each comment is about one specific passage. Quote that passage exactly, copied character for character from the section (a full phrase or sentence, at most 300 characters). Use null only for a comment about the section as a whole.
+- Focus on: unclear wording, gaps in the argument, claims that need a source or evidence, structure and order, and inconsistencies inside the section.
+- Phrase comments as observations or questions for the author to judge. Never say the work is good, sound, acceptable, approved or rejected, and never give a score or verdict.
+- Never name papers, authors, DOIs or references. If a claim needs a source, say so; the author chooses one from their own library.
+- Do not rewrite the section. At most 10 comments, most important first.`;
+
+export const REVIEW_KINDS = ["clarity", "argument", "evidence", "structure", "consistency"] as const;
+export const ReviewSchema = z.object({
+  comments: z.array(z.object({
+    kind: z.enum(REVIEW_KINDS),
+    quote: z.string().nullable().describe("Words copied exactly from the section, or null for the section as a whole"),
+    comment: z.string(),
+  })).max(10),
+});
+
+export type ReviewComment = { kind: (typeof REVIEW_KINDS)[number]; comment: string; quote: string | null; quoteNotFound: boolean };
+
+export function verifyReview(out: z.infer<typeof ReviewSchema>, sectionText: string, known: KnownRef[]): ReviewComment[] {
+  return out.comments.slice(0, 10).flatMap((c) => {
+    const comment = redactUnverifiedCitations(c.comment.trim(), known).text;
+    if (!comment) return [];
+    const asked = c.quote?.trim() ?? "";
+    const quote = asked ? locateQuote(sectionText, asked) : null;
+    // A quote that is not in the section is dropped: the comment is shown about the whole section instead.
+    return [{ kind: c.kind, comment, quote: quote && !quote.includes(" ... ") ? quote : null, quoteNotFound: !!asked && !quote }];
+  });
+}
+
+// ---- 3. Finding support for a claim ----
+
+export const MAX_CLAIM_CHARS = 1500;
+
+/** A source the model may point to: a saved reference's abstract or a passage of a PDF in the project. */
+export type SupportSource = { n: number; kind: "reference" | "pdf"; refId: string | null; title: string; label: string; text: string; documentId?: string; page?: number };
+
+export const SUPPORT_SYSTEM = `A researcher has written a claim in their manuscript and wants to know which of their OWN saved sources support it. You are given the claim and numbered sources: abstracts of references saved in their project and passages from PDFs in their project.
+
+Rules:
+- Only use the numbered sources. Never mention any other paper, author or reference.
+- For each source that bears on the claim, give its number, how it relates (supports, partly supports, or contradicts), a quote copied exactly from that source (a full phrase or sentence, at most 300 characters) and a one-sentence note on why.
+- Partly means it supports only some of the claim, or a different population, setting or measure. Say which in the note.
+- If no source bears on the claim, return no matches. Never stretch a source to fit. At most 6 matches, strongest first.`;
+
+export const SupportSchema = z.object({
+  matches: z.array(z.object({
+    source: z.number().int(),
+    relation: z.enum(["supports", "partly", "contradicts"]),
+    quote: z.string(),
+    note: z.string(),
+  })).max(6),
+});
+
+export type SupportMatch = { refId: string | null; title: string; label: string; relation: "supports" | "partly" | "contradicts"; quote: string; note: string; documentId?: string; page?: number };
+
+export function buildSupportUser(claim: string, sources: SupportSource[]): string {
+  const list = sources.map((s) => `[${s.n}] ${s.kind === "reference" ? "Saved reference (abstract)" : "PDF passage"}: ${s.label}\n${s.text}`).join("\n\n");
+  return `CLAIM:\n${claim}\n\nSOURCES:\n${list}`;
+}
+
+export function verifySupport(out: z.infer<typeof SupportSchema>, sources: SupportSource[], known: KnownRef[]): SupportMatch[] {
+  const seen = new Set<string>();
+  return out.matches.flatMap((m) => {
+    const s = sources.find((x) => x.n === m.source);
+    if (!s) return [];
+    const quote = locateQuote(s.text, m.quote);
+    if (!quote) return [];
+    const key = `${s.n}:${quote}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ refId: s.refId, title: s.title, label: s.label, relation: m.relation, quote, note: redactUnverifiedCitations(m.note.trim(), known).text, documentId: s.documentId, page: s.page }];
+  });
+}
+
+// ---- 4. Methods against the protocol ----
+
+export const CONSISTENCY_SYSTEM = `You compare the Methods (or methodology) text of a student's manuscript with their registered study protocol, and list where they disagree, the way a careful examiner would.
+
+Rules:
+- Report only real differences: a different design, population, setting, sample size, eligibility criterion, variable, outcome definition, data collection or analysis method; something in the protocol that the Methods leave out; or something in the Methods that the protocol does not mention.
+- For each, quote the manuscript and the protocol exactly, copied character for character (a full phrase or sentence, at most 300 characters each). Use null for the side that says nothing.
+- Describe the difference neutrally. A change from the protocol may be justified; ask the author to explain or align it. Never judge the study's quality.
+- At most 10 items, most important first. If they agree, return no items.`;
+
+export const ConsistencySchema = z.object({
+  items: z.array(z.object({
+    kind: z.enum(["differs", "missing_in_manuscript", "not_in_protocol"]),
+    manuscript_quote: z.string().nullable(),
+    protocol_quote: z.string().nullable(),
+    issue: z.string(),
+  })).max(10),
+});
+
+export type ConsistencyItem = { kind: "differs" | "missing_in_manuscript" | "not_in_protocol"; issue: string; manuscriptQuote: string | null; protocolQuote: string | null };
+
+/** Keeps items with at least one quote found word for word; a quote that is not found is dropped from the item. */
+export function verifyConsistency(out: z.infer<typeof ConsistencySchema>, methodsText: string, protocolText: string, known: KnownRef[]): { items: ConsistencyItem[]; dropped: number } {
+  let dropped = 0;
+  const items = out.items.flatMap((i) => {
+    const m = i.manuscript_quote?.trim() ? locateQuote(methodsText, i.manuscript_quote) : null;
+    const p = i.protocol_quote?.trim() ? locateQuote(protocolText, i.protocol_quote) : null;
+    if (!m && !p) { dropped++; return []; }
+    return [{ kind: i.kind, issue: redactUnverifiedCitations(i.issue.trim(), known).text, manuscriptQuote: m && !m.includes(" ... ") ? m : null, protocolQuote: p }];
+  });
+  return { items, dropped };
+}
+
+// ---- 5. Drafting a section ----
+
+export const MAX_DRAFT_INSTRUCTIONS = 1000;
+
+/** Material the draft may use. Only reference and pdf sources carry a refId, and only those become citations. */
+export type DraftSource = { n: number; kind: "protocol" | "reference" | "pdf" | "table" | "note"; refId: string | null; label: string; text: string };
+
+export const DRAFT_SYSTEM = `You draft one section of a student's or researcher's manuscript, using ONLY the numbered material from their own project: their protocol, abstracts of references they saved, passages of PDFs in their project, their reading notes, and the tables in their manuscript. The author will rewrite your draft in their own words; it is a starting point, not finished text.
+
+Rules:
+- Write in plain academic prose, in short paragraphs, for the section named. Follow the author's instructions where they fit these rules.
+- Split the draft into sentences. For each sentence list the numbers of the sources it relies on. A sentence that states a finding, figure or claim from the literature must list the source it comes from.
+- Use only facts, numbers and results that are in the numbered material. Copy numbers exactly as they appear. Never estimate, round differently or invent data, results, sample sizes or p-values.
+- Never write author names with years, DOIs, reference lists or citations in the text. Citations are added from the source numbers you list.
+- If the material is not enough for part of the section, say so in "gaps" instead of writing it. Do not pad.
+- At most 8 paragraphs.`;
+
+export const DraftSchema = z.object({
+  paragraphs: z.array(z.object({
+    sentences: z.array(z.object({ text: z.string(), sources: z.array(z.number().int()).max(6) })).max(12),
+  })).max(8),
+  gaps: z.array(z.string()).max(6).describe("What the section needs that the material does not cover"),
+});
+
+export type DraftSentence = { text: string; refIds: string[]; sourceLabels: string[]; flags: string[] };
+export type DraftResult = { paragraphs: DraftSentence[][]; gaps: string[] };
+
+export function buildDraftUser(section: string, instructions: string, sources: DraftSource[]): string {
+  const list = sources.map((s) => `[${s.n}] (${s.kind}) ${s.label}\n${s.text}`).join("\n\n");
+  return `SECTION TO DRAFT: ${section}\n${instructions ? `AUTHOR'S INSTRUCTIONS: ${instructions}\n` : ""}\nMATERIAL:\n${list}`;
+}
+
+/**
+ * Checks every sentence: source numbers must exist, citations come only from saved references, citation-shaped text is removed, and
+ * each number must appear in the sentence's own sources. A sentence that fails is flagged; flagged sentences are not inserted.
+ */
+export function verifyDraft(out: z.infer<typeof DraftSchema>, sources: DraftSource[], known: KnownRef[]): DraftResult {
+  const knownIds = new Set(known.map((k) => k.id));
+  const paragraphs = out.paragraphs.map((p) => p.sentences.flatMap((s): DraftSentence[] => {
+    const red = redactUnverifiedCitations(s.text.trim(), known);
+    if (!red.text) return [];
+    const flags: string[] = [];
+    const used = [...new Set(s.sources)].map((n) => sources.find((x) => x.n === n)).filter((x): x is DraftSource => !!x);
+    if (used.length < new Set(s.sources).size) flags.push("It names material that does not exist.");
+    if (red.removed.length) flags.push(`A citation that is not in your library was removed (${red.removed.join("; ")}).`);
+    const nums = numbersIn(red.text, true).filter((n) => !isYear(n));
+    const missing = nums.filter((n) => !traced(n, pool(used.map((u) => u.text))));
+    if (missing.length) flags.push(`${missing.join(", ")} could not be found in the material this sentence relies on.`);
+    const refIds = [...new Set(used.map((u) => u.refId).filter((id): id is string => !!id && knownIds.has(id)))];
+    return [{ text: red.text, refIds, sourceLabels: used.map((u) => u.label), flags }];
+  })).filter((p) => p.length > 0);
+  return { paragraphs, gaps: out.gaps.map((g) => redactUnverifiedCitations(g.trim(), known).text).filter(Boolean) };
+}
+
+/** Editor paragraphs for the draft's unflagged sentences, each followed by a citation to its saved references. */
+export function draftToNodes(draft: DraftResult): DocNode[] {
+  return draft.paragraphs.flatMap((p) => {
+    const content: DocNode[] = [];
+    for (const s of p) {
+      if (s.flags.length) continue;
+      if (content.length) content.push({ type: "text", text: " " });
+      const text = s.text.replace(/\s*([.!?])?\s*$/, "");
+      const end = s.text.trim().match(/[.!?]$/)?.[0] ?? ".";
+      if (s.refIds.length) {
+        content.push({ type: "text", text: `${text} ` });
+        content.push({ type: "citation", attrs: { items: s.refIds.map((id): CitationRef => ({ id })) } });
+        content.push({ type: "text", text: end });
+      } else content.push({ type: "text", text: `${text}${end}` });
+    }
+    return content.length ? [{ type: "paragraph", content }] : [];
+  });
+}
+
+// ---- Retrieval helpers ----
+
+/** Word-overlap score of a text against a query, for ranking saved references' abstracts (which have no embeddings). */
+export function overlapScore(query: string, text: string): number {
+  const words = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []));
+  const q = words(query);
+  if (!q.size) return 0;
+  const t = words(text);
+  let hit = 0;
+  for (const w of q) if (t.has(w)) hit++;
+  return hit / q.size;
+}

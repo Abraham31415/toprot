@@ -18,6 +18,25 @@ export function snippet(text: string, max = 260): string {
   return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).trim()}...`;
 }
 
+/** A stored passage with its text, as both search functions return it. */
+export type ChunkRow = { chunk_id: number; document_id: string; page: number; idx: number; text: string };
+
+/**
+ * Reciprocal rank fusion of full passages (for feeding an AI call), keyed by passage id: a passage found by both searches comes first.
+ * Meaning matches below MIN_SIMILARITY are dropped.
+ */
+export function fuseChunks(words: ChunkRow[], meaning: (ChunkRow & { similarity: number })[], limit: number): ChunkRow[] {
+  const score = new Map<number, { row: ChunkRow; s: number }>();
+  const add = (r: ChunkRow, i: number) => {
+    const prev = score.get(r.chunk_id);
+    if (prev) prev.s += 1 / (K + i + 1);
+    else score.set(r.chunk_id, { row: { chunk_id: r.chunk_id, document_id: r.document_id, page: r.page, idx: r.idx, text: r.text }, s: 1 / (K + i + 1) });
+  };
+  words.forEach(add);
+  meaning.filter((m) => m.similarity >= MIN_SIMILARITY).forEach(add);
+  return [...score.values()].sort((a, b) => b.s - a.s || a.row.chunk_id - b.row.chunk_id).slice(0, limit).map((x) => x.row);
+}
+
 export function mergeHits(words: WordHit[], meaning: MeaningHit[], limit = 40): MergedHit[] {
   const byKey = new Map<string, MergedHit>();
   // Word hits carry no chunk id, so passages are matched by document and page; a page's best word hit stands for it.
