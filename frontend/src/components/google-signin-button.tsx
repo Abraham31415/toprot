@@ -4,7 +4,8 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { FormError } from "@/components/auth/fields";
 
-export function GoogleSignInButton() {
+/** `next` must already have passed safeNext (the login page checks it); the callback checks it again. */
+export function GoogleSignInButton({ next }: { next?: string | null } = {}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -15,7 +16,7 @@ export function GoogleSignInButton() {
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
+        options: { redirectTo: `${window.location.origin}/auth/callback${next ? `?next=${encodeURIComponent(next)}` : ""}` },
       });
       if (error) {
         setError(error.message);

@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { friendlyAuthError } from "@/lib/auth-errors";
 import { recordSignupAttribution } from "@/lib/analytics/attribution";
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
+import { appOrigin } from "@/lib/app-origin";
 
 export type RegisterState = { error?: string } | undefined;
 
@@ -29,7 +29,7 @@ export async function registerUser(
     return { error: "Password must be at least 8 characters." };
   }
 
-  const origin = (await headers()).get("origin");
+  const origin = await appOrigin();
 
   try {
     const supabase = await createClient();
