@@ -50,6 +50,8 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
   const tags = useMemo(() => [...new Set(docs.flatMap((d) => d.tags))].sort(), [docs]);
   const shown = docs.filter((d) => (!folder || d.folder === folder) && (!tag || d.tags.includes(tag)) && (!filter.trim() || `${d.title} ${d.doi ?? ""} ${d.tags.join(" ")}`.toLowerCase().includes(filter.trim().toLowerCase())));
   const readable = docs.filter((d) => d.status === "ready");
+  const linkedToReference = useMemo(() => new Set(docs.filter((d) => d.reference_id && d.study_id).map((d) => d.id)), [docs]);
+  const canSend = (id: string) => linkedToReference.has(id);
   // Different files that are probably the same paper (a preprint and the published version, say), flagged for the user to check.
   const twins = useMemo(() => duplicateMap(docs), [docs]);
 
@@ -211,8 +213,8 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
               <button type="button" disabled={pending || chosen.length < 2 || chosen.length > 4} onClick={compare} title="Select 2 to 4 PDFs" className={btn}>Compare selected ({chosen.length})</button>
             </div>
             {aiError && <p role="alert" className="mt-3 text-sm text-red-700">{aiError}</p>}
-            {answer && <AnswerView result={answer.result} />}
-            {papers && <CompareView papers={papers} />}
+            {answer && <AnswerView result={answer.result} canSend={canSend} />}
+            {papers && <CompareView papers={papers} canSend={canSend} />}
           </section>
         </>
       )}

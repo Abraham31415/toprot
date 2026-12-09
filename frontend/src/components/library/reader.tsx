@@ -13,6 +13,7 @@ import { linkNote } from "@/lib/pdf/link";
 import { Headline, OCR_CAUTION } from "./grounded-views";
 import { PdfPageView, type PageHighlight } from "./pdf-page-view";
 import { runOcr } from "./run-ocr";
+import { SendToEvidence } from "./send-to-evidence";
 
 export type ReaderDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number; folder: string | null; tags: string[];
@@ -209,6 +210,7 @@ export function Reader({ doc, annotations, studies, references, initialPage, sam
                 <button type="button" disabled={pending} onClick={highlight} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><Highlighter className="h-3.5 w-3.5" aria-hidden="true" /> Highlight selection / add note</button>
               </div>
             </div>
+            {annotations.some((a) => a.quote) && !doc.reference_id && <p className="mt-2 text-xs text-navy/60">Link this PDF to a study reference (below) to add highlights to that study&apos;s evidence table.</p>}
             {annotations.length === 0 ? <p className="mt-3 text-xs text-navy/60">No annotations yet.</p> : (
               <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto">
                 {annotations.map((a) => (
@@ -217,6 +219,7 @@ export function Reader({ doc, annotations, studies, references, initialPage, sam
                       <button type="button" aria-label="Delete annotation" onClick={() => run(() => deleteAnnotation(a.id))} className="text-navy/50 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button></div>
                     {a.quote && <p className={`mt-1 rounded px-1 ${COLOR[a.color]} text-navy`}>{a.quote}</p>}
                     <AnnNote ann={a} onSave={(n) => run(() => updateAnnotation(a.id, { note: n }))} />
+                    {a.quote && doc.reference_id && <SendToEvidence documentId={doc.id} page={a.page} quote={a.quote} note={a.note} />}
                   </li>
                 ))}
               </ul>
