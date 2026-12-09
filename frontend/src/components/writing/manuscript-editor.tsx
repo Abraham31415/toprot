@@ -66,7 +66,7 @@ function Btn({ label, onClick, active, disabled, children }: { label: string; on
 }
 const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 
-/** A PDF from the user's library linked to a reference, with the passages they highlighted in it. */
+/** A PDF linked to a reference (the user's own, or shared with the project team), with the passages its owner highlighted. */
 export type RefPdf = { id: string; title: string; highlights: { page: number; quote: string; note: string | null }[] };
 
 export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId }: {

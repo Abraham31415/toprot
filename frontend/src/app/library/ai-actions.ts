@@ -21,9 +21,10 @@ const ASK_CHARS = 16_000, ASK_COUNT = 10;
 const COMPARE_QUERY = "study design setting participants population sample size exposure intervention outcome measured results findings conclusion limitations";
 
 type DocRow = { id: string; title: string; status: string; text_source: "pdf" | "ocr" | "mixed" };
-async function loadDocs(db: Db, ids: string[]): Promise<DocRow[]> {
+// Named PDFs may include ones shared with the user's project (row-level security decides); with none named, the user's own library.
+async function loadDocs(db: Db, userId: string, ids: string[]): Promise<DocRow[]> {
   const q = db.from("pdf_documents").select("id, title, status, text_source").eq("status", "ready");
-  const { data } = ids.length ? await q.in("id", ids) : await q.limit(100);
+  const { data } = ids.length ? await q.in("id", ids) : await q.eq("owner_id", userId).limit(100);
   return (data ?? []) as DocRow[];
 }
 
@@ -50,7 +51,7 @@ export async function askDocuments(question: string, documentIds: string[], idem
   if (!idempotencyKey || idempotencyKey.length > 100) return { error: "Invalid request." };
   const ids = documentIds.filter(isUuid).slice(0, 20);
 
-  const docs = await loadDocs(a.db, ids);
+  const docs = await loadDocs(a.db, a.userId, ids);
   if (!docs.length) return { error: ids.length ? "None of the selected PDFs has searchable text." : "Your library has no PDFs with searchable text yet." };
   const titles = new Map(docs.map((d) => [d.id, d.title]));
   const ocr = new Set(docs.filter((d) => d.text_source !== "pdf").map((d) => d.id));
@@ -90,7 +91,7 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
   if (!idempotencyKey || idempotencyKey.length > 100) return { error: "Invalid request." };
   const ids = [...new Set(documentIds.filter(isUuid))];
   if (ids.length < 2 || ids.length > 4) return { error: "Choose 2 to 4 PDFs to compare." };
-  const docs = await loadDocs(a.db, ids);
+  const docs = await loadDocs(a.db, a.userId, ids);
   if (docs.length !== ids.length) return { error: "Every PDF you compare needs searchable text. A scanned PDF can be compared once OCR has read it." };
 
   const perDocChars = Math.floor(60_000 / ids.length);

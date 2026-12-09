@@ -30,7 +30,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
   ]);
   const notes: Record<string, Cells> = Object.fromEntries((evidence ?? []).map((e) => [e.reference_id as string, cleanCells(e.cells)]));
   if (!study || !ms) notFound();
-  // The user's own PDFs linked to this study's references, with their highlights (the library is private: only the owner's PDFs are found).
+  // PDFs linked to this study's references, with their highlights: the user's own, and ones their owners shared with the project team.
   const pdfs: Record<string, RefPdf[]> = {};
   const { data: linkedPdfs } = await supabase.from("pdf_documents").select("id, title, reference_id").eq("study_id", studyId).not("reference_id", "is", null).limit(500);
   if (linkedPdfs?.length) {

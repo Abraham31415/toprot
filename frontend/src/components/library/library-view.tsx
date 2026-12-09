@@ -17,7 +17,7 @@ import { formatBytes, limitsLine, uploadVerdict, type LibraryLimits } from "@/li
 export type LibraryDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number;
   folder: string | null; tags: string[]; doi: string | null; study_id: string | null; reference_id: string | null; created_at: string;
-  text_source: "pdf" | "ocr" | "mixed"; ocr_pending: number[];
+  text_source: "pdf" | "ocr" | "mixed"; ocr_pending: number[]; shared_with_project?: boolean;
 };
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
@@ -170,7 +170,7 @@ export function LibraryView({ docs, userId, limits }: { docs: LibraryDoc[]; user
                 {d.status === "ready" ? <FileText className="mt-0.5 h-4 w-4 shrink-0 text-cobalt" aria-hidden="true" /> : <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />}
                 <div className="min-w-0 flex-1">
                   <Link href={`/library/${d.id}`} className="block truncate text-sm font-medium text-navy hover:text-cobalt">{d.title}</Link>
-                  <p className="text-xs text-navy/60">{d.page_count ?? "?"} pages · {mb(d.file_size)}{d.folder ? ` · ${d.folder}` : ""}{d.doi ? ` · DOI ${d.doi}` : ""}{d.reference_id ? " · linked to a reference" : ""}{d.ocr_pending.length > 0 ? ` · OCR not finished (${d.ocr_pending.length} pages left; open to continue)` : d.status !== "ready" ? " · no searchable text" : d.text_source !== "pdf" ? " · text read by OCR" : ""}</p>
+                  <p className="text-xs text-navy/60">{d.page_count ?? "?"} pages · {mb(d.file_size)}{d.folder ? ` · ${d.folder}` : ""}{d.doi ? ` · DOI ${d.doi}` : ""}{d.reference_id ? " · linked to a reference" : ""}{d.shared_with_project ? " · shared with the study team" : ""}{d.ocr_pending.length > 0 ? ` · OCR not finished (${d.ocr_pending.length} pages left; open to continue)` : d.status !== "ready" ? " · no searchable text" : d.text_source !== "pdf" ? " · text read by OCR" : ""}</p>
                   {twins.get(d.id) && <p className="text-xs text-amber-800">Possibly the same paper as <Link href={`/library/${twins.get(d.id)!.id}`} className="underline">{twins.get(d.id)!.title}</Link> ({REASON[twins.get(d.id)!.reason]})</p>}
                   {d.tags.length > 0 && <p className="mt-0.5 flex flex-wrap gap-1">{d.tags.map((t) => <span key={t} className="rounded bg-soft px-1.5 text-xs text-navy">{t}</span>)}</p>}
                 </div>
