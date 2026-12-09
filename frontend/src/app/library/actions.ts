@@ -14,7 +14,7 @@ import { chooseReference, escapeLike, type AutoLink, type RefMatch } from "@/lib
 import { saveWorksToStudy } from "@/app/literature/actions";
 import { parseLimits, refusalMessage, uploadVerdict } from "@/lib/pdf/limits";
 
-// The PDF library is private to its owner. Files live in the research-pdfs bucket under "<user id>/<document id>.pdf";
+// The PDF library is private to its owner, unless the owner shares a PDF with the team of the project it is linked to (read only). Files live in the research-pdfs bucket under "<user id>/<document id>.pdf";
 // every table is protected by row-level security. Text is extracted here on the server from the stored file, never
 // taken from the browser, so what search and question answering see is what is really in the PDF. The browser can read its own entries
 // and change their title, folder, tags, notes, DOI and links, but cannot create an entry, write text or delete or replace a stored file:
@@ -133,9 +133,10 @@ export async function updatePdf(id: string, patch: { title?: string; folder?: st
   if (patch.tags !== undefined) row.tags = cleanTags(patch.tags);
   if (patch.notes !== undefined) { if ((patch.notes ?? "").length > 5000) return { error: "Notes are up to 5000 characters." }; row.notes = patch.notes?.trim() || null; }
   if (patch.doi !== undefined) { const d = patch.doi?.trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "") ?? ""; if (d && !/^10\.\d{4,9}\/\S+$/.test(d)) return { error: "That does not look like a DOI." }; row.doi = d || null; }
-  const { data: before } = await m.db.from("pdf_documents").select("doi, reference_id").eq("id", id).maybeSingle();
+  // Only the owner edits a PDF; a PDF shared with the user's project is readable but not theirs.
+  const { data: before } = await m.db.from("pdf_documents").select("doi, reference_id").eq("id", id).eq("owner_id", m.userId).maybeSingle();
   if (!before) return { error: "That PDF no longer exists." };
-  const { error } = await m.db.from("pdf_documents").update(row).eq("id", id);
+  const { error } = await m.db.from("pdf_documents").update(row).eq("id", id).eq("owner_id", m.userId);
   if (error) return { error: "Could not save the changes." };
   // A DOI added or corrected on a PDF that is not linked yet links it to the matching reference, as on upload.
   let linked: AutoLink | null = null;
@@ -148,10 +149,11 @@ export async function deletePdf(id: string): Promise<{ error?: string }> {
   const m = await me();
   if ("error" in m) return m;
   if (!isUuid(id)) return { error: "Invalid request." };
-  const { data: row } = await m.db.from("pdf_documents").select("storage_path").eq("id", id).single();
+  // The owner's own entry only: a PDF shared with the user's project is visible to them but is not theirs to delete.
+  const { data: row } = await m.db.from("pdf_documents").select("storage_path").eq("id", id).eq("owner_id", m.userId).maybeSingle();
   if (!row) return { error: "That PDF no longer exists." };
-  const { error } = await m.db.from("pdf_documents").delete().eq("id", id);
-  if (error) return { error: "Could not delete the PDF." };
+  const { data: gone, error } = await m.db.from("pdf_documents").delete().eq("id", id).eq("owner_id", m.userId).select("id");
+  if (error || !gone?.length) return { error: "Could not delete the PDF." };
   // The browser cannot delete stored files, so the server does, now that the user's own (row-level secured) delete has succeeded.
   // If this fails the file has no library entry any more, so the cleanup removes it later.
   await removeStoredFiles(adminDb(), [row.storage_path as string]);
@@ -168,9 +170,28 @@ export async function linkPdf(id: string, studyId: string | null, referenceId: s
     const { data: ref } = await m.db.from("study_references").select("id").eq("id", referenceId).eq("study_id", studyId).maybeSingle();
     if (!ref) return { error: "That reference is not in the chosen study." };
   }
-  const { error } = await m.db.from("pdf_documents").update({ study_id: studyId, reference_id: referenceId, updated_at: new Date().toISOString() }).eq("id", id);
+  const { data: done, error } = await m.db.from("pdf_documents").update({ study_id: studyId, reference_id: referenceId, updated_at: new Date().toISOString() }).eq("id", id).eq("owner_id", m.userId).select("id");
   if (error) return { error: error.message.includes("pdf_link_forbidden") ? "You can only link to your own studies and references." : "Could not link the PDF." };
+  if (!done?.length) return { error: "That PDF no longer exists." };
   revalidatePath(`/library/${id}`); revalidatePath("/library");
+  return {};
+}
+
+/**
+ * Shares a PDF with the team of the study it is linked to, or stops sharing it. Owner only. Linking it to another study, or unlinking
+ * it, stops sharing (the database does this), so it never moves to another team unseen.
+ */
+export async function setPdfSharing(id: string, shared: boolean): Promise<{ error?: string }> {
+  const m = await me();
+  if ("error" in m) return m;
+  if (!isUuid(id) || typeof shared !== "boolean") return { error: "Invalid request." };
+  const { data: doc } = await m.db.from("pdf_documents").select("study_id").eq("id", id).eq("owner_id", m.userId).maybeSingle();
+  if (!doc) return { error: "That PDF no longer exists." };
+  if (shared && !doc.study_id) return { error: "Link the PDF to a study first; it is shared with that study's team." };
+  const { error } = await m.db.from("pdf_documents").update({ shared_with_project: shared, updated_at: new Date().toISOString() }).eq("id", id).eq("owner_id", m.userId);
+  if (error) return { error: "Could not change sharing." };
+  revalidatePath(`/library/${id}`); revalidatePath("/library");
+  if (doc.study_id) revalidatePath(`/studies/${doc.study_id}`, "layout");
   return {};
 }
 
@@ -183,7 +204,8 @@ export async function addReferenceFromPdf(id: string, studyId: string): Promise<
   const m = await me();
   if ("error" in m) return m;
   if (!isUuid(id) || !isUuid(studyId)) return { error: "Invalid request." };
-  const { data: doc } = await m.db.from("pdf_documents").select("doi").eq("id", id).single();
+  const { data: doc } = await m.db.from("pdf_documents").select("doi").eq("id", id).eq("owner_id", m.userId).maybeSingle();
+  if (!doc) return { error: "That PDF no longer exists." };
   const doi = normalizeDoi(doc?.doi as string | null);
   if (!doi) return { error: "This PDF has no DOI. Add one above, or add the reference by hand in the study." };
   const saved = await saveWorksToStudy(studyId, [{ doi }]);
@@ -208,9 +230,11 @@ export async function getOriginalUrl(id: string): Promise<{ url: string } | { er
   const m = await me();
   if ("error" in m) return m;
   if (!isUuid(id)) return { error: "Invalid request." };
-  const { data: row } = await m.db.from("pdf_documents").select("storage_path").eq("id", id).single();
+  // Read as the user, so row-level security decides: their own PDF, or one shared with a project they are on. Stored files are readable
+  // only from their owner's folder, so the server signs the link once that read has succeeded.
+  const { data: row } = await m.db.from("pdf_documents").select("storage_path").eq("id", id).maybeSingle();
   if (!row) return { error: "That PDF no longer exists." };
-  const { data, error } = await m.db.storage.from(PDF_BUCKET).createSignedUrl(row.storage_path as string, 900);
+  const { data, error } = await adminDb().storage.from(PDF_BUCKET).createSignedUrl(row.storage_path as string, 900);
   if (error || !data) return { error: "Could not open the file." };
   return { url: data.signedUrl };
 }
