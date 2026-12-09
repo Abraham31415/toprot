@@ -9,6 +9,7 @@ import { prepareUploads, registerPdf, searchLibrary, type SearchHit } from "@/ap
 import { duplicateMap, type SamePaper } from "@/lib/pdf/duplicates";
 import { linkNote } from "@/lib/pdf/link";
 import { askDocuments, compareDocuments } from "@/app/library/ai-actions";
+import { meaningSearchStatus, prepareMeaningSearch, searchByMeaning } from "@/app/library/meaning-actions";
 import type { AskResult, VerifiedPaper } from "@/lib/pdf/qa";
 import { AnswerView, CompareView, Headline } from "./grounded-views";
 import { runOcr } from "./run-ocr";
@@ -27,7 +28,7 @@ const mb = formatBytes;
 type Upload = { key: string; name: string; state: "uploading" | "reading" | "ocr" | "done" | "error"; message?: string; id?: string; linkNote?: string; samePaper?: SamePaper[] };
 const REASON: Record<SamePaper["reason"], string> = { doi: "same DOI", title: "a very similar title" };
 
-export function LibraryView({ docs, userId, limits }: { docs: LibraryDoc[]; userId: string; limits: LibraryLimits }) {
+export function LibraryView({ docs, userId, limits, meaningSearch = false }: { docs: LibraryDoc[]; userId: string; limits: LibraryLimits; meaningSearch?: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -37,6 +38,8 @@ export function LibraryView({ docs, userId, limits }: { docs: LibraryDoc[]; user
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [byMeaning, setByMeaning] = useState(meaningSearch);
+  const [searchNote, setSearchNote] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<{ result: AskResult; usedAi: boolean } | null>(null);
@@ -101,7 +104,28 @@ export function LibraryView({ docs, userId, limits }: { docs: LibraryDoc[]; user
   const chosen = [...selected].filter((id) => docs.some((d) => d.id === id));
 
   const runSearch = () => start(async () => {
-    setSearchError(null); setHits(null);
+    setSearchError(null); setHits(null); setSearchNote(null);
+    if (meaningSearch && byMeaning) {
+      // Older PDFs are prepared for meaning search the first time it is used, a batch of passages per request.
+      const st = await meaningSearchStatus();
+      if (st.enabled && st.pending > 0) {
+        const total = st.pending;
+        let left = total;
+        for (let i = 0; i < 200 && left > 0; i++) {
+          setSearchNote(`Preparing your PDFs for meaning search: ${total - left} of ${total} passages done.`);
+          const p = await prepareMeaningSearch();
+          if ("error" in p) { setSearchError(p.error); setSearchNote(null); return; }
+          if (p.remaining >= left) break;
+          left = p.remaining;
+        }
+        setSearchNote(null);
+      }
+      if (st.enabled) {
+        const r = await searchByMeaning(q, chosen.length ? chosen : undefined);
+        if ("error" in r) setSearchError(r.error); else setHits(r.hits);
+        return;
+      }
+    }
     const r = await searchLibrary(q, chosen.length ? chosen : undefined);
     if ("error" in r) setSearchError(r.error); else setHits(r.hits);
   });
@@ -190,12 +214,20 @@ export function LibraryView({ docs, userId, limits }: { docs: LibraryDoc[]; user
               <input id="lib-q" className={field} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && q.trim().length > 1 && runSearch()} placeholder="Words or a phrase, e.g. sample size calculation" />
               <button type="button" disabled={pending || q.trim().length < 2} onClick={runSearch} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><Search className="h-4 w-4" aria-hidden="true" /> Search</button>
             </div>
+            {meaningSearch && (
+              <label className="mt-2 flex items-start gap-2 text-xs text-navy/75">
+                <input type="checkbox" className="mt-0.5" checked={byMeaning} onChange={(e) => setByMeaning(e.target.checked)} />
+                <span>Also match by meaning, so &quot;infant mortality&quot; finds &quot;deaths in the first year of life&quot;. Passages are compared using embeddings from Voyage AI.</span>
+              </label>
+            )}
+            {searchNote && <p role="status" className="mt-2 text-xs text-navy/70">{searchNote}</p>}
             {searchError && <p role="alert" className="mt-2 text-sm text-red-700">{searchError}</p>}
             {hits && (hits.length === 0 ? <p className="mt-3 text-sm text-navy/65">No passages match.</p> : (
               <ul className="mt-3 space-y-2" aria-label="Search results">
                 {hits.map((h, i) => (
                   <li key={i} className="rounded border border-line p-2 text-sm">
                     <Link href={`/library/${h.documentId}?page=${h.page}`} className="text-xs font-medium text-cobalt hover:underline">{h.title}, PDF page {h.page}</Link>
+                    {h.match === "meaning" && <span className="ml-2 rounded bg-soft px-1.5 py-0.5 text-[11px] text-navy/70">similar meaning</span>}
                     <p className="mt-0.5 text-navy/85"><Headline text={h.headline} /></p>
                   </li>
                 ))}
