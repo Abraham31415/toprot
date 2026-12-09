@@ -13,6 +13,8 @@ import { samePaperAs, type SamePaper } from "@/lib/pdf/duplicates";
 import { chooseReference, escapeLike, type AutoLink, type RefMatch } from "@/lib/pdf/link";
 import { saveWorksToStudy } from "@/app/literature/actions";
 import { parseLimits, refusalMessage, uploadVerdict } from "@/lib/pdf/limits";
+import { embeddingsEnabled } from "@/lib/pdf/embed";
+import { embedPending } from "@/lib/pdf/embed-store";
 
 // The PDF library is private to its owner, unless the owner shares a PDF with the team of the project it is linked to (read only). Files live in the research-pdfs bucket under "<user id>/<document id>.pdf";
 // every table is protected by row-level security. Text is extracted here on the server from the stored file, never
@@ -113,6 +115,11 @@ export async function registerPdf(id: string, filename: string, studyId?: string
     await admin.from("pdf_documents").delete().eq("id", id).eq("owner_id", m.userId);
     await discard();
     return { ok: false, error: "Could not index the PDF text. Try again." };
+  }
+  // Meaning search: the new passages' embeddings, best effort (anything left is done the first time meaning search is used).
+  if (embeddingsEnabled()) {
+    try { await embedPending(admin, { userId: m.userId, documentId: id }, 768); }
+    catch (e) { console.warn(JSON.stringify({ evt: "pdf_embed_failed", document: id, detail: String((e as Error).message).slice(0, 200) })); }
   }
   // Links are made as the user, so the database checks the study and reference are theirs. A reference with the PDF's DOI is linked
   // automatically; otherwise a study the upload came from is linked on its own.
@@ -239,7 +246,8 @@ export async function getOriginalUrl(id: string): Promise<{ url: string } | { er
   return { url: data.signedUrl };
 }
 
-export type SearchHit = { documentId: string; title: string; page: number; headline: string; rank: number };
+/** `match` is set by meaning search: found by its words, by its meaning, or both. */
+export type SearchHit = { documentId: string; title: string; page: number; headline: string; rank: number; match?: "words" | "meaning" | "both" };
 
 export async function searchLibrary(query: string, documentIds?: string[]): Promise<{ hits: SearchHit[] } | { error: string }> {
   const m = await me();

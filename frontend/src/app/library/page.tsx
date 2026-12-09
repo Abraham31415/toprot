@@ -3,6 +3,7 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { LibraryView, type LibraryDoc } from "@/components/library/library-view";
 import { parseLimits } from "@/lib/pdf/limits";
+import { embeddingsEnabled } from "@/lib/pdf/embed";
 import Link from "next/link";
 
 export const metadata = { title: "PDF library" };
@@ -48,7 +49,7 @@ export default async function LibraryPage() {
           Your private collection of papers. Search inside them, add notes, compare them and ask questions answered from their own text. Your PDFs are private unless you share one with the team of the study it is linked to.
         </p>
         <div className="mt-6">
-          <LibraryView docs={data} userId={profile.id} limits={limits} />
+          <LibraryView docs={data} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} />
         </div>
         {(sharedRows ?? []).length > 0 && (
           <section aria-labelledby="shared-h" className="mt-8">
