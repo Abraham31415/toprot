@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { FileText, FileWarning, Search, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { prepareUploads, registerPdf, searchLibrary, type SearchHit } from "@/app/library/actions";
+import { duplicateMap, type SamePaper } from "@/lib/pdf/duplicates";
+import { linkNote } from "@/lib/pdf/link";
 import { askDocuments, compareDocuments } from "@/app/library/ai-actions";
 import type { AskResult, VerifiedPaper } from "@/lib/pdf/qa";
 import { AnswerView, CompareView, Headline } from "./grounded-views";
@@ -22,7 +24,8 @@ const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 
-type Upload = { key: string; name: string; state: "uploading" | "reading" | "ocr" | "done" | "error"; message?: string };
+type Upload = { key: string; name: string; state: "uploading" | "reading" | "ocr" | "done" | "error"; message?: string; id?: string; linkNote?: string; samePaper?: SamePaper[] };
+const REASON: Record<SamePaper["reason"], string> = { doi: "same DOI", title: "a very similar title" };
 
 export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: string }) {
   const router = useRouter();
@@ -47,6 +50,8 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
   const tags = useMemo(() => [...new Set(docs.flatMap((d) => d.tags))].sort(), [docs]);
   const shown = docs.filter((d) => (!folder || d.folder === folder) && (!tag || d.tags.includes(tag)) && (!filter.trim() || `${d.title} ${d.doi ?? ""} ${d.tags.join(" ")}`.toLowerCase().includes(filter.trim().toLowerCase())));
   const readable = docs.filter((d) => d.status === "ready");
+  // Different files that are probably the same paper (a preprint and the published version, say), flagged for the user to check.
+  const twins = useMemo(() => duplicateMap(docs), [docs]);
 
   const setUp = (key: string, patch: Partial<Upload>) => setUploads((u) => u.map((x) => (x.key === key ? { ...x, ...patch } : x)));
 
@@ -72,6 +77,7 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
       const r = await registerPdf(id, file.name);
       if (r.ok) {
         usedNow += file.size; count++;
+        setUp(key, { id: r.id, linkNote: linkNote(r.linked), samePaper: r.samePaper });
         if (r.ocrPages > 0) {
           toOcr.push({ key, id: r.id, pages: r.ocrPages, total: r.pages });
           setUp(key, { state: "ocr", message: `Added (${r.pages} pages). ${r.ocrPages} scanned page${r.ocrPages === 1 ? "" : "s"} will be read with OCR.` });
@@ -128,6 +134,10 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
             {uploads.map((u) => (
               <li key={u.key} className={`text-xs ${u.state === "error" ? "text-red-700" : "text-navy/80"}`}>
                 <span className="font-medium">{u.name}</span>: {u.state === "uploading" ? "uploading..." : u.state === "reading" ? "reading the text..." : u.message}{u.state === "ocr" ? " Keep this page open." : ""}
+                {u.linkNote && <span className="block text-teal-ink">{u.linkNote}</span>}
+                {u.samePaper?.map((d) => (
+                  <span key={d.id} className="block text-amber-800">Possibly the same paper as <Link href={`/library/${d.id}`} className="underline">{d.title}</Link> ({REASON[d.reason]}). If it is, open both and delete one.</span>
+                ))}
               </li>
             ))}
           </ul>
@@ -159,6 +169,7 @@ export function LibraryView({ docs, userId }: { docs: LibraryDoc[]; userId: stri
                 <div className="min-w-0 flex-1">
                   <Link href={`/library/${d.id}`} className="block truncate text-sm font-medium text-navy hover:text-cobalt">{d.title}</Link>
                   <p className="text-xs text-navy/60">{d.page_count ?? "?"} pages · {mb(d.file_size)}{d.folder ? ` · ${d.folder}` : ""}{d.doi ? ` · DOI ${d.doi}` : ""}{d.reference_id ? " · linked to a reference" : ""}{d.ocr_pending.length > 0 ? ` · OCR not finished (${d.ocr_pending.length} pages left; open to continue)` : d.status !== "ready" ? " · no searchable text" : d.text_source !== "pdf" ? " · text read by OCR" : ""}</p>
+                  {twins.get(d.id) && <p className="text-xs text-amber-800">Possibly the same paper as <Link href={`/library/${twins.get(d.id)!.id}`} className="underline">{twins.get(d.id)!.title}</Link> ({REASON[twins.get(d.id)!.reason]})</p>}
                   {d.tags.length > 0 && <p className="mt-0.5 flex flex-wrap gap-1">{d.tags.map((t) => <span key={t} className="rounded bg-soft px-1.5 text-xs text-navy">{t}</span>)}</p>}
                 </div>
               </li>

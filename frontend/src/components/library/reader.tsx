@@ -8,6 +8,8 @@ import {
   addAnnotation, addReferenceFromPdf, deleteAnnotation, deletePdf, getOriginalUrl, getPageText, linkPdf, searchLibrary, updateAnnotation, updatePdf, type SearchHit,
 } from "@/app/library/actions";
 import { locateQuote } from "@/lib/pdf/qa";
+import type { SamePaper } from "@/lib/pdf/duplicates";
+import { linkNote } from "@/lib/pdf/link";
 import { Headline, OCR_CAUTION } from "./grounded-views";
 import { PdfPageView, type PageHighlight } from "./pdf-page-view";
 import { runOcr } from "./run-ocr";
@@ -47,7 +49,7 @@ function segments(text: string, ann: Annotation[]): { text: string; color?: Anno
   return out;
 }
 
-export function Reader({ doc, annotations, studies, references, initialPage }: { doc: ReaderDoc; annotations: Annotation[]; studies: StudyOption[]; references: { id: string; title: string; year: number | null }[]; initialPage: number }) {
+export function Reader({ doc, annotations, studies, references, initialPage, samePaper = [] }: { doc: ReaderDoc; annotations: Annotation[]; studies: StudyOption[]; references: { id: string; title: string; year: number | null }[]; initialPage: number; samePaper?: SamePaper[] }) {
   const router = useRouter();
   const total = Math.max(doc.page_count ?? 1, 1);
   const [page, setPage] = useState(initialPage);
@@ -133,6 +135,9 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
       <Link href="/library" className="inline-flex items-center gap-1 text-sm text-navy/70 hover:text-cobalt"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> PDF library</Link>
       <h1 className="mt-2 text-lg font-semibold text-navy">{doc.title}</h1>
       <p className="text-xs text-navy/60">{doc.original_filename} · {total} pages · {(doc.file_size / 1048576).toFixed(1)} MB</p>
+      {samePaper.map((d) => (
+        <p key={d.id} className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">This may be the same paper as <Link href={`/library/${d.id}`} className="underline">{d.title}</Link> ({d.reason === "doi" ? "same DOI" : "a very similar title"}), for example a preprint and the published version. If it is, keep one and delete the other.</p>
+      ))}
       {message && <p role="status" className="mt-2 rounded-md bg-soft px-3 py-2 text-sm text-navy">{message}</p>}
       {(ocrRunning || ocrError) && (
         <p role="status" className={`mt-2 rounded-md px-3 py-2 text-sm ${ocrError ? "bg-amber-50 text-amber-900" : "bg-soft text-navy"}`}>
@@ -232,7 +237,7 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
               <label className="block text-xs font-medium text-navy">Folder<input className={`${field} mt-1`} value={folder} maxLength={80} onChange={(e) => setFolder(e.target.value)} /></label>
               <label className="block text-xs font-medium text-navy">Tags (comma separated)<input className={`${field} mt-1`} value={tags} onChange={(e) => setTags(e.target.value)} /></label>
               <label className="block text-xs font-medium text-navy">Notes<textarea className={`${field} mt-1`} rows={3} maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
-              <button type="button" disabled={pending} onClick={() => run(() => updatePdf(doc.id, { title, doi: doi || null, folder: folder || null, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), notes: notes || null }), "Saved.")} className="rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">Save details</button>
+              <button type="button" disabled={pending} onClick={() => run(async () => { const r = await updatePdf(doc.id, { title, doi: doi || null, folder: folder || null, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), notes: notes || null }); if (!r.error) setMessage(`Saved.${r.linked ? ` ${linkNote(r.linked)}` : ""}`); return r; })} className="rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">Save details</button>
             </div>
           </div>
 
@@ -248,7 +253,7 @@ export function Reader({ doc, annotations, studies, references, initialPage }: {
                     <label className="block text-xs font-medium text-navy">Reference in this study
                       <select className={`${field} mt-1`} value={doc.reference_id ?? ""} onChange={(e) => run(() => linkPdf(doc.id, doc.study_id, e.target.value || null))}><option value="">None</option>{references.map((r) => <option key={r.id} value={r.id}>{r.title}{r.year ? ` (${r.year})` : ""}</option>)}</select>
                     </label>
-                    <button type="button" disabled={pending || !doc.doi} onClick={() => run(() => addReferenceFromPdf(doc.id, linkedStudy.id), "Reference added from the DOI and linked.")} className={btn} title={doc.doi ? "Looks the DOI up at Crossref" : "Save a DOI first"}>Add reference from this PDF&apos;s DOI</button>
+                    <button type="button" disabled={pending || !doc.doi} onClick={() => run(async () => { const r = await addReferenceFromPdf(doc.id, linkedStudy.id); if (!r.error) setMessage(r.existed ? "This study already has that paper, so nothing was added; the PDF is now linked to it." : "Reference added from the DOI (checked at Crossref or OpenAlex) and linked."); return r; })} className={btn} title={doc.doi ? "Looks the DOI up at Crossref or OpenAlex" : "Save a DOI first"}>Add reference from this PDF&apos;s DOI</button>
                   </>
                 )}
               </div>

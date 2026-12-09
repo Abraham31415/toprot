@@ -8,7 +8,10 @@ import { extractPdf, guessTitle, PdfError } from "@/lib/pdf/extract";
 import { ocrEnabled, pagesNeedingOcr } from "@/lib/pdf/ocr";
 import { adminDb, cleanupAbandonedUploads, insertChunks, PDF_BUCKET, removeStoredFiles } from "@/lib/pdf/store";
 import { cleanTags, isUuid } from "@/lib/refs/validate";
-import { lookupReference, addReference } from "@/app/studies/[id]/references/actions";
+import { normalizeDoi } from "@/lib/refs/model";
+import { samePaperAs, type SamePaper } from "@/lib/pdf/duplicates";
+import { chooseReference, escapeLike, type AutoLink, type RefMatch } from "@/lib/pdf/link";
+import { saveWorksToStudy } from "@/app/literature/actions";
 
 // The PDF library is private to its owner. Files live in the research-pdfs bucket under "<user id>/<document id>.pdf";
 // every table is protected by row-level security. Text is extracted here on the server from the stored file, never
@@ -25,8 +28,26 @@ async function me(): Promise<{ db: Db; userId: string } | { error: string }> {
 }
 
 export type RegisterResult =
-  | { ok: true; id: string; status: "ready" | "no_text"; pages: number; truncated: boolean; ocrPages: number }
+  | { ok: true; id: string; status: "ready" | "no_text"; pages: number; truncated: boolean; ocrPages: number; samePaper: SamePaper[]; linked: AutoLink | null }
   | { ok: false; error: string; duplicateOf?: string };
+
+/**
+ * Links a PDF to the user's own study reference with the same DOI, if there is exactly one (or one in `preferStudy`). Only the user's own
+ * studies are searched: the database allows a PDF to be linked only to its owner's references. Made as the user, so that rule is checked again.
+ */
+async function autoLink(db: Db, userId: string, documentId: string, doi: string | null | undefined, preferStudy?: string | null): Promise<AutoLink | null> {
+  const d = normalizeDoi(doi);
+  if (!d) return null;
+  const { data: studies } = await db.from("studies").select("id, title").eq("owner_id", userId).limit(500);
+  if (!studies?.length) return null;
+  const titles = new Map(studies.map((s) => [s.id as string, s.title as string]));
+  const { data: refs } = await db.from("study_references").select("id, study_id, title, doi").in("study_id", [...titles.keys()]).ilike("doi", escapeLike(d)).limit(50);
+  const candidates: RefMatch[] = (refs ?? []).map((r) => ({ id: r.id as string, studyId: r.study_id as string, studyTitle: titles.get(r.study_id as string) ?? "", title: r.title as string, doi: r.doi as string | null }));
+  const { pick, ambiguous } = chooseReference(d, candidates, preferStudy);
+  if (!pick) return ambiguous ? { ambiguous } : null;
+  const { error } = await db.from("pdf_documents").update({ study_id: pick.studyId, reference_id: pick.id, updated_at: new Date().toISOString() }).eq("id", documentId);
+  return error ? null : { studyTitle: pick.studyTitle, referenceTitle: pick.title };
+}
 
 /**
  * Call before uploading: deletes the user's own abandoned uploads (an upload whose registration failed or timed out) so they stop
@@ -61,6 +82,9 @@ export async function registerPdf(id: string, filename: string, studyId?: string
 
   const chunks = chunkDocument(ex.pages).slice(0, MAX_CHUNKS);
   const title = guessTitle(ex.info, ex.pages[0] ?? "", filename);
+  // A different file of probably the same paper (a preprint and the published version, say) is added, but the user is told.
+  const { data: library } = await m.db.from("pdf_documents").select("id, title, doi").eq("owner_id", m.userId);
+  const samePaper = samePaperAs({ title, doi: ex.doi ?? null }, (library ?? []) as { id: string; title: string; doi: string | null }[]).slice(0, 3);
   // Pages with no text layer are read by OCR afterwards, a batch at a time (see /api/library/ocr). Not when the text was cut off for length.
   const ocrPending = ocrEnabled() && !ex.truncated ? pagesNeedingOcr(ex.pages) : [];
   // Only the server creates library entries and writes their text (the browser cannot), so search and AI answers see only what the server
@@ -84,13 +108,16 @@ export async function registerPdf(id: string, filename: string, studyId?: string
     await discard();
     return { ok: false, error: "Could not index the PDF text. Try again." };
   }
-  // A study link is made as the user, so the database checks the study is theirs.
-  if (studyId && isUuid(studyId)) await linkPdf(id, studyId, null);
+  // Links are made as the user, so the database checks the study and reference are theirs. A reference with the PDF's DOI is linked
+  // automatically; otherwise a study the upload came from is linked on its own.
+  const prefer = studyId && isUuid(studyId) ? studyId : null;
+  const linked = await autoLink(m.db, m.userId, id, ex.doi, prefer);
+  if (prefer && !(linked && "studyTitle" in linked)) await linkPdf(id, prefer, null);
   revalidatePath("/library");
-  return { ok: true, id, status: ex.status, pages: ex.pageCount, truncated: ex.truncated, ocrPages: ocrPending.length };
+  return { ok: true, id, status: ex.status, pages: ex.pageCount, truncated: ex.truncated, ocrPages: ocrPending.length, samePaper, linked };
 }
 
-export async function updatePdf(id: string, patch: { title?: string; folder?: string | null; tags?: string[]; notes?: string | null; doi?: string | null }): Promise<{ error?: string }> {
+export async function updatePdf(id: string, patch: { title?: string; folder?: string | null; tags?: string[]; notes?: string | null; doi?: string | null }): Promise<{ error?: string; linked?: AutoLink }> {
   const m = await me();
   if ("error" in m) return m;
   if (!isUuid(id)) return { error: "Invalid request." };
@@ -100,10 +127,15 @@ export async function updatePdf(id: string, patch: { title?: string; folder?: st
   if (patch.tags !== undefined) row.tags = cleanTags(patch.tags);
   if (patch.notes !== undefined) { if ((patch.notes ?? "").length > 5000) return { error: "Notes are up to 5000 characters." }; row.notes = patch.notes?.trim() || null; }
   if (patch.doi !== undefined) { const d = patch.doi?.trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "") ?? ""; if (d && !/^10\.\d{4,9}\/\S+$/.test(d)) return { error: "That does not look like a DOI." }; row.doi = d || null; }
+  const { data: before } = await m.db.from("pdf_documents").select("doi, reference_id").eq("id", id).maybeSingle();
+  if (!before) return { error: "That PDF no longer exists." };
   const { error } = await m.db.from("pdf_documents").update(row).eq("id", id);
   if (error) return { error: "Could not save the changes." };
+  // A DOI added or corrected on a PDF that is not linked yet links it to the matching reference, as on upload.
+  let linked: AutoLink | null = null;
+  if (row.doi && row.doi !== before.doi && !before.reference_id) linked = await autoLink(m.db, m.userId, id, row.doi as string);
   revalidatePath("/library"); revalidatePath(`/library/${id}`);
-  return {};
+  return linked ? { linked } : {};
 }
 
 export async function deletePdf(id: string): Promise<{ error?: string }> {
@@ -136,26 +168,25 @@ export async function linkPdf(id: string, studyId: string | null, referenceId: s
   return {};
 }
 
-/** Looks up the PDF's DOI at Crossref, saves it as a reference in the study, and links the two. */
-export async function addReferenceFromPdf(id: string, studyId: string): Promise<{ error?: string; referenceId?: string }> {
+/**
+ * Saves the PDF's DOI as a reference in the study and links the two. The record is fetched again from Crossref or OpenAlex by its DOI and
+ * checked against the study's references first, exactly as when saving from the Literature Explorer: if the study already has the paper
+ * (same DOI or PMID, or the same title, year and first author), the PDF is linked to that reference and nothing is added.
+ */
+export async function addReferenceFromPdf(id: string, studyId: string): Promise<{ error?: string; referenceId?: string; existed?: boolean }> {
   const m = await me();
   if ("error" in m) return m;
   if (!isUuid(id) || !isUuid(studyId)) return { error: "Invalid request." };
   const { data: doc } = await m.db.from("pdf_documents").select("doi").eq("id", id).single();
-  if (!doc?.doi) return { error: "This PDF has no DOI. Add one above, or add the reference by hand in the study." };
-  const found = await lookupReference(doc.doi as string);
-  if (!found.found) return { error: found.error ?? "Crossref could not find that DOI." };
-  const { data: existing } = await m.db.from("study_references").select("id").eq("study_id", studyId).ilike("doi", doc.doi as string).maybeSingle();
-  let refId = existing?.id as string | undefined;
-  if (!refId) {
-    const added = await addReference(studyId, found.metadata);
-    if (added.error) return { error: added.error };
-    const { data: created } = await m.db.from("study_references").select("id").eq("study_id", studyId).ilike("doi", doc.doi as string).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    refId = created?.id as string | undefined;
-  }
-  if (!refId) return { error: "The reference was saved but could not be linked." };
+  const doi = normalizeDoi(doc?.doi as string | null);
+  if (!doi) return { error: "This PDF has no DOI. Add one above, or add the reference by hand in the study." };
+  const saved = await saveWorksToStudy(studyId, [{ doi }]);
+  if (saved.error) return { error: saved.error };
+  if (saved.failed.length) return { error: saved.failed[0].reason };
+  const refId = saved.referenceIds?.[0];
+  if (!refId) return { error: "The reference could not be saved. Try again." };
   const linked = await linkPdf(id, studyId, refId);
-  return linked.error ? linked : { referenceId: refId };
+  return linked.error ? linked : { referenceId: refId, existed: saved.saved === 0 };
 }
 
 export async function getPageText(id: string, page: number): Promise<{ text: string; page: number; ocr: boolean } | { error: string }> {
