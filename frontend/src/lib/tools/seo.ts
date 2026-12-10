@@ -6,6 +6,29 @@ import { internalSlugFor, publicSlugFor } from "./aliases";
 // Pages that have no entry here still get a full page (title, description, formula, assumptions, references).
 
 export type Faq = { q: string; a: string };
+
+/**
+ * A calculation worked through by hand, for people who search for the formula ("relative risk formula"). Every figure
+ * must be what the calculator gives: a test runs the calculator with `inputs` and checks that each string in `check`
+ * appears in its result, so an example cannot drift from the calculator.
+ */
+export type WorkedExample = {
+  /** Section heading, for example "Relative risk formula: worked example". */
+  title: string;
+  /** The formula itself in plain text, shown in a box. */
+  formula: string;
+  /** The situation and the data. */
+  setup: string;
+  /** One line per step of the calculation. */
+  steps: string[];
+  /** How to report the result. */
+  result: string;
+  /** Calculator inputs, by field id, that reproduce the example. Fields left out keep their defaults. */
+  inputs: Record<string, string>;
+  /** Text that must appear in the calculator's result for those inputs. */
+  check: string[];
+};
+
 export type SeoPage = {
   /** Public address: /tools/<slug>. */
   slug: string;
@@ -25,6 +48,9 @@ export type SeoPage = {
   faqs: Faq[];
   /** Guide slugs. Only guides that are published are shown. */
   guides: string[];
+  /** Heading for the formula box, worded the way people search for it ("Relative risk formula"). Defaults to "Formula". */
+  formulaName?: string;
+  example?: WorkedExample;
 };
 
 export const SEO_PAGES: SeoPage[] = [
@@ -65,6 +91,22 @@ export const SEO_PAGES: SeoPage[] = [
       { q: "Can this replace a statistician?", a: "No. It follows standard published formulas and shows its assumptions, but it is a planning aid. Complex designs should be reviewed by a statistician." },
     ],
     guides: ["how-to-calculate-sample-size"],
+    formulaName: "Sample size formula",
+    example: {
+      title: "Sample size formula with a worked example",
+      formula: "n = Z² × p × (1 - p) / d²",
+      setup: "A survey will estimate the prevalence of hypertension among adults in a district. Earlier studies suggest about 30%, the estimate should be within 5 percentage points either way with 95% confidence, and about 10% of the people selected are expected not to take part.",
+      steps: [
+        "Z for 95% confidence is 1.96, so Z² = 3.8415.",
+        "p = 0.30, so p × (1 - p) = 0.30 × 0.70 = 0.21.",
+        "d = 0.05, so d² = 0.0025.",
+        "n = 3.8415 × 0.21 / 0.0025 = 322.7, which rounds up to 323 completed interviews.",
+        "Allow for 10% non-response: 322.7 / (1 - 0.10) = 358.5, which rounds up to 359.",
+      ],
+      result: "Invite 359 adults to end with about 323 responses. In the protocol, report the expected prevalence and where it came from, the margin of error, the confidence level and the non-response allowance. If you sample clusters such as villages, multiply by the design effect as well.",
+      inputs: { p: "0.3", d: "0.05", nonresponse: "0.1" },
+      check: ["322.6825", "358.5362", "359"],
+    },
   },
   {
     slug: "chi-square-calculator",
@@ -137,6 +179,22 @@ export const SEO_PAGES: SeoPage[] = [
       { q: "Can I use an odds ratio from a case-control study?", a: "Yes. In a case-control study the odds ratio is the standard measure of association, because risk cannot be estimated directly when cases and controls are sampled separately." },
     ],
     guides: ["how-to-choose-a-study-design", "understanding-p-values-and-confidence-intervals"],
+    formulaName: "Odds ratio formula",
+    example: {
+      title: "Odds ratio formula: worked example",
+      formula: "OR = (a × d) / (b × c)",
+      setup: "In a 2x2 table, 40 of 100 exposed people and 20 of 100 unexposed people had the outcome, so a = 40, b = 60, c = 20 and d = 80. These are the numbers the calculator opens with.",
+      steps: [
+        "Odds of the outcome in the exposed: a / b = 40 / 60 = 0.667.",
+        "Odds in the unexposed: c / d = 20 / 80 = 0.25.",
+        "Odds ratio: 0.667 / 0.25 = 2.67, the same as (40 × 80) / (60 × 20) = 3,200 / 1,200.",
+        "Standard error of ln(OR) (Woolf): √(1/40 + 1/60 + 1/20 + 1/80) = 0.3227.",
+        "95% confidence interval: exp(ln 2.67 ± 1.96 × 0.3227) = 1.42 to 5.02.",
+      ],
+      result: "OR 2.67 (95% CI 1.42 to 5.02). The relative risk from the same table is 2.0: because the outcome is common (20% and 40%), the odds ratio lies further from 1 than the relative risk.",
+      inputs: {},
+      check: ["2.667 (1.417 to 5.02)", "2 (1.263 to 3.167)"],
+    },
   },
   {
     slug: "diagnostic-accuracy-calculator",
@@ -171,6 +229,22 @@ export const SEO_PAGES: SeoPage[] = [
       { q: "How many participants do I need for a diagnostic accuracy study?", a: "Use the diagnostic accuracy sample size calculator, which sizes the study for a target sensitivity or specificity with a chosen precision." },
     ],
     guides: ["reporting-guidelines-explained", "how-to-choose-a-study-design"],
+    formulaName: "Sensitivity and specificity formulas",
+    example: {
+      title: "Sensitivity and specificity: worked example",
+      formula: "Sensitivity = TP / (TP + FN)    Specificity = TN / (TN + FP)",
+      setup: "A rapid test was compared with the reference standard in 300 people: 100 had the disease and 200 did not. The test was positive in 90 of those with the disease (true positives) and in 30 of those without it (false positives). These are the numbers the calculator opens with.",
+      steps: [
+        "False negatives: 100 - 90 = 10. True negatives: 200 - 30 = 170.",
+        "Sensitivity = 90 / (90 + 10) = 90.0%.",
+        "Specificity = 170 / (170 + 30) = 85.0%.",
+        "Positive predictive value = 90 / (90 + 30) = 75.0%. Negative predictive value = 170 / (170 + 10) = 94.4%.",
+        "Positive likelihood ratio = 0.90 / (1 - 0.85) = 6. Negative likelihood ratio = (1 - 0.90) / 0.85 = 0.118.",
+      ],
+      result: "Sensitivity 90.0% (95% CI 82.6% to 94.5%) and specificity 85.0% (79.4% to 89.3%), with Wilson intervals. The predictive values apply only at this sample's prevalence of 33.3%; in a population where the disease is rarer, the positive predictive value will be lower.",
+      inputs: {},
+      check: ["90.0% (82.6% to 94.5%)", "85.0% (79.4% to 89.3%)", "75.0%", "94.4%", "0.118", "33.3%"],
+    },
   },
   {
     slug: "statistical-power-calculator",
@@ -239,6 +313,23 @@ export const SEO_PAGES: SeoPage[] = [
       { q: "Is relative risk the same as risk ratio?", a: "Yes, the two names mean the same measure. A rate ratio is different: it compares incidence rates that use person-time in the denominator." },
     ],
     guides: ["how-to-choose-a-study-design", "understanding-p-values-and-confidence-intervals"],
+    formulaName: "Relative risk formula",
+    example: {
+      title: "Relative risk formula: worked example",
+      formula: "RR = [a / (a + b)] / [c / (c + d)]",
+      setup: "In a cohort study, 40 of 100 exposed people and 20 of 100 unexposed people developed the outcome. In the 2x2 table, a = 40 and b = 60 are the exposed with and without the outcome, and c = 20 and d = 80 are the unexposed with and without it. These are the numbers the calculator opens with.",
+      steps: [
+        "Risk in the exposed: a / (a + b) = 40 / 100 = 0.40.",
+        "Risk in the unexposed: c / (c + d) = 20 / 100 = 0.20.",
+        "Relative risk: 0.40 / 0.20 = 2.0.",
+        "Standard error of ln(RR) (Katz): √(1/40 - 1/100 + 1/20 - 1/100) = √0.055 = 0.2345.",
+        "95% confidence interval: exp(ln 2.0 ± 1.96 × 0.2345) = exp(0.6931 ± 0.4597) = 1.26 to 3.17.",
+        "Risk difference: 0.40 - 0.20 = 0.20, so the number needed to harm is 1 / 0.20 = 5.",
+      ],
+      result: "The exposed had twice the risk of the unexposed: RR 2.0 (95% CI 1.26 to 3.17). For a protective exposure the relative risk is below 1; with RR = 0.75, the relative risk reduction is 1 - 0.75 = 0.25, or 25%.",
+      inputs: {},
+      check: ["2 (1.263 to 3.167)", "40.0%", "20.0%", "0.2 (0.076 to 0.324)", "Number needed to harm"],
+    },
   },
   {
     slug: "design-effect",
@@ -274,6 +365,20 @@ export const SEO_PAGES: SeoPage[] = [
       { q: "How do I use the design effect in a sample size calculation?", a: "Multiply the sample size for a simple random sample by the design effect, then allow for non-response. For example, 385 x 1.95 = 750.75, which rounds up to 751 participants before non-response." },
     ],
     guides: ["how-to-calculate-sample-size"],
+    formulaName: "Design effect formula",
+    example: {
+      title: "Design effect formula: worked example",
+      formula: "DEFF = 1 + (m - 1) × ICC    Effective sample size = n / DEFF",
+      setup: "A household survey samples 30 villages with an average of 20 respondents each, 600 people in all. A published survey of the same outcome in a similar setting reported an intracluster correlation (ICC) of 0.05.",
+      steps: [
+        "DEFF = 1 + (20 - 1) × 0.05 = 1 + 0.95 = 1.95.",
+        "Effective sample size = 600 / 1.95 = 307.7.",
+        "Planning the other way round: a simple random sample of 323 becomes 323 × 1.95 = 629.9, rounded up to 630, with clusters of 20.",
+      ],
+      result: "The 600 clustered interviews carry about as much information as 308 independent ones. Report the design effect, the average cluster size and the source of the ICC.",
+      inputs: { n: "600" },
+      check: ["1.95", "307.7"],
+    },
   },
   {
     slug: "incidence-rate-calculator",
@@ -308,6 +413,21 @@ export const SEO_PAGES: SeoPage[] = [
       { q: "How do I compare incidence rates between two groups?", a: "This calculator gives one rate with its interval. To compare two groups, divide one rate by the other to get the incidence rate ratio, and use a method for comparing Poisson rates, such as Poisson regression." },
     ],
     guides: ["how-to-choose-a-study-design"],
+    formulaName: "Incidence rate formula",
+    example: {
+      title: "Incidence rate formula: worked example",
+      formula: "Incidence rate = new cases / person-time at risk",
+      setup: "850 people free of the disease were followed for an average of 4 years each, 3,400 person-years in total, and 12 developed it. These are the numbers the calculator opens with.",
+      steps: [
+        "Person-time: 850 people × 4 years = 3,400 person-years. When follow-up differs between people, add up each person's time at risk instead.",
+        "Rate = 12 / 3,400 = 0.00353 new cases per person-year.",
+        "Per 1,000 person-years: 0.00353 × 1,000 = 3.53.",
+        "95% exact Poisson confidence interval: 1.82 to 6.17 per 1,000 person-years.",
+      ],
+      result: "3.53 new cases per 1,000 person-years (12 cases in 3,400 person-years; 95% CI 1.82 to 6.17). Cumulative incidence divides new cases by the number at risk at the start instead, 12 / 850 = 1.4%, and is only valid when everyone is followed for the same length of time.",
+      inputs: {},
+      check: ["3.529", "1.824 to 6.165"],
+    },
   },
   {
     slug: "two-sample-t-test",
@@ -341,7 +461,23 @@ export const SEO_PAGES: SeoPage[] = [
       { q: "What if my data are skewed?", a: "With small, clearly skewed samples, consider a transformation such as the logarithm, or a rank-based test such as the Mann-Whitney U test, which this calculator does not perform." },
       { q: "How many participants do I need?", a: "Use the two means sample size calculator, which works out the number per group for a chosen difference, standard deviation, significance level and power." },
     ],
-    guides: ["understanding-p-values-and-confidence-intervals"],
+    guides: ["choosing-a-statistical-test", "understanding-p-values-and-confidence-intervals"],
+    formulaName: "Two-sample t-test formula",
+    example: {
+      title: "Two-sample t-test formula: worked example",
+      formula: "t = (mean1 - mean2) / √(s1²/n1 + s2²/n2)    (Welch)",
+      setup: "Group 1 has 10 values with mean 5.55 and standard deviation 0.5297. Group 2 has 8 values with mean 6.9375 and standard deviation 0.3021. These are the data the calculator opens with.",
+      steps: [
+        "Difference in means: 5.55 - 6.9375 = -1.3875.",
+        "Standard error (Welch): √(0.5297²/10 + 0.3021²/8) = √(0.028056 + 0.011406) = 0.19865.",
+        "t = -1.3875 / 0.19865 = -6.98.",
+        "Welch-Satterthwaite degrees of freedom: 14.7. The two-sided p-value is below 0.0001.",
+        "If equal variances are assumed (Student's t-test), the pooled standard deviation gives t = -6.58 on 10 + 8 - 2 = 16 degrees of freedom.",
+      ],
+      result: "Welch's t-test: t(14.7) = -6.98, p < 0.0001; mean difference -1.39 (95% CI -1.81 to -0.96). Welch's version is the default because it stays valid when the two groups have different variances.",
+      inputs: {},
+      check: ["-6.9846", "14.68", "-1.3875", "-1.8117 to -0.9633"],
+    },
   },
   {
     slug: "questionnaire-builder",
@@ -413,6 +549,20 @@ export const SEO_PAGES: SeoPage[] = [
       { q: "How many people do I need for a prevalence survey?", a: "Use the sample size calculator for a single proportion. Enter the expected prevalence and the margin of error you can accept, and allow for the design effect if you sample clusters." },
     ],
     guides: ["how-to-calculate-sample-size", "understanding-p-values-and-confidence-intervals"],
+    formulaName: "Prevalence formula",
+    example: {
+      title: "Prevalence formula: worked example",
+      formula: "Prevalence = people with the condition / people examined",
+      setup: "A screening survey examined 500 children and found 42 with the condition. These are the numbers the calculator opens with.",
+      steps: [
+        "Prevalence = 42 / 500 = 0.084, or 8.4%.",
+        "Per 1,000 children: 0.084 × 1,000 = 84. Per 100,000: 8,400.",
+        "Wilson 95% interval: centre (42 + 1.96²/2) / (500 + 1.96²) = 0.0872, half-width 0.0244, giving 6.3% to 11.2%.",
+      ],
+      result: "Prevalence 8.4% (42/500; 95% CI 6.3% to 11.2%). The interval covers sampling error only, not bias from who was examined or from a test that misses cases.",
+      inputs: {},
+      check: ["8.40%", "6.3% to 11.2%", "84", "8400"],
+    },
   },
   {
     slug: "sample-size-cluster-trial",
@@ -588,6 +738,311 @@ export const SEO_PAGES: SeoPage[] = [
     ],
     guides: ["how-to-calculate-sample-size"],
   },
+  // Added December 2026, second round: pages within reach of the first page of results that still had the short
+  // default text. Titles are the ones already live (set on 5 December), so each page keeps the title it is ranking with.
+  {
+    slug: "sample-size-two-proportions",
+    tool: "sample-size-two-proportions",
+    title: "Sample Size Calculator for Two Proportions",
+    description: "Free sample size calculator for comparing two proportions (Fleiss formula), with power, unequal groups and dropout, a worked example and a methods text.",
+    h1: "Sample Size for Two Proportions",
+    lead: "Work out how many participants each group needs to detect a difference between two proportions, such as the percentage cured with a new treatment against standard care. The calculator uses the Fleiss formula without continuity correction and allows for unequal groups and dropout.",
+    whenToUse: [
+      "A randomised trial or comparative study whose primary outcome is yes or no: cured or not, infected or not, attended or not.",
+      "A comparison of a proportion between two independent groups, such as two districts or two types of health facility.",
+      "You need the sample size for a protocol, grant or ethics application and can state the proportion you expect in each group.",
+    ],
+    steps: [
+      "Enter the proportion with the outcome you expect in group 1, for example 0.40 for 40%.",
+      "Enter the proportion you expect in group 2. The difference between the two is the smallest effect the study will be able to detect, so base it on what would matter in practice, not on what you hope to find.",
+      "Keep 95% confidence and 80% power unless your protocol states otherwise. Confirmatory trials often use 90% power.",
+      "Set the allocation ratio if the groups will be unequal (2 means twice as many in group 2), and the dropout or non-response you expect.",
+      "Select Calculate and report the number per group, the total, and every input with its source.",
+    ],
+    interpret: [
+      "The result is the number per group that gives the stated power if the true proportions are the ones you entered. If the real difference is smaller, the study will have less power.",
+      "The same absolute difference needs more participants when the proportions are near 50% than when they are near 0% or 100%, because a yes or no outcome varies most at 50%.",
+      "Halving the difference roughly quadruples the sample size, so small differences are expensive to detect.",
+      "The formula assumes individuals are sampled or randomised independently. If whole clusters such as villages or schools are randomised, use the cluster randomised trial calculator.",
+      "Software that applies a continuity correction or an exact test gives somewhat larger numbers, mainly when samples are small.",
+    ],
+    alsoTools: ["statistical-power-calculator", "sample-size-cohort", "sample-size-case-control", "sample-size-cluster-trial", "nonresponse-adjustment", "chi-square-calculator"],
+    faqs: [
+      { q: "What is the sample size formula for two proportions?", a: "Per group, n = [Z(α/2) × √(2 p̄ (1 - p̄)) + Z(β) × √(p1 (1 - p1) + p2 (1 - p2))]² / (p1 - p2)², where p̄ is the average of the two proportions. With 95% confidence and 80% power, Z(α/2) = 1.96 and Z(β) = 0.84. This is the Fleiss formula for equal groups, without continuity correction." },
+      { q: "How do I choose the two proportions?", a: "Take the proportion in the control or comparison group from a published study, a pilot or routine data in a similar setting. Set the other to the smallest change that would alter practice, and report the source of both." },
+      { q: "What power should I use?", a: "80% is the usual minimum and 90% is common for confirmatory trials. Moving from 80% to 90% power adds roughly a third to the sample size." },
+      { q: "How does unequal allocation change the sample size?", a: "With k participants in group 2 for each one in group 1, group 1 needs fewer people but the total rises. A 2:1 ratio needs about 10 to 15% more participants in total than equal groups for the same power: 336 instead of 304 with the starting numbers." },
+      { q: "Should I add participants for dropout?", a: "Yes. Enter the expected dropout or non-response and the calculator divides each group by (1 - rate) and rounds up. With 152 per group and 10% dropout, recruit 169 per group, 338 in total." },
+      { q: "Can I use this for a case-control study?", a: "Not directly. In a case-control study the groups are defined by the outcome, and the comparison is of the proportion exposed among cases and controls. Use the case-control calculator, which works from the odds ratio you expect." },
+    ],
+    guides: ["how-to-calculate-sample-size"],
+    formulaName: "Sample size formula for two proportions",
+    example: {
+      title: "Sample size for two proportions: worked example",
+      formula: "n per group = [Z(α/2) √(2 p̄ (1 - p̄)) + Z(β) √(p1 (1 - p1) + p2 (1 - p2))]² / (p1 - p2)²",
+      setup: "A trial expects 40% of patients on standard care to have a poor outcome and wants to detect a fall to 25% with a new treatment, with 95% confidence, 80% power, equal groups and 10% dropout. Apart from the dropout, these are the numbers the calculator opens with.",
+      steps: [
+        "p1 = 0.40 and p2 = 0.25, so p̄ = (0.40 + 0.25) / 2 = 0.325 and p1 - p2 = 0.15.",
+        "Z(α/2) = 1.96 and Z(β) = 0.8416.",
+        "First term: 1.96 × √(2 × 0.325 × 0.675) = 1.96 × 0.6624 = 1.2983.",
+        "Second term: 0.8416 × √(0.40 × 0.60 + 0.25 × 0.75) = 0.8416 × 0.6538 = 0.5503.",
+        "n = (1.2983 + 0.5503)² / 0.15² = 3.4173 / 0.0225 = 151.9, rounded up to 152 per group.",
+        "Dropout of 10%: 152 / 0.90 = 168.9, rounded up to 169 per group.",
+      ],
+      result: "Recruit 169 participants per group, 338 in total, to analyse 152 per group.",
+      inputs: { nonresponse: "0.1" },
+      check: ["151.8689", "169", "338"],
+    },
+  },
+  {
+    slug: "statistical-power-two-means",
+    tool: "statistical-power-two-means",
+    title: "Power Calculator for Comparing Two Means",
+    description: "Free power calculator for two means: enter the group size, the difference and the standard deviation to see the power of a two-sample t-test comparison.",
+    h1: "Power Calculator for Two Means",
+    lead: "Find the power a study has to detect a difference between two group means when the number of participants is already fixed, for example by a budget, a registry or a rare condition. Enter the group size, the difference that matters and the standard deviation of the outcome.",
+    whenToUse: [
+      "Recruitment is limited and you need to show reviewers or an ethics committee what power the available participants give.",
+      "You want to compare several possible sample sizes or differences before settling on a design.",
+      "A grant or protocol asks for the power of a secondary comparison of means, alongside the sample size for the primary outcome.",
+    ],
+    steps: [
+      "Enter the number of participants in group 1 who will contribute to the analysis, after expected dropout.",
+      "Enter the difference in means you want to detect, in the outcome's own units, and the standard deviation of the outcome from earlier studies or a pilot.",
+      "Set the allocation ratio if group 2 will be larger or smaller than group 1.",
+      "Keep the 95% confidence level (a two-sided alpha of 0.05) unless your protocol uses another.",
+      "Select Calculate and report the power together with the difference, the standard deviation and their sources.",
+    ],
+    interpret: [
+      "Power is the chance that the study gives a statistically significant result if the true difference is the one you entered. 80% power means a 1 in 5 chance of missing a real difference of that size.",
+      "What drives power is the standardised difference, the difference divided by the standard deviation. A difference of 5 with a standard deviation of 10 is half a standard deviation, a moderate effect.",
+      "If the power is below 80%, consider a larger sample, a more precise outcome measure, or adjusting for a baseline measurement of the outcome, which reduces the variability that matters.",
+      "Do not calculate power after the study from the difference you observed. It adds nothing to the p-value and the confidence interval.",
+    ],
+    alsoTools: ["sample-size-two-means", "statistical-power-calculator", "effect-size", "two-sample-t-test", "sample-size-pre-post"],
+    faqs: [
+      { q: "How do you calculate the power for comparing two means?", a: "Power = Φ(|difference| / (SD × √(1/n1 + 1/n2)) - Z(α/2)), where Φ is the standard normal distribution function and Z(α/2) = 1.96 for a two-sided alpha of 0.05. The calculator uses this normal approximation, which is close to the exact t-test power except in very small samples." },
+      { q: "What is a good level of power?", a: "At least 80% is the usual standard, and 90% is common for confirmatory trials. Below 80% a non-significant result is hard to interpret, because a real difference could easily have been missed." },
+      { q: "How many participants do I need for 80% or 90% power?", a: "Use the sample size calculator for two means, which works backwards from the power you want. For a difference of half a standard deviation it gives 63 per group for 80% power and 85 per group for 90% power." },
+      { q: "Do unequal groups reduce power?", a: "For the same total number of participants, yes: power is highest with equal groups. A 2:1 ratio needs about 10 to 15% more participants in total for the same power." },
+      { q: "Can I use this to explain a non-significant result?", a: "No. Power calculated from the observed difference only restates the p-value. To show what the study could rule out, report the confidence interval for the difference." },
+    ],
+    guides: ["how-to-calculate-sample-size", "understanding-p-values-and-confidence-intervals"],
+    formulaName: "Power formula for two means",
+    example: {
+      title: "Power for two means: worked example",
+      formula: "Power = Φ( |Δ| / (SD × √(1/n1 + 1/n2)) - Z(α/2) )",
+      setup: "A study can enrol only 40 participants per group. It aims to detect a difference of 5 units in an outcome whose standard deviation is 10, with a two-sided alpha of 0.05.",
+      steps: [
+        "Standard error of the difference: 10 × √(1/40 + 1/40) = 10 × 0.2236 = 2.236.",
+        "Difference in standard errors: 5 / 2.236 = 2.236.",
+        "Subtract Z(α/2) = 1.96: 2.236 - 1.96 = 0.276.",
+        "Power = Φ(0.276) = 0.609, or 60.9%.",
+      ],
+      result: "With 40 per group the study has only 60.9% power, well below the usual 80%. With 64 per group, the number the calculator opens with, power rises to 80.7%.",
+      inputs: { n1: "40" },
+      check: ["60.9%", "0.2761"],
+    },
+  },
+  {
+    slug: "sample-size-cohort",
+    tool: "sample-size-cohort",
+    title: "Sample Size Calculator for Cohort Studies",
+    description: "Free cohort study sample size calculator: exposed and unexposed participants needed to detect a relative risk, from the baseline risk, power and dropout.",
+    h1: "Sample Size Calculator for Cohort Studies",
+    lead: "Work out how many exposed and unexposed participants a cohort study needs to detect a given relative risk. Enter the risk of the outcome in the unexposed, the relative risk worth detecting, the ratio of unexposed to exposed participants, and the loss to follow-up you expect.",
+    whenToUse: [
+      "A prospective or retrospective cohort study that compares the risk of an outcome between exposed and unexposed people over a fixed follow-up period.",
+      "You can estimate the risk of the outcome in the unexposed from published studies, registers or routine data.",
+      "The exposure is common enough to recruit exposed people directly. If the outcome is rare, a case-control study may need far fewer participants.",
+    ],
+    steps: [
+      "Enter the risk of the outcome in the unexposed over the follow-up period, as a proportion (0.10 for 10%).",
+      "Enter the smallest relative risk that would matter, for example 2 for a doubling of risk or 0.5 for a halving.",
+      "Enter how many unexposed participants you will have for each exposed one. Use 1 for equal groups.",
+      "Keep 95% confidence and 80% power unless your protocol states otherwise, and enter the loss to follow-up you expect.",
+      "Select Calculate and report the numbers of exposed and unexposed participants with every input and its source.",
+    ],
+    interpret: [
+      "The calculator turns the relative risk into the risk in the exposed (relative risk × baseline risk) and then compares the two proportions with the Fleiss formula.",
+      "Rare outcomes need large cohorts. With a baseline risk of 1% instead of 10%, detecting the same relative risk of 2 takes more than ten times as many people.",
+      "The result assumes everyone is followed for the same period and the outcome is recorded for all. When follow-up varies, plan with person-time or survival methods.",
+      "Confounding is not part of the calculation. If you will adjust for several confounders, the effective sample size is smaller, so consider a margin.",
+    ],
+    alsoTools: ["relative-risk-calculator", "sample-size-two-proportions", "sample-size-case-control", "sample-size-survival", "incidence-rate-calculator", "nonresponse-adjustment"],
+    faqs: [
+      { q: "How do you calculate the sample size for a cohort study?", a: "Turn the relative risk you want to detect into the risk in the exposed, p1 = RR × p0, and compare p1 with the risk in the unexposed, p0, using the two-proportion formula. With p0 = 0.10, RR = 2, 95% confidence and 80% power, that gives 199 exposed and 199 unexposed participants." },
+      { q: "Where do I get the risk in the unexposed?", a: "From a published cohort in a similar population, from routine or registry data, or from a pilot. Use the risk over the same follow-up period as your study and state the source in the protocol." },
+      { q: "Should I use a cohort or a case-control design?", a: "A cohort suits a common outcome or a rare exposure, and gives risks and relative risks directly. A case-control study suits a rare outcome, because it starts from people who already have it, and usually needs far fewer participants." },
+      { q: "How do I allow for loss to follow-up?", a: "Enter the expected loss as the dropout rate. Each group is divided by (1 - rate) and rounded up: with 15% loss, 199 becomes 235 per group." },
+      { q: "Can the relative risk be below 1?", a: "Yes. For a protective exposure enter a relative risk below 1, such as 0.5. The risk in the exposed is then lower than in the unexposed, and the calculation is otherwise the same." },
+    ],
+    guides: ["how-to-calculate-sample-size", "how-to-choose-a-study-design"],
+    formulaName: "Cohort study sample size formula",
+    example: {
+      title: "Cohort study sample size: worked example",
+      formula: "p1 = RR × p0, then n per group = [Z(α/2) √(2 p̄ (1 - p̄)) + Z(β) √(p1 (1 - p1) + p0 (1 - p0))]² / (p1 - p0)²",
+      setup: "A cohort study expects 10% of unexposed people to develop the outcome during follow-up and wants to detect a doubling of risk among the exposed, with equal groups, 95% confidence, 80% power and 15% loss to follow-up.",
+      steps: [
+        "Risk in the exposed: p1 = 2 × 0.10 = 0.20.",
+        "Average risk: p̄ = (0.20 + 0.10) / 2 = 0.15. Difference: 0.20 - 0.10 = 0.10.",
+        "n = [1.96 × √(2 × 0.15 × 0.85) + 0.8416 × √(0.20 × 0.80 + 0.10 × 0.90)]² / 0.10² = (0.9898 + 0.4208)² / 0.01 = 199.0, so 199 per group.",
+        "Loss to follow-up of 15%: 199 / 0.85 = 234.1, rounded up to 235 per group.",
+      ],
+      result: "Recruit 235 exposed and 235 unexposed participants, 470 in total.",
+      inputs: { nonresponse: "0.15" },
+      check: ["198.9634", "235", "470"],
+    },
+  },
+  {
+    slug: "sample-size-diagnostic-accuracy",
+    tool: "sample-size-diagnostic-accuracy",
+    title: "Sample Size for Diagnostic Accuracy Studies",
+    description: "Free sample size calculator for diagnostic accuracy studies (Buderer method): participants needed to estimate sensitivity and specificity to a set precision.",
+    h1: "Sample Size for Diagnostic Accuracy Studies",
+    lead: "Work out how many participants a diagnostic accuracy study needs to estimate a test's sensitivity and specificity to a chosen precision. The calculation uses Buderer's method, which accounts for the prevalence of the disease, because sensitivity can only be estimated from people who have it.",
+    whenToUse: [
+      "You are evaluating a test, such as a rapid test, a clinical score or an imaging sign, against a reference standard.",
+      "The aim is to estimate sensitivity and specificity with confidence intervals of a stated width, rather than to test a hypothesis.",
+      "Participants are recruited consecutively or at random from the people the test is meant for, so the number with the disease is not fixed in advance.",
+    ],
+    steps: [
+      "Enter the sensitivity and specificity you expect, from earlier studies or a pilot. If unsure, a value nearer 0.5 is the cautious choice because it gives a larger sample.",
+      "Enter the precision: the half-width of the confidence interval you want. 0.05 means the estimate should be within 5 percentage points either way.",
+      "Enter the prevalence of the disease among the people you will recruit, not in the general population.",
+      "Keep 95% confidence unless your protocol states otherwise, and enter the proportion you expect to lose, for example those without a reference standard result.",
+      "Select Calculate. The larger of the numbers needed for sensitivity and for specificity is the sample size.",
+    ],
+    interpret: [
+      "The calculator first works out how many people with the disease are needed for sensitivity, and how many without it for specificity, then divides by the prevalence (or by 1 minus the prevalence) to get the number to recruit.",
+      "When the disease is uncommon among those recruited, sensitivity drives the sample size, because most participants will not have the disease.",
+      "If the number is too large, consider recruiting where the disease is more common, such as referral clinics, or accepting a wider interval. Recruiting cases and non-cases separately needs a different calculation and can overstate accuracy.",
+      "The method aims at precision. It does not test whether one test is more accurate than another; that needs a comparative design.",
+    ],
+    alsoTools: ["diagnostic-accuracy-calculator", "sample-size-calculator", "prevalence-calculator", "nonresponse-adjustment"],
+    faqs: [
+      { q: "What is the Buderer formula for diagnostic accuracy sample size?", a: "For sensitivity, n = Z² × Se × (1 - Se) / (d² × prevalence). For specificity, n = Z² × Sp × (1 - Sp) / (d² × (1 - prevalence)). Se and Sp are the expected sensitivity and specificity, d is the precision and Z is 1.96 for 95% confidence. The larger result is the sample size (Buderer, 1996)." },
+      { q: "Which prevalence should I use?", a: "The proportion with the disease among the people you will actually recruit, for example patients referred with symptoms. This is often much higher than in the general population." },
+      { q: "Why is the sample size so large when the disease is rare?", a: "Sensitivity is estimated only from people who have the disease. If 5% of participants have it, you must recruit 20 people for each person with the disease you need." },
+      { q: "What precision should I choose?", a: "A half-width of 0.05 to 0.10 is common. Halving the half-width roughly quadruples the sample size, so choose the widest interval that would still be useful for the decision the test supports." },
+      { q: "Does this apply to studies that compare two tests?", a: "No. Comparing the accuracy of two tests in the same people needs a calculation for paired proportions. Plan that design with a statistician." },
+    ],
+    guides: ["how-to-calculate-sample-size"],
+    formulaName: "Buderer formula for sensitivity and specificity",
+    example: {
+      title: "Diagnostic accuracy sample size: worked example",
+      formula: "n(Se) = Z² Se (1 - Se) / (d² × prevalence)    n(Sp) = Z² Sp (1 - Sp) / (d² × (1 - prevalence))",
+      setup: "A study expects a sensitivity of 0.90 and a specificity of 0.85, wants each estimated within ±0.05 with 95% confidence, and expects 20% of recruited patients to have the disease. About 10% may have no reference standard result. Apart from the 10%, these are the numbers the calculator opens with.",
+      steps: [
+        "People with the disease needed for sensitivity: 1.96² × 0.90 × 0.10 / 0.05² = 3.8415 × 0.09 / 0.0025 = 138.3.",
+        "People without the disease needed for specificity: 3.8415 × 0.85 × 0.15 / 0.0025 = 195.9.",
+        "Total to recruit for sensitivity: 138.3 / 0.20 = 691.5. For specificity: 195.9 / 0.80 = 244.9.",
+        "The larger, 691.5, governs. Allowing for 10% loss: 691.5 / 0.90 = 768.3, rounded up to 769.",
+      ],
+      result: "Recruit 769 participants. About 138 of those analysed will have the disease, enough to estimate sensitivity within ±0.05.",
+      inputs: { nonresponse: "0.1" },
+      check: ["138.2925", "195.9144", "691.4626", "769"],
+    },
+  },
+  {
+    slug: "research-question-builder",
+    tool: "research-question-builder",
+    title: "PICO Research Question Builder (PICOT, PECO)",
+    description: "Free PICO research question builder: turn population, intervention, comparison and outcome into a clear question, objectives and hypotheses.",
+    h1: "PICO Research Question Builder",
+    lead: "Build a focused research question from its parts: population, intervention or exposure, comparison and outcome. The builder writes the question, a primary objective, specific objectives, null and alternative hypotheses and the study variables, and flags vague wording before you put it in your protocol.",
+    whenToUse: [
+      "You are starting a protocol, proposal or dissertation and need a research question that a supervisor or ethics committee will accept as specific and answerable.",
+      "Your question is about the effect of an intervention (PICO, or PICOT with a time frame) or of an exposure or risk factor (PECO).",
+      "You want objectives and hypotheses worded the same way as the question, so the protocol is consistent from the title to the analysis plan.",
+    ],
+    steps: [
+      "Choose the framework: PICO for an intervention, PICOT if the time to the outcome matters, PECO for an exposure or risk factor.",
+      "Describe the population with age, condition and setting. 'Adults' is too broad; 'adults aged 18 to 65 years with type 2 diabetes attending district clinics' can be studied.",
+      "Enter the intervention or exposure, what it is compared with, and one primary outcome that can be measured.",
+      "Add the setting, the time frame for PICOT, and the covariates you will consider.",
+      "Select Build, read the wording check and edit the parts until no warnings remain. Then copy the result or add it to your protocol.",
+    ],
+    interpret: [
+      "The question, objectives and hypotheses come from fixed templates, so they are consistent but plain. Edit them for style and keep the meaning.",
+      "The wording check flags common problems: vague terms, a missing comparison, more than one outcome in a single question, and a missing setting or time frame.",
+      "A good question must also be feasible, interesting, novel, ethical and relevant (the FINER criteria). The builder cannot judge those; your supervisor and the literature can.",
+      "Descriptive questions, such as the prevalence of a condition, and qualitative questions often do not fit PICO. Write those directly, and use the Study Design Assistant to choose the design.",
+    ],
+    alsoTools: ["study-design-assistant", "variables-and-definitions-builder", "statistical-analysis-plan-generator", "sample-size-calculator", "questionnaire-builder"],
+    faqs: [
+      { q: "What is PICO?", a: "PICO stands for Population, Intervention, Comparison and Outcome. Naming each part makes a clinical or public health question specific enough to answer and to search the literature for (Richardson et al., 1995)." },
+      { q: "What is the difference between PICO, PICOT and PECO?", a: "PICOT adds a time frame, such as 12 months of follow-up. PECO replaces the intervention with an exposure, for questions about risk factors that the researcher does not assign, such as smoking or air pollution (Morgan et al., 2018)." },
+      { q: "How do I write objectives and hypotheses from the question?", a: "The primary objective restates the question as an aim, specific objectives break it into measurable steps, and the null hypothesis states that there is no effect or association. The builder writes all three from the same parts so they match." },
+      { q: "Does the builder use AI?", a: "No. It uses fixed templates and wording rules that run in your browser. Nothing you type is sent to an AI service." },
+      { q: "What makes a research question good?", a: "It is specific about who, what and compared with what, has one primary outcome that can be measured, and meets the FINER criteria: feasible, interesting, novel, ethical and relevant (Hulley et al.)." },
+    ],
+    guides: ["how-to-write-a-research-protocol", "how-to-choose-a-study-design"],
+    example: {
+      title: "PICO research question: worked example",
+      formula: "Among [population] in [setting], what is the effect of [intervention] compared with [comparison] on [outcome]?",
+      setup: "A team plans a study of vitamin A for young children seen at a referral hospital in Kampala. These are the entries the builder opens with.",
+      steps: [
+        "Population (P): children aged 6 to 59 months attending outpatient clinics.",
+        "Intervention (I): vitamin A supplementation.",
+        "Comparison (C): no supplementation.",
+        "Outcome (O): incidence of severe diarrhoea, recorded as yes or no.",
+        "Setting: Mulago National Referral Hospital, Kampala.",
+      ],
+      result: "The builder writes: Among children aged 6 to 59 months attending outpatient clinics in Mulago National Referral Hospital, Kampala, what is the effect of vitamin A supplementation compared with no supplementation on incidence of severe diarrhoea? It also writes the matching primary objective, three specific objectives and the null and alternative hypotheses.",
+      inputs: {},
+      check: ["Among children aged 6 to 59 months attending outpatient clinics in Mulago National Referral Hospital, Kampala, what is the effect of vitamin A supplementation compared with no supplementation on incidence of severe diarrhoea?", "Null hypothesis (H0)"],
+    },
+  },
+  {
+    slug: "sampling-strategy-assistant",
+    tool: "sampling-strategy-assistant",
+    title: "Sampling Strategy Assistant for Research",
+    description: "Choose a sampling method for your study, such as simple random, stratified, cluster, multistage or purposive sampling, with steps, biases and methods text.",
+    h1: "Sampling Strategy Assistant",
+    lead: "Answer five questions about your aim and your population and get a recommended sampling method with the reasons, the steps to carry it out, the biases to watch for and a paragraph for the methods section of your protocol.",
+    whenToUse: [
+      "You are writing the methods section of a protocol or proposal and need to choose and justify a sampling technique.",
+      "You are unsure whether your study needs probability sampling, or whether a consecutive or purposive sample is acceptable for its aim.",
+      "You have no list of individuals, only of villages, schools or wards, and need a cluster or multistage design.",
+    ],
+    steps: [
+      "Choose the purpose: estimating a prevalence or mean, comparing groups, or exploring experiences in a qualitative study.",
+      "Say whether the results must represent a wider population, and whether you have a complete list of eligible people (a sampling frame).",
+      "Say whether the population has subgroups that matter, such as regions or age bands, and whether it is compact or spread over a wide area.",
+      "Describe the population and enter the planned sample size if you know it.",
+      "Select Build and read the recommendation, the alternatives, the steps and the likely biases. Then follow the links to the sample size tools.",
+    ],
+    interpret: [
+      "Probability methods (simple random, systematic, stratified, cluster and multistage sampling) let you generalise to the population with a known margin of error. They need a sampling frame of people or of clusters.",
+      "Cluster and multistage samples are cheaper to collect over a wide area but less precise. Multiply the sample size by the design effect to make up for it.",
+      "Consecutive and convenience samples are acceptable when the results only need to apply to the setting, such as an audit in one hospital, but state this as a limitation.",
+      "Purposive sampling is usual in qualitative studies, where the aim is depth of understanding rather than an estimate. The number of participants there is guided by saturation, not by a formula.",
+    ],
+    alsoTools: ["sample-size-calculator", "design-effect", "nonresponse-adjustment", "study-design-assistant", "finite-population-correction"],
+    faqs: [
+      { q: "What are the main sampling techniques in research?", a: "Probability methods: simple random, systematic, stratified, cluster and multistage sampling, in which everyone has a known chance of selection. Non-probability methods: consecutive, convenience, purposive and snowball sampling, in which selection depends on access or judgement." },
+      { q: "When should I use stratified sampling?", a: "When the population has subgroups that differ in the outcome or that you want to report separately, such as urban and rural districts, and you have a list of people within each. Sampling within each subgroup guarantees that every one is represented." },
+      { q: "What is the difference between cluster and multistage sampling?", a: "Cluster sampling selects whole groups, such as villages, and includes everyone in them. Multistage sampling selects in steps: for example districts, then villages, then households, then one person per household." },
+      { q: "Is convenience sampling acceptable?", a: "Only when the results do not need to represent a wider population, or for pilot work. State it as a limitation, because people who are easy to reach often differ from those who are not." },
+      { q: "Does the sampling method change the sample size?", a: "Yes. Cluster and multistage samples need more participants than a simple random sample for the same precision. Multiply by the design effect, 1 + (m - 1) × ICC, and allow for non-response." },
+    ],
+    guides: ["how-to-calculate-sample-size", "how-to-write-a-research-protocol"],
+    example: {
+      title: "Choosing a sampling method: worked example",
+      formula: "No list of individuals, and a population spread over a wide area: multistage cluster sampling",
+      setup: "A survey will estimate a prevalence among women aged 15 to 49 years in Kampala district. The results must represent the district, there is no list of eligible women, only of parishes and villages, and the population is spread over a wide area.",
+      steps: [
+        "Answers: estimate a prevalence; results must be representative; no sampling frame of individuals; fairly uniform population; spread over a wide area.",
+        "Recommendation: multistage cluster sampling. Areas are selected first, then households, then people.",
+        "Steps: randomly select larger units, then smaller ones within them; list the households in the selected areas and select them randomly or systematically; choose one respondent per household by a fixed rule such as a Kish grid.",
+        "Next: inflate the sample size by the design effect, allow for non-response, and weight the analysis.",
+      ],
+      result: "The assistant also writes a methods paragraph and links to the design effect and non-response calculators. Its alternative, single-stage cluster sampling, is simpler if every cluster can be listed and everyone in the selected clusters visited.",
+      inputs: { frame: "no", spread: "scattered" },
+      check: ["Multistage cluster sampling", "Kish grid", "Design effect for clustering"],
+    },
+  },
 ];
 
 /**
@@ -596,16 +1051,12 @@ export const SEO_PAGES: SeoPage[] = [
  */
 export const TOOL_TITLES: Record<string, { title: string; h1?: string }> = {
   "sample-size-mean": { title: "Sample Size Calculator for a Single Mean" },
-  "sample-size-two-proportions": { title: "Sample Size Calculator for Two Proportions" },
   "sample-size-two-means": { title: "Sample Size Calculator for Comparing Two Means" },
   "sample-size-case-control": { title: "Sample Size Calculator for Case-Control Studies" },
   "sample-size-matched-case-control": { title: "Sample Size for Matched Case-Control Studies (1:M)" },
-  "sample-size-cohort": { title: "Sample Size Calculator for Cohort Studies" },
   // The in-app name ("Diagnostic Accuracy: Sensitivity and Specificity") competed with the diagnostic accuracy calculator in search.
-  "sample-size-diagnostic-accuracy": { title: "Sample Size for Diagnostic Accuracy Studies", h1: "Sample Size for Diagnostic Accuracy Studies" },
   "sample-size-repeated-measures": { title: "Sample Size Calculator for Repeated Measures" },
   "sample-size-survival": { title: "Sample Size for Survival Analysis (Log-Rank Test)" },
-  "statistical-power-two-means": { title: "Power Calculator for Comparing Two Means" },
   "finite-population-correction": { title: "Finite Population Correction Calculator" },
   "effect-size": { title: "Effect Size Calculator: Cohen's d, Hedges' g, Cohen's h" },
   "descriptive-statistics": { title: "Descriptive Statistics Calculator: Mean, SD, Median" },
@@ -622,14 +1073,12 @@ export const TOOL_TITLES: Record<string, { title: string; h1?: string }> = {
   "missing-data-summary": { title: "Missing Data Summary Calculator" },
   "epidemiology-2x2-table": { title: "2x2 Table Calculator: Risk, Odds Ratio and NNT" },
   "risk-difference-calculator": { title: "Risk Difference and NNT Calculator" },
-  "research-question-builder": { title: "PICO Research Question Builder (PICOT, PECO)" },
   "eligibility-criteria-builder": { title: "Inclusion and Exclusion Criteria Builder" },
   "variables-and-definitions-builder": { title: "Variables and Operational Definitions Builder" },
   "data-dictionary-builder": { title: "Data Dictionary Builder for Research Studies" },
   "research-timeline-builder": { title: "Research Project Timeline Builder" },
   "consent-ethics-template-builder": { title: "Informed Consent Form Template Builder" },
   "study-design-assistant": { title: "Study Design Assistant: Choose a Research Design" },
-  "sampling-strategy-assistant": { title: "Sampling Strategy Assistant for Research" },
   "statistical-analysis-plan-generator": { title: "Statistical Analysis Plan (SAP) Generator" },
 };
 

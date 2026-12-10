@@ -34,6 +34,21 @@ function toResult(r: SizeResult, rows: [string, string][], methods: string, note
   return { headline: { label: r.headline.label, value: String(Number.isInteger(r.headline.value) ? r.headline.value : fmt(r.headline.value, 3)) }, rows, steps: r.steps, notes: [...notes, DISCLAIMER], methods };
 }
 
+/**
+ * For the two-group calculators: once dropout is allowed for, the headline total is the adjusted one the rows show (it used
+ * to stay at the unadjusted total), and a last step says how each group was inflated.
+ */
+function withDropout(res: ToolResult, rate: number, groups: [string, number][]): ToolResult {
+  if (!(rate > 0) || !res.headline) return res;
+  const total = groups.reduce((s, [, x]) => s + x, 0);
+  const each = groups.map(([label, x]) => `${label.toLowerCase()} = ${x}`).join(", ");
+  return {
+    ...res,
+    headline: { ...res.headline, value: String(total) },
+    steps: [...(res.steps ?? []), `Nonresponse ${fmt(rate * 100, 0)}%: each group / (1 - ${fmt(rate)}), rounded up: ${each}, total = ${total}`],
+  };
+}
+
 const DEFF: Calculator["fields"][number] = {
   id: "deff", label: "Design effect", kind: "number", default: "1", min: 1, max: 20, step: 0.1,
   help: "1 for simple random sampling. Use 1 + (m - 1) x ICC for cluster sampling, where m is the average cluster size.",
@@ -108,8 +123,8 @@ export const SIZE_CALCULATORS: Calculator[] = [
       if (!r.ok) return { error: r.error };
       const inflate = (x: number) => (n.nonresponse > 0 ? ceil(nonresponseAdjust(x, n.nonresponse)) : x);
       const n1 = inflate(r.values.n1), n2 = inflate(r.values.n2);
-      return toResult(r, [["Group 1", String(n1)], ["Group 2", String(n2)], ["Total", String(n1 + n2)]],
-        `Sample size was calculated to compare two independent proportions (${fmt(n.p1)} and ${fmt(n.p2)}) using the formula of Fleiss et al. (2003), with a two-sided α of ${alphaText(n.conf)} and ${fmt(n.power * 100, 0)}% power, requiring ${r.values.n1} and ${r.values.n2} participants per group${n.nonresponse > 0 ? `, or ${n1} and ${n2} after allowing for ${fmt(n.nonresponse * 100, 0)}% nonresponse` : ""}.`);
+      return withDropout(toResult(r, [["Group 1", String(n1)], ["Group 2", String(n2)], ["Total", String(n1 + n2)]],
+        `Sample size was calculated to compare two independent proportions (${fmt(n.p1)} and ${fmt(n.p2)}) using the formula of Fleiss et al. (2003), with a two-sided α of ${alphaText(n.conf)} and ${fmt(n.power * 100, 0)}% power, requiring ${r.values.n1} and ${r.values.n2} participants per group${n.nonresponse > 0 ? `, or ${n1} and ${n2} after allowing for ${fmt(n.nonresponse * 100, 0)}% nonresponse` : ""}.`), n.nonresponse, [["Group 1", n1], ["Group 2", n2]]);
     },
   },
   {
@@ -131,8 +146,8 @@ export const SIZE_CALCULATORS: Calculator[] = [
       if (!r.ok) return { error: r.error };
       const inflate = (x: number) => (n.nonresponse > 0 ? ceil(nonresponseAdjust(x, n.nonresponse)) : x);
       const n1 = inflate(r.values.n1), n2 = inflate(r.values.n2);
-      return toResult(r, [["Group 1", String(n1)], ["Group 2", String(n2)], ["Total", String(n1 + n2)]],
-        `The sample size to detect a mean difference of ${fmt(n.delta)} (SD ${fmt(n.sd)}) between two independent groups was calculated with a two-sided α of ${alphaText(n.conf)} and ${fmt(n.power * 100, 0)}% power, giving ${r.values.n1} and ${r.values.n2} participants per group${n.nonresponse > 0 ? ` (${n1} and ${n2} after ${fmt(n.nonresponse * 100, 0)}% nonresponse)` : ""}.`);
+      return withDropout(toResult(r, [["Group 1", String(n1)], ["Group 2", String(n2)], ["Total", String(n1 + n2)]],
+        `The sample size to detect a mean difference of ${fmt(n.delta)} (SD ${fmt(n.sd)}) between two independent groups was calculated with a two-sided α of ${alphaText(n.conf)} and ${fmt(n.power * 100, 0)}% power, giving ${r.values.n1} and ${r.values.n2} participants per group${n.nonresponse > 0 ? ` (${n1} and ${n2} after ${fmt(n.nonresponse * 100, 0)}% nonresponse)` : ""}.`), n.nonresponse, [["Group 1", n1], ["Group 2", n2]]);
     },
   },
   {
@@ -241,8 +256,9 @@ export const SIZE_CALCULATORS: Calculator[] = [
       const r = cohort(n.p0, n.rr, n.conf, n.power, n.k);
       if (!r.ok) return { error: r.error };
       const f = (x: number) => (n.nonresponse > 0 ? ceil(nonresponseAdjust(x, n.nonresponse)) : x);
-      return toResult(r, [["Exposed", String(f(r.values.exposed))], ["Unexposed", String(f(r.values.unexposed))], ["Total", String(f(r.values.exposed) + f(r.values.unexposed))]],
-        `For a cohort study, detecting a relative risk of ${fmt(n.rr)} with a baseline risk of ${fmt(n.p0)}, a two-sided α of ${alphaText(n.conf)} and ${fmt(n.power * 100, 0)}% power requires ${f(r.values.exposed)} exposed and ${f(r.values.unexposed)} unexposed participants (Fleiss et al., 2003).`);
+      const exposed = f(r.values.exposed), unexposed = f(r.values.unexposed);
+      return withDropout(toResult(r, [["Exposed", String(exposed)], ["Unexposed", String(unexposed)], ["Total", String(exposed + unexposed)]],
+        `For a cohort study, detecting a relative risk of ${fmt(n.rr)} with a baseline risk of ${fmt(n.p0)}, a two-sided α of ${alphaText(n.conf)} and ${fmt(n.power * 100, 0)}% power requires ${exposed} exposed and ${unexposed} unexposed participants${n.nonresponse > 0 ? ` after allowing for ${fmt(n.nonresponse * 100, 0)}% nonresponse` : ""} (Fleiss et al., 2003).`), n.nonresponse, [["Exposed", exposed], ["Unexposed", unexposed]]);
     },
   },
   {
