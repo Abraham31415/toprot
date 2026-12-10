@@ -7,7 +7,7 @@ import { isAnchor, type Anchor } from "@/lib/writing/anchors";
 // This is an INTERNAL ToProt workflow. It is not ethics committee approval, institutional approval or journal peer review.
 
 export const REVIEW_DISCLAIMER =
-  "This is ToProt's internal supervision workflow. An approval here records that a supervisor reviewed a submitted version. It is not ethics committee approval, institutional approval or journal peer review.";
+  "Approval here is ToProt's internal supervision record, not ethics committee approval, institutional approval or journal peer review.";
 
 export type ReviewStatus = "draft" | "submitted" | "under_review" | "changes_requested" | "resubmitted" | "approved";
 

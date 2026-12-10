@@ -54,8 +54,7 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
         <h1 className="text-xl font-semibold text-navy">Search and screening</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
         <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          For a systematic or scoping review: log each database search, screen the records yourself at title and abstract and then at
-          full text, and get the PRISMA 2020 flow diagram from your own numbers. Nothing is screened automatically.
+          Nothing is screened automatically.
         </p>
         {unavailable ? (
           <p role="alert" className="mt-6 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">

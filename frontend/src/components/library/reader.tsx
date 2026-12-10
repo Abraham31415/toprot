@@ -14,6 +14,7 @@ import { Headline, OCR_CAUTION } from "./grounded-views";
 import { PdfPageView, type PageHighlight } from "./pdf-page-view";
 import { runOcr } from "./run-ocr";
 import { SendToEvidence } from "./send-to-evidence";
+import { Hint } from "@/components/ds/hint";
 
 export type ReaderDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number; folder: string | null; tags: string[];
@@ -176,7 +177,7 @@ export function Reader({ doc, annotations, studies, references, initialPage, sam
                 </div>
               )}
               {pageOcr && text ? <p className="mt-3 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">{OCR_CAUTION}</p> : null}
-              <p className="mt-3 border-t border-line pt-2 text-xs text-navy/55">Text is extracted from the PDF and may differ in layout, line breaks and tables. Page numbers are PDF pages. Select text and use Highlight to save a passage.</p>
+              <Hint label="About this text" className="mt-3 border-t border-line pt-2">Text is extracted from the PDF and may differ in layout, line breaks and tables. Page numbers are PDF pages. Select text and use Highlight to save a passage.</Hint>
             </div>
           ) : (
             <div className="mt-3 overflow-hidden rounded-md border border-line bg-white">

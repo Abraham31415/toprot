@@ -35,8 +35,7 @@ export default async function MappingPage({ params }: { params: Promise<{ id: st
         <h1 className="text-xl font-semibold text-navy">Protocol to Data Studio mapping</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}{pv ? `, protocol version ${pv.version_number}` : ""}</p>
         <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          Link each protocol variable to the dataset column that holds it. Suggestions match names only and are not saved until you confirm
-          them. The consistency report and dataset validation use these links.
+          Suggestions match names only and are not saved until you confirm them.
         </p>
         {!protocolVars.length ? <p className="mt-6 text-sm text-navy/65">The protocol has no variables yet.</p>
           : !datasets.length ? <p className="mt-6 text-sm text-navy/65">Import a dataset first.</p>

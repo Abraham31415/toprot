@@ -20,7 +20,6 @@ export default async function AllWritingPage() {
     <div className="min-h-screen bg-paper">
       <main className="mx-auto max-w-4xl px-6 py-10">
         <h1 className="text-xl font-semibold text-navy">Writing</h1>
-        <p className="mt-1 text-sm text-navy/65">Manuscripts live inside a study so they can cite its references. Open a study&apos;s Writing tab to start a new one.</p>
         <h2 className="mt-6 text-sm font-semibold text-navy">All manuscripts</h2>
         {(manuscripts ?? []).length === 0 ? (
           <p className="mt-2 rounded-md border border-line bg-white p-4 text-sm text-navy/65">No manuscripts yet. {(studies ?? []).length ? "Choose a study below to start one." : "Create a study first."}</p>

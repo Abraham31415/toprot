@@ -29,9 +29,6 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
         <StudyNav studyId={study.id} active="writing" />
         <h1 className="text-xl font-semibold text-navy">Writing</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
-        <p className="mt-3 text-sm text-navy/65">
-          Draft proposals, articles and theses here. Citations come from this study&apos;s references, the bibliography builds itself, and every version is kept.
-        </p>
 
         {isOwner && <div className="mt-6"><NewManuscriptForm studyId={study.id} /></div>}
 

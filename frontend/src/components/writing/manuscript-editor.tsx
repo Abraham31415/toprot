@@ -630,7 +630,6 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
               {tab === "style" && (
                 <>
                   <StylePicker styleId={styleState.styleId} setStyleId={styleState.setStyleId} style={styleState.style} busy={styleState.busy} error={styleState.error ?? formatError} idPrefix="ms" />
-                  <p className="mt-2 text-xs text-navy/60">Changing the style reformats every citation and the reference list at once. Styles come from the Citation Style Language project.</p>
                 </>
               )}
             </div>

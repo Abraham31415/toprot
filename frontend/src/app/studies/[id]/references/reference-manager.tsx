@@ -142,7 +142,7 @@ export function ReferenceManager({ studyId, references, collections, readOnly }:
             <a href="/literature" className={btn}><Search className="h-3.5 w-3.5" aria-hidden="true" /> Search the literature</a>
           </div>
           {panel === "lookup" && (
-            <div className="mt-3"><p className="text-xs text-navy/65">Details come from Crossref or PubMed. A reference is never generated or guessed.</p>
+            <div className="mt-3">
               <div className="mt-2 flex gap-2"><label htmlFor="rm-lookup" className="sr-only">DOI, PubMed ID or title</label><input id="rm-lookup" className={f} value={lookup} onChange={(e) => setLookup(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doLookup()} placeholder="e.g. 10.1001/jama.2020.1585, 32167524, or a title" /><button type="button" disabled={pending || !lookup.trim()} onClick={doLookup} className="rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">{pending ? "Looking up..." : "Add"}</button></div></div>
           )}
           {panel === "import" && <div className="mt-3"><ImportPanel studyId={studyId} existing={references.map(rowToRef)} collections={collections} onDone={(t) => { setPanel(null); done(t); }} /></div>}

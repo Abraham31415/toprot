@@ -44,7 +44,7 @@ export default async function PackagePage({ params }: { params: Promise<{ id: st
         <h1 className="text-xl font-semibold text-navy">Publication package</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
         <p className="mt-3 text-sm text-navy/65">
-          One ZIP file with this study&apos;s references, manuscripts, protocol documents and analyses, ready to archive or hand to a journal or supervisor. Check every file before you submit it.
+          Check every file before you submit it.
         </p>
         <PackageDownload studyId={study.id} counts={counts} />
       </main>

@@ -75,7 +75,7 @@ export function StylePicker({ styleId, setStyleId, style, busy, error, idPrefix 
         </ul>
       )}
       <p className="mt-2 text-xs text-navy/60">
-        {busy ? "Preparing style..." : style ? `Using: ${style.title}${style.parent ? ` (formatted by its parent style, ${style.parent})` : ""}.` : ""} Styles come from the official Citation Style Language repository.
+        {busy ? "Preparing style..." : style ? `Using: ${style.title}${style.parent ? ` (formatted by its parent style, ${style.parent})` : ""}.` : ""}
       </p>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     </div>

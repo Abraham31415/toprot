@@ -44,8 +44,7 @@ export default async function ChecklistsPage({ params, searchParams }: { params:
         <h1 className="text-xl font-semibold text-navy">Reporting checklists</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
         <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          Mark where your manuscript reports each item of the reporting guideline that fits your study. Journals often ask for the completed
-          checklist at submission. Item numbers match the official checklist; read its full wording there before you mark an item.
+          Item numbers match the official checklist; read its full wording there before you mark an item.
         </p>
         <nav aria-label="Checklists" className="mt-5 flex flex-wrap gap-2">
           {offered.map((k) => (
