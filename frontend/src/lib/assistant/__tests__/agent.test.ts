@@ -169,6 +169,14 @@ describe("runAgent", () => {
     expect(r2.answer?.summary).toMatch(/18%/);
   });
 
+  it("reports each pass and each tool call as a step, and never the model's own text", async () => {
+    const steps: unknown[] = [];
+    const s = script([resp([{ type: "text", text: "secret plan" }, use("get_protocol"), use("search_pdfs", { query: "ROP" })]), resp([use("final_answer", FINAL_OK)])]);
+    await runAgent(opts(s.create, data(), { onStep: (x) => steps.push(x) }));
+    expect(steps).toEqual([{ kind: "thinking", pass: 1 }, { kind: "tool", name: "get_protocol" }, { kind: "tool", name: "search_pdfs" }, { kind: "thinking", pass: 2 }]);
+    expect(JSON.stringify(steps)).not.toContain("secret");
+  });
+
   it("returns an error for unknown tools and for tools not allowed on this request, and counts them", async () => {
     const s = script([resp([use("delete_everything"), use("get_manuscript", { manuscript_id: "ms-1" })]), resp([use("final_answer", FINAL_OK)])]);
     const r = await runAgent(opts(s.create, data(), { tools: ["list_references"] }));
