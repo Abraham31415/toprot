@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
-import { buildExtensions } from "../extensions";
+import { buildExtensions, insertCitationAt } from "../extensions";
 import { validateDoc, countWords, type Doc } from "@/lib/writing/doc";
 import { TEMPLATES, buildTemplateDoc } from "@/lib/writing/templates";
 
@@ -111,6 +111,57 @@ describe("editor schema matches the stored document model", () => {
     await new Promise((r) => setTimeout(r, 5));
     expect(opened).toBe(1);
     expect(e.getText()).toBe("Known ");
+    e.destroy();
+  });
+});
+
+describe("typing @ opens the citation dialog", () => {
+  function typing(start: string, onCite: (at?: number) => void) {
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const e = new Editor({ element: el, extensions: buildExtensions("", { onCite }), content: { type: "doc", content: [{ type: "paragraph", content: start ? [{ type: "text", text: start }] : [] }] } });
+    e.commands.setTextSelection(e.state.doc.content.size - 1);
+    const type = (text: string) => {
+      for (const ch of text) {
+        const { from, to } = e.state.selection;
+        const handled = e.view.someProp("handleTextInput", (f) => f(e.view, from, to, ch, () => e.state.tr.insertText(ch, from, to)));
+        if (!handled) e.view.dispatch(e.state.tr.insertText(ch, from, to));
+      }
+    };
+    return { e, type };
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+
+  it("after a space, at the start, or after a bracket: keeps the @ and reports where it is", async () => {
+    for (const [start, text, at] of [["Known as ", "@", 10], ["", "@", 1], ["Known (", "@", 8]] as const) {
+      const seen: (number | undefined)[] = [];
+      const { e, type } = typing(start, (a) => seen.push(a));
+      type(text);
+      await tick();
+      expect(seen, start).toEqual([at]);
+      expect(e.getText()).toBe(`${start}@`);
+      e.destroy();
+    }
+  });
+
+  it("leaves an @ inside a word alone (email addresses)", async () => {
+    const seen: (number | undefined)[] = [];
+    const { e, type } = typing("Write to ann", (a) => seen.push(a));
+    type("@example.org");
+    await tick();
+    expect(seen).toEqual([]);
+    expect(e.getText()).toBe("Write to ann@example.org");
+    e.destroy();
+  });
+
+  it("puts the chosen citation in place of the @, or at the cursor if the @ is gone", () => {
+    const { e, type } = typing("Known as ", () => {});
+    type("@");
+    insertCitationAt(e, [{ id: REF }], 10);
+    expect(e.getJSON().content?.[0].content).toEqual([{ type: "text", text: "Known as " }, { type: "citation", attrs: { items: [{ id: REF }] } }]);
+    insertCitationAt(e, [{ id: REF }], 3);
+    expect(e.getJSON().content?.[0].content?.filter((n) => n.type === "citation")).toHaveLength(2);
+    expect(e.getText()).toBe("Known as ");
     e.destroy();
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { Extension, InputRule, Node, mergeAttributes } from "@tiptap/core";
+import { Extension, InputRule, Node, mergeAttributes, type Editor } from "@tiptap/core";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table";
@@ -170,18 +170,36 @@ export const ProtocolBlock = Node.create({
   addNodeView() { return ReactNodeViewRenderer(ProtocolBlockView); },
 });
 
-/** Typing "[@" (the "[@" is removed) or pressing Ctrl/Cmd+Shift+C opens the citation dialog at the cursor. */
-export const CitationTrigger = Extension.create<{ onCite: () => void }>({
+/**
+ * Opens the citation dialog at the cursor:
+ * - "@" typed at the start of a paragraph or after a space or "(": the "@" is typed as usual and `at` is its position, so the chosen
+ *   citation replaces it, and closing the dialog without choosing leaves the "@" where it was. An "@" inside a word (an email
+ *   address) is left alone.
+ * - "[@" (removed at once), or Ctrl/Cmd+Shift+C.
+ */
+export const CitationTrigger = Extension.create<{ onCite: (at?: number) => void }>({
   name: "citationTrigger",
   addOptions() { return { onCite: () => {} }; },
   addKeyboardShortcuts() { return { "Mod-Shift-c": () => { this.options.onCite(); return true; } }; },
   addInputRules() {
-    const open = () => this.options.onCite();
-    return [new InputRule({ find: /\[@$/, handler: ({ range, chain }) => { chain().deleteRange(range).run(); setTimeout(open, 0); } })];
+    const open = (at?: number) => this.options.onCite(at);
+    return [
+      new InputRule({ find: /\[@$/, handler: ({ range, chain }) => { chain().deleteRange(range).run(); setTimeout(() => open(), 0); } }),
+      // Changes nothing, so the "@" is still typed; the dialog opens once it is in the text.
+      new InputRule({ find: /(?<=^|[\s(])@$/, handler: ({ range }) => { const at = range.from; setTimeout(() => open(at), 0); } }),
+    ];
   },
 });
 
-export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void; onCite?: () => void; onSuggest?: () => void } = {}) {
+/** Inserts a citation at the cursor, or in place of the "@" at `at` that opened the dialog if it is still there. */
+export function insertCitationAt(editor: Editor, items: CitationRef[], at?: number | null): void {
+  const node = { type: "citation", attrs: { items } };
+  const { doc } = editor.state;
+  if (at != null && at + 1 <= doc.content.size && doc.textBetween(at, at + 1) === "@") editor.chain().focus().insertContentAt({ from: at, to: at + 1 }, node).run();
+  else editor.chain().focus().insertContent(node).run();
+}
+
+export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void; onCite?: (at?: number) => void; onSuggest?: () => void } = {}) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: false, HTMLAttributes: { rel: "noopener noreferrer nofollow" } } }),
     Superscript,
@@ -204,7 +222,7 @@ export function buildExtensions(placeholder: string, opts: { onSelectThread?: (t
     Figure,
     ProtocolBlock,
     CommentHighlights.configure({ onSelect: (id: string) => opts.onSelectThread?.(id) }),
-    CitationTrigger.configure({ onCite: () => opts.onCite?.() }),
+    CitationTrigger.configure({ onCite: (at?: number) => opts.onCite?.(at) }),
     GhostText.configure({ onRequest: () => opts.onSuggest?.() }),
   ];
 }
