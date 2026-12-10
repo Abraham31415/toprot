@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { formatMoney, type Catalog } from "@/lib/billing/catalog";
-import type { PlanCard } from "@/lib/billing/plan-display";
+import { RECOMMENDED_PLAN, type PlanCard } from "@/lib/billing/plan-display";
 import { PLAN_KEYS, type PlanKey } from "@/lib/datastudio/entitlements";
 import { cancelRenewal, previewUpgrade, resumeRenewal, startCheckout, upgradePlan, type UpgradeQuote } from "./actions";
 
@@ -152,10 +152,10 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
           const quote = confirm?.kind === "upgrade" && confirm.quote.planKey === c.key ? confirm.quote : null;
           const confirmingHere = !!quote || (confirm?.kind === "cancel" && mine);
           return (
-            <div key={c.key} className={`flex flex-col rounded-xl bg-white p-5 ${mine ? "border-2 border-teal" : c.key === "pro" && !onPaid ? "border-2 border-cobalt" : "border border-line"}`}>
+            <div key={c.key} className={`flex flex-col rounded-xl bg-white p-5 ${mine ? "border-2 border-teal" : c.key === RECOMMENDED_PLAN && !onPaid ? "border-2 border-cobalt" : "border border-line"}`}>
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold text-navy">{c.name}</h3>
-                {mine ? <Badge tone="good">Your plan</Badge> : c.key === "pro" && !onPaid ? <Badge tone="gold">Recommended</Badge> : null}
+                {mine ? <Badge tone="good">Your plan</Badge> : c.key === RECOMMENDED_PLAN && !onPaid ? <Badge tone="gold">Recommended</Badge> : null}
               </div>
               {c.key === "free"
                 ? <p className="mt-2 text-3xl font-semibold text-navy">{formatMoney(0, currency)}<span className="ml-1 text-sm font-normal text-navy/60">forever</span></p>
