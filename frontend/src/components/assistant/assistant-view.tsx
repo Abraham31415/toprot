@@ -89,7 +89,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           {messages.length === 0 && (
             <div className="rounded-md border border-line bg-white p-4 text-sm text-navy/70">
               <p className="font-medium text-navy">What would you like help with?</p>
-              <p className="mt-1">Pick a task and a project below. The assistant reads your protocol, saved references, PDFs and manuscripts through limited read-only tools, and never writes to them. It is an aid, not an authority: it does not approve or score your work, and it does not replace your supervisor or ethics committee.</p>
+              <p className="mt-1">Pick a task and a project below. The assistant can read your project but never changes it.</p>
             </div>
           )}
           {messages.map((m, i) => m.role === "user"
@@ -143,7 +143,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
             <button type="button" onClick={send} disabled={pending || !text.trim() || (t.needsStudy && !studyId) || (!!t.needsManuscript && !manuscriptId)} className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><Send className="h-4 w-4" aria-hidden="true" /> {pending ? "Working..." : "Ask"}</button>
           </div>
           {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-          <p className="mt-2 text-xs text-navy/55">Uses AI credits. AI can be wrong: check answers against your sources. Only references saved in your project can be cited; anything else is removed.</p>
+          <p className="mt-2 text-xs text-navy/55">Uses AI credits. AI can be wrong: check answers against your sources.</p>
         </div>
       </section>
     </div>

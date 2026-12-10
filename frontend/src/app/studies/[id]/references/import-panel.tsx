@@ -9,6 +9,7 @@ import { findDuplicates } from "@/lib/refs/dedupe";
 import { fetchZoteroItems, ZoteroError, type ZoteroImport } from "@/lib/refs/zotero";
 import type { Ref } from "@/lib/refs/model";
 import { importReferences } from "./actions";
+import { Hint } from "@/components/ds/hint";
 
 const f = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
@@ -66,16 +67,16 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
     <div className="space-y-4">
       <div>
         <p className="text-sm font-medium text-navy">Import a file</p>
-        <p className="mt-1 text-xs text-navy/65">RIS, BibTeX or EndNote XML, from EndNote, Zotero, Mendeley, PubMed or a journal site. Nothing is changed or invented; the file&apos;s own details are used.</p>
+        <p className="mt-1 text-xs text-navy/65">RIS, BibTeX or EndNote XML.</p>
         <label className={`${btn} mt-2 cursor-pointer`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Choose file<input type="file" accept=".ris,.txt,.bib,.xml,.enw" className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
       </div>
 
       <details className="rounded-lg border border-line p-3">
         <summary className="cursor-pointer text-sm font-medium text-navy"><Library className="mr-1 inline h-4 w-4" aria-hidden="true" /> Import from Zotero</summary>
-        <p className="mt-2 text-xs text-navy/70">
+        <Hint label="How to get a Zotero key" className="mt-2">
           Create a read-only key at <a className="underline" href="https://www.zotero.org/settings/keys" target="_blank" rel="noopener noreferrer">zotero.org/settings/keys</a> and paste it here with your numeric user ID (shown on the same page). Your browser talks to Zotero directly. The key is not sent to ToProt
           and is not stored. Delete the key at Zotero when you are done.
-        </p>
+        </Hint>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div><label htmlFor="z-kind" className="block text-xs font-medium text-navy/70">Library</label><select id="z-kind" className={f} value={z.kind} onChange={(e) => setZ({ ...z, kind: e.target.value as "user" | "group" })}><option value="user">My library</option><option value="group">A group library</option></select></div>
           <div><label htmlFor="z-id" className="block text-xs font-medium text-navy/70">{z.kind === "user" ? "User ID" : "Group ID"} (number)</label><input id="z-id" inputMode="numeric" className={f} value={z.id} onChange={(e) => setZ({ ...z, id: e.target.value })} /></div>

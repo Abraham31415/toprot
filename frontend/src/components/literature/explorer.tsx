@@ -12,6 +12,7 @@ import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
+import { Hint } from "@/components/ds/hint";
 
 type Chase = { mode: "citing" | "referencedBy"; id: string; title: string };
 type Form = { country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string };
@@ -185,7 +186,7 @@ export function LiteratureExplorer() {
           <div className="min-w-0">
             <label htmlFor="lit-query" className="block text-xs font-medium text-navy/70">PubMed query</label>
             <textarea id="lit-query" rows={4} spellCheck={false} className={`${input} font-mono`} value={form.query} onChange={(e) => set("query", e.target.value)} maxLength={4000} placeholder={ADVANCED_EXAMPLE} />
-            <p className="mt-1 text-xs text-navy/60">You can paste a search strategy built in PubMed&apos;s Advanced Search. The year, study type and free full text filters below are added with AND.</p>
+            <Hint label="Advanced search" className="mt-1">You can paste a search strategy built in PubMed&apos;s Advanced Search. The year, study type and free full text filters below are added with AND.</Hint>
             <div className="mt-3 grid max-w-xs grid-cols-2 gap-2">
               <div><label htmlFor="lit-from" className="block text-xs font-medium text-navy/70">Year from</label><input id="lit-from" inputMode="numeric" className={input} value={form.yearFrom} onChange={(e) => set("yearFrom", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
               <div><label htmlFor="lit-to" className="block text-xs font-medium text-navy/70">Year to</label><input id="lit-to" inputMode="numeric" className={input} value={form.yearTo} onChange={(e) => set("yearTo", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
@@ -333,7 +334,6 @@ export function LiteratureExplorer() {
               </div>
             )}
             {saveMsg && <p role="status" className={`mt-2 text-sm ${saveMsg.ok ? "text-teal-ink" : "text-red-700"}`}>{saveMsg.text}</p>}
-            <p className="mt-2 text-xs text-navy/55">Each record is fetched again from its source when saved, so only verified bibliographic details are stored.</p>
           </div>
         </section>
       )}
@@ -348,7 +348,7 @@ export function LiteratureExplorer() {
               <button type="button" className={btn} onClick={() => setEvidence([])}>Clear table</button>
             </div>
           </div>
-          <p className="mt-1 text-xs text-navy/60">Only the citation details are filled in. Read each paper and complete the other columns yourself. ToProt does not summarise findings. This table is not saved: it is lost when you leave the page. To keep notes, save the papers to a project with &quot;Also add to the project&apos;s evidence table&quot; ticked.</p>
+          <p className="mt-1 text-xs text-navy/60">This table is not saved: it is lost when you leave the page. To keep notes, save the papers to a project with &quot;Also add to the project&apos;s evidence table&quot; ticked.</p>
           <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-white">
             <table className="min-w-[1100px] w-full text-sm">
               <thead><tr className="bg-paper text-left text-xs text-navy/70"><th className="px-2 py-2">Study</th><th className="px-2 py-2">Journal and year</th>{EVIDENCE_COLUMNS.map((c) => <th key={c.id} className="px-2 py-2">{c.label}</th>)}<th className="px-2 py-2"><span className="sr-only">Remove</span></th></tr></thead>
@@ -368,8 +368,7 @@ export function LiteratureExplorer() {
       )}
 
       <p className="mt-10 text-xs leading-5 text-navy/60">
-        Records come from OpenAlex, PubMed (US National Library of Medicine) and Crossref, shown as those sources supply them, which can contain errors. Check details against the publisher&apos;s page before you cite. These are bibliographic
-        records and abstracts only. ToProt does not hold full texts. &quot;Open original&quot; goes to the publisher or DOI page, and a free-version link is shown only when the source reports one. ToProt is not affiliated with or endorsed by these services.
+        Records from OpenAlex, PubMed (US National Library of Medicine) and Crossref, as they supply them. Check details before you cite. ToProt is not affiliated with or endorsed by these services.
       </p>
     </div>
   );

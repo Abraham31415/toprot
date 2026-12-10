@@ -128,7 +128,7 @@ export function CompareView({ papers, canSend }: { papers: VerifiedPaper[]; canS
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-navy/60">The comparison uses only the most relevant passages of each PDF (the opening pages and the passages that best match each field), not the full text. &ldquo;Not stated&rdquo; means the retrieved passages did not say, not that the paper does not. {papers.some((p) => p.cells.some((c) => c.ocr)) ? `${OCR_CAUTION} ` : ""}{AI_NOTE}</p>
+      <p className="mt-2 text-xs text-navy/60">&ldquo;Not stated&rdquo; means the passages read did not say, not that the paper does not. {papers.some((p) => p.cells.some((c) => c.ocr)) ? `${OCR_CAUTION} ` : ""}{AI_NOTE}</p>
     </section>
   );
 }

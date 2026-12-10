@@ -54,7 +54,6 @@ export function CitationDialog({ refs, initial, studyId, onAdd, onSubmit, onRemo
               <button type="button" disabled={adding || !ident.trim()} onClick={() => void add()} className="shrink-0 rounded-md border border-navy/25 px-3 py-1.5 text-sm text-navy hover:border-cobalt disabled:opacity-50">{adding ? "Adding..." : "Add"}</button>
             </div>
             {addMsg && <p role="status" className={`mt-1 text-xs ${addMsg.ok ? "text-teal-ink" : "text-red-700"}`}>{addMsg.text}</p>}
-            <p className="mt-1 text-xs text-navy/55">Details are fetched from Crossref, OpenAlex or PubMed. Nothing is typed in or guessed.</p>
           </div>
         )}
         {refs.length === 0 ? (

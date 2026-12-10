@@ -11,6 +11,7 @@ import {
 import { anchorFor, buildTextIndex, docRange, findAnchor, type Anchor } from "@/lib/writing/anchors";
 import { docSections, draftToNodes, REWRITE_MODES, untracedResultNumbers, type NumberIssue, type ReviewComment, type RewriteMode, type RewriteResult } from "@/lib/writing/ai";
 import type { Doc } from "@/lib/writing/doc";
+import { Hint } from "@/components/ds/hint";
 
 export type AiTool = "rewrite" | "review" | "support" | "check" | "draft";
 
@@ -234,7 +235,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {current === "rewrite" && (
         <section aria-label="Rewrite">
-          <p className="text-xs text-navy/65">Select a passage in one paragraph, choose how to rewrite it, and compare before you apply. Facts, numbers and citations are never added.</p>
+          <Hint label="About this tool">Select a passage in one paragraph, choose how to rewrite it, and compare before you apply. Facts, numbers and citations are never added.</Hint>
           <div className="mt-2 flex flex-wrap gap-1" role="radiogroup" aria-label="How to rewrite">
             {(Object.keys(REWRITE_MODES) as RewriteMode[]).map((m) => (
               <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={`${btn} ${mode === m ? "border-cobalt bg-soft text-cobalt" : ""}`}>{REWRITE_MODES[m].label}</button>
@@ -263,7 +264,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {current === "review" && (
         <section aria-label="Review a section">
-          <p className="text-xs text-navy/65">Comments on one section, each tied to the words it is about, the way a supervisor would read it before a meeting. No scores or verdicts.</p>
+          <Hint label="About this tool">Comments on one section, each tied to the words it is about, the way a supervisor would read it before a meeting. No scores or verdicts.</Hint>
           <div className="mt-2">{sectionPicker("ai-review-section", reviewIdx, setReviewIdx)}</div>
           <button type="button" onClick={runReview} disabled={!!busy || !sections.length} className={`${primary} mt-2`}>{busy === "review" ? "Reading..." : "Review this section"}</button>
           {review && (
@@ -292,7 +293,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {current === "support" && (
         <section aria-label="Find support">
-          <p className="text-xs text-navy/65">Select a claim (or put the cursor in its paragraph). This searches the abstracts of your saved references and the PDFs in this project, by words and by meaning, and shows only sources that bear on it, with a quote.</p>
+          <Hint label="About this tool">Select a claim (or put the cursor in its paragraph). This searches the abstracts of your saved references and the PDFs in this project, by words and by meaning, and shows only sources that bear on it, with a quote.</Hint>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy} className={`${primary} mt-2`}>{busy === "support" ? "Searching..." : "Find support"}</button>
           {support && (
             <div className="mt-3">
@@ -325,7 +326,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
         <section aria-label="Check" className="space-y-4">
           <div>
             <p className="text-xs font-medium text-navy">Numbers in Results</p>
-            <p className="text-xs text-navy/65">Finds numbers in your Results that are not in any table of this manuscript or in the protocol. A plain comparison, no AI.</p>
+            <Hint label="About this tool">Finds numbers in your Results that are not in any table of this manuscript or in the protocol. A plain comparison, no AI.</Hint>
             <button type="button" onClick={() => void runNumbers()} disabled={!!busy} className={`${btn} mt-1.5`}>Check numbers</button>
             {numbers && (numbers.length === 0 ? <p className="mt-1.5 text-xs text-navy/70">Every number in the Results was found in a table or the protocol (whole numbers up to 10 and years are not checked).</p> : (
               <ul className="mt-1.5 space-y-1.5">
@@ -337,7 +338,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
           </div>
           <div>
             <p className="text-xs font-medium text-navy">Methods against the protocol</p>
-            <p className="text-xs text-navy/65">Lists where your Methods and your protocol disagree, quoting both. A change may be justified; this only points to it.</p>
+            <Hint label="About this tool">Lists where your Methods and your protocol disagree, quoting both. A change may be justified; this only points to it.</Hint>
             <div className="mt-1.5">{sectionPicker("ai-check-section", checkIdx ?? methodsIdx, setCheckIdx)}</div>
             <button type="button" onClick={runConsistency} disabled={!!busy || !sections.length} className={`${primary} mt-2`}>{busy === "check" ? "Comparing..." : "Compare with the protocol"}</button>
             {consistency && (
@@ -369,7 +370,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {current === "draft" && (
         <section aria-label="Draft a section">
-          <p className="text-xs text-navy/65">A first draft of one section, written only from this project: the protocol, abstracts of saved references, project PDFs, your reading notes and the tables in this manuscript. Citations are added only for saved references. It is a starting point to rewrite in your own words.</p>
+          <Hint label="About this tool">A first draft of one section, written only from this project: the protocol, abstracts of saved references, project PDFs, your reading notes and the tables in this manuscript. Citations are added only for saved references. It is a starting point to rewrite in your own words.</Hint>
           {setting?.available && setting.canChange && (
             <label className="mt-2 flex items-center gap-2 text-xs text-navy">
               <input type="checkbox" checked={setting.allowed} onChange={(e) => void toggleDrafting(e.target.checked)} />
@@ -382,7 +383,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
             <>
               <div className="mt-2 rounded-md border border-line p-2.5">
                 <p className="text-xs font-medium text-navy">Next sentence from your articles</p>
-                <p className="mt-0.5 text-xs text-navy/65">While writing, press <kbd className="rounded border border-navy/25 px-1 font-sans">Ctrl</kbd>+<kbd className="rounded border border-navy/25 px-1 font-sans">Space</kbd>. A suggestion based on your saved references and project PDFs appears in grey: <kbd className="rounded border border-navy/25 px-1 font-sans">Tab</kbd> accepts it with its citation, <kbd className="rounded border border-navy/25 px-1 font-sans">Esc</kbd> dismisses it. Nothing is suggested unless one of your sources backs it.</p>
+                <Hint label="How to use it" className="mt-0.5">While writing, press <kbd className="rounded border border-navy/25 px-1 font-sans">Ctrl</kbd>+<kbd className="rounded border border-navy/25 px-1 font-sans">Space</kbd>. A suggestion based on your saved references and project PDFs appears in grey: <kbd className="rounded border border-navy/25 px-1 font-sans">Tab</kbd> accepts it with its citation, <kbd className="rounded border border-navy/25 px-1 font-sans">Esc</kbd> dismisses it. Nothing is suggested unless one of your sources backs it.</Hint>
                 <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSuggest} disabled={!setting} className={`${btn} mt-1.5`}>Suggest at the cursor</button>
               </div>
               <p className="mt-3 text-xs font-medium text-navy">Draft a whole section</p>
@@ -427,7 +428,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {error && <p role="alert" className="rounded bg-red-50 px-2 py-1.5 text-xs text-red-800">{error}</p>}
       {note && <p role="status" className="text-xs text-navy/60">{note}</p>}
-      <p className="border-t border-line pt-2 text-xs text-navy/55">AI suggestions can be wrong. You decide what goes into your manuscript, and your supervisor or institution may have rules on using AI.</p>
+      <p className="border-t border-line pt-2 text-xs text-navy/55">AI can be wrong. You decide what goes into your manuscript.</p>
     </div>
   );
 }

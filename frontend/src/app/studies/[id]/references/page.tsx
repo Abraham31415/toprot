@@ -41,9 +41,7 @@ export default async function ReferencesPage({ params }: { params: Promise<{ id:
         <StudyNav studyId={study.id} active="references" />
         <h1 className="text-xl font-semibold text-navy">References</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
-        <p className="mt-3 text-sm text-navy/65">
-          References come from Crossref, PubMed or OpenAlex, from a file you import, from your Zotero library, or from your own typing. Each shows where it came from. ToProt never generates or guesses a citation.
-        </p>
+        <p className="mt-3 text-sm text-navy/65">ToProt never generates or guesses a citation.</p>
 
         {(totalReferences ?? 0) > REFERENCE_PAGE_LIMIT && (
           <p role="status" className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">

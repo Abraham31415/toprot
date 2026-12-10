@@ -47,9 +47,7 @@ export default async function LibraryPage() {
     <div className="min-h-screen bg-paper">
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <h1 className="text-xl font-semibold text-navy">PDF library</h1>
-        <p className="mt-1 text-sm text-navy/65">
-          Your private collection of papers. Search inside them, add notes, compare them and ask questions answered from their own text. Your PDFs are private unless you share one with the team of the study it is linked to.
-        </p>
+        <p className="mt-1 text-sm text-navy/65">Private unless you share a PDF with the team of the study it is linked to.</p>
         <div className="mt-6">
           <LibraryView docs={data} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} />
         </div>

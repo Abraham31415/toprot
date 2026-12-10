@@ -19,7 +19,7 @@ export default async function ActivityPage({ params }: { params: Promise<{ id: s
   return (
     <section aria-labelledby="act-h">
       <h2 id="act-h" className="type-eyebrow mb-2">Activity timeline</h2>
-      <p className="mb-3 text-sm text-ink-soft">Who did what in this team and its projects. Project content is never shown here.</p>
+      <p className="mb-3 text-sm text-ink-soft">Project content is never shown here.</p>
       {items.length === 0 ? <p className="text-sm text-ink-soft">Nothing yet.</p> : (
         <ol className="divide-y divide-line rounded-card border border-line bg-surface">
           {items.map((a, i) => (

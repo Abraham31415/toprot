@@ -152,7 +152,7 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
         <Upload className="mx-auto h-5 w-5 text-cobalt" aria-hidden="true" />
         <p className="mt-1 text-sm text-navy">Drop PDFs here, or <button type="button" onClick={() => input.current?.click()} className="font-medium text-cobalt underline">choose files</button></p>
         <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="sr-only" aria-label="Choose PDF files" onChange={(e) => { if (e.target.files?.length) void addFiles(e.target.files); e.target.value = ""; }} />
-        <p className="mt-1 text-xs text-navy/60">Up to {mb(limits.maxFileBytes)} and 400 pages each. {limitsLine(limits)}{limits.plan === "free" ? <> <Link href="/pricing" className="text-cobalt underline">More room on paid plans</Link>.</> : null} Text is read from the file. Scanned pages are read with OCR (English, up to 150 pages per PDF), which can misread characters.</p>
+        <p className="mt-1 text-xs text-navy/60">Up to {mb(limits.maxFileBytes)} and 400 pages each. {limitsLine(limits)}{limits.plan === "free" ? <> <Link href="/pricing" className="text-cobalt underline">More room on paid plans</Link>.</> : null}</p>
         <div className="mx-auto mt-2 max-w-sm" aria-label={`Storage used: ${mb(used)} of ${mb(quota)}`}>
           <div className="h-1.5 overflow-hidden rounded bg-line"><div className={`h-full ${used > quota * 0.9 ? "bg-red-600" : "bg-cobalt"}`} style={{ width: `${Math.min(100, (used / quota) * 100)}%` }} /></div>
           <p className="mt-1 text-xs text-navy/60">{mb(used)} of {mb(quota)} used · {limits.documents.toLocaleString("en-US")} of {limits.maxDocuments.toLocaleString("en-US")} PDFs{limits.scope === "team" ? " (whole team)" : ""}</p>
@@ -239,7 +239,7 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
 
           <section aria-labelledby="lib-ask-h" className="rounded-md border border-line bg-white p-4">
             <h2 id="lib-ask-h" className="text-sm font-semibold text-navy">Ask your PDFs</h2>
-            <p className="mt-1 text-xs text-navy/65">Answers are drawn only from passages found in the selected PDFs, and every quoted passage is checked against the PDF text. This uses AI credits.</p>
+            <p className="mt-1 text-xs text-navy/65">Uses AI credits. Every quote is checked against the PDF text.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <label htmlFor="lib-question" className="sr-only">Your question</label>
               <input id="lib-question" className={`${field} flex-1`} value={question} maxLength={1000} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && question.trim().length >= 5 && ask()} placeholder="e.g. What sample size did the authors use, and how did they justify it?" />
