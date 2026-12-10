@@ -34,3 +34,32 @@ export async function callStructured<S extends z.ZodType>(
   if (!response.parsed_output) throw new AiCallFailure(`unparseable model output (${response.stop_reason ?? "no stop reason"})`, "invalid_output", usage);
   return { value: response.parsed_output as z.infer<S>, usage };
 }
+
+/**
+ * One plain-text call for a metered operation, with the same handling as callStructured: explicit effort, a refusal reported as
+ * refused, and an answer cut off at max_tokens reported as unreadable (with its real usage) instead of being shown half-finished.
+ */
+export async function callText(
+  client: Anthropic,
+  args: { model: string; maxTokens: number; system: string; user: string; effort: Effort; signal: AbortSignal },
+): Promise<{ value: string; usage: UsageReport }> {
+  let response;
+  try {
+    response = await client.messages.create(
+      {
+        model: args.model, max_tokens: args.maxTokens, system: args.system,
+        messages: [{ role: "user", content: args.user }],
+        output_config: { effort: args.effort },
+      },
+      { signal: args.signal },
+    );
+  } catch (err) {
+    throw new AiCallFailure((err as Error).message, "provider_error");
+  }
+  const usage = usageFromAnthropic(response.usage);
+  if (response.stop_reason === "refusal") throw new AiCallFailure("model refused", "refused", usage);
+  if (response.stop_reason === "max_tokens") throw new AiCallFailure("answer cut off at max_tokens", "invalid_output", usage);
+  const text = response.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n").trim();
+  if (!text) throw new AiCallFailure(`empty model output (${response.stop_reason ?? "no stop reason"})`, "invalid_output", usage);
+  return { value: text, usage };
+}

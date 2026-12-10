@@ -3,7 +3,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
-import { AiCallFailure, USER_MESSAGES, runAiOperation, usageFromAnthropic } from "@/lib/ai";
+import { USER_MESSAGES, runAiOperation } from "@/lib/ai";
+import { callText } from "@/lib/ai/structured";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ANALYST_SYSTEM, TASK_LABEL, resultForPrompt, untracedNumbers, type AnalystTask } from "@/lib/datastudio/ai";
 import type { AnalysisResult } from "@/lib/datastudio/engine/common";
@@ -34,16 +35,7 @@ export async function askAnalyst(studyId: string, analysisId: string, task: Anal
   const client = new Anthropic();
   const outcome = await runAiOperation({
     db, userId: a.userId, feature: "data_analyst", idempotencyKey, studyId, inputChars: ANALYST_SYSTEM.length + user.length, untrustedText: q,
-    call: async ({ model, maxOutputTokens, signal }) => {
-      let res;
-      try {
-        res = await client.messages.create({ model, max_tokens: maxOutputTokens, system: ANALYST_SYSTEM, messages: [{ role: "user", content: user }] }, { signal });
-      } catch (e) { throw new AiCallFailure((e as Error).message, "provider_error"); }
-      const usage = usageFromAnthropic(res.usage);
-      const text = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n").trim();
-      if (!text) throw new AiCallFailure("empty output", "invalid_output", usage);
-      return { value: text, usage };
-    },
+    call: ({ model, maxOutputTokens, signal }) => callText(client, { model, maxTokens: maxOutputTokens, system: ANALYST_SYSTEM, user, effort: "medium", signal }),
   });
   if (!outcome.ok) return { ok: false, error: outcome.message ?? USER_MESSAGES.provider_error };
   return { ok: true, data: { text: outcome.value, untraced: untracedNumbers(outcome.value, sent), sent, task } };

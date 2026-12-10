@@ -1,6 +1,7 @@
 import { BudgetExceededError, type BudgetGuard } from "@/lib/ai/limits";
 import { addUsage, usageFromAnthropic } from "@/lib/ai/anthropic-usage";
 import { estimateInputTokens } from "@/lib/ai/cost";
+import type { Effort } from "@/lib/ai/structured";
 import type { UsageReport } from "@/lib/ai/types";
 import { FinalAnswerSchema, type FinalAnswer } from "./answer";
 import { runTool, toolSchemas, type ToolContext } from "./tools";
@@ -22,11 +23,13 @@ export type CreateRequest = {
   messages: Message[];
   tools: { name: string; description: string; input_schema: Record<string, unknown> }[];
   tool_choice?: { type: "auto" } | { type: "tool"; name: string };
+  /** Sent as output_config.effort: the models think by default and max_tokens covers the thinking and the answer together. */
+  effort: Effort;
   signal: AbortSignal;
 };
 export type CreateFn = (req: CreateRequest) => Promise<ModelResponse>;
 
-export type AgentStop = "answered" | "iterations" | "tool_calls" | "cost" | "output_tokens" | "input_budget" | "no_final_answer" | "interrupted";
+export type AgentStop = "answered" | "iterations" | "tool_calls" | "cost" | "output_tokens" | "input_budget" | "no_final_answer" | "interrupted" | "refused";
 
 export type AgentResult = {
   answer: FinalAnswer | null;
@@ -41,6 +44,7 @@ export type AgentResult = {
 export type AgentOptions = {
   create: CreateFn;
   model: string;
+  effort: Effort;
   system: string;
   initialUser: string;
   history?: { role: "user" | "assistant"; content: string }[];
@@ -60,6 +64,8 @@ const FINAL = "final_answer";
 const FINAL_SCHEMA = z.toJSONSchema(FinalAnswerSchema) as Record<string, unknown>;
 const zero = (): UsageReport => ({ input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, toolUsage: {}, iterations: 0 });
 const charsOf = (m: Message[]) => JSON.stringify(m).length;
+/** Most output tokens one pass may use (thinking included), within the run's total. Non-streaming, so kept well under SDK timeouts. */
+export const PASS_MAX_TOKENS = 12_000;
 export const FINAL_NOTE = "No more tool calls are available. Call final_answer now with what you have read so far.";
 
 /** Adds a text note to the last (user) message: after its tool results, or after its text. */
@@ -100,7 +106,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
     let resp: ModelResponse;
     try {
       resp = await o.create({
-        model: o.model, max_tokens: Math.min(outputLeft, 4096), system: o.system, messages: messages.slice(), tools, signal: o.signal,
+        model: o.model, max_tokens: Math.min(outputLeft, PASS_MAX_TOKENS), system: o.system, messages: messages.slice(), tools, effort: o.effort, signal: o.signal,
         tool_choice: { type: "auto" },
       });
     } catch (e) {
@@ -112,6 +118,10 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
     usage = addUsage(usage, usageFromAnthropic(resp.usage));
     try { o.guard.addUsage(usageFromAnthropic(resp.usage)); }
     catch (e) { if (e instanceof BudgetExceededError) { return finishFromText(resp, "cost"); } throw e; }
+    // Check the stop reason before reading the content. A refusal carries no usable answer. A pass cut off at max_tokens may hold a
+    // half-written tool call, so no tool is run from it: a complete final_answer is kept, anything else ends the run.
+    if (resp.stop_reason === "refusal") return done("refused");
+    if (resp.stop_reason === "max_tokens") return finishFromText(resp, "output_tokens");
 
     messages.push({ role: "assistant", content: resp.content });
     const uses = resp.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
