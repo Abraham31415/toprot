@@ -1,10 +1,10 @@
 "use server";
 
 import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { AiCallFailure, USER_MESSAGES, UNTRUSTED_SYSTEM_NOTICE, runAiOperation, usageFromAnthropic } from "@/lib/ai";
+import { USER_MESSAGES, UNTRUSTED_SYSTEM_NOTICE, runAiOperation } from "@/lib/ai";
+import { callStructured } from "@/lib/ai/structured";
 import {
   ASK_SYSTEM, AskSchema, buildAskUser, buildCompareUser, COMPARE_SYSTEM, CompareSchema, takeWithinBudget, verifyAnswer, verifyComparison,
   type AskResult, type ComparePaper, type Passage, type VerifiedPaper,
@@ -70,13 +70,8 @@ export async function askDocuments(question: string, documentIds: string[], idem
     db: createAdminClient(), userId: a.userId, feature: "pdf_qa", idempotencyKey,
     inputChars: system.length + user.length, untrustedText: passages.map((p) => p.text).join("\n") + "\n" + q,
     call: async ({ model, maxOutputTokens, signal }) => {
-      let response;
-      try {
-        response = await client.messages.parse({ model, max_tokens: maxOutputTokens, system, messages: [{ role: "user", content: user }], output_config: { format: zodOutputFormat(AskSchema) } }, { signal });
-      } catch (err) { throw new AiCallFailure((err as Error).message, "provider_error"); }
-      const usage = usageFromAnthropic(response.usage);
-      if (!response.parsed_output) throw new AiCallFailure("unparseable model output", "invalid_output", usage);
-      return { value: verifyAnswer(response.parsed_output, passages), usage };
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: AskSchema, effort: "medium", signal });
+      return { value: verifyAnswer(r.value, passages), usage: r.usage };
     },
   });
   if (!outcome.ok) return { error: outcome.message };
@@ -120,13 +115,8 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
     db: createAdminClient(), userId: a.userId, feature: "pdf_compare", idempotencyKey,
     inputChars: system.length + user.length, untrustedText: passages.map((p) => p.text).join("\n"),
     call: async ({ model, maxOutputTokens, signal }) => {
-      let response;
-      try {
-        response = await client.messages.parse({ model, max_tokens: maxOutputTokens, system, messages: [{ role: "user", content: user }], output_config: { format: zodOutputFormat(CompareSchema) } }, { signal });
-      } catch (err) { throw new AiCallFailure((err as Error).message, "provider_error"); }
-      const usage = usageFromAnthropic(response.usage);
-      if (!response.parsed_output) throw new AiCallFailure("unparseable model output", "invalid_output", usage);
-      return { value: verifyComparison(response.parsed_output, papers, passages), usage };
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: CompareSchema, effort: "medium", signal });
+      return { value: verifyComparison(r.value, papers, passages), usage: r.usage };
     },
   });
   if (!outcome.ok) return { error: outcome.message };

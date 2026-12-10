@@ -31,4 +31,5 @@ export const STOP_NOTICE: Record<AgentStop, string | null> = {
   input_budget: "This request involves more material than one request may use. Narrow it (fewer documents or a shorter question) and try again.",
   no_final_answer: "The assistant did not finish in the expected format, so this is its unstructured text.",
   interrupted: "The AI service was interrupted partway. This is what was produced before that.",
+  refused: "The AI declined this request. Rephrase it, then try again.",
 };
