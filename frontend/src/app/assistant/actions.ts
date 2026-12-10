@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AiCallFailure, USER_MESSAGES, runAiOperation } from "@/lib/ai";
 import { loadConfig } from "@/lib/ai/ledger";
 import { isUuid } from "@/lib/refs/validate";
-import { runAgent, type CreateFn } from "@/lib/assistant/agent";
+import { messagesRequest, runAgent, type CreateFn } from "@/lib/assistant/agent";
 import { newEvidence, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
@@ -135,10 +135,7 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
   const evidence = newEvidence();
   const client = new Anthropic();
   const create: CreateFn = async (req) => {
-    const r = await client.messages.create(
-      { model: req.model, max_tokens: req.max_tokens, system: req.system, messages: req.messages as never, tools: req.tools as never, tool_choice: req.tool_choice as never, output_config: { effort: req.effort } },
-      { signal: req.signal },
-    );
+    const r = await client.messages.create(messagesRequest(req), { signal: req.signal });
     return { content: r.content as never, stop_reason: r.stop_reason, usage: r.usage };
   };
 

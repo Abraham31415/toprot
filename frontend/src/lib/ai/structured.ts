@@ -14,13 +14,18 @@ export type Effort = "low" | "medium" | "high";
 
 export async function callStructured<S extends z.ZodType>(
   client: Anthropic,
-  args: { model: string; maxTokens: number; system: string; user: string; schema: S; effort: Effort; signal: AbortSignal },
+  args: {
+    model: string; maxTokens: number; system: string; user: string; schema: S; effort: Effort; signal: AbortSignal;
+    /** Mark the system prompt as a cache breakpoint: for a long, fixed system prompt sent with varying user content. */
+    cacheSystem?: boolean;
+  },
 ): Promise<{ value: z.infer<S>; usage: UsageReport }> {
   let response;
   try {
     response = await client.messages.parse(
       {
-        model: args.model, max_tokens: args.maxTokens, system: args.system,
+        model: args.model, max_tokens: args.maxTokens,
+        system: args.cacheSystem ? [{ type: "text", text: args.system, cache_control: { type: "ephemeral" } }] : args.system,
         messages: [{ role: "user", content: args.user }],
         output_config: { format: zodOutputFormat(args.schema), effort: args.effort },
       },
