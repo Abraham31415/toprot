@@ -116,7 +116,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
 
           <aside className="space-y-6 text-sm text-navy/85">
             <section>
-              <h2 className="text-base font-semibold text-navy">{tool.formulaLabel ?? "Formula"}</h2>
+              <h2 className="text-base font-semibold text-navy">{seo?.formulaName ?? tool.formulaLabel ?? "Formula"}</h2>
               <p className="mt-2 rounded-lg border border-line bg-white p-3 font-mono text-xs leading-5">{tool.formula}</p>
             </section>
             <section>
@@ -153,6 +153,17 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
 
         {seo && (
           <div className="mt-12 grid max-w-3xl gap-10">
+            {seo.example && (
+              <section>
+                <h2 className="text-xl font-semibold text-navy">{seo.example.title}</h2>
+                <p className="mt-3 rounded-lg border border-line bg-white p-3 font-mono text-sm leading-6 text-navy">{seo.example.formula}</p>
+                <p className="mt-3 text-navy/85">{seo.example.setup}</p>
+                <ol className="mt-3 list-decimal space-y-2 pl-5 text-navy/85">
+                  {seo.example.steps.map((x) => <li key={x}>{x}</li>)}
+                </ol>
+                <p className="mt-3 text-navy/85">{seo.example.result}</p>
+              </section>
+            )}
             <section>
               <h2 className="text-xl font-semibold text-navy">When to use this calculator</h2>
               <ul className="mt-3 list-disc space-y-2 pl-5 text-navy/85">

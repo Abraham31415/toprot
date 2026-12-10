@@ -3,6 +3,7 @@ import nextConfig from "../../../../next.config";
 import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site";
 import { CALCULATORS, getCalculator, toolHref, ALL_TOOLS } from "../registry";
+import { parseNumbers } from "../helpers";
 import { SLUG_ALIASES, internalSlugFor, publicSlugFor } from "../aliases";
 import { SEO_PAGES, TOOL_TITLES, allPublicToolSlugs, getSeoPage, toolDescription, toolForPublicSlug } from "../seo";
 import { citations } from "@/components/tools/cite-tool";
@@ -14,7 +15,20 @@ const REQUESTED = [
   "relative-risk-calculator", "design-effect", "incidence-rate-calculator", "two-sample-t-test", "questionnaire-builder",
   // Pages Search Console showed near the first page of results (December 2026).
   "prevalence-calculator", "sample-size-cluster-trial", "sample-size-pre-post", "simple-logistic-regression", "nonresponse-adjustment", "sample-size-paired-means",
+  // Second round from Search Console (10 December 2026).
+  "sample-size-two-proportions", "statistical-power-two-means", "sample-size-cohort", "sample-size-diagnostic-accuracy", "research-question-builder", "sampling-strategy-assistant",
 ];
+
+/** Everything a calculator shows for one set of inputs, as one string, so a worked example can be checked against it. */
+const resultText = (slug: string, inputs: Record<string, string>) => {
+  const t = getCalculator(slug)!;
+  const raw = { ...Object.fromEntries(t.fields.map((f) => [f.id, f.default ?? ""])), ...inputs } as Record<string, string>;
+  const parsed = parseNumbers(t.fields, raw);
+  if ("error" in parsed) return `ERROR ${parsed.error}`;
+  const r = t.run(parsed.n, raw);
+  if ("error" in r && r.error) return `ERROR ${r.error}`;
+  return JSON.stringify(r);
+};
 
 describe("search-friendly calculator pages", () => {
   it("has a dedicated page at every address that was asked for", () => {
@@ -44,12 +58,42 @@ describe("search-friendly calculator pages", () => {
     }
   });
 
-  it("gives the six near-first-page calculators full landing content on their existing addresses", () => {
-    for (const slug of REQUESTED.slice(-6)) {
+  it("gives the near-first-page calculators full landing content on their existing addresses", () => {
+    for (const slug of REQUESTED.slice(-12)) {
       const p = getSeoPage(slug)!;
       expect(p, slug).toBeDefined();
       expect(p.tool, slug).toBe(slug);
       expect(TOOL_TITLES[slug], slug).toBeUndefined();
+    }
+  });
+
+  it("gives the pages people search formulas for a named formula and a worked example", () => {
+    const formulaPages = [
+      "sample-size-calculator", "relative-risk-calculator", "odds-ratio-calculator", "diagnostic-accuracy-calculator", "design-effect",
+      "incidence-rate-calculator", "two-sample-t-test", "prevalence-calculator",
+      "sample-size-two-proportions", "statistical-power-two-means", "sample-size-cohort", "sample-size-diagnostic-accuracy",
+    ];
+    for (const slug of formulaPages) {
+      const p = getSeoPage(slug)!;
+      expect(p.formulaName, slug).toMatch(/formula/i);
+      expect(p.example, slug).toBeDefined();
+    }
+    // Builders keep their "How it works" box; a formula name there would mislabel it.
+    for (const p of SEO_PAGES) if (getCalculator(p.tool)!.formulaLabel) expect(p.formulaName, p.slug).toBeUndefined();
+  });
+
+  it("works every example with the figures the calculator gives for the same inputs", () => {
+    const withExamples = SEO_PAGES.filter((p) => p.example);
+    expect(withExamples.length).toBeGreaterThanOrEqual(14);
+    for (const p of withExamples) {
+      const ex = p.example!;
+      const fields = getCalculator(p.tool)!.fields.map((f) => f.id);
+      for (const id of Object.keys(ex.inputs)) expect(fields, `${p.slug} input ${id}`).toContain(id);
+      expect(ex.steps.length, p.slug).toBeGreaterThanOrEqual(3);
+      expect(ex.check.length, p.slug).toBeGreaterThan(0);
+      const text = resultText(p.tool, ex.inputs);
+      expect(text, p.slug).not.toMatch(/^ERROR/);
+      for (const c of ex.check) expect(text, `${p.slug}: "${c}"`).toContain(JSON.stringify(c).slice(1, -1));
     }
   });
 
