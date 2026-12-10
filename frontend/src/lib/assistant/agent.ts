@@ -1,3 +1,4 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import { BudgetExceededError, type BudgetGuard } from "@/lib/ai/limits";
 import { addUsage, usageFromAnthropic } from "@/lib/ai/anthropic-usage";
 import { estimateInputTokens } from "@/lib/ai/cost";
@@ -28,6 +29,26 @@ export type CreateRequest = {
   signal: AbortSignal;
 };
 export type CreateFn = (req: CreateRequest) => Promise<ModelResponse>;
+
+/**
+ * The Messages API body for one pass, with prompt caching. The tools and the system prompt are identical on every pass of a run (and
+ * across runs of the same task), so an explicit breakpoint ends that prefix. Top-level automatic caching adds a second breakpoint that
+ * moves along the growing conversation, so each pass reads the previous pass's history from the cache instead of paying for it again.
+ * Prefixes under the model's minimum (512 tokens on the current models) are simply not cached. Cache reads and writes come back in
+ * `usage` and are charged at their own prices (ai_model_pricing) through the normal usage report.
+ */
+export function messagesRequest(req: CreateRequest): Anthropic.MessageCreateParamsNonStreaming {
+  return {
+    model: req.model,
+    max_tokens: req.max_tokens,
+    system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
+    messages: req.messages as Anthropic.MessageParam[],
+    tools: req.tools as Anthropic.Tool[],
+    ...(req.tool_choice ? { tool_choice: req.tool_choice } : {}),
+    output_config: { effort: req.effort },
+    cache_control: { type: "ephemeral" },
+  };
+}
 
 export type AgentStop = "answered" | "iterations" | "tool_calls" | "cost" | "output_tokens" | "input_budget" | "no_final_answer" | "interrupted" | "refused";
 

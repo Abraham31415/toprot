@@ -112,7 +112,8 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
     db: createAdminClient(), userId: a.userId, feature: "pdf_compare", idempotencyKey,
     inputChars: system.length + user.length, untrustedText: passages.map((p) => p.text).join("\n"),
     call: async ({ model, maxOutputTokens, signal }) => {
-      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: CompareSchema, effort: "medium", signal });
+      // The comparison instructions and output schema are the same for every comparison, so they are cached; the papers are not.
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: CompareSchema, effort: "medium", signal, cacheSystem: true });
       return { value: verifyComparison(r.value, papers, passages), usage: r.usage };
     },
   });
