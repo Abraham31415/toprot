@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { Download, Trash2 } from "lucide-react";
+import { Download, Sparkles, Trash2 } from "lucide-react";
 import { FULL_TEXT_REASONS, prismaCounts, prismaSvg, searchStrategyText, type FullText, type TitleAbstract } from "@/lib/review/prisma";
 import { toCsv } from "@/lib/builders/instruments";
+import { ACCEPT_AS, SUGGEST_BATCH, type Criterion, type Suggestion } from "@/lib/review/suggest";
 import { deleteSearch, logSearch, saveReviewSettings, setScreening, updateSearch, type Decision, type SearchInput } from "./actions";
 import { Hint } from "@/components/ds/hint";
+import { suggestScreening } from "./ai-actions";
 
 export type ScreenRef = { id: string; label: string; title: string; authors: string; journal: string; abstract: string; collectionId: string | null; link: string };
 export type LoggedSearch = { id: string; source: string; kind: "database" | "register" | "other"; query: string; filters: string; searchedOn: string; resultsCount: number | null; recordsIdentified: number | null; note: string };
@@ -26,9 +28,9 @@ function download(name: string, blob: Blob) {
 }
 const fileSafe = (t: string) => t.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 60) || "review";
 
-export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, searches: initialSearches, decisions: initialDecisions, settings: initialSettings }: {
+export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {} }: {
   studyId: string; studyTitle: string; canWrite: boolean; references: ScreenRef[]; collections: { id: string; name: string }[];
-  searches: LoggedSearch[]; decisions: Record<string, Decision>; settings: Settings;
+  searches: LoggedSearch[]; decisions: Record<string, Decision>; settings: Settings; criteria?: Criterion[]; suggestions?: Record<string, Suggestion>;
 }) {
   const [tab, setTab] = useState<"searches" | "screening" | "prisma">(initialSearches.length ? "screening" : "searches");
   const [searches, setSearches] = useState(initialSearches);
@@ -61,7 +63,7 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
 
       {tab === "screening" && (
         <Screening studyId={studyId} canWrite={canWrite} refs={reviewSet} decisions={decisions} setDecisions={setDecisions} onError={fail}
-          collections={collections} collectionId={settings.collectionId} total={references.length}
+          collections={collections} collectionId={settings.collectionId} total={references.length} criteria={criteria} initialSuggestions={suggestions}
           onCollection={(collectionId) => {
             const next = { ...settings, collectionId };
             setSettings(next);
@@ -193,15 +195,19 @@ function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onErro
 
 // ---- Screening ----
 
-function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, collectionId, total, onCollection }: {
+function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, collectionId, total, onCollection, criteria, initialSuggestions }: {
   studyId: string; canWrite: boolean; refs: ScreenRef[]; decisions: Record<string, Decision>; setDecisions: (f: (d: Record<string, Decision>) => Record<string, Decision>) => void;
   onError: (t: string) => void; collections: { id: string; name: string }[]; collectionId: string | null; total: number; onCollection: (id: string | null) => void;
+  criteria: Criterion[]; initialSuggestions: Record<string, Suggestion>;
 }) {
   const [stage, setStage] = useState<"ta" | "ft">("ta");
   const [show, setShow] = useState<"todo" | "include" | "maybe" | "exclude" | "not_retrieved" | "all">("todo");
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState(initialSuggestions);
+  const [run, setRun] = useState<{ done: number; total: number; credits: number; active: boolean } | null>(null);
+  const stop = useRef(false);
 
   const decide = async (id: string, next: Decision) => {
     const prev = decisions[id] ?? NONE;
@@ -222,6 +228,26 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
   };
   const shown = show === "all" ? pool : pool.filter((r) => status(r.id) === show);
   const done = pool.filter((r) => status(r.id) !== "todo" && status(r.id) !== "maybe").length;
+  // ---- AI suggestions at title and abstract: shown beside each record; a decision is recorded only when the researcher accepts one. ----
+  const unsuggested = pool.filter((r) => !d(r.id).titleAbstract && !suggestions[r.id]);
+  const suggest = async () => {
+    const targets = unsuggested.map((r) => r.id);
+    stop.current = false;
+    let credits = 0;
+    setRun({ done: 0, total: targets.length, credits: 0, active: true });
+    for (let i = 0; i < targets.length && !stop.current; i += SUGGEST_BATCH) {
+      const batch = targets.slice(i, i + SUGGEST_BATCH);
+      const r = await suggestScreening(studyId, batch, crypto.randomUUID());
+      if (!r.ok) { onError(r.error); break; }
+      credits += r.credits;
+      setSuggestions((s) => ({ ...s, ...Object.fromEntries(r.suggestions.map((x) => [x.referenceId, x])) }));
+      setRun({ done: Math.min(i + batch.length, targets.length), total: targets.length, credits, active: true });
+    }
+    setRun((x) => (x ? { ...x, active: false } : x));
+  };
+  const running = !!run?.active;
+  const critText = new Map(criteria.map((c) => [c.id, c.text]));
+
   const options: [typeof show, string][] = stage === "ta"
     ? [["todo", "To screen"], ["maybe", "Maybe"], ["include", "Included"], ["exclude", "Excluded"], ["all", "All"]]
     : [["todo", "To assess"], ["include", "Included"], ["exclude", "Excluded"], ["not_retrieved", "Not retrieved"], ["all", "All"]];
@@ -243,6 +269,24 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
           <select id="sc-show" className={field} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
         <p className="ml-auto text-sm text-navy/70" role="status">{done} of {pool.length} decided</p>
       </div>
+      {stage === "ta" && canWrite && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-white p-3 text-sm">
+          {criteria.length === 0 ? (
+            <p className="text-navy/70">AI suggestions are checked against your eligibility criteria. Add inclusion and exclusion criteria to the protocol to use them.</p>
+          ) : (
+            <>
+              <button type="button" className={btn} disabled={running || unsuggested.length === 0} onClick={() => void suggest()}>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {unsuggested.length ? `Suggest for ${unsuggested.length} record${unsuggested.length === 1 ? "" : "s"} still to screen` : "Every record to screen has a suggestion"}
+              </button>
+              {running && <button type="button" className={btn} onClick={() => { stop.current = true; }}>Stop</button>}
+              <span role="status" className="text-xs text-navy/65">
+                {run ? `${running ? "Suggesting" : "Suggested"} ${run.done} of ${run.total}${run.credits ? ` · ${run.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credits` : ""}` : ""}
+              </span>
+              <Hint label="How suggestions work" className="w-full">Suggestions are checked against your {criteria.length} protocol criteria and the record&apos;s own words. They never decide: accept each one yourself, or decide differently.</Hint>
+            </>
+          )}
+        </div>
+      )}
       <Hint label="Where records come from" className="mt-2">Put the records from your searches in one collection on the References tab if the project also holds background references. Import records with &quot;Import file or Zotero&quot; or save them from the Literature Explorer.</Hint>
 
       {shown.length === 0 ? <p className="mt-4 rounded-md border border-dashed border-navy/25 bg-white p-6 text-center text-sm text-navy/60">{pool.length ? "Nothing here. Choose another filter above." : stage === "ft" ? "No records included at title and abstract yet." : "No references to screen yet."}</p> : (
@@ -254,6 +298,10 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
                 <p className="text-sm font-medium text-navy">{r.link ? <a href={r.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{r.title}</a> : r.title}</p>
                 <p className="text-xs text-navy/65">{r.authors}{r.journal ? ` · ${r.journal}` : ""}</p>
                 {stage === "ta" && (r.abstract ? <details className="mt-1.5 text-sm" open={!x.titleAbstract}><summary className="cursor-pointer text-xs text-navy/65">Abstract</summary><p className="mt-1 whitespace-pre-line text-navy/85">{r.abstract}</p></details> : <p className="mt-1 text-xs text-navy/50">No abstract saved with this reference.</p>)}
+                {stage === "ta" && suggestions[r.id] && (
+                  <SuggestionNote s={suggestions[r.id]} critText={critText} canAccept={canWrite && !x.titleAbstract} busy={busy === r.id}
+                    onAccept={() => void decide(r.id, { ...x, titleAbstract: ACCEPT_AS[suggestions[r.id].suggestion] })} />
+                )}
                 {stage === "ft" && x.fullText === "exclude" && <p className="mt-1 text-xs text-red-800">Excluded: {x.reason}</p>}
                 {canWrite && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -289,3 +337,23 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
 }
 
 export type { FullText };
+
+const SUGGESTION_LABEL = { include: "Include", exclude: "Exclude", unsure: "Unsure" } as const;
+const ACCEPT_LABEL = { include: "Accept: include", exclude: "Accept: exclude", unsure: "Mark as maybe" } as const;
+
+function SuggestionNote({ s, critText, canAccept, busy, onAccept }: { s: Suggestion; critText: Map<string, string>; canAccept: boolean; busy: boolean; onAccept: () => void }) {
+  const tone = s.suggestion === "include" ? "border-teal text-teal" : s.suggestion === "exclude" ? "border-red-600 text-red-700" : "border-amber-500 text-amber-700";
+  return (
+    <div className="mt-2 rounded-md border border-dashed border-navy/25 bg-soft/30 p-2 text-xs text-navy/80" aria-label="AI suggestion">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-navy/60">AI suggests</span>
+        <span className={`rounded border px-1.5 py-0.5 font-medium ${tone}`}>{SUGGESTION_LABEL[s.suggestion]}</span>
+        {s.criteria.map((c) => <abbr key={c} title={critText.get(c)} className="rounded bg-white px-1 text-navy/70 no-underline">{c}</abbr>)}
+        {canAccept && <button type="button" disabled={busy} onClick={onAccept} className="ml-auto rounded-md border border-cobalt px-2 py-0.5 font-medium text-cobalt hover:bg-cobalt hover:text-white disabled:opacity-50">{ACCEPT_LABEL[s.suggestion]}</button>}
+      </div>
+      <p className="mt-1">{s.reason}</p>
+      {s.quote && <blockquote className="mt-1 border-l-2 border-teal pl-2 text-navy/70">&ldquo;{s.quote}&rdquo;</blockquote>}
+      {s.downgradedFrom && <p className="mt-1 text-navy/55">The AI leaned towards {s.downgradedFrom}, but its reason did not match your criteria or the record&apos;s words, so it is shown as unsure.</p>}
+    </div>
+  );
+}
