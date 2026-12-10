@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Plus, Sparkles, Trash2 } from "lucide-react";
 import { EVIDENCE_COLUMNS, MAX_CELL, evidenceTableCsv, type Cells, type EvidenceColumn, type EvidenceRef, type EvidenceRowData } from "@/lib/evidence/model";
+import type { CellProposal } from "@/lib/evidence/fill";
 import { addToEvidence, removeEvidenceRow, reorderEvidence, saveEvidenceCells } from "./actions";
+import { proposeEvidenceRow, type FillResponse } from "./ai-actions";
 
 type Status = "saved" | "dirty" | "saving" | "error";
+type Fill = { rowId: string; busy: boolean; error?: string; result?: Extract<FillResponse, { ok: true }>["result"]; used: Set<string> };
 const SAVE_DELAY = 1200;
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 
@@ -30,6 +33,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [fill, setFill] = useState<Fill | null>(null);
 
   const refs = useMemo(() => new Map(references.map((r) => [r.id, r])), [references]);
   const inTable = useMemo(() => new Set(rows.map((r) => r.referenceId)), [rows]);
@@ -140,6 +144,17 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
     if (!r.ok) { setMessage({ ok: false, text: r.error }); setRows(rows); }
   }
 
+  // ---- Suggestions from the reference's PDF: shown for review; a cell changes only when the researcher chooses "Use". ----
+  async function fillFromPdf(id: string) {
+    setFill({ rowId: id, busy: true, used: new Set() });
+    const r = await proposeEvidenceRow(studyId, id, crypto.randomUUID());
+    setFill((f) => (f && f.rowId === id ? (r.ok ? { ...f, busy: false, result: r.result } : { ...f, busy: false, error: r.error }) : f));
+  }
+  function acceptProposal(id: string, p: CellProposal) {
+    edit(id, p.column, p.value);
+    setFill((f) => (f && f.rowId === id ? { ...f, used: new Set(f.used).add(p.column) } : f));
+  }
+
   async function exportWord() {
     const { evidenceDocxBlob } = await import("@/lib/evidence/docx");
     download(`${fileSafe(studyTitle)}_evidence_table.docx`, await evidenceDocxBlob(rows, refs, `Evidence table: ${studyTitle}`));
@@ -213,7 +228,8 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
                 const ref = refs.get(r.referenceId);
                 const st = status[r.id];
                 return (
-                  <tr key={r.id} className="border-t border-line align-top">
+                  <Fragment key={r.id}>
+                  <tr className="border-t border-line align-top">
                     <th scope="row" className="px-2 py-2 text-left font-normal">
                       <span className="block font-medium text-navy">{ref?.label ?? "Reference removed"}</span>
                       {ref && (ref.link ? <a href={ref.link} target="_blank" rel="noopener noreferrer" className="block text-xs text-navy/70 hover:text-cobalt">{ref.title}</a> : <span className="block text-xs text-navy/70">{ref.title}</span>)}
@@ -232,6 +248,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
                     {canWrite && (
                       <td className="px-1 py-2">
                         <div className="flex flex-col items-center gap-1">
+                          <button type="button" aria-label={`Suggest values for ${ref?.label ?? "this study"} from its PDF`} title="Fill this row from the PDF" disabled={fill?.busy} onClick={() => void fillFromPdf(r.id)} className="rounded p-1 text-navy/60 hover:text-cobalt disabled:opacity-30"><Sparkles className="h-4 w-4" /></button>
                           <button type="button" aria-label={`Move ${ref?.label ?? "row"} up`} disabled={i === 0} onClick={() => void move(i, -1)} className="rounded p-1 text-navy/60 hover:text-cobalt disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
                           <button type="button" aria-label={`Move ${ref?.label ?? "row"} down`} disabled={i === rows.length - 1} onClick={() => void move(i, 1)} className="rounded p-1 text-navy/60 hover:text-cobalt disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
                           {confirmRemove === r.id ? (
@@ -246,6 +263,14 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
                       </td>
                     )}
                   </tr>
+                  {fill?.rowId === r.id && (
+                    <tr className="bg-soft/30">
+                      <td colSpan={1 + EVIDENCE_COLUMNS.length + (canWrite ? 1 : 0)} className="px-3 py-3">
+                        <FillPanel fill={fill} cells={r.cells} label={ref?.label ?? "this study"} onUse={(p) => acceptProposal(r.id, p)} onClose={() => setFill(null)} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -254,5 +279,52 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
       )}
       <p className="mt-2 text-xs text-navy/55">Removing a study here keeps it in your references. Deleting a reference removes its row and notes.</p>
     </section>
+  );
+}
+
+function FillPanel({ fill, cells, label, onUse, onClose }: { fill: Fill; cells: Cells; label: string; onUse: (p: CellProposal) => void; onClose: () => void }) {
+  if (fill.busy) return <p role="status" className="text-sm text-navy/70">Reading the PDF for {label}... this can take up to a minute.</p>;
+  if (fill.error || !fill.result) {
+    return (
+      <div className="flex flex-wrap items-start gap-3">
+        <p role="alert" className="text-sm text-red-800">{fill.error ?? "No suggestions."}</p>
+        <button type="button" onClick={onClose} className="text-xs text-navy/60 underline">Close</button>
+      </div>
+    );
+  }
+  const { proposals, dropped, pdfTitle, credits } = fill.result;
+  return (
+    <div aria-label={`Suggestions for ${label}`}>
+      <div className="flex flex-wrap items-start gap-3">
+        <p className="text-sm text-navy">
+          Suggestions from <span className="font-medium">{pdfTitle}</span>. Each comes with the words it was taken from, found in the PDF. Nothing is saved until you choose Use.
+        </p>
+        <button type="button" onClick={onClose} className="ml-auto text-xs text-navy/60 underline">Close</button>
+      </div>
+      {proposals.length === 0 ? (
+        <p className="mt-2 text-sm text-navy/70">The PDF did not clearly state any of the columns, so there is nothing to suggest.</p>
+      ) : (
+        <ul className="mt-2 grid gap-2 md:grid-cols-2">
+          {proposals.map((p) => {
+            const used = fill.used.has(p.column);
+            const current = cells[p.column]?.trim();
+            return (
+              <li key={p.column} className="rounded-md border border-line bg-white p-3 text-sm">
+                <div className="flex items-start gap-2">
+                  <span className="text-xs font-medium text-navy/70">{p.label}</span>
+                  <button type="button" disabled={used} onClick={() => onUse(p)} aria-label={`Use the suggested ${p.label.toLowerCase()}`}
+                    className="ml-auto rounded-md border border-cobalt px-2 py-0.5 text-xs font-medium text-cobalt hover:bg-cobalt hover:text-white disabled:border-teal disabled:bg-teal disabled:text-white">{used ? "Used" : current ? "Use (replaces)" : "Use"}</button>
+                </div>
+                <p className="mt-1 text-navy">{p.value}</p>
+                <blockquote className="mt-1.5 border-l-2 border-teal pl-2 text-xs text-navy/75">&ldquo;{p.quote}&rdquo; <span className="text-navy/55">PDF page {p.page}</span></blockquote>
+                {current && !used && <p className="mt-1.5 text-xs text-navy/55">Now in the table: {current.length > 140 ? `${current.slice(0, 140)}...` : current}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {dropped > 0 && <p className="mt-2 text-xs text-navy/55">{dropped} {dropped === 1 ? "suggestion was" : "suggestions were"} left out because the quoted words could not be found in the PDF.</p>}
+      <p className="mt-1 text-xs text-navy/55">{credits > 0 ? `${credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credits used.` : ""}</p>
+    </div>
   );
 }
