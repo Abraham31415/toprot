@@ -12,18 +12,21 @@ set more off
 {% if variables %}
 * --- Variable labels ---
 {% for item in variables %}
-label variable {{ item.v.variable_slug }} "{{ item.v.variable_name }}"
+label variable {{ item.name }} {{ item.label }}
 {% if item.label_define %}
-label define {{ item.v.variable_slug }}_lbl {{ item.label_define }}
-label values {{ item.v.variable_slug }} {{ item.v.variable_slug }}_lbl
+label define {{ item.name }}_lbl {{ item.label_define }}
+label values {{ item.name }} {{ item.name }}_lbl
+{% endif %}
+{% if item.skipped_codes %}
+* TODO: Stata value labels need whole-number codes; recode these before labelling {{ item.name }}: {{ item.skipped_codes }}
 {% endif %}
 {% endfor %}
 
 * --- Descriptive statistics ---
-summarize {{ variables | map(attribute="v.variable_slug") | join(" ") }}
+summarize {{ variables | map(attribute="name") | join(" ") }}
 
-{% for item in variables if item.v.variable_type in ("categorical", "binary", "ordinal") %}
-tabulate {{ item.v.variable_slug }}
+{% for item in variables if item.type in ("categorical", "binary", "ordinal") %}
+tabulate {{ item.name }}
 {% endfor %}
 {% else %}
 * No variables defined yet — add them in the protocol's Variables section.

@@ -19,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     >
       <div className="flex flex-col gap-4">
         <FormError>{callbackError(error)}</FormError>
-        <GoogleSignInButton />
+        <GoogleSignInButton next={next} />
         <OrDivider />
         <LoginForm next={next} />
       </div>

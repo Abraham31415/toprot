@@ -175,8 +175,17 @@ describe("suspension at the request proxy", () => {
   it("does nothing for an account that is not suspended, a visitor who is signed out, or when the lookup fails", async () => {
     expect((await updateSession(req("/dashboard"))).status).toBe(200);
     w.user = null; w.suspended = true;
-    expect((await updateSession(req("/dashboard"))).status).toBe(200);
+    expect((await updateSession(req("/tools"))).status).toBe(200);
     w.user = { id: "u1" }; w.lookupFails = true;
     expect((await updateSession(req("/dashboard"))).status).toBe(200);
+  });
+
+  it("sends a signed-out visitor of a signed-in page to sign in, and back to that page afterwards", async () => {
+    w.user = null;
+    const res = await updateSession(req("/studies/abc/review?thread=1"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://toprot.test/login?next=%2Fstudies%2Fabc%2Freview%3Fthread%3D1");
+    expect((await updateSession(req("/pricing"))).status).toBe(200);
+    expect((await updateSession(req("/admin/users"))).status).toBe(200);
   });
 });
