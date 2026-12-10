@@ -16,6 +16,7 @@ import { routeRequest } from "@/lib/assistant/router";
 import { contextForPrompt } from "@/lib/assistant/project-context";
 import { getTask, type Tier } from "@/lib/assistant/tasks";
 import type { Effort } from "@/lib/ai/structured";
+import type { OnStep } from "@/lib/assistant/progress";
 import { STOP_NOTICE, type AssistantAnswerMessage, type AssistantMessage, type ThreadSummary } from "@/lib/assistant/types";
 
 // The assistant request pipeline. Order matters: authenticate, validate and bound every input, check access to each
@@ -33,7 +34,11 @@ const TIER_EFFORT: Record<Tier, Effort> = { light: "low", standard: "medium", de
 
 const utcDayStart = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d.toISOString(); };
 
-export async function askAssistant(input: AskInput): Promise<AskResult> {
+/**
+ * `onStep` is given only by the streaming route (app/api/assistant/route.ts), for step progress; the page's server action call
+ * cannot pass a function, so there it is undefined.
+ */
+export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<AskResult> {
   if (!process.env.ANTHROPIC_API_KEY) return { error: "The AI assistant is not configured yet (the ANTHROPIC_API_KEY environment variable is missing)." };
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
@@ -57,6 +62,8 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
   if (picked.length > limits.maxDocuments) return { error: `Select at most ${limits.maxDocuments} PDFs.` };
 
   // ---- Access: everything is checked through the user's own session (row-level security) ----
+  const step: OnStep = (s) => { try { onStep?.(s); } catch { /* progress must never break the request */ } };
+  step({ kind: "start" });
   let studyTitle = "";
   let projectContext = "";
   if (studyId) {
@@ -146,10 +153,11 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
       const run = await runAgent({
         create, model, effort: TIER_EFFORT[route.tier], system, initialUser: userText, history, tools: route.tools,
         toolContext: { data: supabaseProjectData(db), studyId, documentIds: scope.length ? scope : null, manuscriptIds: manuscriptId ? [manuscriptId] : [], maxToolOutputChars: limits.maxToolOutputChars, maxDocumentChars: limits.maxDocumentChars, evidence },
-        guard, signal, maxIterations: cfg.feature.max_iterations, maxOutputTokens, inputBudgetChars: perPassChars, maxTotalToolOutputChars: limits.maxTotalToolOutputChars,
+        guard, signal, onStep: step, maxIterations: cfg.feature.max_iterations, maxOutputTokens, inputBudgetChars: perPassChars, maxTotalToolOutputChars: limits.maxTotalToolOutputChars,
       });
       // A refusal is reported as such (its real usage is recorded), never shown as a half answer.
       if (run.stop === "refused" && !run.answer) throw new AiCallFailure("model refused", "refused", run.usage);
+      step({ kind: "checking" });
       const notice = STOP_NOTICE[run.stop];
       const answer: VerifiedAnswer = run.answer
         ? verifyFinalAnswer(run.answer, evidence, known)
@@ -161,6 +169,7 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
   if (!outcome.ok) return { error: outcome.message };
 
   // ---- Store ----
+  step({ kind: "saving" });
   const now = new Date().toISOString();
   const { answer, run } = outcome.value;
   const out: AssistantAnswerMessage = {

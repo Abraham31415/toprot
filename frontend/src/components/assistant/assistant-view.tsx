@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Plus, Send, Trash2 } from "lucide-react";
-import { askAssistant, deleteThread, getThread, listThreads, type ProjectOptions } from "@/app/assistant/actions";
+import { deleteThread, getThread, listThreads, type ProjectOptions } from "@/app/assistant/actions";
+import { streamAsk } from "@/lib/assistant/progress";
 import { getTask, TASKS, type TaskId } from "@/lib/assistant/tasks";
 import { routeRequest } from "@/lib/assistant/router";
 import type { AssistantMessage, ThreadSummary } from "@/lib/assistant/types";
@@ -22,6 +23,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [steps, setSteps] = useState<string[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
 
   const t = getTask(task)!;
@@ -62,7 +64,12 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
     if (!q) return;
     const optimistic: AssistantMessage = { id: null, role: "user", task, text: q, createdAt: new Date().toISOString() };
     setMessages((m) => [...m, optimistic]);
-    const r = await askAssistant({ threadId, studyId: studyId || null, task, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough, idempotencyKey: crypto.randomUUID() });
+    setSteps([]);
+    // Streamed through the route handler, so each step shows as it happens; the answer arrives once, verified, at the end.
+    const r = await streamAsk(
+      { threadId, studyId: studyId || null, task, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough, idempotencyKey: crypto.randomUUID() },
+      (label) => setSteps((s) => (s.at(-1) === label ? s : [...s, label].slice(-5))),
+    );
     if ("error" in r) { setError(r.error); setMessages((m) => m.filter((x) => x !== optimistic)); return; }
     setText("");
     setMessages((m) => [...m, r.message]);
@@ -95,7 +102,15 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           {messages.map((m, i) => m.role === "user"
             ? <div key={i} className="ml-auto max-w-[85%] rounded-md bg-cobalt px-3 py-2 text-sm text-white"><p className="whitespace-pre-wrap">{m.text}</p></div>
             : <AnswerCard key={i} m={m} studyId={studyId || null} />)}
-          {pending && <p className="text-sm text-navy/60" role="status">Reading your project and thinking... this can take up to a minute.</p>}
+          {pending && (
+            <div role="status" aria-live="polite" className="text-sm text-navy/60">
+              {steps.length === 0 ? <p>Starting... this can take up to a minute.</p> : (
+                <ol className="space-y-0.5">
+                  {steps.map((l, i) => <li key={`${i}-${l}`} className={i === steps.length - 1 ? "font-medium text-navy/80" : "text-navy/45"}>{i === steps.length - 1 ? l : l.replace(/\.\.\.$/, "")}</li>)}
+                </ol>
+              )}
+            </div>
+          )}
           <div ref={endRef} />
         </div>
 

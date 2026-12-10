@@ -5,6 +5,7 @@ import { estimateInputTokens } from "@/lib/ai/cost";
 import type { Effort } from "@/lib/ai/structured";
 import type { UsageReport } from "@/lib/ai/types";
 import { FinalAnswerSchema, type FinalAnswer } from "./answer";
+import type { OnStep } from "./progress";
 import { runTool, toolSchemas, type ToolContext } from "./tools";
 import type { ToolName } from "./tasks";
 import { z } from "zod";
@@ -79,6 +80,8 @@ export type AgentOptions = {
   /** Total characters the model may be sent across all passes. */
   inputBudgetChars: number;
   maxTotalToolOutputChars: number;
+  /** Told before each pass and each tool call, for step progress on the page. Never given anything the model wrote. */
+  onStep?: OnStep;
 };
 
 const FINAL = "final_answer";
@@ -124,6 +127,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
     // Current Sonnet and Opus models reject a forced tool_choice, so the last pass asks for the answer in words instead: a note at the
     // end of the newest user turn (not yet sent, so nothing already sent is edited).
     if (mustAnswer) appendNote(messages, FINAL_NOTE);
+    o.onStep?.({ kind: "thinking", pass: iterations });
     let resp: ModelResponse;
     try {
       resp = await o.create({
@@ -167,6 +171,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
         throw e;
       }
       toolCalls++;
+      o.onStep?.({ kind: "tool", name: u.name });
       let content: string;
       if (toolOutputChars >= o.maxTotalToolOutputChars) content = "Tool output budget used up. Give your final answer now with what you have.";
       else { content = await runTool(u.name, u.input, o.toolContext, o.tools); toolOutputChars += content.length; }
