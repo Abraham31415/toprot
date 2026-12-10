@@ -5,12 +5,12 @@ import { Pool } from "pg";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// Integration test for supabase/migrations/20261223090000_writing_ai.sql on an isolated scratch Postgres (never Supabase or production).
+// Integration test for supabase/migrations/20261223090000_writing_ai.sql and 20261224090000_writing_complete.sql on an isolated scratch Postgres (never Supabase or production).
 const SERVER_URL = process.env.TEST_PG_URL ?? "postgres://postgres@localhost:5544";
 const DB_NAME = "toprot_writing_ai_test";
 const MIGRATIONS = path.resolve(__dirname, "../../../../../supabase/migrations");
 const SHIM = path.resolve(__dirname, "../../ai/__tests__/fixtures/supabase-shim.sql");
-const WRITING = ["writing_rewrite", "writing_review", "writing_support", "writing_consistency", "writing_draft"];
+const WRITING = ["writing_rewrite", "writing_review", "writing_support", "writing_consistency", "writing_draft", "writing_complete"];
 
 const STORAGE_SHIM = `
 create schema if not exists storage;
@@ -61,7 +61,7 @@ const upsert = (c: PoolClient, study: string, user: string, allowed: boolean) =>
   c.query("insert into study_ai_settings (study_id, drafting_allowed, updated_by) values ($1, $2, $3) on conflict (study_id) do update set drafting_allowed = excluded.drafting_allowed, updated_by = excluded.updated_by, updated_at = now()", [study, allowed, user]);
 
 describe("writing AI migration", () => {
-  it("adds the five metered writing tools with bounded limits", async () => {
+  it("adds the metered writing tools with bounded limits", async () => {
     const r = (await pool.query("select feature_key, model_chain, max_iterations, max_tool_calls, enabled from ai_features where feature_key like 'writing_%' order by feature_key")).rows;
     expect(r.map((x) => x.feature_key).sort()).toEqual([...WRITING].sort());
     for (const f of r) {
@@ -78,9 +78,9 @@ describe("writing AI migration", () => {
   });
 
   it("can run twice without duplicating anything", async () => {
-    await pool.query(readFileSync(path.join(MIGRATIONS, "20261223090000_writing_ai.sql"), "utf8"));
+    for (const f of ["20261223090000_writing_ai.sql", "20261224090000_writing_complete.sql"]) await pool.query(readFileSync(path.join(MIGRATIONS, f), "utf8"));
     const plans = (await pool.query("select ai_features from plans where is_paid")).rows;
-    for (const p of plans) expect(p.ai_features.filter((f: string) => f === "writing_draft")).toHaveLength(1);
+    for (const p of plans) for (const k of ["writing_draft", "writing_complete"]) expect(p.ai_features.filter((f: string) => f === k)).toHaveLength(1);
   });
 
   it("lets the owner and a supervisor switch drafting, and nobody else", async () => {

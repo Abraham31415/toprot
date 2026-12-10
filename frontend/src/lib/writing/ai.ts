@@ -322,6 +322,80 @@ export function draftToNodes(draft: DraftResult): DocNode[] {
   });
 }
 
+// ---- 6. Next-sentence suggestion (on demand, Ctrl+Space) ----
+
+export const MAX_COMPLETE_BEFORE = 2000;
+
+/** True when the text before the cursor stops mid-sentence, so the suggestion should finish that sentence. */
+export function endsMidSentence(before: string): boolean {
+  const t = before.trimEnd();
+  return t.length > 0 && !/[.!?:;)\]"'”]$/.test(t);
+}
+
+/** The last few sentences before the cursor: what the suggestion continues, and the query for finding sources. */
+export function tailSentences(before: string, max = 400): string {
+  const t = before.replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(-max);
+  const start = cut.search(/[.!?]\s+\S/);
+  return start >= 0 && start < max - 60 ? cut.slice(start + 1).trim() : cut.trim();
+}
+
+export const COMPLETE_SYSTEM = `You suggest how the author's passage continues, using ONLY the numbered sources: abstracts of references the author saved and passages of PDFs in their project. The author accepts or rejects your suggestion with one key, so it must be short, accurate and in their voice.
+
+Rules:
+- If the passage stops mid-sentence, give ONLY the words that finish that sentence. Otherwise give ONE next sentence.
+- At most 45 words. Match the author's tense, person and spelling (British or American).
+- Say only what a numbered source says. List the numbers of the sources it relies on. Copy numbers exactly as they appear in the source.
+- Never write author names with years, DOIs or citations in the text. Citations are added from the source numbers you list.
+- Do not repeat what the passage already says. If no source supports a useful continuation, return an empty text and no sources.`;
+
+export const CompleteSchema = z.object({
+  text: z.string().describe("The words to add after the cursor, or empty"),
+  sources: z.array(z.number().int()).max(4),
+});
+
+export type Completion = { text: string; refIds: string[]; sourceLabels: string[] };
+export type CompletionOutcome = { suggestion: Completion | null; reason: string | null; searched: number };
+
+export function buildCompleteUser(section: string, before: string, sources: DraftSource[]): string {
+  const list = sources.map((s) => `[${s.n}] ${s.label}\n${s.text}`).join("\n\n");
+  const how = endsMidSentence(before) ? "The passage stops mid-sentence: finish that sentence." : "Suggest the next sentence.";
+  return `${section ? `SECTION: ${section}\n` : ""}PASSAGE BEFORE THE CURSOR:\n${before}\n\n${how}\n\nSOURCES:\n${list}`;
+}
+
+/**
+ * Keeps a suggestion only if it passes the drafting checks (real sources, no invented citations, every number traced to its own
+ * sources) and relies on at least one source, so nothing is suggested that the project's articles do not back.
+ */
+export function verifyCompletion(out: z.infer<typeof CompleteSchema>, sources: DraftSource[], known: KnownRef[], before: string): Omit<CompletionOutcome, "searched"> {
+  const raw = out.text.replace(/\s+/g, " ").trim();
+  if (!raw) return { suggestion: null, reason: "Your saved articles do not say anything that continues this passage." };
+  const [s] = verifyDraft({ paragraphs: [{ sentences: [{ text: raw, sources: out.sources }] }], gaps: [] }, sources, known).paragraphs[0] ?? [];
+  if (!s) return { suggestion: null, reason: "The suggestion only cited a reference that is not in your library, so it was dropped." };
+  if (s.flags.length) return { suggestion: null, reason: `The suggestion was dropped: ${s.flags.join(" ")}` };
+  if (!s.sourceLabels.length) return { suggestion: null, reason: "The suggestion did not come from your articles, so it was dropped." };
+  if (before.replace(/\s+/g, " ").includes(s.text)) return { suggestion: null, reason: "The suggestion repeated your own text." };
+  return { suggestion: { text: s.text, refIds: s.refIds, sourceLabels: s.sourceLabels }, reason: null };
+}
+
+/**
+ * Editor content for an accepted suggestion: the words (with a space before them when needed), then a citation before the sentence's
+ * final full stop when it relies on saved references. A sentence finished mid-way keeps the author's start.
+ */
+export function completionNodes(c: Completion, before: string): DocNode[] {
+  const lead = before && !/\s$/.test(before) && !/^[,.;:!?)]/.test(c.text) ? " " : "";
+  const text = lead + c.text;
+  if (!c.refIds.length) return [{ type: "text", text }];
+  const end = text.match(/[.!?]$/)?.[0] ?? "";
+  const body = end ? text.slice(0, -1).trimEnd() : text;
+  return [
+    { type: "text", text: `${body} ` },
+    { type: "citation", attrs: { items: c.refIds.map((id): CitationRef => ({ id })) } },
+    ...(end ? [{ type: "text", text: end } as DocNode] : []),
+  ];
+}
+
 // ---- Retrieval helpers ----
 
 /** Word-overlap score of a text against a query, for ranking saved references' abstracts (which have no embeddings). */
