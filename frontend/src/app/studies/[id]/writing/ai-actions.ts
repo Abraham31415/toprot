@@ -13,7 +13,9 @@ import { cleanCells, EVIDENCE_COLUMNS, evidenceRefFor } from "@/lib/evidence/mod
 import { hybridPassages } from "@/lib/pdf/retrieve";
 import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import {
-  buildDraftUser, buildSupportUser, CONSISTENCY_SYSTEM, ConsistencySchema, DRAFT_SYSTEM, DraftSchema, isRewriteMode, MAX_CLAIM_CHARS,
+  buildCompleteUser, buildDraftUser, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
+  type CompletionOutcome,
+   CONSISTENCY_SYSTEM, ConsistencySchema, DRAFT_SYSTEM, DraftSchema, isRewriteMode, MAX_CLAIM_CHARS,
   MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, overlapScore, REVIEW_SYSTEM, ReviewSchema, REWRITE_MODES, REWRITE_SYSTEM,
   RewriteSchema, SUPPORT_SYSTEM, SupportSchema, tablesText, verifyConsistency, verifyDraft, verifyReview, verifyRewrite, verifySupport,
   type ConsistencyItem, type DraftResult, type DraftSource, type ReviewComment, type RewriteResult, type SupportMatch, type SupportSource,
@@ -253,5 +255,47 @@ export async function draftSection(studyId: string, manuscriptId: string, sectio
     untrusted: `${brief}\n${sources.map((s) => s.text).join("\n")}`,
     user: wrapUntrusted(buildDraftUser(title, brief, sources)),
     verify: (out) => ({ draft: verifyDraft(out, sources, citable), material }),
+  });
+}
+
+// ---- 7. Next-sentence suggestion ----
+
+/**
+ * Suggests how the passage before the cursor continues, from the saved references and project PDFs that match its last sentences.
+ * Only called when the author asks (Ctrl+Space). Follows the project's drafting switch. With no matching source nothing is charged.
+ */
+export async function suggestContinuation(studyId: string, manuscriptId: string, sectionTitle: string, beforeText: string, key: string): Promise<Ok<CompletionOutcome> | Fail> {
+  const before = String(beforeText ?? "").slice(-MAX_COMPLETE_BEFORE);
+  const tail = tailSentences(before);
+  if (tail.length < 15) return { error: "Write a sentence or two first, then press Ctrl+Space for a suggestion." };
+  const section = oneLine(sectionTitle, 200);
+  const g = await gate(studyId, manuscriptId, "write", key);
+  if ("error" in g) return g;
+  const setting = await getDraftingSetting(studyId);
+  if (!setting.allowed) return { error: "AI suggestions are switched off for this project by its owner or supervisor." };
+
+  const query = `${section} ${tail}`;
+  const [refs, pdfs] = await Promise.all([projectReferences(g.a, studyId), projectPdfs(g.a, studyId)]);
+  const refIds = new Set(refs.map((r) => r.id));
+  const passages = await hybridPassages(g.a.supabase, query, pdfs.map((p) => p.id), 5);
+  const ranked = refs.filter((r) => r.abstract).map((r) => ({ r, s: overlapScore(query, `${r.title} ${r.abstract}`) })).filter((x) => x.s >= 0.15)
+    .sort((x, y) => y.s - x.s).slice(0, 5);
+
+  const sources: DraftSource[] = [];
+  for (const { r } of ranked) sources.push({ n: sources.length + 1, kind: "reference", refId: r.id, label: r.label, text: `${r.title}\n${r.abstract}`.slice(0, 4000) });
+  for (const p of passages) {
+    const pdf = pdfs.find((d) => d.id === p.document_id);
+    const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;
+    const ref = refId ? refs.find((r) => r.id === refId) : null;
+    sources.push({ n: sources.length + 1, kind: "pdf", refId, label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text.slice(0, 4000) });
+  }
+  if (!sources.length) return { value: { suggestion: null, reason: "None of your saved articles or project PDFs matches this passage.", searched: 0 }, credits: 0 };
+  const citable: KnownRef[] = [...g.known, ...refs.filter((r) => !g.known.some((k) => k.id === r.id)).map((r) => ({ id: r.id, families: [] }))];
+
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_complete", key, system: COMPLETE_SYSTEM, effort: "low", schema: CompleteSchema,
+    untrusted: `${before}\n${sources.map((s) => s.text).join("\n")}`,
+    user: wrapUntrusted(buildCompleteUser(section, before, sources)),
+    verify: (out) => ({ ...verifyCompletion(out, sources, citable, before), searched: sources.length }),
   });
 }

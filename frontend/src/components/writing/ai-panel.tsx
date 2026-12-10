@@ -65,7 +65,7 @@ function anchorOf(editor: Editor, quote: string | null): Anchor | null {
  * word, numbers traced, and citations limited to references saved in the project. Nothing changes the manuscript until the user
  * chooses to apply it, and an applied draft is preceded by a saved version in History.
  */
-export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, docSnap, tool, setTool, flush, snapshot, onMessage }: {
+export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, docSnap, tool, setTool, flush, snapshot, onMessage, onSuggest }: {
   studyId: string; manuscriptId: string; editor: Editor | null; readOnly: boolean; canComment: boolean; docSnap: Doc;
   tool: AiTool; setTool: (t: AiTool) => void;
   /** Saves pending edits. */
@@ -73,6 +73,8 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   /** Saves a named version in History. */
   snapshot: (label: string) => Promise<boolean>;
   onMessage: (m: string | null) => void;
+  /** Asks for a next-sentence suggestion at the cursor (the same as Ctrl+Space). */
+  onSuggest: () => void;
 }) {
   const [busy, setBusy] = useState<AiTool | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -371,14 +373,20 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
           {setting?.available && setting.canChange && (
             <label className="mt-2 flex items-center gap-2 text-xs text-navy">
               <input type="checkbox" checked={setting.allowed} onChange={(e) => void toggleDrafting(e.target.checked)} />
-              Allow AI drafting on this project (owner and supervisors can change this)
+              Allow AI drafting and suggestions on this project (owner and supervisors can change this)
             </label>
           )}
           {setting && !setting.allowed ? (
-            <p className="mt-2 rounded bg-soft px-2 py-1.5 text-xs text-navy">AI drafting is switched off for this project by its owner or supervisor.</p>
+            <p className="mt-2 rounded bg-soft px-2 py-1.5 text-xs text-navy">AI drafting and suggestions are switched off for this project by its owner or supervisor.</p>
           ) : (
             <>
-              <div className="mt-2">{sectionPicker("ai-draft-section", draftIdx, setDraftIdx)}</div>
+              <div className="mt-2 rounded-md border border-line p-2.5">
+                <p className="text-xs font-medium text-navy">Next sentence from your articles</p>
+                <p className="mt-0.5 text-xs text-navy/65">While writing, press <kbd className="rounded border border-navy/25 px-1 font-sans">Ctrl</kbd>+<kbd className="rounded border border-navy/25 px-1 font-sans">Space</kbd>. A suggestion based on your saved references and project PDFs appears in grey: <kbd className="rounded border border-navy/25 px-1 font-sans">Tab</kbd> accepts it with its citation, <kbd className="rounded border border-navy/25 px-1 font-sans">Esc</kbd> dismisses it. Nothing is suggested unless one of your sources backs it.</p>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSuggest} disabled={!setting} className={`${btn} mt-1.5`}>Suggest at the cursor</button>
+              </div>
+              <p className="mt-3 text-xs font-medium text-navy">Draft a whole section</p>
+              <div className="mt-1">{sectionPicker("ai-draft-section", draftIdx, setDraftIdx)}</div>
               <label htmlFor="ai-draft-brief" className="mt-2 block text-xs text-navy/70">What should it cover? (optional)</label>
               <textarea id="ai-draft-brief" rows={3} maxLength={1000} value={brief} onChange={(e) => setBrief(e.target.value)} className={box} placeholder="e.g. Burden of the problem in East Africa, then the gap my study fills." />
               <button type="button" onClick={() => void runDraft()} disabled={!!busy || !sections.length || !setting} className={`${primary} mt-2`}>{busy === "draft" ? "Drafting..." : "Draft this section"}</button>

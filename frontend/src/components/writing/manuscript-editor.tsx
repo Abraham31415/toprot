@@ -23,6 +23,9 @@ import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
 import { CommentsPanel, type CommentDraft } from "./comments-panel";
 import { AiPanel, type AiTool } from "./ai-panel";
+import { ghostKey, setGhost } from "./ghost-text";
+import { suggestContinuation } from "@/app/studies/[id]/writing/ai-actions";
+import { completionNodes, MAX_COMPLETE_BEFORE } from "@/lib/writing/ai";
 import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
 import { MIN_WORDS, uncitedParagraphs } from "@/lib/writing/checks";
 import { downloadDocx, printAsPdf } from "./export";
@@ -77,6 +80,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   // References can grow while writing (added by DOI or PubMed ID from the citation dialog).
   const [references, setReferences] = useState(initialReferences);
   const openCite = useRef<() => void>(() => {});
+  const suggestRef = useRef<() => void>(() => {});
+  const suggestSeq = useRef(0);
   const [title, setTitle] = useState(manuscript.title);
   const [status, setStatus] = useState<Status>("saved");
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -163,7 +168,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   // ---- Editor ----
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const editor = useEditor({
-    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id), onCite: () => openCite.current() }), []),
+    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id), onCite: () => openCite.current(), onSuggest: () => suggestRef.current() }), []),
     content: manuscript.content,
     editable: !readOnly,
     immediatelyRender: false,
@@ -235,6 +240,37 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   };
   useEffect(() => { selectThread.current = (tid: string) => { setActiveThread(tid); setTab("comments"); }; }, []);
   useEffect(() => { openCite.current = () => { if (!readOnly) setCiteDialog({ pos: null, items: [] }); }; }, [readOnly]);
+  // Ctrl+Space: a next-sentence suggestion from the project's saved articles, shown in grey at the cursor (Tab accepts, Esc dismisses).
+  useEffect(() => {
+    suggestRef.current = () => {
+      if (!editor || readOnly) return;
+      const { state } = editor;
+      const { empty, from, $from } = state.selection;
+      if (!empty || $from.parent.type.name !== "paragraph") { setMessage("Put the cursor where you are writing in a paragraph, then press Ctrl+Space for a suggestion."); return; }
+      let section = "";
+      state.doc.nodesBetween(0, from, (n, pos) => { if (n.type.name === "heading" && pos < from) section = n.textContent; return !n.isTextblock; });
+      const before = state.doc.textBetween(Math.max(0, from - MAX_COMPLETE_BEFORE), from, "\n", "");
+      const seq = ++suggestSeq.current;
+      const doc = state.doc;
+      setMessage(null);
+      setGhost(editor.view, { pos: from, loading: true });
+      const settle = (note: string | null) => { setGhost(editor.view, null); if (note) setMessage(note); };
+      suggestContinuation(studyId, id, section, before, crypto.randomUUID()).then((r) => {
+        if (seq !== suggestSeq.current || editor.isDestroyed) return;
+        const g = ghostKey.getState(editor.state);
+        // Typing or moving the cursor while waiting cancels the suggestion.
+        if (!g?.loading || g.pos !== from || editor.state.doc !== doc) return;
+        if ("error" in r) return settle(r.error);
+        const s = r.value.suggestion;
+        if (!s) return settle(r.value.reason ?? "No suggestion this time.");
+        const nodes = completionNodes(s, before);
+        const lead = nodes[0]?.text?.startsWith(" ") ? " " : "";
+        setGhost(editor.view, { pos: from, loading: false, text: lead + s.text, cites: s.refIds.length, nodes });
+        const used = r.credits > 0 ? ` Used ${r.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${r.credits === 1 ? "" : "s"}.` : "";
+        setMessage(`Suggestion based on ${s.sourceLabels.slice(0, 2).join("; ")}${s.sourceLabels.length > 2 ? " and more" : ""}. Tab accepts it, Esc dismisses it.${used}`);
+      }).catch(() => { if (seq === suggestSeq.current && !editor.isDestroyed) settle("The suggestion request failed. Try again."); });
+    };
+  }, [editor, readOnly, studyId, id]);
   const addReferenceHere = async (identifier: string): Promise<{ id?: string; error?: string; existed?: boolean }> => {
     const r = await addReferenceForCitation(studyId, identifier);
     if (!r.row) return { error: r.error ?? "Could not add that reference." };
@@ -589,7 +625,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                 <AiPanel studyId={studyId} manuscriptId={id} editor={editor} readOnly={readOnly} canComment={canComment} docSnap={docSnap} tool={aiTool} setTool={setAiTool}
                   flush={async () => { if (!dirty.current) return true; return doSave(); }}
                   snapshot={async (label) => { if (readOnly) return false; dirty.current = true; return doSave(label); }}
-                  onMessage={setMessage} />
+                  onMessage={setMessage} onSuggest={() => suggestRef.current()} />
               )}
               {tab === "style" && (
                 <>

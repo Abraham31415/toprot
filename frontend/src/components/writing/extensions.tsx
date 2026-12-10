@@ -14,6 +14,7 @@ import { blockLabel, contentText, textHash, type ProtocolBlockId } from "@/lib/w
 import type { DocNode } from "@/lib/writing/doc";
 import { signedFigureUrl } from "./figure-url";
 import { CommentHighlights } from "./comment-highlights";
+import { GhostText } from "./ghost-text";
 
 // What the editor needs to draw a citation: the formatted text, and a plain fallback while a style is loading.
 export type CitationContext = {
@@ -180,7 +181,7 @@ export const CitationTrigger = Extension.create<{ onCite: () => void }>({
   },
 });
 
-export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void; onCite?: () => void } = {}) {
+export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void; onCite?: () => void; onSuggest?: () => void } = {}) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: false, HTMLAttributes: { rel: "noopener noreferrer nofollow" } } }),
     Superscript,
@@ -204,5 +205,6 @@ export function buildExtensions(placeholder: string, opts: { onSelectThread?: (t
     ProtocolBlock,
     CommentHighlights.configure({ onSelect: (id: string) => opts.onSelectThread?.(id) }),
     CitationTrigger.configure({ onCite: () => opts.onCite?.() }),
+    GhostText.configure({ onRequest: () => opts.onSuggest?.() }),
   ];
 }
