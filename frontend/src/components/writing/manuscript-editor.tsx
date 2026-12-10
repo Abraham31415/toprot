@@ -16,7 +16,7 @@ import { countWords, dropMissingCitations, outline, sectionWordCounts, safeHref,
 import { formatManuscript, type FormattedManuscript } from "@/lib/writing/format";
 import { getTemplate, hintFor, type TemplateId } from "@/lib/writing/templates";
 import { addReferenceForCitation, loadLatest, overwriteManuscript, saveManuscript, setManuscriptStyle } from "@/app/studies/[id]/writing/actions";
-import { buildExtensions, CitationCtx } from "./extensions";
+import { buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
 import { CitationDialog, type PickRef } from "./citation-dialog";
 import { HistoryPanel } from "./history-panel";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
@@ -79,7 +79,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   const { id, studyId } = manuscript;
   // References can grow while writing (added by DOI or PubMed ID from the citation dialog).
   const [references, setReferences] = useState(initialReferences);
-  const openCite = useRef<() => void>(() => {});
+  const openCite = useRef<(at?: number) => void>(() => {});
   const suggestRef = useRef<() => void>(() => {});
   const suggestSeq = useRef(0);
   const [title, setTitle] = useState(manuscript.title);
@@ -96,7 +96,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   const selectThread = useRef<(id: string) => void>(() => {});
   const [focus, setFocus] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [citeDialog, setCiteDialog] = useState<{ pos: number | null; items: CitationRef[] } | null>(null);
+  const [citeDialog, setCiteDialog] = useState<{ pos: number | null; items: CitationRef[]; at?: number } | null>(null);
   const [tableDialog, setTableDialog] = useState(false);
   const [protocolDialog, setProtocolDialog] = useState(false);
   const [exporting, setExporting] = useState<null | "docx" | "pdf">(null);
@@ -168,7 +168,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   // ---- Editor ----
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const editor = useEditor({
-    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id), onCite: () => openCite.current(), onSuggest: () => suggestRef.current() }), []),
+    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id), onCite: (at) => openCite.current(at), onSuggest: () => suggestRef.current() }), []),
     content: manuscript.content,
     editable: !readOnly,
     immediatelyRender: false,
@@ -230,7 +230,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   // ---- Actions ----
   const insertCitation = (picked: CitationRef[]) => {
     if (!editor || !citeDialog) return;
-    if (citeDialog.pos === null) editor.chain().focus().insertContent({ type: "citation", attrs: { items: picked } }).run();
+    if (citeDialog.pos === null) insertCitationAt(editor, picked, citeDialog.at);
     else editor.chain().focus().setNodeSelection(citeDialog.pos).updateAttributes("citation", { items: picked }).run();
     setCiteDialog(null);
   };
@@ -239,7 +239,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     editor.chain().focus().insertContent({ type: "citation", attrs: { items: [{ id: refId }] } }).run();
   };
   useEffect(() => { selectThread.current = (tid: string) => { setActiveThread(tid); setTab("comments"); }; }, []);
-  useEffect(() => { openCite.current = () => { if (!readOnly) setCiteDialog({ pos: null, items: [] }); }; }, [readOnly]);
+  useEffect(() => { openCite.current = (at) => { if (!readOnly) setCiteDialog({ pos: null, items: [], at }); }; }, [readOnly]);
   // Ctrl+Space: a next-sentence suggestion from the project's saved articles, shown in grey at the cursor (Tab accepts, Esc dismisses).
   useEffect(() => {
     suggestRef.current = () => {
@@ -462,7 +462,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
           <Btn label="Insert table" onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><Table2 className="h-4 w-4" /></Btn>
           <Btn label="Insert figure" onClick={() => fileInput.current?.click()}><ImagePlus className="h-4 w-4" /></Btn>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/gif" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadFigure(f); }} />
-          <Btn label="Insert citation (type [@ or press Ctrl+Shift+C)" onClick={() => setCiteDialog({ pos: null, items: [] })}><BookMarked className="h-4 w-4" /></Btn>
+          <Btn label="Insert citation (type @ or press Ctrl+Shift+C)" onClick={() => setCiteDialog({ pos: null, items: [] })}><BookMarked className="h-4 w-4" /></Btn>
           <Sep />
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setProtocolDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Insert from protocol</button>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
