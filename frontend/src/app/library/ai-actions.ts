@@ -9,9 +9,11 @@ import {
   ASK_SYSTEM, AskSchema, buildAskUser, buildCompareUser, COMPARE_SYSTEM, CompareSchema, takeWithinBudget, verifyAnswer, verifyComparison,
   type AskResult, type ComparePaper, type Passage, type VerifiedPaper,
 } from "@/lib/pdf/qa";
+import { hybridPassages } from "@/lib/pdf/retrieve";
 import { isUuid } from "@/lib/refs/validate";
 
-// Questions are answered only from passages retrieved (by full-text search) from the caller's own PDFs. The model's
+// Questions are answered only from passages retrieved from the caller's own PDFs, by words and (when Voyage embeddings are configured)
+// by meaning, so a paraphrased question still finds its passage. The model's
 // output is then checked against the stored text: see lib/pdf/qa.ts. Metered like every other AI feature.
 
 type Db = Awaited<ReturnType<typeof createClient>>;
@@ -26,11 +28,6 @@ async function loadDocs(db: Db, userId: string, ids: string[]): Promise<DocRow[]
   const q = db.from("pdf_documents").select("id, title, status, text_source").eq("status", "ready");
   const { data } = ids.length ? await q.in("id", ids) : await q.eq("owner_id", userId).limit(100);
   return (data ?? []) as DocRow[];
-}
-
-async function search(db: Db, query: string, ids: string[], limit: number): Promise<Row[]> {
-  const { data } = await db.rpc("search_pdf_chunks", { p_query: query, p_document_ids: ids.length ? ids : null, p_limit: limit });
-  return (data ?? []) as Row[];
 }
 
 async function auth(): Promise<{ db: Db; userId: string } | { error: string }> {
@@ -55,7 +52,7 @@ export async function askDocuments(question: string, documentIds: string[], idem
   if (!docs.length) return { error: ids.length ? "None of the selected PDFs has searchable text." : "Your library has no PDFs with searchable text yet." };
   const titles = new Map(docs.map((d) => [d.id, d.title]));
   const ocr = new Set(docs.filter((d) => d.text_source !== "pdf").map((d) => d.id));
-  const rows = await search(a.db, q, docs.map((d) => d.id), 14);
+  const rows = await hybridPassages(a.db, q, docs.map((d) => d.id), 14);
   const picked = takeWithinBudget(rows, ASK_CHARS, ASK_COUNT);
   if (!picked.length) {
     // Nothing matched, so there is nothing to ground an answer in and no AI call (and no charge) is made.
@@ -94,7 +91,7 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
   const papers: ComparePaper[] = [];
   for (const [i, d] of ids.map((id) => docs.find((x) => x.id === id)!).entries()) {
     const [top, opening] = await Promise.all([
-      search(a.db, COMPARE_QUERY, [d.id], 12),
+      hybridPassages(a.db, COMPARE_QUERY, [d.id], 12),
       a.db.from("pdf_chunks").select("id, document_id, page, idx, text").eq("document_id", d.id).order("page", { ascending: true }).order("idx", { ascending: true }).limit(3),
     ]);
     const seen = new Set<number>();
