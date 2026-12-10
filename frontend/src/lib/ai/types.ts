@@ -73,6 +73,7 @@ export type AiErrorCode =
   | "timeout"
   | "stream_interrupted"
   | "invalid_output"
+  | "refused" // the model declined the request (stop_reason "refusal")
   | "internal";
 
 export type AiOutcome<T> =
@@ -83,7 +84,7 @@ export type AiOutcome<T> =
 export class AiCallFailure extends Error {
   constructor(
     message: string,
-    public readonly kind: "provider_error" | "timeout" | "stream_interrupted" | "invalid_output",
+    public readonly kind: "provider_error" | "timeout" | "stream_interrupted" | "invalid_output" | "refused",
     public readonly usage?: UsageReport,
   ) {
     super(message);
@@ -119,5 +120,6 @@ export const USER_MESSAGES: Record<AiErrorCode, string> = {
   timeout: "The AI service took too long to respond. You were not charged. Please try again.",
   stream_interrupted: "The AI response was interrupted. Only the input already processed was charged.",
   invalid_output: "The AI response could not be read. Please try again.",
+  refused: "The AI declined this request. Rephrase it or choose different text, then try again.",
   internal: "Something went wrong. You were not charged.",
 };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BudgetGuard } from "@/lib/ai/limits";
 import type { ModelPrice } from "@/lib/ai/types";
-import { runAgent, type AgentOptions, type CreateFn, type CreateRequest, type ModelResponse } from "../agent";
+import { FINAL_NOTE, runAgent, type AgentOptions, type CreateFn, type CreateRequest, type ModelResponse } from "../agent";
 import { newEvidence, verifyFinalAnswer, verifiedFromText, type FinalAnswer } from "../answer";
 import { runTool, sectionText, type ProjectData, type ToolContext } from "../tools";
 import type { ToolName } from "../tasks";
@@ -70,13 +70,28 @@ describe("runAgent", () => {
     expect(s.seen[1].messages.at(-1)?.role).toBe("user");
   });
 
-  it("forces an answer on the last allowed pass", async () => {
-    const s = script([resp([use("list_references")]), resp([use("list_references")]), (req) => (req.tool_choice?.type === "tool" ? resp([use("final_answer", FINAL_OK)]) : resp([use("list_references")]))]);
+  it("asks for the answer in words on the last allowed pass, never with a forced tool_choice", async () => {
+    const hasNote = (req: CreateRequest) => JSON.stringify(req.messages.at(-1)).includes(FINAL_NOTE);
+    const s = script([resp([use("list_references")]), resp([use("list_references")]), (req) => (hasNote(req) ? resp([use("final_answer", FINAL_OK)]) : resp([use("list_references")]))]);
     const r = await runAgent(opts(s.create, data(), {}, { iter: 3 }));
-    expect(s.seen[2].tool_choice).toEqual({ type: "tool", name: "final_answer" });
-    expect(s.seen[0].tool_choice).toEqual({ type: "auto" });
+    // Current Sonnet and Opus models return a 400 for tool_choice "tool" or "any".
+    for (const req of s.seen) expect(req.tool_choice).toEqual({ type: "auto" });
+    expect(hasNote(s.seen[2])).toBe(true);
+    expect(hasNote(s.seen[0])).toBe(false);
+    // The note follows the tool results in the same user turn.
+    const last = s.seen[2].messages.at(-1)!.content as { type: string }[];
+    expect(last[0].type).toBe("tool_result");
+    expect(last.at(-1)).toEqual({ type: "text", text: FINAL_NOTE });
     expect(r.stop).toBe("answered");
     expect(r.iterations).toBe(3);
+  });
+
+  it("adds the note to a plain-text first turn when that turn is already the last allowed", async () => {
+    const s = script([resp([use("final_answer", FINAL_OK)])]);
+    const r = await runAgent(opts(s.create, data(), {}, { iter: 1 }));
+    expect(s.seen[0].tool_choice).toEqual({ type: "auto" });
+    expect(s.seen[0].messages.at(-1)!.content).toEqual([{ type: "text", text: "question" }, { type: "text", text: FINAL_NOTE }]);
+    expect(r.stop).toBe("answered");
   });
 
   it("stops at the iteration limit even if a model ignores the forced answer", async () => {
@@ -181,10 +196,12 @@ describe("runAgent", () => {
   it("stops feeding tool output once its total budget is used, and forces an answer", async () => {
     const big = "x".repeat(5000);
     const d = data({ protocolText: async () => big });
-    const s = script([resp([use("get_protocol")]), resp([use("get_protocol")]), (req) => resp([use(req.tool_choice?.type === "tool" ? "final_answer" : "get_protocol", req.tool_choice?.type === "tool" ? FINAL_OK : {})])]);
+    const asked = (req: CreateRequest) => JSON.stringify(req.messages.at(-1)).includes(FINAL_NOTE);
+    const s = script([resp([use("get_protocol")]), resp([use("get_protocol")]), (req) => resp([use(asked(req) ? "final_answer" : "get_protocol", asked(req) ? FINAL_OK : {})])]);
     const r = await runAgent(opts(s.create, d, { maxTotalToolOutputChars: 8000 }));
     expect(r.answer).not.toBeNull();
-    expect(s.seen.some((q) => q.tool_choice?.type === "tool")).toBe(true);
+    expect(s.seen.some(asked)).toBe(true);
+    expect(s.seen.every((q) => q.tool_choice?.type === "auto")).toBe(true);
   });
 
   it("refuses to start when the input budget is already exceeded", async () => {

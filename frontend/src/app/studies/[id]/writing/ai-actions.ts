@@ -1,0 +1,257 @@
+"use server";
+
+import Anthropic from "@anthropic-ai/sdk";
+import type { z } from "zod";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { requireProject } from "@/lib/collab/access";
+import { isUuid, type Capability } from "@/lib/collab/roles";
+import { UNTRUSTED_SYSTEM_NOTICE, runAiOperation, wrapUntrusted } from "@/lib/ai";
+import { callStructured, type Effort } from "@/lib/ai/structured";
+import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
+import type { KnownRef } from "@/lib/assistant/citations";
+import { cleanCells, EVIDENCE_COLUMNS, evidenceRefFor } from "@/lib/evidence/model";
+import { hybridPassages } from "@/lib/pdf/retrieve";
+import { rowToRef, type RefRow } from "@/lib/refs/convert";
+import {
+  buildDraftUser, buildSupportUser, CONSISTENCY_SYSTEM, ConsistencySchema, DRAFT_SYSTEM, DraftSchema, isRewriteMode, MAX_CLAIM_CHARS,
+  MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, overlapScore, REVIEW_SYSTEM, ReviewSchema, REWRITE_MODES, REWRITE_SYSTEM,
+  RewriteSchema, SUPPORT_SYSTEM, SupportSchema, tablesText, verifyConsistency, verifyDraft, verifyReview, verifyRewrite, verifySupport,
+  type ConsistencyItem, type DraftResult, type DraftSource, type ReviewComment, type RewriteResult, type SupportMatch, type SupportSource,
+} from "@/lib/writing/ai";
+import type { Doc } from "@/lib/writing/doc";
+
+// AI help in the manuscript editor. Each action: checks the caller's role on the project (through their own session), reads only what
+// row-level security lets them read, sends the user's text wrapped as untrusted data, is metered by the AI credit system (feature keys
+// writing_*), and checks the model's output against the material it was given (lib/writing/ai.ts) before returning it. Nothing here
+// writes to the manuscript: the editor applies what the user accepts.
+
+type Fail = { error: string };
+type Ok<T> = { value: T; credits: number };
+type Access = Extract<Awaited<ReturnType<typeof requireProject>>, { ok: true }>;
+
+const NO_KEY = "AI writing help is not configured yet (the ANTHROPIC_API_KEY environment variable is missing).";
+const oneLine = (s: unknown, max: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const validKey = (k: unknown): k is string => typeof k === "string" && k.length >= 8 && k.length <= 100;
+
+async function gate(studyId: string, manuscriptId: string, capability: Capability, key: unknown): Promise<Fail | { a: Access; ms: { id: string; title: string; content: Doc }; known: KnownRef[] }> {
+  if (!isUuid(studyId) || !isUuid(manuscriptId) || !validKey(key)) return { error: "Invalid request." };
+  const a = await requireProject(studyId, capability);
+  if (!a.ok) return { error: a.error };
+  if (!process.env.ANTHROPIC_API_KEY) return { error: NO_KEY };
+  const { data: ms } = await a.supabase.from("manuscripts").select("id, title, content").eq("id", manuscriptId).eq("study_id", studyId).maybeSingle();
+  if (!ms) return { error: "That manuscript was not found in this project." };
+  const known = await knownRefsFor(a.supabase, studyId);
+  return { a, ms: ms as { id: string; title: string; content: Doc }, known };
+}
+
+async function metered<S extends z.ZodType, T>(o: {
+  userId: string; studyId: string; feature: string; key: string; system: string; user: string; untrusted: string; schema: S; effort: Effort;
+  verify: (out: z.infer<S>) => T;
+}): Promise<Ok<T> | Fail> {
+  const client = new Anthropic();
+  const system = o.system + UNTRUSTED_SYSTEM_NOTICE;
+  const outcome = await runAiOperation({
+    db: createAdminClient(), userId: o.userId, feature: o.feature, idempotencyKey: o.key, studyId: o.studyId,
+    inputChars: system.length + o.user.length, untrustedText: o.untrusted,
+    call: async ({ model, maxOutputTokens, signal }) => {
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user: o.user, schema: o.schema, effort: o.effort, signal });
+      return { value: o.verify(r.value), usage: r.usage };
+    },
+  });
+  if (!outcome.ok) return { error: outcome.message };
+  return { value: outcome.value, credits: outcome.chargedCredits };
+}
+
+// ---- 1. Rewrite a passage ----
+
+export async function rewritePassage(studyId: string, manuscriptId: string, mode: string, text: string, key: string): Promise<Ok<RewriteResult> | Fail> {
+  if (!isRewriteMode(mode)) return { error: "Choose how to rewrite the passage." };
+  const passage = String(text ?? "").trim();
+  if (passage.length < 20) return { error: "Select a longer passage (a full sentence or more) to rewrite." };
+  if (passage.length > MAX_REWRITE_CHARS) return { error: `Select a shorter passage (up to ${MAX_REWRITE_CHARS.toLocaleString("en-GB")} characters) to rewrite.` };
+  const g = await gate(studyId, manuscriptId, "write", key);
+  if ("error" in g) return g;
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_rewrite", key, system: REWRITE_SYSTEM, effort: "low", schema: RewriteSchema, untrusted: passage,
+    user: `TASK: ${REWRITE_MODES[mode].task}\n\nPASSAGE:\n${wrapUntrusted(passage)}`,
+    verify: (out) => verifyRewrite(passage, out, g.known),
+  });
+}
+
+// ---- 2. Review a section ----
+
+export async function reviewSection(studyId: string, manuscriptId: string, sectionTitle: string, sectionText: string, key: string): Promise<Ok<ReviewComment[]> | Fail> {
+  const title = oneLine(sectionTitle, 200);
+  const text = String(sectionText ?? "").trim();
+  if (text.length < 200) return { error: "This section is too short to review. Write a paragraph or two first." };
+  if (text.length > MAX_SECTION_CHARS) return { error: `This section is over ${MAX_SECTION_CHARS.toLocaleString("en-GB")} characters. Review one of its subsections instead.` };
+  const g = await gate(studyId, manuscriptId, "comment", key);
+  if ("error" in g) return g;
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_review", key, system: REVIEW_SYSTEM, effort: "medium", schema: ReviewSchema, untrusted: text,
+    user: `MANUSCRIPT: ${oneLine(g.ms.title, 200)}\nSECTION: ${title || "(untitled)"}\n\n${wrapUntrusted(text)}`,
+    verify: (out) => verifyReview(out, text, g.known),
+  });
+}
+
+// ---- 3. Find support for a claim ----
+
+type ProjectRef = { id: string; label: string; title: string; abstract: string };
+
+/** The project's saved references (its own and those linked from a team library), with abstracts. Read with the user's session. */
+async function projectReferences(a: Access, studyId: string): Promise<ProjectRef[]> {
+  const [{ data: own }, linked] = await Promise.all([
+    a.supabase.from("study_references").select("*").eq("study_id", studyId).limit(500),
+    a.supabase.rpc("study_linked_references", { p_study: studyId }),
+  ]);
+  const rows = [
+    ...((own ?? []) as (RefRow & { id: string })[]),
+    ...(((linked.data as unknown[] | null) ?? []) as (RefRow & { link_id: string })[]).map((r) => ({ ...r, id: r.link_id })),
+  ];
+  return rows.map((row) => {
+    const e = evidenceRefFor(row);
+    return { id: row.id, label: e.label || e.title, title: e.title, abstract: (rowToRef(row).abstract ?? "").trim() };
+  });
+}
+
+/** Ready PDFs in this project the user can read, with the saved reference each is linked to (if any). */
+async function projectPdfs(a: Access, studyId: string): Promise<{ id: string; title: string; referenceId: string | null }[]> {
+  const { data } = await a.supabase.from("pdf_documents").select("id, title, reference_id").eq("study_id", studyId).eq("status", "ready").limit(100);
+  return ((data ?? []) as { id: string; title: string; reference_id: string | null }[]).map((d) => ({ id: d.id, title: d.title, referenceId: d.reference_id }));
+}
+
+export type SupportOutcome = { matches: SupportMatch[]; searched: { references: number; passages: number } };
+
+export async function findSupport(studyId: string, manuscriptId: string, claim: string, key: string): Promise<Ok<SupportOutcome> | Fail> {
+  const text = oneLine(claim, MAX_CLAIM_CHARS + 1);
+  if (text.length < 15) return { error: "Select the sentence you want to support (at least a few words)." };
+  if (text.length > MAX_CLAIM_CHARS) return { error: `Select a shorter passage (up to ${MAX_CLAIM_CHARS.toLocaleString("en-GB")} characters).` };
+  const g = await gate(studyId, manuscriptId, "comment", key);
+  if ("error" in g) return g;
+  const [refs, pdfs] = await Promise.all([projectReferences(g.a, studyId), projectPdfs(g.a, studyId)]);
+  const refIds = new Set(refs.map((r) => r.id));
+  const ranked = refs.filter((r) => r.abstract).map((r) => ({ r, s: overlapScore(text, `${r.title} ${r.abstract}`) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 8);
+  const passages = await hybridPassages(g.a.supabase, text, pdfs.map((p) => p.id), 8);
+
+  const sources: SupportSource[] = [];
+  for (const { r } of ranked) sources.push({ n: sources.length + 1, kind: "reference", refId: r.id, title: r.title, label: r.label, text: r.abstract.slice(0, 2500) });
+  for (const p of passages) {
+    const pdf = pdfs.find((d) => d.id === p.document_id);
+    const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;
+    const ref = refId ? refs.find((r) => r.id === refId) : null;
+    sources.push({ n: sources.length + 1, kind: "pdf", refId, title: ref?.title ?? pdf?.title ?? "PDF", label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text, documentId: p.document_id, page: p.page });
+  }
+  const searched = { references: ranked.length, passages: passages.length };
+  // Nothing in the project mentions the claim's words or meaning: no AI call, no charge.
+  if (!sources.length) return { value: { matches: [], searched }, credits: 0 };
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_support", key, system: SUPPORT_SYSTEM, effort: "low", schema: SupportSchema,
+    untrusted: `${text}\n${sources.map((s) => s.text).join("\n")}`,
+    user: wrapUntrusted(buildSupportUser(text, sources)),
+    verify: (out) => ({ matches: verifySupport(out, sources, g.known), searched }),
+  });
+}
+
+// ---- 4. Methods against the protocol ----
+
+export type ConsistencyOutcome = { items: ConsistencyItem[]; dropped: number };
+
+export async function checkMethodsAgainstProtocol(studyId: string, manuscriptId: string, methodsText: string, key: string): Promise<Ok<ConsistencyOutcome> | Fail> {
+  const methods = String(methodsText ?? "").trim();
+  if (methods.length < 200) return { error: "Write the Methods section first (a few paragraphs), then compare it with the protocol." };
+  if (methods.length > MAX_SECTION_CHARS) return { error: `The Methods section is over ${MAX_SECTION_CHARS.toLocaleString("en-GB")} characters. Compare one of its subsections instead.` };
+  const g = await gate(studyId, manuscriptId, "comment", key);
+  if ("error" in g) return g;
+  const protocol = await supabaseProjectData(g.a.supabase).protocolText(studyId);
+  if (!protocol) return { error: "This project has no protocol to compare with yet." };
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_consistency", key, system: CONSISTENCY_SYSTEM, effort: "medium", schema: ConsistencySchema,
+    untrusted: methods,
+    user: `MANUSCRIPT METHODS:\n${wrapUntrusted(methods)}\n\nPROTOCOL:\n${wrapUntrusted(protocol)}`,
+    verify: (out) => verifyConsistency(out, methods, protocol, g.known),
+  });
+}
+
+// ---- 5. Draft a section ----
+
+/** Whether AI drafting is allowed on this project, and whether the caller may change that (the owner or a supervisor). */
+export async function getDraftingSetting(studyId: string): Promise<{ allowed: boolean; canChange: boolean; available: boolean }> {
+  if (!isUuid(studyId)) return { allowed: false, canChange: false, available: false };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { allowed: false, canChange: false, available: false };
+  const { data, error } = await a.supabase.from("study_ai_settings").select("drafting_allowed").eq("study_id", studyId).maybeSingle();
+  // Until the table exists, drafting follows the plan and credit checks alone, and the switch is not shown.
+  if (error) return { allowed: true, canChange: false, available: false };
+  return { allowed: data ? data.drafting_allowed !== false : true, canChange: a.role === "owner" || a.role === "reviewer", available: true };
+}
+
+export async function setDraftingAllowed(studyId: string, allowed: boolean): Promise<{ error?: string }> {
+  if (!isUuid(studyId)) return { error: "Invalid project." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  if (a.role !== "owner" && a.role !== "reviewer") return { error: "Only the project owner or a supervisor can change this." };
+  // Row-level security checks the role again in the database.
+  const { error } = await a.supabase.from("study_ai_settings").upsert({ study_id: studyId, drafting_allowed: !!allowed, updated_by: a.userId, updated_at: new Date().toISOString() });
+  return error ? { error: "Could not save the setting." } : {};
+}
+
+export type DraftOutcome = { draft: DraftResult; material: { protocol: boolean; references: number; passages: number; notes: number; tables: boolean } };
+
+const MAX_MATERIAL_CHARS = 60_000;
+
+export async function draftSection(studyId: string, manuscriptId: string, sectionTitle: string, instructions: string, key: string): Promise<Ok<DraftOutcome> | Fail> {
+  const title = oneLine(sectionTitle, 200);
+  if (title.length < 3) return { error: "Choose the section to draft." };
+  const brief = String(instructions ?? "").trim().slice(0, MAX_DRAFT_INSTRUCTIONS);
+  const g = await gate(studyId, manuscriptId, "write", key);
+  if ("error" in g) return g;
+  const setting = await getDraftingSetting(studyId);
+  if (!setting.allowed) return { error: "AI drafting is switched off for this project by its owner or supervisor." };
+
+  const query = `${title}. ${brief}. ${oneLine(g.ms.title, 200)}`;
+  const [protocol, refs, pdfs, { data: ev }] = await Promise.all([
+    supabaseProjectData(g.a.supabase).protocolText(studyId),
+    projectReferences(g.a, studyId),
+    projectPdfs(g.a, studyId),
+    g.a.supabase.from("study_evidence").select("reference_id, cells").eq("study_id", studyId),
+  ]);
+  const refIds = new Set(refs.map((r) => r.id));
+  const passages = await hybridPassages(g.a.supabase, query, pdfs.map((p) => p.id), 10);
+  const tables = tablesText(g.ms.content);
+
+  const sources: DraftSource[] = [];
+  let budget = MAX_MATERIAL_CHARS;
+  const add = (s: Omit<DraftSource, "n">) => {
+    if (budget <= 0 || !s.text.trim()) return;
+    const text = s.text.slice(0, Math.min(budget, 8000));
+    budget -= text.length;
+    sources.push({ ...s, n: sources.length + 1, text });
+  };
+  if (protocol) add({ kind: "protocol", refId: null, label: "Study protocol", text: protocol });
+  if (tables) add({ kind: "table", refId: null, label: "Tables in this manuscript", text: tables });
+  const notes = (ev ?? []).map((e) => ({ refId: e.reference_id as string, cells: cleanCells(e.cells) })).filter((n) => refIds.has(n.refId));
+  for (const n of notes.slice(0, 15)) {
+    const ref = refs.find((r) => r.id === n.refId)!;
+    const text = EVIDENCE_COLUMNS.filter((c) => n.cells[c.id]).map((c) => `${c.label}: ${n.cells[c.id]}`).join("\n");
+    add({ kind: "note", refId: n.refId, label: `Your reading notes on ${ref.label}`, text });
+  }
+  const ranked = refs.filter((r) => r.abstract).map((r) => ({ r, s: overlapScore(query, `${r.title} ${r.abstract}`) })).sort((x, y) => y.s - x.s).slice(0, 12);
+  for (const { r } of ranked) add({ kind: "reference", refId: r.id, label: r.label, text: `${r.title}\n${r.abstract}` });
+  for (const p of passages) {
+    const pdf = pdfs.find((d) => d.id === p.document_id);
+    const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;
+    const ref = refId ? refs.find((r) => r.id === refId) : null;
+    add({ kind: "pdf", refId, label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text });
+  }
+  const material = { protocol: !!protocol, references: ranked.length, passages: passages.length, notes: Math.min(notes.length, 15), tables: !!tables };
+  if (!sources.length) return { error: "There is nothing in this project to draft from yet: add a protocol, saved references with abstracts, PDFs or reading notes first." };
+  // Citations may be any reference saved in the project, including those linked from a team library.
+  const citable: KnownRef[] = [...g.known, ...refs.filter((r) => !g.known.some((k) => k.id === r.id)).map((r) => ({ id: r.id, families: [] }))];
+
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_draft", key, system: DRAFT_SYSTEM, effort: "medium", schema: DraftSchema,
+    untrusted: `${brief}\n${sources.map((s) => s.text).join("\n")}`,
+    user: wrapUntrusted(buildDraftUser(title, brief, sources)),
+    verify: (out) => ({ draft: verifyDraft(out, sources, citable), material }),
+  });
+}

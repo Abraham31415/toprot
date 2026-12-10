@@ -22,6 +22,7 @@ import { HistoryPanel } from "./history-panel";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
 import { CommentsPanel, type CommentDraft } from "./comments-panel";
+import { AiPanel, type AiTool } from "./ai-panel";
 import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
 import { MIN_WORDS, uncitedParagraphs } from "@/lib/writing/checks";
 import { downloadDocx, printAsPdf } from "./export";
@@ -82,7 +83,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   const [message, setMessage] = useState<string | null>(null);
   const [words, setWords] = useState(() => countWords(manuscript.content));
   const [docSnap, setDocSnap] = useState<Doc>(manuscript.content);
-  const [tab, setTab] = useState<"outline" | "refs" | "comments" | "style">(initialThread ? "comments" : "outline");
+  const [tab, setTab] = useState<"outline" | "refs" | "comments" | "style" | "ai">(initialThread ? "comments" : "outline");
+  const [aiTool, setAiTool] = useState<AiTool>(readOnly ? "review" : "rewrite");
   const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null);
   const [activeThread, setActiveThread] = useState<string | null>(initialThread);
   const [docTick, setDocTick] = useState(0);
@@ -493,7 +495,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         {!focus && (
           <aside aria-label="Manuscript tools" className="min-w-0">
             <div role="tablist" aria-label="Side panel" className="flex rounded-md border border-line bg-white p-0.5 text-sm">
-              {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Style"]] as const).map(([k, l]) => (
+              {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Style"], ["ai", "AI"]] as const).map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex-1 rounded px-2 py-1.5 ${tab === k ? "bg-soft font-medium text-cobalt" : "text-navy hover:bg-soft/50"}`}>{l}</button>
               ))}
             </div>
@@ -521,7 +523,10 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                       <p className="mt-1 text-xs text-navy/60">Paragraphs of {MIN_WORDS} words or more in the introduction, literature review or discussion that cite nothing. Some will be your own reasoning; check the others need a source.</p>
                       <ul className="mt-1.5 space-y-1.5">
                         {uncited.map((u) => (
-                          <li key={u.block}><button type="button" onClick={() => goToBlock(u.block)} className="block text-left text-xs text-navy hover:text-cobalt"><span className="text-navy/55">{u.section}:</span> {u.excerpt}</button></li>
+                          <li key={u.block}>
+                            <button type="button" onClick={() => goToBlock(u.block)} className="block text-left text-xs text-navy hover:text-cobalt"><span className="text-navy/55">{u.section}:</span> {u.excerpt}</button>
+                            <button type="button" onClick={() => { goToBlock(u.block); setAiTool("support"); setTab("ai"); }} className="text-xs text-cobalt underline">Find support with AI</button>
+                          </li>
                         ))}
                       </ul>
                     </details>
@@ -579,6 +584,12 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                     active={activeThread} setActive={setActiveThread} docTick={docTick} />
                   {canComment && !commentDraft && <button type="button" onClick={() => startComment(true)} className="mt-3 text-xs text-cobalt underline">Comment on the whole manuscript</button>}
                 </>
+              )}
+              {tab === "ai" && (
+                <AiPanel studyId={studyId} manuscriptId={id} editor={editor} readOnly={readOnly} canComment={canComment} docSnap={docSnap} tool={aiTool} setTool={setAiTool}
+                  flush={async () => { if (!dirty.current) return true; return doSave(); }}
+                  snapshot={async (label) => { if (readOnly) return false; dirty.current = true; return doSave(label); }}
+                  onMessage={setMessage} />
               )}
               {tab === "style" && (
                 <>

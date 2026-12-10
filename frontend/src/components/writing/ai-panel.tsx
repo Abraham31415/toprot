@@ -1,0 +1,425 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { Editor } from "@tiptap/react";
+import { postComment } from "@/app/studies/[id]/review/actions";
+import { getProtocolSnapshot } from "@/app/studies/[id]/writing/actions";
+import {
+  checkMethodsAgainstProtocol, draftSection, findSupport, getDraftingSetting, reviewSection, rewritePassage, setDraftingAllowed,
+  type ConsistencyOutcome, type DraftOutcome, type SupportOutcome,
+} from "@/app/studies/[id]/writing/ai-actions";
+import { anchorFor, buildTextIndex, docRange, findAnchor, type Anchor } from "@/lib/writing/anchors";
+import { docSections, draftToNodes, REWRITE_MODES, untracedResultNumbers, type NumberIssue, type ReviewComment, type RewriteMode, type RewriteResult } from "@/lib/writing/ai";
+import type { Doc } from "@/lib/writing/doc";
+
+export type AiTool = "rewrite" | "review" | "support" | "check" | "draft";
+
+const btn = "rounded-md border border-navy/25 px-2.5 py-1 text-xs text-navy hover:border-cobalt disabled:opacity-50";
+const primary = "rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50";
+const box = "w-full rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
+const newKey = () => crypto.randomUUID();
+const credits = (n: number) => (n > 0 ? `Used ${n.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${n === 1 ? "" : "s"}.` : "No AI credits were used.");
+const RELATION: Record<string, string> = { supports: "Supports", partly: "Partly supports", contradicts: "Contradicts" };
+const KIND: Record<string, string> = { clarity: "Clarity", argument: "Argument", evidence: "Evidence", structure: "Structure", consistency: "Consistency", differs: "Differs", missing_in_manuscript: "Missing in the manuscript", not_in_protocol: "Not in the protocol" };
+
+type Sel = { from: number; to: number; text: string };
+
+/** The selected text, if it lies inside one paragraph and holds no citation or other inline object. */
+function plainSelection(editor: Editor): Sel | { error: string } | null {
+  const { from, to, $from, $to } = editor.state.selection;
+  if (from === to) return null;
+  if (!$from.sameParent($to)) return { error: "Select text inside one paragraph." };
+  let atom = false;
+  editor.state.doc.nodesBetween(from, to, (n) => { if (n.isInline && !n.isText) atom = true; });
+  if (atom) return { error: "The selection contains a citation. Select text without citations to rewrite it." };
+  return { from, to, text: editor.state.doc.textBetween(from, to, " ") };
+}
+
+/** The selection's text, or the whole paragraph the cursor is in. `at` is where a citation would go: the end of that text. */
+function claimAtCursor(editor: Editor): { text: string; at: number } | null {
+  const { from, to, $from } = editor.state.selection;
+  if (from !== to) return { text: editor.state.doc.textBetween(from, to, " "), at: to };
+  if (!$from.parent.isTextblock || !$from.parent.textContent.trim()) return null;
+  return { text: $from.parent.textContent, at: $from.end() };
+}
+
+/** Selects the words of a verified quote in the editor and scrolls to them. Returns false if they are no longer in the text. */
+function showQuote(editor: Editor, quote: string): boolean {
+  const index = buildTextIndex(editor.state.doc as never);
+  const chars = findAnchor(index, { exact: quote });
+  const range = chars ? docRange(index, chars) : null;
+  if (!range) return false;
+  editor.chain().focus().setTextSelection({ from: range[0], to: range[1] }).scrollIntoView().run();
+  return true;
+}
+
+function anchorOf(editor: Editor, quote: string | null): Anchor | null {
+  if (!quote) return null;
+  const index = buildTextIndex(editor.state.doc as never);
+  const chars = findAnchor(index, { exact: quote });
+  return chars ? anchorFor(index, chars[0], chars[1]) : null;
+}
+
+/**
+ * AI help beside the manuscript. Every result has been checked on the server against the text it came from: quotes are found word for
+ * word, numbers traced, and citations limited to references saved in the project. Nothing changes the manuscript until the user
+ * chooses to apply it, and an applied draft is preceded by a saved version in History.
+ */
+export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, docSnap, tool, setTool, flush, snapshot, onMessage }: {
+  studyId: string; manuscriptId: string; editor: Editor | null; readOnly: boolean; canComment: boolean; docSnap: Doc;
+  tool: AiTool; setTool: (t: AiTool) => void;
+  /** Saves pending edits. */
+  flush: () => Promise<boolean>;
+  /** Saves a named version in History. */
+  snapshot: (label: string) => Promise<boolean>;
+  onMessage: (m: string | null) => void;
+}) {
+  const [busy, setBusy] = useState<AiTool | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const sections = useMemo(() => docSections(docSnap), [docSnap]);
+  const tools: { id: AiTool; label: string; show: boolean }[] = [
+    { id: "rewrite", label: "Rewrite", show: !readOnly },
+    { id: "review", label: "Review", show: canComment || !readOnly },
+    { id: "support", label: "Find support", show: canComment || !readOnly },
+    { id: "check", label: "Check", show: true },
+    { id: "draft", label: "Draft", show: !readOnly },
+  ];
+  const visible = tools.filter((t) => t.show);
+  const current = visible.some((t) => t.id === tool) ? tool : visible[0].id;
+
+  async function go<T>(which: AiTool, f: () => Promise<{ value: T; credits: number } | { error: string }>, done: (v: T) => void) {
+    setBusy(which); setError(null); setNote(null);
+    try {
+      const r = await f();
+      if ("error" in r) { setError(r.error); return; }
+      done(r.value);
+      setNote(credits(r.credits));
+    } catch { setError("The request failed. Try again."); }
+    finally { setBusy(null); }
+  }
+
+  // ---- Rewrite ----
+  const [mode, setMode] = useState<RewriteMode>("clarify");
+  const [rewrite, setRewrite] = useState<{ sel: Sel; result: RewriteResult } | null>(null);
+  const runRewrite = () => {
+    if (!editor) return;
+    const sel = plainSelection(editor);
+    if (!sel) { setError("Select the words you want to rewrite first."); return; }
+    if ("error" in sel) { setError(sel.error); return; }
+    setRewrite(null);
+    void go("rewrite", () => rewritePassage(studyId, manuscriptId, mode, sel.text, newKey()), (result) => setRewrite({ sel, result }));
+  };
+  const applyRewrite = () => {
+    if (!editor || !rewrite) return;
+    const { from, to, text } = rewrite.sel;
+    if (to > editor.state.doc.content.size || editor.state.doc.textBetween(from, to, " ") !== text) { setError("The passage has changed since the suggestion was made. Select it again and ask for a new suggestion."); return; }
+    editor.chain().focus().insertContentAt({ from, to }, { type: "text", text: rewrite.result.text }).run();
+    setRewrite(null); onMessage("Suggestion applied. Undo (Ctrl+Z) brings your original wording back.");
+  };
+
+  // ---- Review ----
+  const [reviewIdx, setReviewIdx] = useState(0);
+  const [review, setReview] = useState<{ title: string; comments: (ReviewComment & { posted?: boolean })[] } | null>(null);
+  const runReview = () => {
+    if (!editor) return;
+    const s = docSections(editor.getJSON() as Doc)[reviewIdx];
+    if (!s) { setError("Add headings to your manuscript, then choose a section to review."); return; }
+    setReview(null);
+    void go("review", () => reviewSection(studyId, manuscriptId, s.title, s.text, newKey()), (comments) => setReview({ title: s.title, comments }));
+  };
+  const postAsComment = async (body: string, quote: string | null): Promise<boolean> => {
+    if (!editor) return false;
+    const r = await postComment(studyId, `manuscript:${manuscriptId}`, body.slice(0, 4000), null, anchorOf(editor, quote));
+    if (r.error) { setError(r.error); return false; }
+    return true;
+  };
+
+  // ---- Support ----
+  const [support, setSupport] = useState<{ claim: string; at: number; out: SupportOutcome } | null>(null);
+  const [cited, setCited] = useState<Set<string>>(new Set());
+  const runSupport = () => {
+    if (!editor) return;
+    const c = claimAtCursor(editor);
+    if (!c) { setError("Select a sentence, or put the cursor in a paragraph, to find support for it."); return; }
+    setSupport(null); setCited(new Set());
+    void go("support", () => findSupport(studyId, manuscriptId, c.text, newKey()), (out) => setSupport({ claim: c.text, at: c.at, out }));
+  };
+  const citeAt = (refId: string) => {
+    if (!editor || !support) return;
+    const at = Math.min(support.at, editor.state.doc.content.size);
+    editor.chain().focus().insertContentAt(at, { type: "citation", attrs: { items: [{ id: refId }] } }).run();
+    setCited((s) => new Set(s).add(refId));
+    onMessage("Citation added after the passage. Check it says what you mean before keeping it.");
+  };
+
+  // ---- Check ----
+  const methodsIdx = Math.max(0, sections.findIndex((s) => /method/i.test(s.title)));
+  const [checkIdx, setCheckIdx] = useState<number | null>(null);
+  const [numbers, setNumbers] = useState<NumberIssue[] | null>(null);
+  const [consistency, setConsistency] = useState<(ConsistencyOutcome & { posted: Set<number> }) | null>(null);
+  const runNumbers = async () => {
+    if (!editor) return;
+    setBusy("check"); setError(null); setNote(null);
+    // The protocol counts as a source for numbers such as the planned sample size.
+    const p = await getProtocolSnapshot(studyId).catch(() => ({ snapshot: undefined }));
+    setNumbers(untracedResultNumbers(editor.getJSON() as Doc, p.snapshot ? [JSON.stringify(p.snapshot)] : []));
+    setNote("Compared without AI: no credits were used."); setBusy(null);
+  };
+  const runConsistency = () => {
+    if (!editor) return;
+    const s = docSections(editor.getJSON() as Doc)[checkIdx ?? methodsIdx];
+    if (!s) { setError("Add a Methods heading to your manuscript first."); return; }
+    setConsistency(null);
+    void go("check", () => checkMethodsAgainstProtocol(studyId, manuscriptId, s.text, newKey()), (out) => setConsistency({ ...out, posted: new Set() }));
+  };
+
+  // ---- Draft ----
+  const [setting, setSetting] = useState<{ allowed: boolean; canChange: boolean; available: boolean } | null>(null);
+  useEffect(() => {
+    if (current !== "draft" || setting) return;
+    let live = true;
+    void getDraftingSetting(studyId).then((s) => { if (live) setSetting(s); });
+    return () => { live = false; };
+  }, [current, setting, studyId]);
+  const [draftIdx, setDraftIdx] = useState(0);
+  const [brief, setBrief] = useState("");
+  const [draft, setDraft] = useState<{ title: string; out: DraftOutcome } | null>(null);
+  const runDraft = async () => {
+    const s = sections[draftIdx];
+    if (!s) { setError("Add the section's heading to your manuscript first, then choose it here."); return; }
+    setDraft(null);
+    // The server drafts from the saved manuscript (its tables), so pending edits are saved first.
+    await flush();
+    void go("draft", () => draftSection(studyId, manuscriptId, s.title, brief, newKey()), (out) => setDraft({ title: s.title, out }));
+  };
+  const insertDraft = async () => {
+    if (!editor || !draft) return;
+    const nodes = draftToNodes(draft.out.draft);
+    if (!nodes.length) return;
+    const label = `Before AI draft: ${draft.title}`.slice(0, 120);
+    if (!(await snapshot(label))) { setError("Could not save a version before inserting the draft, so nothing was inserted. Try again."); return; }
+    editor.chain().focus().insertContent(nodes).run();
+    setDraft(null);
+    onMessage(`Draft inserted at the cursor. Your text before it is in History as "${label}". Rewrite it in your own words and check every citation.`);
+  };
+  const toggleDrafting = async (allowed: boolean) => {
+    const r = await setDraftingAllowed(studyId, allowed);
+    if (r.error) setError(r.error); else setSetting((s) => (s ? { ...s, allowed } : s));
+  };
+
+  const sectionPicker = (id: string, value: number, set: (i: number) => void) => (
+    <>
+      <label htmlFor={id} className="sr-only">Section</label>
+      <select id={id} value={value} onChange={(e) => set(Number(e.target.value))} className={box}>
+        {sections.length === 0 && <option value={0}>No headings yet</option>}
+        {sections.map((s) => <option key={s.index} value={s.index}>{`${"  ".repeat(Math.max(0, s.level - 1))}${s.title || "(empty heading)"}`}</option>)}
+      </select>
+    </>
+  );
+  const quoteBtn = (q: string) => (
+    <button type="button" onClick={() => { if (editor && !showQuote(editor, q)) setError("Those words are no longer in the text."); }} className="block w-full text-left text-xs italic text-navy/70 hover:text-cobalt">&ldquo;{q.length > 220 ? `${q.slice(0, 220)}...` : q}&rdquo;</button>
+  );
+
+  return (
+    <div className="space-y-3">
+      <div role="group" aria-label="AI tools" className="flex flex-wrap gap-1">
+        {visible.map((t) => (
+          <button key={t.id} type="button" aria-pressed={current === t.id} onClick={() => { setTool(t.id); setError(null); setNote(null); }}
+            className={`rounded-md px-2 py-1 text-xs ${current === t.id ? "bg-soft font-medium text-cobalt" : "text-navy hover:bg-soft/50"}`}>{t.label}</button>
+        ))}
+      </div>
+
+      {current === "rewrite" && (
+        <section aria-label="Rewrite">
+          <p className="text-xs text-navy/65">Select a passage in one paragraph, choose how to rewrite it, and compare before you apply. Facts, numbers and citations are never added.</p>
+          <div className="mt-2 flex flex-wrap gap-1" role="radiogroup" aria-label="How to rewrite">
+            {(Object.keys(REWRITE_MODES) as RewriteMode[]).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={`${btn} ${mode === m ? "border-cobalt bg-soft text-cobalt" : ""}`}>{REWRITE_MODES[m].label}</button>
+            ))}
+          </div>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runRewrite} disabled={!!busy} className={`${primary} mt-2`}>{busy === "rewrite" ? "Rewriting..." : "Rewrite selection"}</button>
+          {rewrite && (
+            <div className="mt-3 space-y-2 rounded-md border border-line p-2.5">
+              <p className="text-xs font-medium text-navy">Your text</p>
+              <p className="whitespace-pre-wrap text-xs text-navy/70">{rewrite.sel.text}</p>
+              <p className="text-xs font-medium text-navy">Suggestion</p>
+              <p className="whitespace-pre-wrap text-sm text-navy">{rewrite.result.text}</p>
+              {rewrite.result.changes.length > 0 && <ul className="list-disc pl-4 text-xs text-navy/70">{rewrite.result.changes.map((c, i) => <li key={i}>{c}</li>)}</ul>}
+              {rewrite.result.newNumbers.length > 0 && <p role="alert" className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">The suggestion contains numbers that are not in your text ({rewrite.result.newNumbers.join(", ")}), so it cannot be applied.</p>}
+              {rewrite.result.removedCitations.length > 0 && <p role="alert" className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">The suggestion added a citation that is not in your library, so it cannot be applied.</p>}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onMouseDown={(e) => e.preventDefault()} disabled={!rewrite.result.canApply} onClick={applyRewrite} className={primary}>Replace my text</button>
+                <button type="button" onClick={() => void navigator.clipboard?.writeText(rewrite.result.text)} className={btn}>Copy</button>
+                <button type="button" onClick={() => setRewrite(null)} className={btn}>Discard</button>
+              </div>
+              <p className="text-xs text-navy/55">Bold, italics or links inside the passage are not kept when you replace it.</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {current === "review" && (
+        <section aria-label="Review a section">
+          <p className="text-xs text-navy/65">Comments on one section, each tied to the words it is about, the way a supervisor would read it before a meeting. No scores or verdicts.</p>
+          <div className="mt-2">{sectionPicker("ai-review-section", reviewIdx, setReviewIdx)}</div>
+          <button type="button" onClick={runReview} disabled={!!busy || !sections.length} className={`${primary} mt-2`}>{busy === "review" ? "Reading..." : "Review this section"}</button>
+          {review && (
+            <div className="mt-3">
+              {review.comments.length === 0 ? <p className="text-xs text-navy/65">No comments on this section.</p> : (
+                <ul className="space-y-2">
+                  {review.comments.map((c, i) => (
+                    <li key={i} className="rounded-md border border-line p-2.5">
+                      <span className="text-xs font-medium text-teal-ink">{KIND[c.kind]}</span>
+                      {c.quote ? quoteBtn(c.quote) : <p className="text-xs text-navy/55">{c.quoteNotFound ? "About the section (the quoted words were not found in it)" : "About the section as a whole"}</p>}
+                      <p className="mt-1 text-sm text-navy">{c.comment}</p>
+                      {canComment && (
+                        <button type="button" disabled={c.posted} onClick={async () => {
+                          if (await postAsComment(`AI review (${KIND[c.kind].toLowerCase()}): ${c.comment}`, c.quote)) setReview((r) => r && ({ ...r, comments: r.comments.map((x, k) => (k === i ? { ...x, posted: true } : x)) }));
+                        }} className={`${btn} mt-1.5`}>{c.posted ? "Posted to Comments" : "Post as a comment"}</button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-2 text-xs text-navy/55">Posted comments are marked &ldquo;AI review&rdquo; and appear under your name in Comments, where everyone on the project can see them.</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {current === "support" && (
+        <section aria-label="Find support">
+          <p className="text-xs text-navy/65">Select a claim (or put the cursor in its paragraph). This searches the abstracts of your saved references and the PDFs in this project, by words and by meaning, and shows only sources that bear on it, with a quote.</p>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy} className={`${primary} mt-2`}>{busy === "support" ? "Searching..." : "Find support"}</button>
+          {support && (
+            <div className="mt-3">
+              <p className="text-xs text-navy/60">For: &ldquo;{support.claim.length > 160 ? `${support.claim.slice(0, 160)}...` : support.claim}&rdquo;</p>
+              {support.out.matches.length === 0 ? (
+                <p className="mt-1 text-xs text-navy/70">{support.out.searched.references + support.out.searched.passages === 0 ? "Nothing in your saved references or project PDFs mentions this." : "None of the sources found supports or contradicts this."} Search for papers in Find papers, save them, then try again.</p>
+              ) : (
+                <ul className="mt-1.5 space-y-2">
+                  {support.out.matches.map((m, i) => (
+                    <li key={i} className="rounded-md border border-line p-2.5 text-xs">
+                      <span className={`font-medium ${m.relation === "contradicts" ? "text-red-700" : m.relation === "partly" ? "text-amber-800" : "text-teal-ink"}`}>{RELATION[m.relation]}</span>
+                      <span className="block text-navy">{m.label}</span>
+                      <span className="mt-1 block italic text-navy/80">&ldquo;{m.quote}&rdquo;</span>
+                      {m.note && <span className="mt-1 block text-navy/70">{m.note}</span>}
+                      <span className="mt-1.5 flex flex-wrap gap-2">
+                        {m.refId && !readOnly && <button type="button" disabled={cited.has(m.refId)} onMouseDown={(e) => e.preventDefault()} onClick={() => citeAt(m.refId!)} className={btn}>{cited.has(m.refId) ? "Cited" : "Cite after the passage"}</button>}
+                        {!m.refId && <span className="text-navy/55">This PDF is not linked to a saved reference, so it cannot be cited yet.</span>}
+                        {m.documentId && <a href={`/library/${m.documentId}${m.page ? `?page=${m.page}` : ""}`} target="_blank" rel="noopener" className="text-cobalt underline">Open the PDF</a>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {current === "check" && (
+        <section aria-label="Check" className="space-y-4">
+          <div>
+            <p className="text-xs font-medium text-navy">Numbers in Results</p>
+            <p className="text-xs text-navy/65">Finds numbers in your Results that are not in any table of this manuscript or in the protocol. A plain comparison, no AI.</p>
+            <button type="button" onClick={() => void runNumbers()} disabled={!!busy} className={`${btn} mt-1.5`}>Check numbers</button>
+            {numbers && (numbers.length === 0 ? <p className="mt-1.5 text-xs text-navy/70">Every number in the Results was found in a table or the protocol (whole numbers up to 10 and years are not checked).</p> : (
+              <ul className="mt-1.5 space-y-1.5">
+                {numbers.map((n, i) => (
+                  <li key={i} className="text-xs"><span className="font-medium text-amber-800">{n.number}</span> <span className="text-navy/55">in {n.section}:</span> {quoteBtn(n.excerpt)}</li>
+                ))}
+              </ul>
+            ))}
+          </div>
+          <div>
+            <p className="text-xs font-medium text-navy">Methods against the protocol</p>
+            <p className="text-xs text-navy/65">Lists where your Methods and your protocol disagree, quoting both. A change may be justified; this only points to it.</p>
+            <div className="mt-1.5">{sectionPicker("ai-check-section", checkIdx ?? methodsIdx, setCheckIdx)}</div>
+            <button type="button" onClick={runConsistency} disabled={!!busy || !sections.length} className={`${primary} mt-2`}>{busy === "check" ? "Comparing..." : "Compare with the protocol"}</button>
+            {consistency && (
+              <div className="mt-2">
+                {consistency.items.length === 0 ? <p className="text-xs text-navy/70">No differences were found.</p> : (
+                  <ul className="space-y-2">
+                    {consistency.items.map((c, i) => (
+                      <li key={i} className="rounded-md border border-line p-2.5 text-xs">
+                        <span className="font-medium text-teal-ink">{KIND[c.kind]}</span>
+                        <p className="mt-0.5 text-sm text-navy">{c.issue}</p>
+                        {c.manuscriptQuote && <><span className="mt-1 block text-navy/55">Your Methods:</span>{quoteBtn(c.manuscriptQuote)}</>}
+                        {c.protocolQuote && <><span className="mt-1 block text-navy/55">Protocol:</span><span className="block italic text-navy/70">&ldquo;{c.protocolQuote}&rdquo;</span></>}
+                        {canComment && (
+                          <button type="button" disabled={consistency.posted.has(i)} onClick={async () => {
+                            const body = `AI check against the protocol: ${c.issue}${c.protocolQuote ? `\nProtocol: "${c.protocolQuote}"` : ""}`;
+                            if (await postAsComment(body, c.manuscriptQuote)) setConsistency((s) => s && ({ ...s, posted: new Set(s.posted).add(i) }));
+                          }} className={`${btn} mt-1.5`}>{consistency.posted.has(i) ? "Posted to Comments" : "Post as a comment"}</button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {consistency.dropped > 0 && <p className="mt-1.5 text-xs text-navy/55">{consistency.dropped} point{consistency.dropped === 1 ? " was" : "s were"} left out because the quoted words were not found.</p>}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {current === "draft" && (
+        <section aria-label="Draft a section">
+          <p className="text-xs text-navy/65">A first draft of one section, written only from this project: the protocol, abstracts of saved references, project PDFs, your reading notes and the tables in this manuscript. Citations are added only for saved references. It is a starting point to rewrite in your own words.</p>
+          {setting?.available && setting.canChange && (
+            <label className="mt-2 flex items-center gap-2 text-xs text-navy">
+              <input type="checkbox" checked={setting.allowed} onChange={(e) => void toggleDrafting(e.target.checked)} />
+              Allow AI drafting on this project (owner and supervisors can change this)
+            </label>
+          )}
+          {setting && !setting.allowed ? (
+            <p className="mt-2 rounded bg-soft px-2 py-1.5 text-xs text-navy">AI drafting is switched off for this project by its owner or supervisor.</p>
+          ) : (
+            <>
+              <div className="mt-2">{sectionPicker("ai-draft-section", draftIdx, setDraftIdx)}</div>
+              <label htmlFor="ai-draft-brief" className="mt-2 block text-xs text-navy/70">What should it cover? (optional)</label>
+              <textarea id="ai-draft-brief" rows={3} maxLength={1000} value={brief} onChange={(e) => setBrief(e.target.value)} className={box} placeholder="e.g. Burden of the problem in East Africa, then the gap my study fills." />
+              <button type="button" onClick={() => void runDraft()} disabled={!!busy || !sections.length || !setting} className={`${primary} mt-2`}>{busy === "draft" ? "Drafting..." : "Draft this section"}</button>
+            </>
+          )}
+          {draft && (
+            <div className="mt-3 space-y-2 rounded-md border border-line p-2.5">
+              <p className="text-xs text-navy/60">
+                Drafted from {[draft.out.material.protocol && "the protocol", draft.out.material.references && `${draft.out.material.references} reference abstract${draft.out.material.references === 1 ? "" : "s"}`, draft.out.material.passages && `${draft.out.material.passages} PDF passage${draft.out.material.passages === 1 ? "" : "s"}`, draft.out.material.notes && `${draft.out.material.notes} set${draft.out.material.notes === 1 ? "" : "s"} of reading notes`, draft.out.material.tables && "this manuscript's tables"].filter(Boolean).join(", ")}.
+              </p>
+              {draft.out.draft.paragraphs.map((p, i) => (
+                <p key={i} className="text-sm text-navy">
+                  {p.map((s, k) => (
+                    <span key={k} title={s.flags.join(" ") || s.sourceLabels.join("; ")} className={s.flags.length ? "bg-amber-100 text-amber-900 line-through decoration-amber-700/60" : ""}>
+                      {s.text}{s.refIds.length > 0 && <sup className="text-cobalt"> [{s.refIds.length}]</sup>}{" "}
+                    </span>
+                  ))}
+                </p>
+              ))}
+              {draft.out.draft.paragraphs.some((p) => p.some((s) => s.flags.length)) && (
+                <div role="alert" className="rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+                  <p className="font-medium">Struck-through sentences will not be inserted:</p>
+                  <ul className="list-disc pl-4">{draft.out.draft.paragraphs.flat().filter((s) => s.flags.length).map((s, i) => <li key={i}>{s.flags.join(" ")}</li>)}</ul>
+                </div>
+              )}
+              {draft.out.draft.gaps.length > 0 && (
+                <div className="text-xs text-navy/75"><p className="font-medium">Not covered by your material:</p><ul className="list-disc pl-4">{draft.out.draft.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onMouseDown={(e) => e.preventDefault()} disabled={!draftToNodes(draft.out.draft).length} onClick={() => void insertDraft()} className={primary}>Insert at the cursor</button>
+                <button type="button" onClick={() => setDraft(null)} className={btn}>Discard</button>
+              </div>
+              <p className="text-xs text-navy/55">A version of your manuscript is saved in History first, so you can go back.</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {error && <p role="alert" className="rounded bg-red-50 px-2 py-1.5 text-xs text-red-800">{error}</p>}
+      {note && <p role="status" className="text-xs text-navy/60">{note}</p>}
+      <p className="border-t border-line pt-2 text-xs text-navy/55">AI suggestions can be wrong. You decide what goes into your manuscript, and your supervisor or institution may have rules on using AI.</p>
+    </div>
+  );
+}
