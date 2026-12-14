@@ -14,7 +14,7 @@ export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "";
 /** Official ToProt profiles. The footer, contact page and Organization structured data all read this list. */
 export const SOCIAL_LINKS = [
   { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/145522282/" },
-  { id: "x", label: "X", href: "https://x.com/theSkeptic73" },
+  { id: "x", label: "X", href: "https://x.com/toprotapp" },
   { id: "facebook", label: "Facebook", href: "https://www.facebook.com/profile.php?id=61596914377172" },
   { id: "youtube", label: "YouTube", href: "https://www.youtube.com/@toprot" },
 ] as const;
