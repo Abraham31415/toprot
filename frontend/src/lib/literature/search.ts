@@ -16,7 +16,7 @@ export type Env = {
   /** Semantic Scholar key. Without one, requests share Semantic Scholar's pool for anonymous callers. */
   s2Key?: string;
   timeoutMs?: number;
-  /** Wait before asking Semantic Scholar again after it limited a keyed request. */
+  /** First wait before asking Semantic Scholar again after it limited a keyed request; each further wait is doubled. */
   retryDelayMs?: number;
 };
 
@@ -31,16 +31,22 @@ const UA = "ToProt/1.0 (https://www.toprot.org; research reference tool)";
 
 /**
  * Semantic Scholar allows one request a second for a key, so two at once (a combined search and a save) can be turned away.
- * With a key, a refused request is sent once more after a second. Without one the shared pool is busy for minutes at a time,
- * so asking again only delays the answer.
+ * With a key, a refused request is asked again with exponential backoff, after 1 s and then 2 s, and then given up, so a
+ * busy Semantic Scholar adds at most about 3 s to a search. Without a key the shared pool is busy for minutes at a time, so
+ * asking again only delays the answer.
  */
+export const S2_BACKOFF_STEPS = 2;
+
 async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: "json" | "text" = "json", body?: unknown): Promise<unknown> {
-  try {
-    return await getOnce(url, source, env, as, body);
-  } catch (e) {
-    if (!(source === "semanticscholar" && env.s2Key && e instanceof LiteratureError && e.status === 429)) throw e;
-    await new Promise((r) => setTimeout(r, env.retryDelayMs ?? 1100));
-    return getOnce(url, source, env, as, body);
+  const base = env.retryDelayMs ?? 1000;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await getOnce(url, source, env, as, body);
+    } catch (e) {
+      const retry = source === "semanticscholar" && env.s2Key && e instanceof LiteratureError && e.status === 429 && attempt < S2_BACKOFF_STEPS;
+      if (!retry) throw e;
+      await new Promise((r) => setTimeout(r, base * 2 ** attempt));
+    }
   }
 }
 

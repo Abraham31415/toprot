@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as europepmc from "../europepmc";
 import * as s2 from "../semanticscholar";
 import { externalSearches, pageCount } from "../explorer-state";
 import { EMPTY } from "../explorer-state";
-import { fetchVerifiedWork, fetchVerifiedWorks, searchAll, searchLiterature, type Env } from "../search";
+import { S2_BACKOFF_STEPS, fetchVerifiedWork, fetchVerifiedWorks, searchAll, searchLiterature, type Env } from "../search";
 import type { SearchParams } from "../types";
 
 // Fixtures follow the response shapes in each service's documentation; they are written for these tests, not recorded.
@@ -94,18 +94,32 @@ describe("Semantic Scholar", () => {
     expect(header).toBe("k");
     await expect(searchLiterature(P({ source: "semanticscholar", page: 51, pageSize: 20 }), env)).rejects.toThrow(/first 1,000/);
   });
-  it("asks once more after a refusal when it has a key, and not without one", async () => {
+  it("backs off after a refusal when it has a key (base, then twice base, then gives up), and not without one", async () => {
     let calls = 0;
-    const fetchStub = (async () => (++calls % 2 === 1 ? new Response("", { status: 429 }) : new Response(JSON.stringify(fx("semanticscholar-search.json"))))) as unknown as typeof fetch;
-    const r = await searchLiterature(P({ source: "semanticscholar" }), { s2Key: "k", retryDelayMs: 0, fetch: fetchStub });
-    expect(calls).toBe(2);
-    expect(r.works.length).toBeGreaterThan(0);
-    calls = 0;
-    await expect(searchLiterature(P({ source: "semanticscholar" }), { retryDelayMs: 0, fetch: fetchStub })).rejects.toMatchObject({ status: 429 });
-    expect(calls).toBe(1);
-    calls = 0;
-    await expect(searchLiterature(P({ source: "europepmc" }), { s2Key: "k", retryDelayMs: 0, fetch: fetchStub })).rejects.toMatchObject({ status: 429 });
-    expect(calls).toBe(1);
+    const waits: number[] = [];
+    const real = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => { if (ms !== 12000) waits.push(ms ?? 0); return real(fn, 0); }) as typeof setTimeout);
+    try {
+      const refuseOnce = (async () => (++calls === 1 ? new Response("", { status: 429 }) : new Response(JSON.stringify(fx("semanticscholar-search.json"))))) as unknown as typeof fetch;
+      const r = await searchLiterature(P({ source: "semanticscholar" }), { s2Key: "k", retryDelayMs: 50, fetch: refuseOnce });
+      expect([calls, waits]).toEqual([2, [50]]);
+      expect(r.works.length).toBeGreaterThan(0);
+
+      const refuseAll = (async () => { calls++; return new Response("", { status: 429 }); }) as unknown as typeof fetch;
+      calls = 0; waits.length = 0;
+      await expect(searchLiterature(P({ source: "semanticscholar" }), { s2Key: "k", retryDelayMs: 50, fetch: refuseAll })).rejects.toMatchObject({ status: 429 });
+      expect([calls, waits]).toEqual([1 + S2_BACKOFF_STEPS, [50, 100]]);
+
+      calls = 0; waits.length = 0;
+      await expect(searchLiterature(P({ source: "semanticscholar" }), { retryDelayMs: 50, fetch: refuseAll })).rejects.toMatchObject({ status: 429 });
+      expect([calls, waits]).toEqual([1, []]);
+
+      calls = 0;
+      await expect(searchLiterature(P({ source: "europepmc" }), { s2Key: "k", retryDelayMs: 50, fetch: refuseAll })).rejects.toMatchObject({ status: 429 });
+      expect(calls).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
