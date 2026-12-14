@@ -10,6 +10,11 @@ import { refToRowFields, rowToRef, type RefRow } from "@/lib/refs/convert";
 import { findDuplicates } from "@/lib/refs/dedupe";
 import { requireProject } from "@/lib/collab/access";
 import { designHint } from "@/lib/evidence/model";
+import { isUuid } from "@/lib/collab/roles";
+import { normTitle } from "@/lib/refs/dedupe";
+import { normalizeDoi } from "@/lib/refs/model";
+import type { ProjectHave } from "@/lib/literature/explorer-state";
+import { SOURCE_INFO, type LitSource } from "@/lib/literature/types";
 
 export type SaveWorksResult = {
   error?: string;
@@ -29,7 +34,7 @@ const MAX_BATCH = 25;
  * Save literature results to a study. Each record is fetched again from its source by identifier, so what is
  * stored comes from a bibliographic source and not from the browser. Records already in the study are skipped.
  */
-export async function saveWorksToStudy(studyId: string, items: (WorkRef & { title?: string })[], opts: { evidence?: boolean } = {}): Promise<SaveWorksResult> {
+export async function saveWorksToStudy(studyId: string, items: (WorkRef & { title?: string })[], opts: { evidence?: boolean; collectionId?: string | null } = {}): Promise<SaveWorksResult> {
   const out: SaveWorksResult = { saved: 0, skipped: [], failed: [] };
   const profile = await getCurrentProfile();
   if (!profile) return { ...out, error: "Sign in to save references to a project." };
@@ -37,6 +42,12 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   if (!access.ok) return { ...out, error: access.error };
   if (!Array.isArray(items) || !items.length) return { ...out, error: "Select at least one record." };
   if (items.length > MAX_BATCH) return { ...out, error: `Save at most ${MAX_BATCH} records at a time.` };
+  const collectionId = opts.collectionId ?? null;
+  if (collectionId !== null) {
+    if (!isUuid(collectionId)) return { ...out, error: "Unknown collection." };
+    const { data: col } = await access.supabase.from("reference_collections").select("id").eq("id", collectionId).eq("study_id", studyId).maybeSingle();
+    if (!col) return { ...out, error: "That collection is not in this project. Reload the page and pick it again." };
+  }
 
   const ids: (string | null)[] = items.map(() => null);
   out.referenceIds = ids;
@@ -54,7 +65,8 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
     const label = (item.title ?? item.doi ?? item.pmid ?? item.openalexId ?? "record").slice(0, 140);
     let work;
     try {
-      work = await fetchVerifiedWork({ doi: item.doi, pmid: item.pmid, openalexId: item.openalexId });
+      const source = typeof item.source === "string" && item.source in SOURCE_INFO ? (item.source as LitSource) : undefined;
+      work = await fetchVerifiedWork({ doi: item.doi, pmid: item.pmid, openalexId: item.openalexId, source });
     } catch (e) {
       if (e instanceof LiteratureError && e.status === 429) { out.failed.push({ title: label, reason: e.message }); break; }
       out.failed.push({ title: label, reason: e instanceof LiteratureError ? e.message : "The source could not be reached." });
@@ -78,6 +90,7 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
       openalex_id: work.openalexId ?? null,
       is_open_access: work.openAccess ? work.openAccess.isOa : null,
       open_access_url: work.openAccess?.isOa ? work.openAccess.url ?? null : null,
+      collection_id: collectionId,
       display_order: order++,
     });
     if (error) { out.failed.push({ title: work.title, reason: error.message }); continue; }
@@ -107,3 +120,31 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   return out;
 }
 
+
+export type LiteratureContext = {
+  collections: { id: string; name: string }[];
+  /** The collection the project's review screens, when one is set. */
+  reviewCollectionId: string | null;
+  /** What is already in the project, to mark matching results: identifiers and the normalised title with its year. */
+  have: ProjectHave[];
+};
+
+/** The chosen project's collections and what it already holds, for the explorer. Empty when the user cannot read it. */
+export async function getLiteratureContext(studyId: string): Promise<LiteratureContext> {
+  const empty: LiteratureContext = { collections: [], reviewCollectionId: null, have: [] };
+  if (!isUuid(studyId)) return empty;
+  const access = await requireProject(studyId, "read");
+  if (!access.ok) return empty;
+  const [cols, settings, refs] = await Promise.all([
+    access.supabase.from("reference_collections").select("id, name").eq("study_id", studyId).order("name"),
+    access.supabase.from("study_review_settings").select("collection_id").eq("study_id", studyId).maybeSingle(),
+    access.supabase.from("study_references").select("doi, pmid, title, year").eq("study_id", studyId).limit(5000),
+  ]);
+  return {
+    collections: (cols.data ?? []) as { id: string; name: string }[],
+    reviewCollectionId: (settings.data?.collection_id as string | null | undefined) ?? null,
+    have: ((refs.data ?? []) as { doi: string | null; pmid: string | null; title: string | null; year: number | null }[]).map((r) => ({
+      doi: normalizeDoi(r.doi) ?? null, pmid: r.pmid ?? null, t: normTitle(r.title ?? ""), y: r.year ?? null,
+    })),
+  };
+}

@@ -144,7 +144,7 @@ function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onErro
 
   return (
     <section className="mt-4">
-      <Hint label="Logging searches">Searches run in the <Link href="/literature" className="text-cobalt underline">Literature Explorer</Link> can be logged with &quot;Log this search&quot; under the results. Add searches in other databases here.</Hint>
+      <Hint label="Logging searches">Searches run in the <Link href={`/literature?study=${studyId}`} className="text-cobalt underline">Literature Explorer</Link> can be logged with &quot;Log this search&quot; under the results. Add searches in other databases here.</Hint>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={btn} disabled={!searches.length} onClick={() => download(`${fileSafe(studyTitle)}_search_strategy.txt`, new Blob([searchStrategyText(searches)], { type: "text/plain;charset=utf-8" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Search strategy (text, for an appendix)</button>
         <button type="button" className={btn} disabled={!searches.length} onClick={() => download(`${fileSafe(studyTitle)}_searches.csv`, new Blob([toCsv(["Date", "Source", "Type", "Query", "Limits", "Records found", "Records identified", "Note"], searches.map((s) => [s.searchedOn, s.source, KIND_LABEL[s.kind], s.query, s.filters, s.resultsCount == null ? "" : String(s.resultsCount), s.recordsIdentified == null ? "" : String(s.recordsIdentified), s.note]))], { type: "text/csv;charset=utf-8" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>

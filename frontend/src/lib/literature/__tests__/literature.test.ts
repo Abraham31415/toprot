@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import * as openalex from "../openalex";
 import * as crossref from "../crossref";
 import * as pubmed from "../pubmed";
-import { fetchPubmedAbstract, fetchVerifiedWork, findRetracted, searchLiterature, type Env } from "../search";
+import { fetchPubmedAbstract, fetchVerifiedWork, findRetracted, mergeWork, searchLiterature, type Env } from "../search";
 import { LiteratureError, type SearchParams } from "../types";
 
 const fx = (n: string) => readFileSync(path.join(__dirname, "fixtures", n), "utf8");
@@ -301,3 +301,65 @@ describe("verified re-fetch for saving", () => {
     await expect(fetchVerifiedWork({ doi: "10.1000/a" }, stub(429))).rejects.toThrow(/limiting requests/);
   });
 });
+
+describe("saving keeps what every source knows about the paper", () => {
+  const OA = (doi: string, over: Record<string, unknown> = {}) => ({ ...json("openalex-search.json").results[0], id: "https://openalex.org/W9", doi: `https://doi.org/${doi}`, ids: { pmid: null }, open_access: { is_oa: true, oa_status: "gold", oa_url: "https://example.org/free.pdf" }, ...over });
+  const EF = (pmid: string) => `<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID Version="1">${pmid}</PMID><Article><Abstract><AbstractText>Hi.</AbstractText></Abstract><PublicationTypeList><PublicationType UI="x">Journal Article</PublicationType><PublicationType UI="y">Randomized Controlled Trial</PublicationType></PublicationTypeList></Article></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="pubmed">${pmid}</ArticleId><ArticleId IdType="pmc">PMC9</ArticleId></ArticleIdList><ReferenceList><Reference><ArticleIdList><ArticleId IdType="pmc">PMC1</ArticleId></ArticleIdList></Reference></ReferenceList></PubmedData></PubmedArticle></PubmedArticleSet>`;
+
+  it("asks PubMed first for a PubMed result with a DOI, so the PMID, abstract and study type are kept", async () => {
+    const asked: string[] = [];
+    const env: Env = { fetch: (async (u: string) => {
+      asked.push(new URL(u).hostname + new URL(u).pathname);
+      if (u.includes("esummary")) return new Response(JSON.stringify(json("pubmed-esummary.json")));
+      if (u.includes("efetch")) return new Response(fx("pubmed-efetch.xml"));
+      if (u.includes("openalex")) return new Response(JSON.stringify(OA("10.1016/j.clnu.2023.12.017")));
+      return new Response("", { status: 500 });
+    }) as unknown as typeof fetch };
+    const w = await fetchVerifiedWork({ doi: "10.1016/j.clnu.2023.12.017", pmid: "38169175", source: "pubmed" }, env);
+    expect(w).toMatchObject({ source: "pubmed", pmid: "38169175", doi: "10.1016/j.clnu.2023.12.017", openalexId: "W9" });
+    expect(w?.abstract).toMatch(/^Background: Nutritional status/);
+    expect(w?.publicationTypes).toContain("Practice Guideline");
+    expect(w?.openAccess).toMatchObject({ isOa: true, url: "https://example.org/free.pdf" });
+    expect(asked.some((a) => a.includes("crossref"))).toBe(false);
+  });
+  it("completes a Crossref record with the PMID from OpenAlex and the abstract, study type and PMC copy from PubMed", async () => {
+    const item = { ...json("crossref-search.json").message.items[0], abstract: undefined };
+    const env: Env = { fetch: (async (u: string) => {
+      if (u.includes("crossref")) return new Response(JSON.stringify({ message: item }));
+      if (u.includes("openalex")) return new Response(JSON.stringify(OA(item.DOI.toLowerCase(), { ids: { pmid: "https://pubmed.ncbi.nlm.nih.gov/123" }, abstract_inverted_index: null, open_access: { is_oa: false, oa_status: "closed", oa_url: null } })));
+      if (u.includes("efetch")) return new Response(EF("123"));
+      return new Response("", { status: 500 });
+    }) as unknown as typeof fetch };
+    const w = await fetchVerifiedWork({ doi: item.DOI }, env);
+    expect(w).toMatchObject({ source: "crossref", pmid: "123", openalexId: "W9", abstract: "Hi." });
+    expect(w?.title).toBe(json("crossref-search.json").message.items[0].title[0]);
+    expect(w?.publicationTypes).toContain("Randomized Controlled Trial");
+    // The paper's own PMC copy, not one from its reference list.
+    expect(w?.openAccess).toMatchObject({ isOa: true, url: "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9/" });
+  });
+  it("still returns the verified record when completing it fails, and never merges a different paper", async () => {
+    const item = json("crossref-search.json").message.items[0];
+    const failing: Env = { fetch: (async (u: string) => (u.includes("crossref") ? new Response(JSON.stringify({ message: item })) : new Response("", { status: 500 }))) as unknown as typeof fetch };
+    expect((await fetchVerifiedWork({ doi: item.DOI }, failing))?.source).toBe("crossref");
+    const other: Env = { fetch: (async (u: string) => (u.includes("crossref") ? new Response(JSON.stringify({ message: item })) : new Response(JSON.stringify(OA("10.9999/other"))))) as unknown as typeof fetch };
+    expect((await fetchVerifiedWork({ doi: item.DOI }, other))?.openalexId).toBeUndefined();
+    // An efetch answer for another PMID is not used either.
+    const wrongPmid: Env = { fetch: (async (u: string) => (u.includes("esummary") ? new Response(JSON.stringify(json("pubmed-esummary.json"))) : u.includes("efetch") ? new Response(EF("999")) : new Response("", { status: 404 }))) as unknown as typeof fetch };
+    expect((await fetchVerifiedWork({ pmid: "38169175", source: "pubmed" }, wrongPmid))?.abstract).toBeUndefined();
+  });
+  it("asks OpenAlex first, by its own id, for an OpenAlex result", async () => {
+    const asked: string[] = [];
+    const env: Env = { fetch: (async (u: string) => { asked.push(u); return u.includes("openalex") ? new Response(JSON.stringify(OA("10.1000/x"))) : new Response("", { status: 404 }); }) as unknown as typeof fetch };
+    const w = await fetchVerifiedWork({ doi: "10.1000/x", openalexId: "W9", source: "openalex" }, env);
+    expect(w?.source).toBe("openalex");
+    expect(asked[0]).toContain("/works/W9");
+  });
+  it("merges only into empty fields, takes a free copy from any source and keeps a retraction", () => {
+    const base = { id: "pubmed:1", source: "pubmed" as const, type: "article-journal" as const, title: "T", authors: [], journal: "J", abstract: "Own", openAccess: { isOa: false } };
+    const m = mergeWork(base, { journal: "Other", abstract: "Theirs", pmid: "1", keywords: [], openAccess: { isOa: true, url: "u" }, isRetracted: true });
+    expect(m).toMatchObject({ journal: "J", abstract: "Own", pmid: "1", openAccess: { isOa: true, url: "u" }, isRetracted: true });
+    expect(m.keywords).toBeUndefined();
+    expect(pubmed.parseEfetchRecord(EF("5"))).toMatchObject({ abstract: "Hi.", pmcUrl: "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9/" });
+  });
+});
+

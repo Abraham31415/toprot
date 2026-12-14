@@ -2,7 +2,7 @@ import { normalizeDoi } from "../refs/model";
 import * as crossref from "./crossref";
 import * as openalex from "./openalex";
 import * as pubmed from "./pubmed";
-import { LiteratureError, SOURCE_INFO, clampPage, type SearchParams, type SearchResult, type Work } from "./types";
+import { LiteratureError, OPENALEX_ID, SOURCE_INFO, clampPage, type LitSource, type SearchParams, type SearchResult, type Work } from "./types";
 
 export type Env = {
   fetch?: typeof fetch;
@@ -108,32 +108,80 @@ export async function fetchPubmedAbstract(pmid: string, env: Env = envFromProces
   return pubmed.parseEfetchAbstract(xml);
 }
 
-export type WorkRef = { doi?: string; pmid?: string; openalexId?: string };
+export type WorkRef = { doi?: string; pmid?: string; openalexId?: string; /** Where the record was found, so it is fetched from there first. */ source?: LitSource };
+
+const filled = <T,>(v: T | undefined | null) => v !== undefined && v !== null && !(Array.isArray(v) && !v.length) && v !== "";
 
 /**
- * Re-fetch one record from its authoritative source so what is saved to a project comes from a
- * bibliographic source, not from whatever the browser sent. DOI goes to Crossref first, then OpenAlex;
- * a PubMed ID goes to PubMed; an OpenAlex ID goes to OpenAlex.
+ * Fill the gaps in a record with what another source says about the same work. Nothing the first source supplied is
+ * replaced; the one exception is a free copy, which is taken from whichever source reports one, and a retraction, which
+ * any source can report.
+ */
+export function mergeWork(base: Work, extra: Partial<Work>): Work {
+  const out: Work = { ...base };
+  const keys = ["doi", "pmid", "openalexId", "abstract", "publicationTypes", "keywords", "issn", "language", "volume", "issue", "pages", "publisher", "citedBy", "referencesCount", "month", "journal"] as const;
+  for (const k of keys) if (!filled(out[k]) && filled(extra[k])) (out as Record<string, unknown>)[k] = extra[k];
+  if (extra.openAccess && (!out.openAccess || (!out.openAccess.isOa && extra.openAccess.isOa) || (out.openAccess.isOa && !out.openAccess.url && extra.openAccess.url))) out.openAccess = extra.openAccess;
+  if (extra.isRetracted) out.isRetracted = true;
+  return out;
+}
+
+/**
+ * Re-fetch one record from its authoritative source so what is saved to a project comes from a bibliographic source, not
+ * from whatever the browser sent. The source the record was found in is asked first; without one, a DOI goes to Crossref
+ * then OpenAlex, a PubMed ID to PubMed and an OpenAlex ID to OpenAlex. The record is then completed from the other sources
+ * by the same identifiers (abstract, PubMed ID, PubMed's study types, free copy, retraction), so a paper saved from PubMed
+ * keeps its PMID and abstract even when it has a DOI. A source that fails while completing the record is skipped.
  */
 export async function fetchVerifiedWork(ref: WorkRef, env: Env = envFromProcess()): Promise<Work | null> {
   const doi = normalizeDoi(ref.doi);
-  const attempts: (() => Promise<Work | null>)[] = [];
-  if (doi) {
-    attempts.push(async () => crossref.parseWork(((await get(crossref.buildWorkUrl(doi, env.mailto), "crossref", env)) as { message?: Parameters<typeof crossref.parseWork>[0] }).message ?? {}));
-    attempts.push(async () => openalex.parseWork((await get(openalex.buildWorkByIdUrl(`doi:${doi}`, env.openAlexKey), "openalex", env)) as Parameters<typeof openalex.parseWork>[0]));
-  }
-  if (ref.pmid && /^\d{1,9}$/.test(ref.pmid)) {
-    attempts.push(async () => pubmed.parseEsummary((await get(pubmed.buildEsummaryUrl([ref.pmid!], env.ncbiKey), "pubmed", env)) as Parameters<typeof pubmed.parseEsummary>[0], [ref.pmid!])[0] ?? null);
-  }
-  if (ref.openalexId && /^W\d+$/.test(ref.openalexId)) {
-    attempts.push(async () => openalex.parseWork((await get(openalex.buildWorkByIdUrl(ref.openalexId!, env.openAlexKey), "openalex", env)) as Parameters<typeof openalex.parseWork>[0]));
-  }
+  const pmid = ref.pmid && /^\d{1,9}$/.test(ref.pmid) ? ref.pmid : undefined;
+  const oaId = ref.openalexId && OPENALEX_ID.test(ref.openalexId) ? ref.openalexId : undefined;
+  const byCrossref = async () => crossref.parseWork(((await get(crossref.buildWorkUrl(doi!, env.mailto), "crossref", env)) as { message?: Parameters<typeof crossref.parseWork>[0] }).message ?? {});
+  const byOpenAlex = async (id: string) => openalex.parseWork((await get(openalex.buildWorkByIdUrl(id, env.openAlexKey), "openalex", env)) as Parameters<typeof openalex.parseWork>[0]);
+  const byPubmed = async (id: string) => pubmed.parseEsummary((await get(pubmed.buildEsummaryUrl([id], env.ncbiKey), "pubmed", env)) as Parameters<typeof pubmed.parseEsummary>[0], [id])[0] ?? null;
+
+  const crossrefDoi = doi ? [() => byCrossref()] : [];
+  const openalexDoi = doi ? [() => byOpenAlex(`doi:${doi}`)] : [];
+  const pubmedId = pmid ? [() => byPubmed(pmid)] : [];
+  const openalexId = oaId ? [() => byOpenAlex(oaId)] : [];
+  // The source the record came from goes first, by its own identifier when it has one.
+  const tries =
+    ref.source === "pubmed" ? [...pubmedId, ...crossrefDoi, ...openalexDoi, ...openalexId]
+    : ref.source === "openalex" ? [...openalexId, ...openalexDoi, ...crossrefDoi, ...pubmedId]
+    : [...crossrefDoi, ...openalexDoi, ...pubmedId, ...openalexId];
+
   let lastError: unknown;
-  for (const a of attempts) {
-    try { const w = await a(); if (w) return w; } catch (e) { lastError = e; if (e instanceof LiteratureError && e.status === 429) throw e; }
+  let work: Work | null = null;
+  for (const t of tries) {
+    try { work = await t(); if (work) break; } catch (e) { lastError = e; if (e instanceof LiteratureError && e.status === 429) throw e; }
   }
-  if (lastError instanceof LiteratureError && lastError.status !== 404) throw lastError;
-  return null;
+  if (!work) {
+    if (lastError instanceof LiteratureError && lastError.status !== 404) throw lastError;
+    return null;
+  }
+
+  // Complete the record. Each step is best-effort: the record is already verified. PubMed is asked before OpenAlex when the
+  // PMID is known, so PubMed's own structured abstract is kept for a PubMed record.
+  const quietly = async <T,>(f: () => Promise<T>): Promise<T | undefined> => { try { return await f(); } catch { return undefined; } };
+  let askedPubmed = false;
+  const fromPubmed = async () => {
+    if (!work!.pmid || askedPubmed || (work!.abstract && work!.publicationTypes)) return;
+    askedPubmed = true;
+    const id = work!.pmid;
+    const xml = await quietly(async () => (await get(pubmed.buildEfetchUrl(id, env.ncbiKey), "pubmed", env, "text")) as string);
+    if (!xml || !new RegExp(`<PMID[^>]*>${id}</PMID>`).test(xml)) return;
+    const rec = pubmed.parseEfetchRecord(xml);
+    work = mergeWork(work!, { abstract: rec.abstract, publicationTypes: rec.publicationTypes, isRetracted: rec.isRetracted, openAccess: rec.pmcUrl ? { isOa: true, status: "pmc", url: rec.pmcUrl } : undefined });
+  };
+  await fromPubmed();
+  if (work.source !== "openalex" && (work.doi || oaId)) {
+    const oa = await quietly(() => byOpenAlex(oaId ?? `doi:${work!.doi}`));
+    // Only a record with the same DOI is the same work.
+    if (oa && (!work.doi || oa.doi === work.doi)) work = mergeWork(work, oa);
+  }
+  await fromPubmed();
+  return work;
 }
 
 /**

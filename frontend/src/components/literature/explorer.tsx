@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpenCheck, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, Search, Table2, X } from "lucide-react";
 import { listMyStudiesForTools } from "@/app/tools/actions";
 import { send as sendEvent } from "@/components/analytics/tracker";
-import { saveWorksToStudy } from "@/app/literature/actions";
+import { getLiteratureContext, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
 import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, type LitSource, type SearchResult, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
@@ -12,12 +12,13 @@ import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
+import { EMPTY, inProject, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { Hint } from "@/components/ds/hint";
+import Link from "next/link";
 
-type Chase = { mode: "citing" | "referencedBy"; id: string; title: string };
-type Form = { country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string };
-const EMPTY: Form = { country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance" };
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
+
+const SELECTION_KEY = "toprot.literature.selection.v1";
 
 function download(name: string, content: string, type: string) {
   const a = document.createElement("a");
@@ -51,39 +52,46 @@ export function LiteratureExplorer() {
   const [abstracts, setAbstracts] = useState<Record<string, string | null | "loading">>({});
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
   const [studyId, setStudyId] = useState("");
+  /** The project named in the address, when the explorer was opened from one. */
+  const [fromStudy, setFromStudy] = useState("");
+  const [context, setContext] = useState<LiteratureContext>({ collections: [], reviewCollectionId: null, have: [] });
+  const [collectionId, setCollectionId] = useState("");
   const [saving, setSaving] = useState(false);
   const [logMsg, setLogMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [alsoEvidence, setAlsoEvidence] = useState(true);
-  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string; studyId?: string; evidence?: boolean } | null>(null);
   const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
+  const [chase, setChase] = useState<Chase | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const studyRef = useRef("");
+  const restored = useRef(false);
   const info = SOURCE_INFO[source];
 
-  useEffect(() => {
-    let live = true;
-    listMyStudiesForTools().then((s) => { if (live) { setStudies(s); setStudyId(s[0]?.id ?? ""); } }).catch(() => {});
-    return () => { live = false; };
-  }, []);
-
-  const [chase, setChase] = useState<Chase | null>(null);
-  const run = useCallback(async (page: number, chaseNow: Chase | null = chase) => {
+  /** Runs a search and, unless told not to, records it in the address bar (a new entry for a new search, the same entry for paging). */
+  const runSnap = useCallback(async (snap: Snapshot, page: number, history: "push" | "replace" | "none") => {
     abortRef.current?.abort();
     const ctl = new AbortController();
     abortRef.current = ctl;
     setLoading(true); setError(null);
-    const q = new URLSearchParams({ source, page: String(page), pageSize: "20", sort: form.sort });
-    const advanced = source === "pubmed" && form.advanced;
-    if (advanced) { if (form.query.trim()) q.set("query", form.query.trim()); }
-    else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (form[k].trim()) q.set(k, form[k].trim());
-    for (const k of ["yearFrom", "yearTo"] as const) if (form[k].trim()) q.set(k, form[k].trim());
-    if (form.openAccess && info.filters.openAccess) q.set("openAccess", "1");
-    if (form.articleType && info.filters.articleType) q.set("articleType", form.articleType);
-    if (form.studyType && info.filters.studyType) q.set("studyType", form.studyType);
-    if (source === "openalex") {
-      if (chaseNow) q.set(chaseNow.mode, chaseNow.id);
-      const country = COUNTRY_FILTERS.find(([v]) => v === form.country);
+    const { form: f, source: src, chase: ch } = snap;
+    const filters = SOURCE_INFO[src].filters;
+    const q = new URLSearchParams({ source: src, page: String(page), pageSize: "20", sort: f.sort });
+    const advanced = src === "pubmed" && f.advanced;
+    if (advanced) { if (f.query.trim()) q.set("query", f.query.trim()); }
+    else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (f[k].trim()) q.set(k, f[k].trim());
+    for (const k of ["yearFrom", "yearTo"] as const) if (f[k].trim()) q.set(k, f[k].trim());
+    if (f.openAccess && filters.openAccess) q.set("openAccess", "1");
+    if (f.articleType && filters.articleType) q.set("articleType", f.articleType);
+    if (f.studyType && filters.studyType) q.set("studyType", f.studyType);
+    if (src === "openalex") {
+      if (ch) q.set(ch.mode, ch.id);
+      const country = COUNTRY_FILTERS.find(([v]) => v === f.country);
       if (country) q.set("countries", country[2].join(","));
-      if (form.excludeRetracted) q.set("excludeRetracted", "1");
+      if (f.excludeRetracted) q.set("excludeRetracted", "1");
+    }
+    if (history !== "none") {
+      const url = `${window.location.pathname}?${searchToUrl(snap, page, studyRef.current)}`;
+      if (history === "push") window.history.pushState(null, "", url); else window.history.replaceState(null, "", url);
     }
     try {
       const res = await fetch(`/api/literature/search?${q}`, { signal: ctl.signal });
@@ -95,7 +103,61 @@ export function LiteratureExplorer() {
     } finally {
       if (abortRef.current === ctl) setLoading(false);
     }
-  }, [source, form, chase, info.filters.openAccess, info.filters.articleType, info.filters.studyType]);
+  }, []);
+
+  const run = (page: number, history: "push" | "replace" = "push", chaseNow: Chase | null = chase) => runSnap({ source, form, chase: chaseNow }, page, history);
+
+  /** Puts the search held in the address bar on screen, and runs it when there is one. */
+  const restore = useCallback((search: string) => {
+    const u = searchFromUrl(search);
+    setSource(u.snap.source); setForm(u.snap.form); setChase(u.snap.chase);
+    if (u.hasSearch) void runSnap(u.snap, u.page, "none");
+    else { abortRef.current?.abort(); setResult(null); setError(null); }
+    return u;
+  }, [runSnap]);
+
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const u = restore(window.location.search);
+    // The address and the saved selection exist only in the browser, so they are read once after the page loads.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (u.study) setFromStudy(u.study);
+    try {
+      const saved = JSON.parse(localStorage.getItem(SELECTION_KEY) ?? "[]") as Work[];
+      if (Array.isArray(saved) && saved.length) setSelected(new Map(saved.filter((w) => w && typeof w.id === "string" && typeof w.title === "string").map((w) => [w.id, w])));
+    } catch { /* storage unavailable */ }
+  }, [restore]);
+
+  useEffect(() => {
+    let live = true;
+    listMyStudiesForTools().then((st) => {
+      if (!live) return;
+      const wanted = new URLSearchParams(window.location.search).get("study") ?? "";
+      setStudies(st);
+      setStudyId(st.some((x) => x.id === wanted) ? wanted : st[0]?.id ?? "");
+    }).catch(() => {});
+    const onPop = () => restore(window.location.search);
+    window.addEventListener("popstate", onPop);
+    return () => { live = false; window.removeEventListener("popstate", onPop); };
+  }, [restore]);
+
+  // The chosen project: keep it in the address, and load its collections and what it already holds.
+  useEffect(() => {
+    studyRef.current = studyId;
+    if (!studyId) return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("study") !== studyId) { q.set("study", studyId); window.history.replaceState(null, "", `${window.location.pathname}?${q}`); }
+    let live = true;
+    getLiteratureContext(studyId).then((c) => { if (live) { setContext(c); setCollectionId(c.reviewCollectionId && c.collections.some((x) => x.id === c.reviewCollectionId) ? c.reviewCollectionId : ""); } }).catch(() => {});
+    return () => { live = false; };
+  }, [studyId]);
+
+  // The selection survives a reload or the phone closing the tab.
+  useEffect(() => {
+    if (!restored.current) return;
+    try { if (selected.size) localStorage.setItem(SELECTION_KEY, JSON.stringify([...selected.values()].slice(0, 200))); else localStorage.removeItem(SELECTION_KEY); } catch { /* storage full or unavailable */ }
+  }, [selected]);
 
   /** Records this search in a project's search log: the query as the source ran it, the limits, today's date and the hit count. */
   async function logThis() {
@@ -121,10 +183,17 @@ export function LiteratureExplorer() {
     const c: Chase = { mode, id: w.openalexId, title: w.title };
     setChase(c);
     window.scrollTo({ top: 0, behavior: "smooth" });
-    void run(1, c);
+    void run(1, "push", c);
   };
 
-  const toggle = (w: Work) => setSelected((m) => { const n = new Map(m); if (n.has(w.id)) n.delete(w.id); else n.set(w.id, w); return n; });
+  /** The selected record that is the same paper as this one, from any source. */
+  const selectedAs = (w: Work): Work | undefined => selected.get(w.id) ?? [...selected.values()].find((x) => sameWork(x, w));
+  const toggle = (w: Work) => setSelected((m) => {
+    const n = new Map(m);
+    const match = n.get(w.id) ?? [...n.values()].find((x) => sameWork(x, w));
+    if (match) n.delete(match.id); else n.set(w.id, w);
+    return n;
+  });
   const chosen = useMemo(() => [...selected.values()], [selected]);
   const refs = () => chosen.map(workToRef);
 
@@ -142,14 +211,15 @@ export function LiteratureExplorer() {
     if (!studyId || !chosen.length) return;
     setSaving(true); setSaveMsg(null);
     try {
-      const r = await saveWorksToStudy(studyId, chosen.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, title: w.title })), { evidence: alsoEvidence });
+      const r = await saveWorksToStudy(studyId, chosen.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, source: w.source, title: w.title })), { evidence: alsoEvidence, collectionId: collectionId || null });
       if (r.error) setSaveMsg({ ok: false, text: r.error });
       else {
         const parts = [
           `${r.saved} saved`, r.skipped.length ? `${r.skipped.length} already in the study` : "", r.failed.length ? `${r.failed.length} could not be saved (${r.failed[0].reason})` : "",
           r.addedToEvidence ? `${r.addedToEvidence} added to the evidence table` : "",
         ].filter(Boolean);
-        setSaveMsg({ ok: r.failed.length === 0 && !r.evidenceError, text: parts.join(", ") + "." + (r.evidenceError ? ` ${r.evidenceError}` : "") });
+        setSaveMsg({ ok: r.failed.length === 0 && !r.evidenceError, text: parts.join(", ") + "." + (r.evidenceError ? ` ${r.evidenceError}` : ""), studyId, evidence: !!r.addedToEvidence });
+        if (r.saved) getLiteratureContext(studyId).then((c) => setContext(c)).catch(() => {});
       }
     } catch { setSaveMsg({ ok: false, text: "Could not reach the server. Try again." }); }
     finally { setSaving(false); }
@@ -163,9 +233,16 @@ export function LiteratureExplorer() {
 
   return (
     <div>
+      {fromStudy && studies.some((st) => st.id === fromStudy) && (
+        <p className="mb-3 text-sm"><Link href={`/studies/${fromStudy}/references`} className="inline-flex items-center gap-1 text-cobalt underline"><ChevronLeft className="h-4 w-4" aria-hidden="true" />Back to {studies.find((st) => st.id === fromStudy)?.title}</Link></p>
+      )}
       <div role="tablist" aria-label="Source" className="flex flex-wrap gap-2">
         {(Object.keys(SOURCE_INFO) as LitSource[]).map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => { setSource(s); setResult(null); setError(null); if (s !== "openalex") setChase(null); }}
+          <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => {
+              const nextChase = s === "openalex" ? chase : null;
+              setSource(s); setResult(null); setError(null); setChase(nextChase);
+              window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source: s, form, chase: nextChase }, 1, studyId)}`);
+            }}
             className={`rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
             {SOURCE_INFO[s].name}
           </button>
@@ -232,7 +309,7 @@ export function LiteratureExplorer() {
       {chase && source === "openalex" && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-cobalt/40 bg-soft/50 p-3 text-sm text-navy">
           <span className="min-w-0 flex-1">{chase.mode === "citing" ? "Papers that cite" : "Papers cited by"}: <span className="font-medium">{chase.title}</span>. Other fields above narrow this list.</span>
-          <button type="button" className={btn} onClick={() => { setChase(null); setResult(null); }}>Clear</button>
+          <button type="button" className={btn} onClick={() => { setChase(null); setResult(null); window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source, form, chase: null }, 1, studyId)}`); }}>Clear</button>
         </div>
       )}
 
@@ -268,16 +345,20 @@ export function LiteratureExplorer() {
 
       <ul className="mt-4 space-y-3">
         {result?.works.map((w) => {
+          const match = selectedAs(w);
+          const have = studyId && inProject(w, context.have);
           const abs = w.abstract ?? (typeof abstracts[w.id] === "string" && abstracts[w.id] !== "loading" ? (abstracts[w.id] as string) : undefined);
           return (
             <li key={w.id} className="rounded-lg border border-line bg-white p-4">
               <div className="flex items-start gap-3">
-                <input type="checkbox" className="mt-1.5 h-4 w-4 shrink-0" aria-label={`Select: ${w.title}`} checked={selected.has(w.id)} onChange={() => toggle(w)} />
+                <input type="checkbox" className="mt-1.5 h-4 w-4 shrink-0" aria-label={`Select: ${w.title}`} checked={!!match} onChange={() => toggle(w)} />
                 <div className="min-w-0 flex-1">
                   <h3 className="text-base font-semibold text-navy">{w.landingUrl ? <a href={w.landingUrl} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{w.title}</a> : w.title}</h3>
                   <p className="mt-1 text-sm text-navy/75">{authorLine(w)}</p>
                   <p className="text-sm text-navy/65">{citationLine(w) || "No journal details supplied"}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    {have && <span className="rounded-full bg-teal/15 px-2 py-0.5 font-semibold text-teal-ink" title="This paper is already in the chosen project's references.">In project</span>}
+                    {match && match.source !== w.source && <span className="text-navy/60">Selected from {SOURCE_INFO[match.source].name}</span>}
                     {w.isRetracted && <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800" title={`${SOURCE_INFO[w.source].name} records this paper as retracted. Check the publisher's notice before citing it.`}>Retracted</span>}
                     {w.sourceType && <span className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{w.sourceType}</span>}
                     {w.publicationTypes?.slice(0, 3).map((t) => <span key={t} className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{t}</span>)}
@@ -303,9 +384,9 @@ export function LiteratureExplorer() {
 
       {result && result.works.length > 0 && (
         <div className="mt-4 flex items-center justify-between">
-          <button type="button" className={btn} disabled={loading || result.page <= 1} onClick={() => void run(result.page - 1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous</button>
+          <button type="button" className={btn} disabled={loading || result.page <= 1} onClick={() => { window.scrollTo({ top: 0 }); void run(result.page - 1, "replace"); }}><ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous</button>
           <span className="text-xs text-navy/60">Page {result.page}</span>
-          <button type="button" className={btn} disabled={loading || result.page >= pages} onClick={() => void run(result.page + 1)}>Next <ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
+          <button type="button" className={btn} disabled={loading || result.page >= pages} onClick={() => { window.scrollTo({ top: 0 }); void run(result.page + 1, "replace"); }}>Next <ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
         </div>
       )}
 
@@ -329,11 +410,23 @@ export function LiteratureExplorer() {
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-0 flex-1"><label htmlFor="lit-study-pick" className="block text-xs font-medium text-navy/70">Save to project</label>
                   <select id="lit-study-pick" className={input} value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</select></div>
+                {context.collections.length > 0 && (
+                  <div className="min-w-0 flex-1"><label htmlFor="lit-collection" className="block text-xs font-medium text-navy/70">Collection</label>
+                    <select id="lit-collection" className={input} value={collectionId} onChange={(e) => setCollectionId(e.target.value)}>
+                      <option value="">No collection</option>
+                      {context.collections.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === context.reviewCollectionId ? " (screened in the review)" : ""}</option>)}
+                    </select></div>
+                )}
                 <label className="flex w-full items-center gap-2 text-xs text-navy/75"><input type="checkbox" checked={alsoEvidence} onChange={(e) => setAlsoEvidence(e.target.checked)} /> Also add to the project&apos;s evidence table, to keep reading notes</label>
                 <button type="button" disabled={saving} onClick={save} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {saving ? "Saving..." : "Save"}</button>
               </div>
             )}
-            {saveMsg && <p role="status" className={`mt-2 text-sm ${saveMsg.ok ? "text-teal-ink" : "text-red-700"}`}>{saveMsg.text}</p>}
+            {saveMsg && (
+              <p role="status" className={`mt-2 text-sm ${saveMsg.ok ? "text-teal-ink" : "text-red-700"}`}>
+                {saveMsg.text}
+                {saveMsg.studyId && <> <Link href={`/studies/${saveMsg.studyId}/references`} className="text-cobalt underline">Open references</Link>{saveMsg.evidence && <> · <Link href={`/studies/${saveMsg.studyId}/evidence`} className="text-cobalt underline">Evidence table</Link></>}</>}
+              </p>
+            )}
           </div>
         </section>
       )}

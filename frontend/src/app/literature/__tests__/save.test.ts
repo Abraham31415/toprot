@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Work } from "@/lib/literature/types";
 
 type Row = Record<string, unknown>;
-const state: { profile: { id: string; role: string | null } | null; existing: Row[]; inserted: Row[]; insertError: string | null; readError: string | null; verified: Record<string, Work | null | Error>; evidence: Row[]; evidenceInserted: Row[] } = {
-  profile: null, existing: [], inserted: [], insertError: null, readError: null, verified: {}, evidence: [], evidenceInserted: [],
+const state: { profile: { id: string; role: string | null } | null; existing: Row[]; inserted: Row[]; insertError: string | null; readError: string | null; verified: Record<string, Work | null | Error>; evidence: Row[]; evidenceInserted: Row[]; collections: Row[]; refsAsked: Row[] } = {
+  profile: null, existing: [], inserted: [], insertError: null, readError: null, verified: {}, evidence: [], evidenceInserted: [], collections: [], refsAsked: [],
 };
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -11,7 +11,13 @@ vi.mock("@/lib/supabase/profile", () => ({ getCurrentProfile: async () => state.
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => ({
-      select: () => { const c: Record<string, unknown> = {}; c.eq = () => c; c.order = () => c; c.then = (r: (v: unknown) => unknown) => r({ data: table === "study_evidence" ? state.evidence : state.existing, error: state.readError ? { message: state.readError } : null }); return c; },
+      select: () => {
+        const c: Record<string, unknown> = {};
+        const where: Row = {};
+        c.eq = (k: string, v: unknown) => { where[k] = v; return c; };
+        c.order = () => c;
+        c.maybeSingle = async () => ({ data: table === "reference_collections" ? state.collections.find((x) => x.id === where.id && x.study_id === where.study_id) ?? null : null, error: null });
+        c.then = (r: (v: unknown) => unknown) => r({ data: table === "study_evidence" ? state.evidence : state.existing, error: state.readError ? { message: state.readError } : null }); return c; },
       insert: async (row: Row | Row[]) => {
         if (table === "study_evidence") { state.evidenceInserted.push(...(Array.isArray(row) ? row : [row])); return { error: null }; }
         if (state.insertError) return { error: { message: state.insertError } }; state.inserted.push(row as Row); return { error: null };
@@ -20,7 +26,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/literature/search", () => ({
-  fetchVerifiedWork: async (ref: { doi?: string; pmid?: string; openalexId?: string }) => {
+  fetchVerifiedWork: async (ref: { doi?: string; pmid?: string; openalexId?: string; source?: string }) => {
+    state.refsAsked.push(ref);
     const key = ref.doi ?? ref.pmid ?? ref.openalexId ?? "";
     const v = state.verified[key];
     if (v instanceof Error) throw v;
@@ -51,6 +58,7 @@ const W = (over: Partial<Work> = {}): Work => ({ id: "crossref:10.1000/a", sourc
 
 beforeEach(() => {
   state.profile = { id: "u1", role: "student" };
+  state.collections = []; state.refsAsked = [];
   state.existing = []; state.inserted = []; state.insertError = null; state.readError = null; state.evidence = []; state.evidenceInserted = [];
   state.verified = { "10.1000/a": W(), "10.1000/b": W({ id: "crossref:10.1000/b", doi: "10.1000/b", title: "Malaria in pregnancy", year: 2018, authors: [{ family: "Jones", given: "B." }] }) };
 });
@@ -152,5 +160,22 @@ describe("saveWorksToStudy", () => {
   it("does not touch the evidence table unless asked", async () => {
     await saveWorksToStudy("s1", [{ doi: "10.1000/a" }]);
     expect(state.evidenceInserted).toHaveLength(0);
+  });
+  it("fetches each record from the source it was found in, and ignores an unknown source", async () => {
+    await saveWorksToStudy("s1", [{ doi: "10.1000/a", source: "pubmed" }, { doi: "10.1000/b", source: "elsewhere" as never }]);
+    expect(state.refsAsked[0]).toMatchObject({ doi: "10.1000/a", source: "pubmed" });
+    expect(state.refsAsked[1].source).toBeUndefined();
+  });
+  it("files saved records in a collection of the same project, and refuses one from elsewhere", async () => {
+    const C = "11111111-1111-4111-8111-111111111111";
+    state.collections = [{ id: C, study_id: "s1" }];
+    expect((await saveWorksToStudy("s1", [{ doi: "10.1000/a" }], { collectionId: C })).saved).toBe(1);
+    expect(state.inserted[0].collection_id).toBe(C);
+    state.inserted = [];
+    expect((await saveWorksToStudy("s2", [{ doi: "10.1000/a" }], { collectionId: C })).error).toMatch(/not in this project/);
+    expect((await saveWorksToStudy("s1", [{ doi: "10.1000/a" }], { collectionId: "junk" })).error).toMatch(/Unknown collection/);
+    expect(state.inserted).toEqual([]);
+    await saveWorksToStudy("s1", [{ doi: "10.1000/b" }]);
+    expect(state.inserted[0].collection_id).toBeNull();
   });
 });
