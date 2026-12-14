@@ -93,7 +93,7 @@ export default async function Home() {
           <SectionHeader title="One workspace, from first idea to finished paper" lead="Enter your study once and each step builds on the last." />
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <FeatureCard icon={FlaskConical} tone="cobalt" title="Protocol builder" description="Guided sections for objectives, population, variables and ethics, with methodology checks." href="/features#protocol-builder" />
-            <FeatureCard icon={BookOpen} tone="violet" title="Literature, references and PDFs" description="Search OpenAlex, PubMed and Crossref, then organise, annotate and search your sources." href="/features#literature-explorer" />
+            <FeatureCard icon={BookOpen} tone="violet" title="Literature, references and PDFs" description="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, then organise, annotate and search your sources." href="/features#literature-explorer" />
             <FeatureCard icon={BarChart3} tone="teal" title="Data Studio" description="Upload a dataset and run tests, regression, ROC, survival analysis and meta-analysis." href="/features#data-studio" />
             <FeatureCard icon={Calculator} tone="gold" title="Free research tools" description="Sample size and statistics calculators, and a questionnaire builder with XLSForm export." href="/tools" />
             <FeatureCard icon={FilePenLine} tone="terracotta" title="Writing and reporting" description="Write with citations and work through CONSORT 2025, STROBE and PRISMA checklists." href="/features#academic-editor" />

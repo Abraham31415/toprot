@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, inProject, sameWork, searchFromUrl, searchToUrl, type Snapshot } from "../explorer-state";
+import { EMPTY, chosenDbs, inProject, sameWork, searchFromUrl, searchToUrl, type Snapshot } from "../explorer-state";
 import type { Work } from "../types";
 
 const W = (over: Partial<Work> = {}): Work => ({ id: "pubmed:1", source: "pubmed", type: "article-journal", title: "Prevalence of glaucoma in Uganda", authors: [{ family: "Okello", given: "A" }], year: 2020, ...over });
@@ -19,7 +19,7 @@ describe("search in the address bar", () => {
   });
   it("treats anything odd in the address as nothing", () => {
     const u = searchFromUrl("source=bing&yearFrom=20x15&sort=random&page=-4&citing=DROP&advanced=1");
-    expect(u.snap.source).toBe("openalex");
+    expect(u.snap.source).toBe("all");
     expect(u.snap.form).toMatchObject({ yearFrom: "2015", sort: "relevance", advanced: false });
     expect(u.snap.chase).toBeNull();
     expect(u).toMatchObject({ page: 1, hasSearch: false });
@@ -44,3 +44,13 @@ describe("one paper across sources", () => {
     expect(inProject(W({ title: "Something else" }), have)).toBe(false);
   });
 });
+
+describe("combined search in the address bar", () => {
+  it("keeps the ticked databases, in a fixed order, and drops unknown ones", () => {
+    const snap: Snapshot = { source: "all", form: { ...EMPTY, keywords: "x", dbs: "pubmed,crossref" }, chase: null };
+    expect(searchFromUrl(searchToUrl(snap, 1, "")).snap).toEqual(snap);
+    expect(searchFromUrl("source=all&keywords=x&dbs=bing,europepmc,europepmc").snap.form.dbs).toBe("europepmc");
+    expect(chosenDbs("")).toEqual(["pubmed", "europepmc", "openalex", "semanticscholar"]);
+  });
+});
+

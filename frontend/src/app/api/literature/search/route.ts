@@ -1,7 +1,7 @@
 import { limitRequest } from "@/lib/rate-limit";
 import { NextResponse, type NextRequest } from "next/server";
-import { LiteratureError, SOURCE_INFO, type LitSource, type SearchParams, type SortKey } from "@/lib/literature/types";
-import { searchLiterature } from "@/lib/literature/search";
+import { DEFAULT_ALL, LiteratureError, SOURCE_INFO, type LitSource, type SearchParams, type SortKey } from "@/lib/literature/types";
+import { searchAll, searchLiterature } from "@/lib/literature/search";
 import { MAX_ADVANCED_QUERY } from "@/lib/literature/pubmed";
 
 export const runtime = "nodejs";
@@ -14,8 +14,11 @@ export async function GET(req: NextRequest) {
   const limited = limitRequest(req, "lit-search", { limit: 60, windowMs: 60_000 });
   if (limited) return limited;
   const s = req.nextUrl.searchParams;
-  const source = (s.get("source") ?? "openalex") as LitSource;
-  if (!(source in SOURCE_INFO)) return NextResponse.json({ error: "Unknown source." }, { status: 400 });
+  const raw = s.get("source") ?? "openalex";
+  const all = raw === "all";
+  const source = (all ? "openalex" : raw) as LitSource;
+  if (!all && !(source in SOURCE_INFO)) return NextResponse.json({ error: "Unknown source." }, { status: 400 });
+  const dbs = (s.get("dbs") ?? "").split(",").map((d) => d.trim()).filter((d): d is LitSource => d in SOURCE_INFO).slice(0, 5);
   const sort = s.get("sort");
   const params: SearchParams = {
     source, query: source === "pubmed" ? text(s.get("query"), MAX_ADVANCED_QUERY) : undefined, keywords: text(s.get("keywords")), title: text(s.get("title")), author: text(s.get("author")), journal: text(s.get("journal")), doi: text(s.get("doi")),
@@ -26,7 +29,7 @@ export async function GET(req: NextRequest) {
     excludeRetracted: s.get("excludeRetracted") === "1",
   };
   try {
-    const result = await searchLiterature(params);
+    const result = all ? await searchAll(params, dbs.length ? dbs : DEFAULT_ALL) : await searchLiterature(params);
     return NextResponse.json(result, { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=3600" } });
   } catch (e) {
     if (e instanceof LiteratureError) {

@@ -68,7 +68,7 @@ export default function FeaturesPage() {
         <Container>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <FeatureCard icon={FlaskConical} tone="cobalt" title="Design your protocol" description="Guided sections for objectives, population, variables, statistics and ethics." href="#protocol-builder" />
-          <FeatureCard icon={BookOpen} tone="violet" title="Search the literature" description="Search OpenAlex, PubMed and Crossref, then save records to a study." href="#literature-explorer" />
+          <FeatureCard icon={BookOpen} tone="violet" title="Search the literature" description="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, then save records to a study." href="#literature-explorer" />
           <FeatureCard icon={BarChart3} tone="teal" title="Analyse your data" description="Upload a dataset and run tests, regression, survival analysis and meta-analysis." href="#data-studio" />
           <FeatureCard icon={Library} tone="ocean" title="Manage references and PDFs" description="Import, tag, de-duplicate, annotate and search your sources." href="#reference-manager" />
           <FeatureCard icon={FilePenLine} tone="terracotta" title="Write and report" description="An editor with a live bibliography, plus CONSORT, STROBE and PRISMA checklists." href="#academic-editor" />

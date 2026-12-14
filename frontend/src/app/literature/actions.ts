@@ -62,11 +62,11 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   let order = have.reduce((m, r) => Math.max(m, r.display_order ?? 0), -1) + 1;
 
   for (const [i, item] of items.entries()) {
-    const label = (item.title ?? item.doi ?? item.pmid ?? item.openalexId ?? "record").slice(0, 140);
+    const label = String(item.title ?? item.doi ?? item.pmid ?? item.openalexId ?? "record").slice(0, 140);
     let work;
     try {
       const source = typeof item.source === "string" && item.source in SOURCE_INFO ? (item.source as LitSource) : undefined;
-      work = await fetchVerifiedWork({ doi: item.doi, pmid: item.pmid, openalexId: item.openalexId, source });
+      work = await fetchVerifiedWork({ doi: item.doi, pmid: item.pmid, openalexId: item.openalexId, epmcId: item.epmcId, s2Id: item.s2Id, source });
     } catch (e) {
       if (e instanceof LiteratureError && e.status === 429) { out.failed.push({ title: label, reason: e.message }); break; }
       out.failed.push({ title: label, reason: e instanceof LiteratureError ? e.message : "The source could not be reached." });

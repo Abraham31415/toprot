@@ -52,7 +52,7 @@ export default function ResourcesPage() {
           <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <li><ResearchModuleCard icon={Wrench} tone="cobalt" title="Research tools" description="Calculators for sample size, statistics and epidemiology" href="/tools" /></li>
             <li><ResearchModuleCard icon={Calculator} tone="teal" title="Sample size calculator" description="Designs from single proportions to survival studies" href="/tools/sample-size-calculator" /></li>
-            <li><ResearchModuleCard icon={BookOpen} tone="violet" title="Literature Explorer" description="Search OpenAlex, PubMed and Crossref, free" href="/literature" /></li>
+            <li><ResearchModuleCard icon={BookOpen} tone="violet" title="Literature Explorer" description="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, free" href="/literature" /></li>
             <li><ResearchModuleCard icon={Library} tone="ocean" title="Citation formatter" description="Format references in common styles, free" href="/citations" /></li>
             <li><ResearchModuleCard icon={FlaskConical} tone="gold" title="Sample study" description="A fictional study with a downloadable data dictionary" href="/examples" /></li>
             <li><ResearchModuleCard icon={FileText} tone="terracotta" title="Documentation" description="How to use ToProt" href="/docs" /></li>

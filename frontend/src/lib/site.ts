@@ -144,7 +144,7 @@ export const FEATURES: Feature[] = [
     slug: "literature-explorer",
     name: "Literature Explorer",
     status: "available",
-    summary: "Search OpenAlex, PubMed and Crossref, open the original paper, and save records to a study.",
+    summary: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, open the original paper, and save records to a study.",
     details: [
       "Search by keyword, title, author, journal, DOI and year, with filters for open access (where the source records it), work type and, in PubMed, study type.",
       "Results are bibliographic records and abstracts only. ToProt does not hold full texts. A free-version link appears only when the source reports one.",

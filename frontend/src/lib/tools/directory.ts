@@ -67,7 +67,7 @@ export const ENTRIES: Record<string, Entry> = {
   "methodology-checks": { label: "Methodology Checks", blurb: "Consistency checks on your protocol.", icon: "clipboard-check", aliases: ["validation", "review"] },
   "protocol-builder": { label: "Protocol Builder", blurb: "Guided sections from objectives to ethics.", icon: "file-text", aliases: ["research protocol", "proposal"] },
   // Literature and references
-  "literature-explorer": { label: "Literature Explorer", blurb: "Search OpenAlex, PubMed and Crossref.", icon: "search", aliases: ["pubmed", "openalex", "crossref", "search papers", "evidence table"] },
+  "literature-explorer": { label: "Literature Explorer", blurb: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref.", icon: "search", aliases: ["pubmed", "openalex", "crossref", "search papers", "evidence table"] },
   "reference-manager": { label: "Reference Manager", blurb: "Collect, tag, de-duplicate and export references.", icon: "library", aliases: ["zotero", "mendeley", "endnote", "ris", "bibtex", "doi"] },
   "pdf-library": { label: "PDF Library", blurb: "Store, search and annotate your papers.", icon: "file-search", aliases: ["pdf", "annotate", "full text", "compare papers"] },
   // Data collection

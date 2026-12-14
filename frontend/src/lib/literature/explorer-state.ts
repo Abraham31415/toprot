@@ -1,17 +1,23 @@
 import { normTitle } from "../refs/dedupe";
 import { normalizeDoi } from "../refs/model";
-import { OPENALEX_ID, SOURCE_INFO, type LitSource, type Work } from "./types";
+import { DEFAULT_ALL, OPENALEX_ID, SOURCE_INFO, type LitSource, type SearchSource, type Work } from "./types";
 
 // The Literature Explorer's search state, kept in the address bar so a reload, Back, or a phone reopening a discarded tab
 // brings the same search back, and the rules for recognising one paper across sources.
 
 export type Chase = { mode: "citing" | "referencedBy"; id: string; title: string };
-export type Form = { country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string };
-export const EMPTY: Form = { country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance" };
+export type Form = { country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string; /** Databases ticked for a combined search, comma separated; empty means the default set. */ dbs: string };
+export const EMPTY: Form = { country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance", dbs: "" };
 
 /** Everything that defines a search, so it can be written to the address bar and read back after a reload or Back. */
-export type Snapshot = { source: LitSource; form: Form; chase: Chase | null };
-const TEXT_KEYS = ["keywords", "title", "author", "journal", "doi", "query", "yearFrom", "yearTo", "articleType", "studyType", "country"] as const;
+export type Snapshot = { source: SearchSource; form: Form; chase: Chase | null };
+const TEXT_KEYS = ["keywords", "title", "author", "journal", "doi", "query", "yearFrom", "yearTo", "articleType", "studyType", "country", "dbs"] as const;
+
+/** The databases a combined search covers: the ticked ones, or the default set. */
+export function chosenDbs(dbs: string): LitSource[] {
+  const list = dbs.split(",").map((d) => d.trim()).filter((d): d is LitSource => d in SOURCE_INFO);
+  return list.length ? [...new Set(list)] : [...DEFAULT_ALL];
+}
 
 export function searchToUrl(snap: Snapshot, page: number, study: string): string {
   const q = new URLSearchParams();
@@ -30,11 +36,11 @@ export function searchToUrl(snap: Snapshot, page: number, study: string): string
 export function searchFromUrl(search: string): { snap: Snapshot; page: number; study: string; hasSearch: boolean } {
   const q = new URLSearchParams(search);
   const src = q.get("source") ?? "";
-  const source: LitSource = src in SOURCE_INFO ? (src as LitSource) : "openalex";
+  const source: SearchSource = src in SOURCE_INFO ? (src as LitSource) : "all";
   const form: Form = { ...EMPTY };
   for (const k of TEXT_KEYS) {
     const v = (q.get(k) ?? "").slice(0, k === "query" ? 4000 : 200);
-    form[k] = k === "yearFrom" || k === "yearTo" ? v.replace(/\D/g, "").slice(0, 4) : v;
+    form[k] = k === "yearFrom" || k === "yearTo" ? v.replace(/\D/g, "").slice(0, 4) : k === "dbs" ? (v ? chosenDbs(v).join(",") : "") : v;
   }
   form.advanced = source === "pubmed" && q.get("advanced") === "1";
   form.openAccess = q.get("openAccess") === "1";
@@ -70,3 +76,32 @@ export function inProject(w: Work, have: ProjectHave[]): boolean {
   return have.some((h) => (doi && h.doi === doi) || (w.pmid && h.pmid === w.pmid) || (!!t && h.t === t && (h.y == null || w.year == null || Math.abs(h.y - w.year) <= 1)));
 }
 
+
+/** How far a source lets a search be paged, in pages of this size. */
+function pageCap(source: SearchSource, pageSize: number): number {
+  const records = source === "europepmc" ? 25 * pageSize : source === "semanticscholar" ? 1000 : 10000;
+  return Math.max(1, Math.min(400, Math.floor(records / pageSize)));
+}
+
+/** Pages that can be shown for a result: for a combined search, as many as the deepest database still has. */
+export function pageCount(r: { source: SearchSource; total: number; pageSize: number; perSource?: { source: LitSource; total: number; error?: string }[] }): number {
+  if (r.perSource) return Math.max(1, ...r.perSource.filter((o) => !o.error).map((o) => Math.min(Math.ceil(o.total / r.pageSize), pageCap(o.source, r.pageSize))));
+  return Math.max(1, Math.min(Math.ceil(r.total / r.pageSize), pageCap(r.source, r.pageSize)));
+}
+
+/**
+ * The same keywords on databases ToProt cannot search directly: Global Index Medicus, its African Index Medicus part, and
+ * African Journals Online. They open on those websites. AJOL returns papers with any of the words unless they are joined
+ * with AND, so plain words are joined with AND to match the other searches.
+ */
+export function externalSearches(form: Form): { name: string; url: string }[] {
+  const q = (form.keywords.trim() || form.title.trim()).slice(0, 200);
+  if (!q) return [];
+  const gim = (db?: string) => `https://pesquisa.bvsalud.org/gim/?${new URLSearchParams({ lang: "en", q, index: "tw", ...(db ? { "filter[db][]": db } : {}) }).toString()}`;
+  const ajolQuery = /\b(AND|OR|NOT)\b|["()+-]/.test(q) ? q : q.split(/\s+/).join(" AND ");
+  return [
+    { name: "Global Index Medicus", url: gim() },
+    { name: "African Index Medicus", url: gim("AIM") },
+    { name: "AJOL", url: `https://www.ajol.info/index.php/index/search?${new URLSearchParams({ query: ajolQuery }).toString()}` },
+  ];
+}

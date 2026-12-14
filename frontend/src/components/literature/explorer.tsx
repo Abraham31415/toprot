@@ -6,13 +6,13 @@ import { listMyStudiesForTools } from "@/app/tools/actions";
 import { send as sendEvent } from "@/components/analytics/tracker";
 import { getLiteratureContext, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
-import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, type LitSource, type SearchResult, type Work } from "@/lib/literature/types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, infoFor, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
 import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
-import { EMPTY, inProject, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { EMPTY, chosenDbs, externalSearches, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { Hint } from "@/components/ds/hint";
 import Link from "next/link";
 
@@ -45,7 +45,7 @@ function citationLine(w: Work) {
 }
 
 export function LiteratureExplorer() {
-  const [source, setSource] = useState<LitSource>("openalex");
+  const [source, setSource] = useState<SearchSource>("all");
   const [form, setForm] = useState<Form>(EMPTY);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -71,7 +71,7 @@ export function LiteratureExplorer() {
   const abortRef = useRef<AbortController | null>(null);
   const studyRef = useRef("");
   const restored = useRef(false);
-  const info = SOURCE_INFO[source];
+  const info = infoFor(source);
 
   /** Runs a search and, unless told not to, records it in the address bar (a new entry for a new search, the same entry for paging). */
   const runSnap = useCallback(async (snap: Snapshot, page: number, history: "push" | "replace" | "none") => {
@@ -80,8 +80,9 @@ export function LiteratureExplorer() {
     abortRef.current = ctl;
     setLoading(true); setError(null);
     const { form: f, source: src, chase: ch } = snap;
-    const filters = SOURCE_INFO[src].filters;
+    const filters = infoFor(src).filters;
     const q = new URLSearchParams({ source: src, page: String(page), pageSize: "20", sort: f.sort });
+    if (src === "all") q.set("dbs", chosenDbs(f.dbs).join(","));
     const advanced = src === "pubmed" && f.advanced;
     if (advanced) { if (f.query.trim()) q.set("query", f.query.trim()); }
     else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (f[k].trim()) q.set(k, f[k].trim());
@@ -172,24 +173,35 @@ export function LiteratureExplorer() {
     const limits = [
       form.yearFrom || form.yearTo ? `Years ${form.yearFrom || "any"} to ${form.yearTo || "any"}` : "",
       form.openAccess && info.filters.openAccess ? "Open access only" : "",
-      typeLabel ? `Type: ${typeLabel}` : "",
+      typeLabel && (info.filters.articleType || info.filters.studyType) ? `Type: ${typeLabel}` : "",
       source === "openalex" && form.country ? `Author country: ${COUNTRY_FILTERS.find(([v]) => v === form.country)?.[1]}` : "",
       source === "openalex" && form.excludeRetracted ? "Retracted papers left out" : "",
       chase && source === "openalex" ? `${chase.mode === "citing" ? "Papers citing" : "References of"}: ${chase.title}` : "",
     ].filter(Boolean).join("; ");
-    const query = result.sentQuery || [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");
+    const typed = [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");
     setLogMsg(null);
-    const r = await logSearch(studyId, { source: info.name, kind: "database", query, filters: limits, resultsCount: result.total, recordsIdentified: result.total, note: chase ? "Citation searching" : "" });
-    setLogMsg(r.ok ? { ok: true, text: `Logged to the project's search log (${result.total.toLocaleString("en-GB")} records found).` } : { ok: false, text: r.error });
+    // A combined search is logged as one search per database, as a PRISMA flow diagram reports them.
+    const entries = result.perSource
+      ? result.perSource.filter((o) => !o.error).map((o) => ({ name: SOURCE_INFO[o.source].name, query: o.sentQuery || typed, total: o.total }))
+      : [{ name: info.name, query: result.sentQuery || typed, total: result.total }];
+    let logged = 0, failure = "";
+    for (const e of entries) {
+      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.total, note: chase ? "Citation searching" : "" });
+      if (r.ok) logged++; else { failure = r.error; break; }
+    }
+    if (failure && !logged) setLogMsg({ ok: false, text: failure });
+    else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} database searches to the project's search log.${failure ? ` ${failure}` : ""}` });
+    else setLogMsg({ ok: true, text: `Logged to the project's search log (${result.total.toLocaleString("en-GB")} records found).` });
   }
 
   /** Citation chasing: the papers that cite this one, or the papers it cites. Other search fields narrow the list further. */
   const startChase = (w: Work, mode: Chase["mode"]) => {
     if (!w.openalexId) return;
     const c: Chase = { mode, id: w.openalexId, title: w.title };
-    setChase(c);
+    // Citation chasing uses OpenAlex's citation links, so it runs there whichever database the paper came from.
+    setSource("openalex"); setChase(c);
     window.scrollTo({ top: 0, behavior: "smooth" });
-    void run(1, "push", c);
+    void runSnap({ source: "openalex", form, chase: c }, 1, "push");
   };
 
   /** The selected record that is the same paper as this one, from any source. */
@@ -223,7 +235,7 @@ export function LiteratureExplorer() {
       for (let i = 0; i < chosen.length; i += SAVE_BATCH) {
         if (chosen.length > SAVE_BATCH) setSaveMsg({ ok: true, text: `Saving ${Math.min(i + SAVE_BATCH, chosen.length)} of ${chosen.length}...` });
         const batch = chosen.slice(i, i + SAVE_BATCH);
-        const r = await saveWorksToStudy(studyId, batch.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, source: w.source, title: w.title })), { evidence: alsoEvidence, collectionId: collectionId || null });
+        const r = await saveWorksToStudy(studyId, batch.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, epmcId: w.epmcId, s2Id: w.s2Id, source: w.source, title: w.title })), { evidence: alsoEvidence, collectionId: collectionId || null });
         if (r.error) { error = r.error; break; }
         total.saved += r.saved; total.skipped += r.skipped.length; total.failed.push(...r.failed); total.addedToEvidence += r.addedToEvidence ?? 0;
         if (r.evidenceError) total.evidenceError = r.evidenceError;
@@ -262,26 +274,28 @@ export function LiteratureExplorer() {
   const activeFilters = [
     ...(advanced ? [] : [form.title, form.author, form.journal, form.doi].map((v) => !!v.trim())),
     !!(form.yearFrom || form.yearTo), form.openAccess && info.filters.openAccess,
-    source === "pubmed" ? !!form.studyType : !!form.articleType,
+    info.filters.studyType ? !!form.studyType : info.filters.articleType && !!form.articleType,
+    source === "all" && !!form.dbs,
     source === "openalex" && !!form.country, source === "openalex" && form.excludeRetracted, form.sort !== "relevance",
   ].filter(Boolean).length;
   const typeOptions = source === "openalex" ? ARTICLE_TYPES.openalex : source === "crossref" ? ARTICLE_TYPES.crossref : [];
-  const pages = result ? Math.max(1, Math.ceil(Math.min(result.total, 10000) / result.pageSize)) : 1;
+  const pages = result ? pageCount(result) : 1;
+  const links = externalSearches(form);
 
   return (
     <div>
       {fromStudy && studies.some((st) => st.id === fromStudy) && (
         <p className="mb-3 text-sm"><Link href={`/studies/${fromStudy}/references`} className="inline-flex items-center gap-1 text-cobalt underline"><ChevronLeft className="h-4 w-4" aria-hidden="true" />Back to {studies.find((st) => st.id === fromStudy)?.title}</Link></p>
       )}
-      <div role="tablist" aria-label="Source" className="flex flex-wrap gap-2">
-        {(Object.keys(SOURCE_INFO) as LitSource[]).map((s) => (
+      <div role="tablist" aria-label="Source" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap">
+        {(["all", ...SOURCE_ORDER] as SearchSource[]).map((s) => (
           <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => {
               const nextChase = s === "openalex" ? chase : null;
               setSource(s); setResult(null); setError(null); setChase(nextChase);
               window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source: s, form, chase: nextChase }, 1, studyId)}`);
             }}
-            className={`rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
-            {SOURCE_INFO[s].name}
+            className={`shrink-0 rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
+            {s === "all" ? "All" : SOURCE_INFO[s].name}
           </button>
         ))}
       </div>
@@ -328,10 +342,25 @@ export function LiteratureExplorer() {
               <div><label htmlFor="lit-from" className="block text-xs font-medium text-navy/70">Year from</label><input id="lit-from" inputMode="numeric" className={input} value={form.yearFrom} onChange={(e) => set("yearFrom", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
               <div><label htmlFor="lit-to" className="block text-xs font-medium text-navy/70">Year to</label><input id="lit-to" inputMode="numeric" className={input} value={form.yearTo} onChange={(e) => set("yearTo", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
             </div>
-            {source === "pubmed" ? (
+            {source === "all" && (
+              <fieldset className="min-w-0 sm:col-span-2 lg:col-span-3">
+                <legend className="block text-xs font-medium text-navy/70">Databases</legend>
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  {SOURCE_ORDER.map((d) => {
+                    const on = chosenDbs(form.dbs).includes(d);
+                    return (
+                      <label key={d} className="flex items-center gap-2 text-sm text-navy">
+                        <input type="checkbox" checked={on} onChange={() => { const now = chosenDbs(form.dbs); const next = on ? now.filter((x) => x !== d) : [...now, d]; if (next.length) set("dbs", SOURCE_ORDER.filter((x) => next.includes(x)).join(",")); }} /> {SOURCE_INFO[d].name}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+            {info.filters.studyType ? (
               <div><label htmlFor="lit-study" className="block text-xs font-medium text-navy/70">Study type (assigned by PubMed)</label>
                 <select id="lit-study" className={input} value={form.studyType} onChange={(e) => set("studyType", e.target.value)}><option value="">Any</option>{PUBMED_STUDY_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-            ) : (
+            ) : info.filters.articleType && (
               <div><label htmlFor="lit-type" className="block text-xs font-medium text-navy/70">Work type</label>
                 <select id="lit-type" className={input} value={form.articleType} onChange={(e) => set("articleType", e.target.value)}><option value="">Any</option>{typeOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
             )}
@@ -339,8 +368,10 @@ export function LiteratureExplorer() {
               <div><label htmlFor="lit-country" className="block text-xs font-medium text-navy/70">Author country</label>
                 <select id="lit-country" className={input} value={form.country} onChange={(e) => set("country", e.target.value)}><option value="">Any</option>{COUNTRY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
             )}
-            <div><label htmlFor="lit-sort" className="block text-xs font-medium text-navy/70">Sort by</label>
-              <select id="lit-sort" className={input} value={form.sort} onChange={(e) => set("sort", e.target.value)}><option value="relevance">Relevance</option><option value="newest">Newest first</option>{source !== "pubmed" && <option value="cited">Most cited</option>}</select></div>
+            {info.filters.sort && (
+              <div><label htmlFor="lit-sort" className="block text-xs font-medium text-navy/70">Sort by</label>
+                <select id="lit-sort" className={input} value={form.sort} onChange={(e) => set("sort", e.target.value)}><option value="relevance">Relevance</option>{info.filters.newest && <option value="newest">Newest first</option>}{info.filters.cited && <option value="cited">Most cited</option>}</select></div>
+            )}
           </div>
           <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
             <label className={`flex items-center gap-2 text-sm ${info.filters.openAccess ? "text-navy" : "text-navy/40"}`} title={info.filters.openAccess ? undefined : `${info.name} does not record open access reliably`}>
@@ -361,10 +392,31 @@ export function LiteratureExplorer() {
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {result && !error && (
           <>
-            <p className="text-sm text-navy/70">
-              {result.total.toLocaleString("en-GB")} {result.total === 1 ? "result" : "results"} from {info.name}. Showing page {result.page} of {pages.toLocaleString("en-GB")}.
-              {result.total > 10000 && " Only the first 10,000 can be paged through. Narrow the search to see the rest."}
-            </p>
+            {result.perSource ? (
+              <>
+                <p className="text-sm text-navy/70">{result.works.length} {result.works.length === 1 ? "paper" : "papers"} on page {result.page} of {pages.toLocaleString("en-GB")}, duplicates merged.</p>
+                <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-navy/70">
+                  {result.perSource.map((o) => (
+                    <li key={o.source} className={o.error ? "text-red-700" : undefined} title={o.error}>
+                      {o.webUrl ? <a href={o.webUrl} target="_blank" rel="noopener noreferrer" className="underline">{SOURCE_INFO[o.source].name}</a> : SOURCE_INFO[o.source].name}{" "}
+                      {o.error ? "(not searched)" : o.total.toLocaleString("en-GB")}
+                    </li>
+                  ))}
+                </ul>
+                {result.perSource.some((o) => o.error) && <p className="mt-1 text-xs text-red-700">{result.perSource.filter((o) => o.error).map((o) => o.error).join(" ")}</p>}
+                {result.perSource.some((o) => o.notes.length) && (
+                  <details className="mt-1 text-xs text-navy/60">
+                    <summary className="cursor-pointer">Notes from the databases</summary>
+                    {result.perSource.flatMap((o) => o.notes.map((n) => <p key={o.source + n} className="mt-1">{SOURCE_INFO[o.source].name}: {n}</p>))}
+                  </details>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-navy/70">
+                {result.total.toLocaleString("en-GB")} {result.total === 1 ? "result" : "results"} from {info.name}. Showing page {result.page} of {pages.toLocaleString("en-GB")}.
+                {result.total > result.pageSize * pages && " Only these pages can be paged through here. Narrow the search, or open it on the database's website, to see the rest."}
+              </p>
+            )}
             {result.notes.map((n) => <p key={n} className="mt-1 text-xs text-navy/60">{n}</p>)}
             {result.queryTranslation && (
               <details className="mt-2 text-xs text-navy/70">
@@ -373,6 +425,13 @@ export function LiteratureExplorer() {
               </details>
             )}
             {result.webUrl && <p className="mt-1 text-xs"><a href={result.webUrl} target="_blank" rel="noopener noreferrer" className="text-cobalt underline">Open this search on the {info.name} website</a></p>}
+            {links.length > 0 && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-navy/70">
+                <span>Also search African and regional indexes:</span>
+                {links.map((l) => <a key={l.name} href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-cobalt underline">{l.name}<ExternalLink className="h-3 w-3" aria-hidden="true" /></a>)}
+                <Hint label="About these">These databases have no public search interface for other sites, so the search opens on their own website. Log it in Screening by hand if you use it for a review.</Hint>
+              </p>
+            )}
             {studies.length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                 <label htmlFor="lit-log-study" className="text-navy/70">For a review, record this search in</label>
@@ -411,6 +470,7 @@ export function LiteratureExplorer() {
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                     {have && <span className="rounded-full bg-teal/15 px-2 py-0.5 font-semibold text-teal-ink" title="This paper is already in the chosen project's references.">In project</span>}
                     {match && match.source !== w.source && <span className="text-navy/60">Selected from {SOURCE_INFO[match.source].name}</span>}
+                    {source === "all" && w.foundIn && <span className="text-navy/60">Found in {w.foundIn.map((f) => SOURCE_INFO[f].name).join(", ")}</span>}
                     {w.isRetracted && <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800" title={`${SOURCE_INFO[w.source].name} records this paper as retracted. Check the publisher's notice before citing it.`}>Retracted</span>}
                     {w.sourceType && <span className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{w.sourceType}</span>}
                     {w.publicationTypes?.slice(0, 3).map((t) => <span key={t} className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{t}</span>)}
@@ -525,7 +585,7 @@ export function LiteratureExplorer() {
       )}
 
       <p className="mt-10 text-xs leading-5 text-navy/60">
-        Records from OpenAlex, PubMed (US National Library of Medicine) and Crossref, as they supply them. Check details before you cite. ToProt is not affiliated with or endorsed by these services.
+        Records from PubMed (US National Library of Medicine), Europe PMC, OpenAlex, Semantic Scholar and Crossref, as they supply them. Check details before you cite. ToProt is not affiliated with or endorsed by these services.
       </p>
     </div>
   );
