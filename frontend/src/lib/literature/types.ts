@@ -104,7 +104,7 @@ export type SearchParams = {
 };
 
 /** How one database did in a combined search. */
-export type SourceOutcome = { source: LitSource; total: number; error?: string; sentQuery?: string; webUrl?: string; queryTranslation?: string; notes: string[] };
+export type SourceOutcome = { source: LitSource; total: number; error?: string; /** The failed request's HTTP status: 429 when the database is limiting requests. */ errorStatus?: number; sentQuery?: string; webUrl?: string; queryTranslation?: string; notes: string[] };
 
 export type SearchResult = {
   source: SearchSource;
