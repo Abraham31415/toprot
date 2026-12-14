@@ -5,7 +5,7 @@ import * as pubmed from "./pubmed";
 import * as europepmc from "./europepmc";
 import * as s2 from "./semanticscholar";
 import { sameWork } from "./explorer-state";
-import { LiteratureError, OPENALEX_ID, SOURCE_INFO, clampPage, type LitSource, type SearchParams, type SearchResult, type SourceOutcome, type Work } from "./types";
+import { LiteratureError, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, clampPage, type LitSource, type SearchParams, type SearchResult, type SourceOutcome, type Work } from "./types";
 
 export type Env = {
   fetch?: typeof fetch;
@@ -218,7 +218,7 @@ export async function searchAll(params: Omit<SearchParams, "source">, sources: L
   }
   const notes = perSource.some((o) => o.source === "semanticscholar" && !o.error) && (p.author?.trim() || p.journal?.trim())
     ? ["Semantic Scholar cannot limit by author or journal, so its results ignore those fields."] : [];
-  return { source: "all", total: perSource.reduce((n, o) => n + o.total, 0), page: p.page, pageSize: ALL_PAGE_SIZE, works: merged, notes, perSource };
+  return { source: "all", total: perSource.reduce((n, o) => n + (RANKED_ONLY.has(o.source) ? 0 : o.total), 0), page: p.page, pageSize: ALL_PAGE_SIZE, works: merged, notes, perSource };
 }
 
 /** The abstract for one PubMed record, fetched on demand. Returns undefined when PubMed has none. */

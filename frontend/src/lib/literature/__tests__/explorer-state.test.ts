@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, chosenDbs, inProject, sameWork, searchFromUrl, searchToUrl, typeLabels, type Snapshot } from "../explorer-state";
+import { EMPTY, RANKED_NOTE, chosenDbs, inProject, logEntries, sameWork, searchFromUrl, searchToUrl, typeLabels, type Snapshot } from "../explorer-state";
 import { defaultDbs, type Work } from "../types";
 
 const W = (over: Partial<Work> = {}): Work => ({ id: "pubmed:1", source: "pubmed", type: "article-journal", title: "Prevalence of glaucoma in Uganda", authors: [{ family: "Okello", given: "A" }], year: 2020, ...over });
@@ -67,3 +67,21 @@ describe("type labels on a result", () => {
   });
 });
 
+
+describe("search log entries", () => {
+  it("logs one search per database that answered, without a count for relevance-ranked databases", () => {
+    const r = { source: "all" as const, total: 240, perSource: [
+      { source: "pubmed" as const, total: 240, sentQuery: "(onchocerciasis epilepsy)", notes: [] },
+      { source: "europepmc" as const, total: 0, error: "busy", notes: [] },
+      { source: "semanticscholar" as const, total: 268432, sentQuery: "onchocerciasis epilepsy", notes: [] },
+    ] };
+    expect(logEntries(r, "onchocerciasis epilepsy", false)).toEqual([
+      { source: "pubmed", name: "PubMed", query: "(onchocerciasis epilepsy)", total: 240, note: "" },
+      { source: "semanticscholar", name: "Semantic Scholar", query: "onchocerciasis epilepsy", total: null, note: RANKED_NOTE },
+    ]);
+  });
+  it("logs a single-database search with its count, or without one for Crossref, and keeps the citation-searching note", () => {
+    expect(logEntries({ source: "openalex", total: 308, sentQuery: "filter=x" }, "x", true)).toEqual([{ source: "openalex", name: "OpenAlex", query: "filter=x", total: 308, note: "Citation searching" }]);
+    expect(logEntries({ source: "crossref", total: 123488 }, "typed words", false)).toEqual([{ source: "crossref", name: "Crossref", query: "typed words", total: null, note: RANKED_NOTE }]);
+  });
+});

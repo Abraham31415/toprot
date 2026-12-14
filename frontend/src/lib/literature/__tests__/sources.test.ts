@@ -135,6 +135,8 @@ describe("searching all databases at once", () => {
     const r = await searchAll({ keywords: "glaucoma uganda" }, ["europepmc", "semanticscholar"], ROUTES());
     expect(r.source).toBe("all");
     expect(r.perSource?.map((o) => [o.source, o.total])).toEqual([["europepmc", 42], ["semanticscholar", 1]]);
+    // Semantic Scholar's count is every paper matching any word, so it is not added to the combined total.
+    expect(r.total).toBe(42);
     expect(r.works).toHaveLength(2);
     const preprint = r.works.find((w) => w.doi === "10.1101/2025.01.02.25300001")!;
     expect(preprint.foundIn).toEqual(["europepmc", "semanticscholar"]);

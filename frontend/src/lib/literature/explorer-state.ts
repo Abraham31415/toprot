@@ -1,6 +1,6 @@
 import { normTitle } from "../refs/dedupe";
 import { normalizeDoi } from "../refs/model";
-import { DEFAULT_ALL, OPENALEX_ID, SOURCE_INFO, type LitSource, type SearchSource, type Work } from "./types";
+import { DEFAULT_ALL, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, type LitSource, type SearchResult, type SearchSource, type Work } from "./types";
 
 // The Literature Explorer's search state, kept in the address bar so a reload, Back, or a phone reopening a discarded tab
 // brings the same search back, and the rules for recognising one paper across sources.
@@ -117,5 +117,25 @@ export function typeLabels(w: Pick<Work, "sourceType" | "publicationTypes">): st
     if (!k || seen.has(k)) return false;
     seen.add(k);
     return true;
+  });
+}
+
+/** The note logged with a search on a database that does not report a usable count. */
+export const RANKED_NOTE = "Ranked by relevance; this database does not report how many records match. Enter the records taken from it under Records identified.";
+
+/**
+ * The searches to write to a project's search log: one per database that answered, as a PRISMA flow diagram reports them.
+ * A database in RANKED_ONLY is logged without a count, with a note saying so, rather than with its meaningless total.
+ */
+export function logEntries(result: Pick<SearchResult, "source" | "total" | "sentQuery" | "perSource">, typed: string, citation: boolean): { source: LitSource; name: string; query: string; total: number | null; note: string }[] {
+  const outcomes = result.perSource
+    ? result.perSource.filter((o) => !o.error).map((o) => ({ source: o.source, total: o.total, sentQuery: o.sentQuery }))
+    : result.source === "all" ? [] : [{ source: result.source, total: result.total, sentQuery: result.sentQuery }];
+  return outcomes.map((o) => {
+    const ranked = RANKED_ONLY.has(o.source);
+    return {
+      source: o.source, name: SOURCE_INFO[o.source].name, query: o.sentQuery || typed, total: ranked ? null : o.total,
+      note: [citation ? "Citation searching" : "", ranked ? RANKED_NOTE : ""].filter(Boolean).join(". "),
+    };
   });
 }

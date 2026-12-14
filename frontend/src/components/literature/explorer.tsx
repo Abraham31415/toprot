@@ -6,13 +6,13 @@ import { listMyStudiesForTools } from "@/app/tools/actions";
 import { send as sendEvent } from "@/components/analytics/tracker";
 import { getLiteratureContext, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
-import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, defaultDbs, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, RANKED_ONLY, defaultDbs, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
 import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
-import { EMPTY, chosenDbs, externalSearches, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { EMPTY, chosenDbs, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { Hint } from "@/components/ds/hint";
 import Link from "next/link";
 
@@ -21,6 +21,7 @@ const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab
 const SELECTION_KEY = "toprot.literature.selection.v1";
 
 /** Where to send a search that failed: all databases, and the closest single database. */
+const RANKED_TEXT = "Semantic Scholar and Crossref count every paper that matches any of the words, so their totals are not the number of records the search found. Their results are shown most relevant first, and they are logged to Screening without a count.";
 const NEAREST: Record<LitSource, LitSource> = { pubmed: "europepmc", europepmc: "pubmed", openalex: "pubmed", semanticscholar: "openalex", crossref: "openalex" };
 const alternativesTo = (s: SearchSource): SearchSource[] => (s === "all" ? [] : ["all", NEAREST[s]]);
 /** The most records the server saves in one request. Larger selections are sent in turn. */
@@ -188,18 +189,18 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     ].filter(Boolean).join("; ");
     const typed = [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");
     setLogMsg(null);
-    // A combined search is logged as one search per database, as a PRISMA flow diagram reports them.
-    const entries = result.perSource
-      ? result.perSource.filter((o) => !o.error).map((o) => ({ name: SOURCE_INFO[o.source].name, query: o.sentQuery || typed, total: o.total }))
-      : [{ name: info.name, query: result.sentQuery || typed, total: result.total }];
+    const entries = logEntries(result, typed, !!chase);
     let logged = 0, failure = "";
     for (const e of entries) {
-      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.total, note: chase ? "Citation searching" : "" });
+      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.total, note: e.note });
       if (r.ok) logged++; else { failure = r.error; break; }
     }
+    const unCounted = entries.filter((e) => e.total === null).map((e) => e.name);
+    const countNote = unCounted.length ? ` ${unCounted.join(" and ")} ${unCounted.length === 1 ? "does" : "do"} not report a usable count, so enter the records you took from ${unCounted.length === 1 ? "it" : "them"} in Screening.` : "";
     if (failure && !logged) setLogMsg({ ok: false, text: failure });
-    else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} database searches to the project's search log.${failure ? ` ${failure}` : ""}` });
-    else setLogMsg({ ok: true, text: `Logged to the project's search log (${result.total.toLocaleString("en-GB")} records found).` });
+    else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} database searches to the project's search log.${countNote}${failure ? ` ${failure}` : ""}` });
+    else if (entries.length === 1 && entries[0].total !== null) setLogMsg({ ok: true, text: `Logged to the project's search log (${entries[0].total.toLocaleString("en-GB")} records found).` });
+    else setLogMsg({ ok: true, text: `Logged to the project's search log.${countNote}` });
   }
 
   /** Runs the current search on another database (or all of them), as a new search. */
@@ -431,10 +432,11 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                           {o.errorStatus === 429 ? "busy" : "unavailable"} ·{" "}
                           <button type="button" className="text-cobalt underline disabled:opacity-50" disabled={loading} onClick={() => void runSnap({ source, form, chase }, result.page, "none")}>try again</button>
                         </span>
-                      ) : o.total.toLocaleString("en-GB")}
+                      ) : RANKED_ONLY.has(o.source) ? "ranked" : o.total.toLocaleString("en-GB")}
                     </li>
                   ))}
                 </ul>
+                {result.perSource.some((o) => !o.error && RANKED_ONLY.has(o.source)) && <Hint label="Why “ranked”" className="mt-1">{RANKED_TEXT}</Hint>}
                 {result.perSource.some((o) => o.notes.length) && (
                   <details className="mt-1 text-xs text-navy/60">
                     <summary className="cursor-pointer">Notes from the databases</summary>
@@ -443,10 +445,17 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                 )}
               </>
             ) : (
-              <p className="text-sm text-navy/70">
-                {result.total.toLocaleString("en-GB")} {result.total === 1 ? "result" : "results"} from {info.name}. Showing page {result.page} of {pages.toLocaleString("en-GB")}.
-                {result.total > result.pageSize * pages && " Only these pages can be paged through here. Narrow the search, or open it on the database's website, to see the rest."}
-              </p>
+              result.source !== "all" && RANKED_ONLY.has(result.source) ? (
+                <div className="flex flex-wrap items-center gap-x-3 text-sm text-navy/70">
+                  <span>Results from {SOURCE_INFO[result.source].name}, most relevant first. Showing page {result.page} of {pages.toLocaleString("en-GB")}.</span>
+                  <Hint label="No match count">{RANKED_TEXT}</Hint>
+                </div>
+              ) : (
+                <p className="text-sm text-navy/70">
+                  {result.total.toLocaleString("en-GB")} {result.total === 1 ? "result" : "results"} from {info.name}. Showing page {result.page} of {pages.toLocaleString("en-GB")}.
+                  {result.total > result.pageSize * pages && " Only these pages can be paged through here. Narrow the search, or open it on the database's website, to see the rest."}
+                </p>
+              )
             )}
             {result.notes.map((n) => <p key={n} className="mt-1 text-xs text-navy/60">{n}</p>)}
             {result.queryTranslation && (
