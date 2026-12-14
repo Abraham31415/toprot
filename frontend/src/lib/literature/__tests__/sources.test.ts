@@ -45,12 +45,18 @@ describe("Europe PMC", () => {
     expect(b).toMatchObject({ type: "article", sourceType: "preprint", journal: "medRxiv", year: 2025, epmcId: "PPR:PPR812345", openAccess: { isOa: true, url: "https://doi.org/10.1101/2025.01.02.25300001" } });
     expect(b.pmid).toBeUndefined();
   });
-  it("steps the cursor to reach a later page, and stops at the paging limit", async () => {
+  it("reaches a later page with one id-only request for the records before it, and stops at the paging limit", async () => {
     const asked: string[] = [];
     const env: Env = { fetch: (async (u: string) => { asked.push(u); return new Response(JSON.stringify(q(u).get("resultType") === "idlist" ? { hitCount: 42, nextCursorMark: `c${asked.length}` } : fx("europepmc-search.json"))); }) as unknown as typeof fetch };
     const r = await searchLiterature(P({ page: 3, pageSize: 10 }), env);
-    expect(asked.map((u) => q(u).get("cursorMark"))).toEqual(["*", "c1", "c2"]);
+    expect(asked.map((u) => [q(u).get("resultType"), q(u).get("pageSize"), q(u).get("cursorMark")])).toEqual([["idlist", "20", "*"], ["core", "10", "c1"]]);
     expect(r).toMatchObject({ source: "europepmc", total: 42, page: 3 });
+    asked.length = 0;
+    const past = await searchLiterature(P({ page: 6, pageSize: 10 }), env);
+    expect(past).toMatchObject({ total: 42, works: [] });
+    expect(asked).toHaveLength(1);
+    expect(q(europepmc.buildSearchUrl("x", { pageSize: 5000, cursor: "*", idsOnly: true })).get("pageSize")).toBe("1000");
+    expect(q(europepmc.buildSearchUrl("x", { pageSize: 500, cursor: "*" })).get("pageSize")).toBe("100");
     expect(r.webUrl).toContain("europepmc.org/search?query=");
     await expect(searchLiterature(P({ page: europepmc.EPMC_MAX_PAGE + 1 }), env)).rejects.toThrow(/paged to page/);
   });
@@ -87,6 +93,19 @@ describe("Semantic Scholar", () => {
     await searchLiterature(P({ source: "semanticscholar" }), env);
     expect(header).toBe("k");
     await expect(searchLiterature(P({ source: "semanticscholar", page: 51, pageSize: 20 }), env)).rejects.toThrow(/first 1,000/);
+  });
+  it("asks once more after a refusal when it has a key, and not without one", async () => {
+    let calls = 0;
+    const fetchStub = (async () => (++calls % 2 === 1 ? new Response("", { status: 429 }) : new Response(JSON.stringify(fx("semanticscholar-search.json"))))) as unknown as typeof fetch;
+    const r = await searchLiterature(P({ source: "semanticscholar" }), { s2Key: "k", retryDelayMs: 0, fetch: fetchStub });
+    expect(calls).toBe(2);
+    expect(r.works.length).toBeGreaterThan(0);
+    calls = 0;
+    await expect(searchLiterature(P({ source: "semanticscholar" }), { retryDelayMs: 0, fetch: fetchStub })).rejects.toMatchObject({ status: 429 });
+    expect(calls).toBe(1);
+    calls = 0;
+    await expect(searchLiterature(P({ source: "europepmc" }), { s2Key: "k", retryDelayMs: 0, fetch: fetchStub })).rejects.toMatchObject({ status: 429 });
+    expect(calls).toBe(1);
   });
 });
 

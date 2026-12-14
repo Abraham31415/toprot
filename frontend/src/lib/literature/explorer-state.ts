@@ -14,9 +14,9 @@ export type Snapshot = { source: SearchSource; form: Form; chase: Chase | null }
 const TEXT_KEYS = ["keywords", "title", "author", "journal", "doi", "query", "yearFrom", "yearTo", "articleType", "studyType", "country", "dbs"] as const;
 
 /** The databases a combined search covers: the ticked ones, or the default set. */
-export function chosenDbs(dbs: string): LitSource[] {
+export function chosenDbs(dbs: string, defaults: LitSource[] = DEFAULT_ALL): LitSource[] {
   const list = dbs.split(",").map((d) => d.trim()).filter((d): d is LitSource => d in SOURCE_INFO);
-  return list.length ? [...new Set(list)] : [...DEFAULT_ALL];
+  return list.length ? [...new Set(list)] : [...defaults];
 }
 
 export function searchToUrl(snap: Snapshot, page: number, study: string): string {
@@ -104,4 +104,18 @@ export function externalSearches(form: Form): { name: string; url: string }[] {
     { name: "African Index Medicus", url: gim("AIM") },
     { name: "AJOL", url: `https://www.ajol.info/index.php/index/search?${new URLSearchParams({ query: ajolQuery }).toString()}` },
   ];
+}
+
+/**
+ * The type labels shown on a result: the source's own type and up to three publication types, each once. PubMed and
+ * Europe PMC give their first publication type as the record's type too, so it would otherwise show twice.
+ */
+export function typeLabels(w: Pick<Work, "sourceType" | "publicationTypes">): string[] {
+  const seen = new Set<string>();
+  return [w.sourceType, ...(w.publicationTypes ?? []).slice(0, 3)].filter((t): t is string => {
+    const k = t?.trim().toLowerCase();
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }

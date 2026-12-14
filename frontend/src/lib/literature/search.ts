@@ -16,6 +16,8 @@ export type Env = {
   /** Semantic Scholar key. Without one, requests share Semantic Scholar's pool for anonymous callers. */
   s2Key?: string;
   timeoutMs?: number;
+  /** Wait before asking Semantic Scholar again after it limited a keyed request. */
+  retryDelayMs?: number;
 };
 
 export const envFromProcess = (): Env => ({
@@ -27,7 +29,22 @@ export const envFromProcess = (): Env => ({
 
 const UA = "ToProt/1.0 (https://www.toprot.org; research reference tool)";
 
+/**
+ * Semantic Scholar allows one request a second for a key, so two at once (a combined search and a save) can be turned away.
+ * With a key, a refused request is sent once more after a second. Without one the shared pool is busy for minutes at a time,
+ * so asking again only delays the answer.
+ */
 async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: "json" | "text" = "json", body?: unknown): Promise<unknown> {
+  try {
+    return await getOnce(url, source, env, as, body);
+  } catch (e) {
+    if (!(source === "semanticscholar" && env.s2Key && e instanceof LiteratureError && e.status === 429)) throw e;
+    await new Promise((r) => setTimeout(r, env.retryDelayMs ?? 1100));
+    return getOnce(url, source, env, as, body);
+  }
+}
+
+async function getOnce(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: "json" | "text", body?: unknown): Promise<unknown> {
   const f = env.fetch ?? fetch;
   const name = SOURCE_INFO[source].name;
   const ctl = new AbortController();
@@ -92,11 +109,13 @@ export async function searchLiterature(params: SearchParams, env: Env = envFromP
     if (!query) throw new LiteratureError("Enter a keyword, title, author, journal or DOI to search.", 400);
     const page = p.page!;
     if (page > europepmc.EPMC_MAX_PAGE) throw new LiteratureError(`Europe PMC results can be paged to page ${europepmc.EPMC_MAX_PAGE} here. Narrow the search to see more.`, 400);
-    // Step the cursor to the page wanted with id-only requests, then fetch that page in full.
+    // Reach the page wanted with one id-only request covering every record before it (its cursor points past them), then
+    // fetch that page in full. Two requests for any page, where stepping page by page took one per page.
     let cursor = "*";
-    for (let i = 1; i < page; i++) {
-      const step = (await get(europepmc.buildSearchUrl(query, { pageSize: p.pageSize!, cursor, idsOnly: true }), "europepmc", env)) as europepmc.EResponse;
-      if (!step.nextCursorMark || step.nextCursorMark === cursor) return { source: "europepmc", total: step.hitCount ?? 0, page, pageSize: p.pageSize!, works: [], notes, sentQuery: query, webUrl: europepmc.epmcWebUrl(query) };
+    if (page > 1) {
+      const skip = (page - 1) * p.pageSize!;
+      const step = (await get(europepmc.buildSearchUrl(query, { pageSize: skip, cursor, idsOnly: true }), "europepmc", env)) as europepmc.EResponse;
+      if (!step.nextCursorMark || step.nextCursorMark === cursor || (step.hitCount ?? 0) <= skip) return { source: "europepmc", total: step.hitCount ?? 0, page, pageSize: p.pageSize!, works: [], notes, sentQuery: query, webUrl: europepmc.epmcWebUrl(query) };
       cursor = step.nextCursorMark;
     }
     const { total, works } = europepmc.parseSearch((await get(europepmc.buildSearchUrl(query, { pageSize: p.pageSize!, cursor }), "europepmc", env)) as europepmc.EResponse);

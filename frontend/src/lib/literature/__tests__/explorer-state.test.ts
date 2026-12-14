@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, chosenDbs, inProject, sameWork, searchFromUrl, searchToUrl, type Snapshot } from "../explorer-state";
-import type { Work } from "../types";
+import { EMPTY, chosenDbs, inProject, sameWork, searchFromUrl, searchToUrl, typeLabels, type Snapshot } from "../explorer-state";
+import { defaultDbs, type Work } from "../types";
 
 const W = (over: Partial<Work> = {}): Work => ({ id: "pubmed:1", source: "pubmed", type: "article-journal", title: "Prevalence of glaucoma in Uganda", authors: [{ family: "Okello", given: "A" }], year: 2020, ...over });
 
@@ -51,6 +51,19 @@ describe("combined search in the address bar", () => {
     expect(searchFromUrl(searchToUrl(snap, 1, "")).snap).toEqual(snap);
     expect(searchFromUrl("source=all&keywords=x&dbs=bing,europepmc,europepmc").snap.form.dbs).toBe("europepmc");
     expect(chosenDbs("")).toEqual(["pubmed", "europepmc", "openalex", "semanticscholar"]);
+  });
+  it("leaves Semantic Scholar out of the default set when no key is configured, unless it is ticked", () => {
+    expect(chosenDbs("", defaultDbs(false))).toEqual(["pubmed", "europepmc", "openalex"]);
+    expect(chosenDbs("", defaultDbs(true))).toEqual(["pubmed", "europepmc", "openalex", "semanticscholar"]);
+    expect(chosenDbs("semanticscholar", defaultDbs(false))).toEqual(["semanticscholar"]);
+  });
+});
+
+describe("type labels on a result", () => {
+  it("shows each type once, whatever its case", () => {
+    expect(typeLabels({ sourceType: "Journal Article", publicationTypes: ["Journal Article", "Multicenter Study", "randomized controlled trial", "Randomized Controlled Trial"] })).toEqual(["Journal Article", "Multicenter Study", "randomized controlled trial"]);
+    expect(typeLabels({ sourceType: "review" })).toEqual(["review"]);
+    expect(typeLabels({})).toEqual([]);
   });
 });
 

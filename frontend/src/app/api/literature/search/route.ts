@@ -1,6 +1,6 @@
 import { limitRequest } from "@/lib/rate-limit";
 import { NextResponse, type NextRequest } from "next/server";
-import { DEFAULT_ALL, LiteratureError, SOURCE_INFO, type LitSource, type SearchParams, type SortKey } from "@/lib/literature/types";
+import { LiteratureError, defaultDbs, SOURCE_INFO, type LitSource, type SearchParams, type SortKey } from "@/lib/literature/types";
 import { searchAll, searchLiterature } from "@/lib/literature/search";
 import { MAX_ADVANCED_QUERY } from "@/lib/literature/pubmed";
 
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     excludeRetracted: s.get("excludeRetracted") === "1",
   };
   try {
-    const result = all ? await searchAll(params, dbs.length ? dbs : DEFAULT_ALL) : await searchLiterature(params);
+    const result = all ? await searchAll(params, dbs.length ? dbs : defaultDbs(!!process.env.SEMANTIC_SCHOLAR_API_KEY)) : await searchLiterature(params);
     // A combined search where a database failed is not cached, so "Try again" asks that database again.
     const partial = result.perSource?.some((o) => o.error);
     return NextResponse.json(result, { headers: { "Cache-Control": partial ? "no-store" : "public, s-maxage=1800, stale-while-revalidate=3600" } });

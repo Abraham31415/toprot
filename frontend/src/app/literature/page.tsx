@@ -26,7 +26,7 @@ export default function LiteraturePage() {
       />
       <PageHeading eyebrow="Literature" title="Literature Explorer" lead="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, one at a time or all at once. Free to search, with no AI and no invented citations." />
       <Container className="pb-16">
-        <LiteratureExplorer />
+        <LiteratureExplorer s2Key={!!process.env.SEMANTIC_SCHOLAR_API_KEY} />
       </Container>
     </PageShell>
   );

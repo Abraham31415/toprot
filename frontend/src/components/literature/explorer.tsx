@@ -6,13 +6,13 @@ import { listMyStudiesForTools } from "@/app/tools/actions";
 import { send as sendEvent } from "@/components/analytics/tracker";
 import { getLiteratureContext, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
-import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, defaultDbs, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
 import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
-import { EMPTY, chosenDbs, externalSearches, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { EMPTY, chosenDbs, externalSearches, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { Hint } from "@/components/ds/hint";
 import Link from "next/link";
 
@@ -48,7 +48,9 @@ function citationLine(w: Work) {
   return [w.journal, w.year, [vol, w.pages].filter(Boolean).join(":")].filter(Boolean).join(". ");
 }
 
-export function LiteratureExplorer() {
+/** `s2Key`: whether a Semantic Scholar key is configured, which decides whether it is in the default set of databases. */
+export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
+  const defaults = defaultDbs(s2Key);
   const [source, setSource] = useState<SearchSource>("all");
   const [form, setForm] = useState<Form>(EMPTY);
   const [result, setResult] = useState<SearchResult | null>(null);
@@ -88,7 +90,7 @@ export function LiteratureExplorer() {
     const { form: f, source: src, chase: ch } = snap;
     const filters = infoFor(src).filters;
     const q = new URLSearchParams({ source: src, page: String(page), pageSize: "20", sort: f.sort });
-    if (src === "all") q.set("dbs", chosenDbs(f.dbs).join(","));
+    if (src === "all") q.set("dbs", chosenDbs(f.dbs, defaults).join(","));
     const advanced = src === "pubmed" && f.advanced;
     if (advanced) { if (f.query.trim()) q.set("query", f.query.trim()); }
     else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (f[k].trim()) q.set(k, f[k].trim());
@@ -116,7 +118,7 @@ export function LiteratureExplorer() {
     } finally {
       if (abortRef.current === ctl) setLoading(false);
     }
-  }, []);
+  }, [defaults]);
 
   const run = (page: number, history: "push" | "replace" = "push", chaseNow: Chase | null = chase) => runSnap({ source, form, chase: chaseNow }, page, history);
 
@@ -360,10 +362,10 @@ export function LiteratureExplorer() {
                 <legend className="block text-xs font-medium text-navy/70">Databases</legend>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
                   {SOURCE_ORDER.map((d) => {
-                    const on = chosenDbs(form.dbs).includes(d);
+                    const on = chosenDbs(form.dbs, defaults).includes(d);
                     return (
                       <label key={d} className="flex items-center gap-2 text-sm text-navy">
-                        <input type="checkbox" checked={on} onChange={() => { const now = chosenDbs(form.dbs); const next = on ? now.filter((x) => x !== d) : [...now, d]; if (next.length) set("dbs", SOURCE_ORDER.filter((x) => next.includes(x)).join(",")); }} /> {SOURCE_INFO[d].name}
+                        <input type="checkbox" checked={on} onChange={() => { const now = chosenDbs(form.dbs, defaults); const next = on ? now.filter((x) => x !== d) : [...now, d]; if (next.length) set("dbs", SOURCE_ORDER.filter((x) => next.includes(x)).join(",")); }} /> {SOURCE_INFO[d].name}
                       </label>
                     );
                   })}
@@ -455,11 +457,11 @@ export function LiteratureExplorer() {
             )}
             {result.webUrl && <p className="mt-1 text-xs"><a href={result.webUrl} target="_blank" rel="noopener noreferrer" className="text-cobalt underline">Open this search on the {info.name} website</a></p>}
             {links.length > 0 && (
-              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-navy/70">
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-navy/70">
                 <span>Also search African and regional indexes:</span>
                 {links.map((l) => <a key={l.name} href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-cobalt underline">{l.name}<ExternalLink className="h-3 w-3" aria-hidden="true" /></a>)}
                 <Hint label="About these">These databases have no public search interface for other sites, so the search opens on their own website. Log it in Screening by hand if you use it for a review.</Hint>
-              </p>
+              </div>
             )}
             {studies.length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -501,8 +503,7 @@ export function LiteratureExplorer() {
                     {match && match.source !== w.source && <span className="text-navy/60">Selected from {SOURCE_INFO[match.source].name}</span>}
                     {source === "all" && w.foundIn && <span className="text-navy/60">Found in {w.foundIn.map((f) => SOURCE_INFO[f].name).join(", ")}</span>}
                     {w.isRetracted && <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800" title={`${SOURCE_INFO[w.source].name} records this paper as retracted. Check the publisher's notice before citing it.`}>Retracted</span>}
-                    {w.sourceType && <span className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{w.sourceType}</span>}
-                    {w.publicationTypes?.slice(0, 3).map((t) => <span key={t} className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{t}</span>)}
+                    {typeLabels(w).map((t) => <span key={t} className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{t}</span>)}
                     {w.citedBy != null && <span className="text-navy/60">Cited by {w.citedBy.toLocaleString("en-GB")}</span>}
                     {w.doi && <a href={`https://doi.org/${w.doi}`} target="_blank" rel="noopener noreferrer" className="text-navy/60 underline">DOI {w.doi}</a>}
                     {w.pmid && <a href={`https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/`} target="_blank" rel="noopener noreferrer" className="text-navy/60 underline">PMID {w.pmid}</a>}
