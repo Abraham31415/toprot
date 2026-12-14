@@ -3,7 +3,7 @@ import { OPENALEX_ID, clampPage, type SearchParams, type SortKey, type Work } fr
 
 export const OPENALEX_BASE = "https://api.openalex.org";
 
-const SELECT = [
+export const SELECT = [
   "id", "doi", "title", "publication_year", "publication_date", "type", "language", "cited_by_count", "authorships", "primary_location",
   "open_access", "biblio", "ids", "abstract_inverted_index", "keywords", "is_retracted", "referenced_works_count",
 ].join(",");

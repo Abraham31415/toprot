@@ -3,8 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
-import { fetchVerifiedWork, type WorkRef } from "@/lib/literature/search";
-import { LiteratureError } from "@/lib/literature/types";
+import { fetchVerifiedWorks, type WorkRef } from "@/lib/literature/search";
 import { workToRef } from "@/lib/literature/convert";
 import { refToRowFields, rowToRef, type RefRow } from "@/lib/refs/convert";
 import { findDuplicates } from "@/lib/refs/dedupe";
@@ -61,15 +60,25 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   const forEvidence = new Map<string, string>(); // reference id -> design hint
   let order = have.reduce((m, r) => Math.max(m, r.display_order ?? 0), -1) + 1;
 
+  // All records are fetched again from their sources first, in batches, then saved one by one.
+  const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+  let verified;
+  try {
+    verified = await fetchVerifiedWorks(items.map((item) => ({
+      doi: str(item.doi), pmid: str(item.pmid), openalexId: str(item.openalexId), epmcId: str(item.epmcId), s2Id: str(item.s2Id),
+      source: typeof item.source === "string" && item.source in SOURCE_INFO ? (item.source as LitSource) : undefined,
+    })));
+  } catch {
+    return { ...out, error: "The sources could not be reached. Try again." };
+  }
+
   for (const [i, item] of items.entries()) {
     const label = String(item.title ?? item.doi ?? item.pmid ?? item.openalexId ?? "record").slice(0, 140);
-    let work;
-    try {
-      const source = typeof item.source === "string" && item.source in SOURCE_INFO ? (item.source as LitSource) : undefined;
-      work = await fetchVerifiedWork({ doi: item.doi, pmid: item.pmid, openalexId: item.openalexId, epmcId: item.epmcId, s2Id: item.s2Id, source });
-    } catch (e) {
-      if (e instanceof LiteratureError && e.status === 429) { out.failed.push({ title: label, reason: e.message }); break; }
-      out.failed.push({ title: label, reason: e instanceof LiteratureError ? e.message : "The source could not be reached." });
+    const { work, error: lookupError } = verified[i];
+    if (lookupError) {
+      out.failed.push({ title: label, reason: lookupError.message });
+      // A rate limit stops the batch: the rest were not reached.
+      if (lookupError.status === 429) break;
       continue;
     }
     if (!work) { out.failed.push({ title: label, reason: "No source returned this record, so it was not saved." }); continue; }

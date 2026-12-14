@@ -29,6 +29,8 @@ export function buildSearchUrl(p: SearchParams): { url: string; query: string; n
   return { url, query, notes };
 }
 
+/** Many papers in one request: POST {"ids": [...]} returns them in order, with null for any not found. */
+export const buildBatchUrl = () => `${S2_BASE}/paper/batch?fields=${FIELDS}`;
 export const buildPaperUrl = (id: string) => `${S2_BASE}/paper/${encodeURIComponent(id)}?fields=${FIELDS}`;
 export const s2WebUrl = (query: string) => `https://www.semanticscholar.org/search?${new URLSearchParams({ q: query }).toString()}`;
 

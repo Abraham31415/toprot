@@ -5,7 +5,7 @@ import * as europepmc from "../europepmc";
 import * as s2 from "../semanticscholar";
 import { externalSearches, pageCount } from "../explorer-state";
 import { EMPTY } from "../explorer-state";
-import { fetchVerifiedWork, searchAll, searchLiterature, type Env } from "../search";
+import { fetchVerifiedWork, fetchVerifiedWorks, searchAll, searchLiterature, type Env } from "../search";
 import type { SearchParams } from "../types";
 
 // Fixtures follow the response shapes in each service's documentation; they are written for these tests, not recorded.
@@ -141,5 +141,64 @@ describe("regional databases opened on their own websites", () => {
     expect(q(ajol.url).get("query")).toBe("glaucoma AND uganda");
     expect(q(externalSearches({ ...EMPTY, keywords: "glaucoma OR cataract" })[2].url).get("query")).toBe("glaucoma OR cataract");
     expect(externalSearches(EMPTY)).toEqual([]);
+  });
+});
+
+describe("saving many records at once", () => {
+  const OA = (doi: string, id: string, pmid?: string) => ({ ...JSON.parse(readFileSync(path.join(__dirname, "fixtures", "openalex-search.json"), "utf8")).results[0], id: `https://openalex.org/${id}`, doi: `https://doi.org/${doi}`, ids: { pmid: pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}` : null }, open_access: { is_oa: true, oa_status: "gold", oa_url: `https://example.org/${id}.pdf` }, title: `Paper ${id}` });
+  const routes = (asked: { url: string; method: string; body?: string }[], over: (u: string) => Response | undefined = () => undefined): Env => ({ fetch: (async (u: string, init?: RequestInit) => {
+    asked.push({ url: u, method: init?.method ?? "GET", body: init?.body as string | undefined });
+    const o = over(u); if (o) return o;
+    if (u.includes("openalex.org/works?")) {
+      const f = q(u).get("filter") ?? "";
+      const results = [];
+      if (f.includes("10.1016/j.clnu.2023.12.017")) results.push(OA("10.1016/j.clnu.2023.12.017", "W1"));
+      if (f.includes("W2")) results.push(OA("10.1000/two", "W2", "38169175"));
+      return new Response(JSON.stringify({ meta: { count: results.length }, results }));
+    }
+    if (u.includes("esummary")) return new Response(JSON.stringify(fx("pubmed-esummary.json")));
+    if (u.includes("efetch")) return new Response(readFileSync(path.join(__dirname, "fixtures", "pubmed-efetch.xml"), "utf8"));
+    if (u.includes("europepmc")) return new Response(JSON.stringify(fx("europepmc-search.json")));
+    if (u.includes("paper/batch")) return new Response(JSON.stringify([{ paperId: "b".repeat(40), externalIds: {}, title: "A Semantic Scholar paper", year: 2022, authors: [{ name: "Jane Nakato" }] }, null]));
+    if (u.includes("crossref")) return new Response(JSON.stringify({ message: fx("crossref-search.json").message.items[0] }));
+    return new Response("", { status: 404 });
+  }) as unknown as typeof fetch });
+
+  it("batches the lookups and still takes each record from its own database first, completed from the others", async () => {
+    const asked: { url: string; method: string; body?: string }[] = [];
+    const out = await fetchVerifiedWorks([
+      { pmid: "38169175", doi: "10.1016/j.clnu.2023.12.017", source: "pubmed" },
+      { openalexId: "W2", source: "openalex" },
+      { epmcId: "PPR:PPR812345", doi: "10.1101/2025.01.02.25300001", source: "europepmc" },
+      { s2Id: "b".repeat(40), source: "semanticscholar" },
+      { s2Id: "c".repeat(40), source: "semanticscholar" },
+    ], routes(asked));
+    expect(out.map((o) => o.work?.source)).toEqual(["pubmed", "openalex", "europepmc", "semanticscholar", undefined]);
+    // PubMed record completed with OpenAlex's id and free copy; OpenAlex record completed with PubMed's abstract and study types.
+    expect(out[0].work).toMatchObject({ openalexId: "W1", openAccess: { url: "https://example.org/W1.pdf" } });
+    expect(out[0].work?.abstract).toMatch(/^Background: Nutritional status/);
+    expect(out[1].work?.publicationTypes).toContain("Practice Guideline");
+    expect(out[2].work?.epmcId).toBe("PPR:PPR812345");
+    // The one no batch knew is looked up on its own, and is reported as not found.
+    expect(out[4]).toEqual({ work: null });
+    expect(asked.find((a) => a.url.includes("paper/batch"))).toMatchObject({ method: "POST" });
+    expect(JSON.parse(asked.find((a) => a.url.includes("paper/batch"))!.body!).ids).toHaveLength(2);
+    // A handful of requests for five records, not several each.
+    expect(asked.length).toBeLessThanOrEqual(9);
+  });
+  it("looks up Crossref results one by one, and stops at a rate limit, reporting the rest as not reached", async () => {
+    const asked: { url: string; method: string }[] = [];
+    const item = fx("crossref-search.json").message.items[0];
+    const ok = await fetchVerifiedWorks([{ doi: item.DOI, source: "crossref" }], routes(asked));
+    expect(ok[0].work?.source).toBe("crossref");
+    const limited = await fetchVerifiedWorks([{ doi: "10.1000/a", source: "crossref" }, { doi: "10.1000/b", source: "crossref" }], routes([], (u) => (u.includes("crossref") ? new Response("", { status: 429 }) : undefined)));
+    expect(limited.map((o) => o.error?.status)).toEqual([429, 429]);
+  });
+  it("falls back to one at a time when a batch fails", async () => {
+    let summaries = 0;
+    const asked: { url: string; method: string }[] = [];
+    const out = await fetchVerifiedWorks([{ pmid: "38169175", source: "pubmed" }], routes(asked, (u) => (u.includes("esummary") && summaries++ === 0 ? new Response("", { status: 500 }) : undefined)));
+    expect(out[0].work?.pmid).toBe("38169175");
+    expect(summaries).toBe(2);
   });
 });
