@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpenCheck, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
+import { BookOpenCheck, CheckSquare, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
 import { listMyStudiesForTools } from "@/app/tools/actions";
 import { send as sendEvent } from "@/components/analytics/tracker";
 import { getLiteratureContext, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
-import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, infoFor, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
 import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
@@ -19,6 +19,10 @@ import Link from "next/link";
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
 
 const SELECTION_KEY = "toprot.literature.selection.v1";
+
+/** Where to send a search that failed: all databases, and the closest single database. */
+const NEAREST: Record<LitSource, LitSource> = { pubmed: "europepmc", europepmc: "pubmed", openalex: "pubmed", semanticscholar: "openalex", crossref: "openalex" };
+const alternativesTo = (s: SearchSource): SearchSource[] => (s === "all" ? [] : ["all", NEAREST[s]]);
 /** The most records the server saves in one request. Larger selections are sent in turn. */
 const SAVE_BATCH = 25;
 
@@ -50,6 +54,8 @@ export function LiteratureExplorer() {
   const [result, setResult] = useState<SearchResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The search that failed, so it can be run again or on another database. */
+  const [failed, setFailed] = useState<{ snap: Snapshot; page: number; status: number } | null>(null);
   const [selected, setSelected] = useState<Map<string, Work>>(new Map());
   const [abstracts, setAbstracts] = useState<Record<string, string | null | "loading">>({});
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
@@ -103,10 +109,10 @@ export function LiteratureExplorer() {
     try {
       const res = await fetch(`/api/literature/search?${q}`, { signal: ctl.signal });
       const data = await res.json();
-      if (!res.ok) { setError(data.error ?? "The search failed."); setResult(null); }
-      else { setResult(data as SearchResult); sendEvent({ e: "literature_search", p: window.location.pathname }); }
+      if (!res.ok) { setError(data.error ?? "The search failed."); setFailed({ snap, page, status: res.status }); setResult(null); }
+      else { setFailed(null); setResult(data as SearchResult); sendEvent({ e: "literature_search", p: window.location.pathname }); }
     } catch (e) {
-      if ((e as Error).name !== "AbortError") { setError("Could not reach the search service. Check your connection and try again."); setResult(null); }
+      if ((e as Error).name !== "AbortError") { setError("Could not reach the search service. Check your connection and try again."); setFailed({ snap, page, status: 0 }); setResult(null); }
     } finally {
       if (abortRef.current === ctl) setLoading(false);
     }
@@ -193,6 +199,13 @@ export function LiteratureExplorer() {
     else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} database searches to the project's search log.${failure ? ` ${failure}` : ""}` });
     else setLogMsg({ ok: true, text: `Logged to the project's search log (${result.total.toLocaleString("en-GB")} records found).` });
   }
+
+  /** Runs the current search on another database (or all of them), as a new search. */
+  const switchTo = (alt: SearchSource) => {
+    const snap: Snapshot = { source: alt, form, chase: alt === "openalex" ? chase : null };
+    setSource(alt); setChase(snap.chase);
+    void runSnap(snap, 1, "push");
+  };
 
   /** Citation chasing: the papers that cite this one, or the papers it cites. Other search fields narrow the list further. */
   const startChase = (w: Work, mode: Chase["mode"]) => {
@@ -291,7 +304,7 @@ export function LiteratureExplorer() {
         {(["all", ...SOURCE_ORDER] as SearchSource[]).map((s) => (
           <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => {
               const nextChase = s === "openalex" ? chase : null;
-              setSource(s); setResult(null); setError(null); setChase(nextChase);
+              setSource(s); setResult(null); setError(null); setFailed(null); setChase(nextChase);
               window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source: s, form, chase: nextChase }, 1, studyId)}`);
             }}
             className={`shrink-0 rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
@@ -389,7 +402,19 @@ export function LiteratureExplorer() {
       )}
 
       <div aria-live="polite" className="mt-4">
-        {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {error && (
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <p>{error}</p>
+            {failed && failed.status !== 400 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className={`${btn} bg-white`} disabled={loading} onClick={() => void runSnap(failed.snap, failed.page, "none")}><RotateCw className="h-3.5 w-3.5" aria-hidden="true" /> Try again</button>
+                {alternativesTo(failed.snap.source).map((alt) => (
+                  <button key={alt} type="button" className={`${btn} bg-white`} disabled={loading} onClick={() => switchTo(alt)}>Search {alt === "all" ? "all databases" : SOURCE_INFO[alt].name} instead</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {result && !error && (
           <>
             {result.perSource ? (
@@ -403,7 +428,12 @@ export function LiteratureExplorer() {
                     </li>
                   ))}
                 </ul>
-                {result.perSource.some((o) => o.error) && <p className="mt-1 text-xs text-red-700">{result.perSource.filter((o) => o.error).map((o) => o.error).join(" ")}</p>}
+                {result.perSource.some((o) => o.error) && (
+                  <p className="mt-1 text-xs text-red-700">
+                    {result.perSource.filter((o) => o.error).map((o) => o.error).join(" ")}{" "}
+                    <button type="button" className="font-medium text-cobalt underline disabled:opacity-50" disabled={loading} onClick={() => void runSnap({ source, form, chase }, result.page, "none")}>Try again</button>
+                  </p>
+                )}
                 {result.perSource.some((o) => o.notes.length) && (
                   <details className="mt-1 text-xs text-navy/60">
                     <summary className="cursor-pointer">Notes from the databases</summary>

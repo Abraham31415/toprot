@@ -30,7 +30,9 @@ export async function GET(req: NextRequest) {
   };
   try {
     const result = all ? await searchAll(params, dbs.length ? dbs : DEFAULT_ALL) : await searchLiterature(params);
-    return NextResponse.json(result, { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=3600" } });
+    // A combined search where a database failed is not cached, so "Try again" asks that database again.
+    const partial = result.perSource?.some((o) => o.error);
+    return NextResponse.json(result, { headers: { "Cache-Control": partial ? "no-store" : "public, s-maxage=1800, stale-while-revalidate=3600" } });
   } catch (e) {
     if (e instanceof LiteratureError) {
       const headers: Record<string, string> = { "Cache-Control": "no-store" };

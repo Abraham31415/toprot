@@ -27,7 +27,7 @@ export const envFromProcess = (): Env => ({
 
 const UA = "ToProt/1.0 (https://www.toprot.org; research reference tool)";
 
-async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: "json" | "text" = "json"): Promise<unknown> {
+async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: "json" | "text" = "json", body?: unknown): Promise<unknown> {
   const f = env.fetch ?? fetch;
   const name = SOURCE_INFO[source].name;
   const ctl = new AbortController();
@@ -36,7 +36,8 @@ async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: 
   try {
     const headers: Record<string, string> = { "User-Agent": UA, Accept: as === "json" ? "application/json" : "text/xml" };
     if (source === "semanticscholar" && env.s2Key) headers["x-api-key"] = env.s2Key;
-    res = await f(url, { headers, signal: ctl.signal, cache: "no-store" });
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    res = await f(url, { headers, signal: ctl.signal, cache: "no-store", ...(body !== undefined ? { method: "POST", body: JSON.stringify(body) } : {}) });
   } catch (e) {
     throw new LiteratureError((e as Error).name === "AbortError" ? `${name} did not respond in time. Try again, or use another source.` : `Could not reach ${name}. Try again, or use another source.`, 504);
   } finally {
@@ -313,3 +314,112 @@ export async function findRetracted(ids: { dois: string[]; pmids: string[] }, en
   }
   return out;
 }
+
+export type VerifiedOutcome = { work: Work | null; error?: LiteratureError };
+
+const chunks = <T,>(xs: T[], n: number): T[][] => { const out: T[][] = []; for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n)); return out; };
+
+/**
+ * The same as fetchVerifiedWork for many records, with the lookups batched: OpenAlex by DOI and by id (50 a request),
+ * PubMed summaries and abstracts (200 a request), Europe PMC by its own ids in one query and Semantic Scholar in one batch
+ * request. Each record is taken from the database it was found in first and completed from the others, as one at a time.
+ * A record the batches cannot settle (a Crossref result, or one whose batch failed) is fetched on its own; a rate limit
+ * there stops the rest, which are reported as not reached.
+ */
+export async function fetchVerifiedWorks(refs: WorkRef[], env: Env = envFromProcess()): Promise<VerifiedOutcome[]> {
+  const clean = refs.map((r) => ({
+    ...r,
+    doi: normalizeDoi(r.doi),
+    pmid: r.pmid && /^\d{1,9}$/.test(r.pmid) ? r.pmid : undefined,
+    openalexId: r.openalexId && OPENALEX_ID.test(r.openalexId) ? r.openalexId : undefined,
+    epmcId: r.epmcId && europepmc.idQuery(r.epmcId) ? r.epmcId : undefined,
+    s2Id: r.s2Id && /^[0-9a-f]{40}$/i.test(r.s2Id) ? r.s2Id : undefined,
+  }));
+  const quietly = async <T,>(f: () => Promise<T>): Promise<T | undefined> => { try { return await f(); } catch { return undefined; } };
+  const batched = clean.filter((r) => r.source && r.source !== "crossref");
+
+  const oaByDoi = new Map<string, Work>(), oaById = new Map<string, Work>();
+  const pmSummary = new Map<string, Work>(), pmRecord = new Map<string, ReturnType<typeof pubmed.parseEfetchRecord>>();
+  const epmc = new Map<string, Work>(), s2map = new Map<string, Work>();
+
+  const oaFetch = async (filter: string) => {
+    const q = new URLSearchParams({ filter, select: openalex.SELECT, "per-page": "50" });
+    if (env.openAlexKey) q.set("api_key", env.openAlexKey);
+    const json = (await get(`${openalex.OPENALEX_BASE}/works?${q.toString()}`, "openalex", env)) as Parameters<typeof openalex.parseWorks>[0];
+    for (const w of openalex.parseWorks(json).works) { if (w.doi) oaByDoi.set(w.doi, w); if (w.openalexId) oaById.set(w.openalexId, w); }
+  };
+  const efetchAll = async (ids: string[]) => {
+    for (const part of chunks(ids, 200)) {
+      const xml = await quietly(async () => (await get(pubmed.buildEfetchUrl(part, env.ncbiKey), "pubmed", env, "text")) as string);
+      for (const [, block] of (xml ?? "").matchAll(/<PubmedArticle>([\s\S]*?)<\/PubmedArticle>/g)) {
+        const id = /<MedlineCitation[^>]*>\s*<PMID[^>]*>(\d+)<\/PMID>/.exec(block)?.[1];
+        if (id) pmRecord.set(id, pubmed.parseEfetchRecord(block));
+      }
+    }
+  };
+
+  const dois = [...new Set(batched.map((r) => r.doi).filter((d): d is string => !!d && !/[|,]/.test(d)))];
+  const oaIds = [...new Set(batched.map((r) => r.openalexId).filter((x): x is string => !!x))];
+  const pmids = [...new Set(batched.map((r) => r.pmid).filter((x): x is string => !!x))];
+  const epmcIds = [...new Set(batched.filter((r) => r.source === "europepmc").map((r) => r.epmcId).filter((x): x is string => !!x))];
+  const s2Ids = [...new Set(batched.filter((r) => r.source === "semanticscholar").map((r) => r.s2Id).filter((x): x is string => !!x))];
+  await Promise.all([
+    ...chunks(dois, 50).map((part) => quietly(() => oaFetch(`doi:${part.join("|")}`))),
+    ...chunks(oaIds, 50).map((part) => quietly(() => oaFetch(`openalex:${part.join("|")}`))),
+    ...chunks(pmids, 200).map((part) => quietly(async () => {
+      const json = (await get(pubmed.buildEsummaryUrl(part, env.ncbiKey), "pubmed", env)) as Parameters<typeof pubmed.parseEsummary>[0];
+      for (const w of pubmed.parseEsummary(json, part)) if (w.pmid) pmSummary.set(w.pmid, w);
+    })),
+    ...chunks(epmcIds, 25).map((part) => quietly(async () => {
+      const query = part.map((id) => `(${europepmc.idQuery(id)})`).join(" OR ");
+      const res = europepmc.parseSearch((await get(europepmc.buildSearchUrl(query, { pageSize: part.length, cursor: "*" }), "europepmc", env)) as europepmc.EResponse);
+      for (const w of res.works) if (w.epmcId) epmc.set(w.epmcId, w);
+    })),
+    ...chunks(s2Ids, 100).map((part) => quietly(async () => {
+      const json = (await get(s2.buildBatchUrl(), "semanticscholar", env, "json", { ids: part })) as (s2.S2Paper | null)[];
+      for (const p of Array.isArray(json) ? json : []) { const w = p ? s2.parsePaper(p) : null; if (w?.s2Id) s2map.set(w.s2Id, w); }
+    })),
+  ]);
+
+  // The record each item is based on, from its own database first, as fetchVerifiedWork orders them.
+  const bases: (Work | null)[] = clean.map((r) => {
+    if (!r.source || r.source === "crossref") return null;
+    const oa = (r.openalexId && oaById.get(r.openalexId)) || (r.doi && oaByDoi.get(r.doi)) || null;
+    const pm = (r.pmid && pmSummary.get(r.pmid)) || null;
+    if (r.source === "pubmed") return pm ?? oa;
+    if (r.source === "openalex") return oa ?? pm;
+    if (r.source === "europepmc") return (r.epmcId && epmc.get(r.epmcId)) || pm || oa;
+    return oa ?? pm ?? ((r.s2Id && s2map.get(r.s2Id)) || null);
+  });
+
+  // PubMed records for PMIDs that OpenAlex or Europe PMC supplied, so their abstracts and study types can be added.
+  const learned = new Set<string>();
+  for (const b of bases) {
+    const extraPmid = b?.pmid ?? (b?.doi ? oaByDoi.get(b.doi)?.pmid : undefined);
+    if (extraPmid) learned.add(extraPmid);
+  }
+  await efetchAll([...learned].filter((id) => !pmRecord.has(id)));
+
+  const out: VerifiedOutcome[] = [];
+  let stopped: LiteratureError | undefined;
+  for (let i = 0; i < clean.length; i++) {
+    let work = bases[i];
+    if (!work) {
+      if (stopped) { out.push({ work: null, error: stopped }); continue; }
+      try { out.push({ work: await fetchVerifiedWork(refs[i], env) }); }
+      catch (e) {
+        const err = e instanceof LiteratureError ? e : new LiteratureError("The source could not be reached.", 502);
+        if (err.status === 429) stopped = err;
+        out.push({ work: null, error: err });
+      }
+      continue;
+    }
+    // PubMed before OpenAlex, so a PubMed record keeps PubMed's own structured abstract.
+    const fromPubmed = (w: Work) => { const rec = w.pmid ? pmRecord.get(w.pmid) : undefined; return rec ? mergeWork(w, { abstract: rec.abstract, publicationTypes: rec.publicationTypes, isRetracted: rec.isRetracted, openAccess: rec.pmcUrl ? { isOa: true, status: "pmc", url: rec.pmcUrl } : undefined }) : w; };
+    work = fromPubmed(work);
+    if (work.source !== "openalex" && work.doi) { const oa = oaByDoi.get(work.doi); if (oa) work = fromPubmed(mergeWork(work, oa)); }
+    out.push({ work });
+  }
+  return out;
+}
+

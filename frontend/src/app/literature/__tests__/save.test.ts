@@ -25,15 +25,18 @@ vi.mock("@/lib/supabase/server", () => ({
     }),
   }),
 }));
-vi.mock("@/lib/literature/search", () => ({
-  fetchVerifiedWork: async (ref: { doi?: string; pmid?: string; openalexId?: string; source?: string }) => {
-    state.refsAsked.push(ref);
-    const key = ref.doi ?? ref.pmid ?? ref.openalexId ?? "";
-    const v = state.verified[key];
-    if (v instanceof Error) throw v;
-    return v ?? null;
-  },
-}));
+vi.mock("@/lib/literature/search", async () => {
+  const { LiteratureError } = await import("@/lib/literature/types");
+  return {
+    // Mirrors the real batch: one outcome per record, in order, with errors as values.
+    fetchVerifiedWorks: async (refs: { doi?: string; pmid?: string; openalexId?: string; source?: string }[]) => refs.map((ref) => {
+      state.refsAsked.push(ref);
+      const v = state.verified[ref.doi ?? ref.pmid ?? ref.openalexId ?? ""];
+      if (v instanceof Error) return { work: null, error: v instanceof LiteratureError ? v : new LiteratureError(v.message) };
+      return { work: v ?? null };
+    }),
+  };
+});
 
 // Permission is the project role, not the profile label. In these tests the fake "student" is the project owner and the
 // fake "supervisor" is a read-only member, so the same cases still prove that a user without write access is refused.
