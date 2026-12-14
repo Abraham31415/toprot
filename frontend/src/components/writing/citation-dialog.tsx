@@ -58,7 +58,7 @@ export function CitationDialog({ refs, initial, studyId, onAdd, onSubmit, onRemo
         )}
         {refs.length === 0 ? (
           <p className="mt-3 text-sm text-navy/70">
-            This study has no references yet. Add some from the <Link className="text-cobalt underline" href={`/studies/${studyId}/references`}>References tab</Link>, or find papers in the <Link className="text-cobalt underline" href="/literature">Literature Explorer</Link>. Citations only use references you have saved.
+            This study has no references yet. Add some from the <Link className="text-cobalt underline" href={`/studies/${studyId}/references`}>References tab</Link>, or find papers in the <Link className="text-cobalt underline" href={`/literature?study=${studyId}`}>Literature Explorer</Link>. Citations only use references you have saved.
           </p>
         ) : (
           <>

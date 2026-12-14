@@ -179,7 +179,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
       {adding && canWrite && (
         <div className="mt-3 rounded-md border border-line bg-white p-4">
           {references.length === 0 ? (
-            <p className="text-sm text-navy/70">This project has no references yet. Find papers in the <Link href="/literature" className="text-cobalt underline">Literature Explorer</Link> or add them on the <Link href={`/studies/${studyId}/references`} className="text-cobalt underline">References</Link> tab.</p>
+            <p className="text-sm text-navy/70">This project has no references yet. Find papers in the <Link href={`/literature?study=${studyId}`} className="text-cobalt underline">Literature Explorer</Link> or add them on the <Link href={`/studies/${studyId}/references`} className="text-cobalt underline">References</Link> tab.</p>
           ) : available.length === 0 && !filter ? (
             <p className="text-sm text-navy/70">Every reference in this project is already in the table.</p>
           ) : (
@@ -210,7 +210,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
         <div className="mt-6 rounded-md border border-dashed border-navy/25 bg-white p-8 text-center text-sm text-navy/65">
           <p>No studies in the evidence table yet.</p>
           <p className="mt-1">
-            {canWrite ? <>Add studies from your references above, or tick &quot;Also add to the evidence table&quot; when you save papers in the <Link href="/literature" className="text-cobalt underline">Literature Explorer</Link>.</> : "The project owner or an editor can add studies."}
+            {canWrite ? <>Add studies from your references above, or tick &quot;Also add to the evidence table&quot; when you save papers in the <Link href={`/literature?study=${studyId}`} className="text-cobalt underline">Literature Explorer</Link>.</> : "The project owner or an editor can add studies."}
           </p>
         </div>
       ) : (

@@ -611,7 +611,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                       );
                     })}
                   </ul>
-                  <p className="mt-3 text-xs"><Link href={`/studies/${studyId}/references`} className="text-cobalt underline">Manage references</Link> · <Link href={`/studies/${studyId}/evidence`} className="text-cobalt underline">Evidence table</Link> · <Link href="/literature" className="text-cobalt underline">Find papers</Link></p>
+                  <p className="mt-3 text-xs"><Link href={`/studies/${studyId}/references`} className="text-cobalt underline">Manage references</Link> · <Link href={`/studies/${studyId}/evidence`} className="text-cobalt underline">Evidence table</Link> · <Link href={`/literature?study=${studyId}`} className="text-cobalt underline">Find papers</Link></p>
                 </>
               )}
               {tab === "comments" && (
