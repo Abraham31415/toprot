@@ -422,18 +422,17 @@ export function LiteratureExplorer() {
                 <p className="text-sm text-navy/70">{result.works.length} {result.works.length === 1 ? "paper" : "papers"} on page {result.page} of {pages.toLocaleString("en-GB")}, duplicates merged.</p>
                 <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-navy/70">
                   {result.perSource.map((o) => (
-                    <li key={o.source} className={o.error ? "text-red-700" : undefined} title={o.error}>
+                    <li key={o.source} title={o.error}>
                       {o.webUrl ? <a href={o.webUrl} target="_blank" rel="noopener noreferrer" className="underline">{SOURCE_INFO[o.source].name}</a> : SOURCE_INFO[o.source].name}{" "}
-                      {o.error ? "(not searched)" : o.total.toLocaleString("en-GB")}
+                      {o.error ? (
+                        <span className="text-navy/50">
+                          {o.errorStatus === 429 ? "busy" : "unavailable"} ·{" "}
+                          <button type="button" className="text-cobalt underline disabled:opacity-50" disabled={loading} onClick={() => void runSnap({ source, form, chase }, result.page, "none")}>try again</button>
+                        </span>
+                      ) : o.total.toLocaleString("en-GB")}
                     </li>
                   ))}
                 </ul>
-                {result.perSource.some((o) => o.error) && (
-                  <p className="mt-1 text-xs text-red-700">
-                    {result.perSource.filter((o) => o.error).map((o) => o.error).join(" ")}{" "}
-                    <button type="button" className="font-medium text-cobalt underline disabled:opacity-50" disabled={loading} onClick={() => void runSnap({ source, form, chase }, result.page, "none")}>Try again</button>
-                  </p>
-                )}
                 {result.perSource.some((o) => o.notes.length) && (
                   <details className="mt-1 text-xs text-navy/60">
                     <summary className="cursor-pointer">Notes from the databases</summary>

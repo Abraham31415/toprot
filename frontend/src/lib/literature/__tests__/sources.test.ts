@@ -112,6 +112,7 @@ describe("searching all databases at once", () => {
     const r = await searchAll({ keywords: "glaucoma uganda" }, ["europepmc", "semanticscholar"], ROUTES(["semanticscholar"]));
     expect(r.works.length).toBe(2);
     expect(r.perSource?.find((o) => o.source === "semanticscholar")?.error).toMatch(/limiting requests/);
+    expect(r.perSource?.find((o) => o.source === "semanticscholar")?.errorStatus).toBe(429);
     await expect(searchAll({ keywords: "x" }, ["europepmc", "semanticscholar"], ROUTES(["europepmc", "semanticscholar"]))).rejects.toThrow(/None of the databases/);
     await expect(searchAll({ keywords: "" }, ["europepmc"], ROUTES())).rejects.toThrow(/Enter a keyword/);
     await expect(searchAll({ keywords: "x" }, [], ROUTES())).rejects.toThrow(/at least one database/);

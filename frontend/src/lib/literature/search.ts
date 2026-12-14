@@ -168,7 +168,7 @@ export async function searchAll(params: Omit<SearchParams, "source">, sources: L
       pages.push(r.value.works);
     } else {
       const e = r.reason;
-      perSource.push({ source, total: 0, notes: [], error: e instanceof LiteratureError ? e.message : `${SOURCE_INFO[source].name} could not be searched.` });
+      perSource.push({ source, total: 0, notes: [], error: e instanceof LiteratureError ? e.message : `${SOURCE_INFO[source].name} could not be searched.`, errorStatus: e instanceof LiteratureError ? e.status : 500 });
       pages.push([]);
     }
   });
