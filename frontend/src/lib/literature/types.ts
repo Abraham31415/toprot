@@ -1,12 +1,31 @@
 import type { Person, RefType } from "../refs/model";
 
-export type LitSource = "openalex" | "pubmed" | "crossref";
+export type LitSource = "openalex" | "pubmed" | "crossref" | "europepmc" | "semanticscholar";
+/** A search of one source, or of several at once. */
+export type SearchSource = LitSource | "all";
 
-export const SOURCE_INFO: Record<LitSource, { name: string; blurb: string; url: string; filters: { openAccess: boolean; articleType: boolean; studyType: boolean; journal: boolean; sort: boolean } }> = {
-  openalex: { name: "OpenAlex", blurb: "Open index of scholarly works across all fields.", url: "https://openalex.org", filters: { openAccess: true, articleType: true, studyType: false, journal: true, sort: true } },
-  pubmed: { name: "PubMed", blurb: "Biomedical literature from the US National Library of Medicine.", url: "https://pubmed.ncbi.nlm.nih.gov", filters: { openAccess: true, articleType: false, studyType: true, journal: true, sort: true } },
-  crossref: { name: "Crossref", blurb: "DOI registration agency with publisher-deposited metadata. It ranks by bibliographic similarity, so it is best for finding a known paper and weaker for topic searches.", url: "https://www.crossref.org", filters: { openAccess: false, articleType: true, studyType: false, journal: true, sort: true } },
+type SourceInfo = { name: string; blurb: string; url: string; filters: { openAccess: boolean; articleType: boolean; studyType: boolean; journal: boolean; sort: boolean; cited: boolean; newest: boolean } };
+
+export const SOURCE_INFO: Record<LitSource, SourceInfo> = {
+  openalex: { name: "OpenAlex", blurb: "Open index of scholarly works across all fields.", url: "https://openalex.org", filters: { openAccess: true, articleType: true, studyType: false, journal: true, sort: true, cited: true, newest: true } },
+  pubmed: { name: "PubMed", blurb: "Biomedical literature from the US National Library of Medicine.", url: "https://pubmed.ncbi.nlm.nih.gov", filters: { openAccess: true, articleType: false, studyType: true, journal: true, sort: true, cited: false, newest: true } },
+  europepmc: { name: "Europe PMC", blurb: "PubMed, PubMed Central full texts and preprints in one index. Keywords are also searched in full texts, so it finds papers that only mention a term in the methods or results.", url: "https://europepmc.org", filters: { openAccess: true, articleType: false, studyType: false, journal: true, sort: true, cited: true, newest: true } },
+  semanticscholar: { name: "Semantic Scholar", blurb: "Open index from the Allen Institute for AI, across all fields, ranked by relevance.", url: "https://www.semanticscholar.org", filters: { openAccess: true, articleType: false, studyType: false, journal: false, sort: false, cited: false, newest: false } },
+  crossref: { name: "Crossref", blurb: "DOI registration agency with publisher-deposited metadata. It ranks by bibliographic similarity, so it is best for finding a known paper and weaker for topic searches.", url: "https://www.crossref.org", filters: { openAccess: false, articleType: true, studyType: false, journal: true, sort: true, cited: true, newest: true } },
 };
+
+/** The order sources are offered in, and the ones searched together by default. Crossref is left out of a combined search by default because its topic ranking is loose. */
+export const SOURCE_ORDER: LitSource[] = ["pubmed", "europepmc", "openalex", "semanticscholar", "crossref"];
+export const DEFAULT_ALL: LitSource[] = ["pubmed", "europepmc", "openalex", "semanticscholar"];
+
+export const ALL_INFO: SourceInfo = {
+  name: "All databases",
+  blurb: "Searches several databases at once, removes duplicates and shows which databases found each paper.",
+  url: "",
+  filters: { openAccess: true, articleType: false, studyType: false, journal: true, sort: true, cited: true, newest: true },
+};
+
+export const infoFor = (s: SearchSource): SourceInfo => (s === "all" ? ALL_INFO : SOURCE_INFO[s]);
 
 /** One bibliographic record from a source. Fields are present only when the source supplied them. */
 export type Work = {
@@ -45,6 +64,12 @@ export type Work = {
   isRetracted?: boolean;
   /** How many works this one cites, when the source says (OpenAlex). */
   referencesCount?: number;
+  /** Europe PMC's own id as "SOURCE:ID", for example "PPR:PPR12345" for a preprint. */
+  epmcId?: string;
+  /** Semantic Scholar's paper id. */
+  s2Id?: string;
+  /** In a combined search, every database that returned this paper. */
+  foundIn?: LitSource[];
 };
 
 export type SortKey = "relevance" | "cited" | "newest";
@@ -78,8 +103,13 @@ export type SearchParams = {
   pageSize?: number;
 };
 
+/** How one database did in a combined search. */
+export type SourceOutcome = { source: LitSource; total: number; error?: string; sentQuery?: string; webUrl?: string; queryTranslation?: string; notes: string[] };
+
 export type SearchResult = {
-  source: LitSource;
+  source: SearchSource;
+  /** In a combined search, each database's count, query and any error. */
+  perSource?: SourceOutcome[];
   total: number;
   page: number;
   pageSize: number;

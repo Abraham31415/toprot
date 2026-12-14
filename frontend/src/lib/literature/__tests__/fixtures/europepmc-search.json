@@ -1,0 +1,23 @@
+{
+  "version": "6.9",
+  "hitCount": 42,
+  "nextCursorMark": "AoIIQ0dGYz8oMzg=",
+  "request": { "queryString": "(glaucoma uganda)", "resultType": "core", "cursorMark": "*", "pageSize": 3, "sort": "", "synonym": true },
+  "resultList": { "result": [
+    { "id": "38169175", "source": "MED", "pmid": "38169175", "pmcid": "PMC1234567", "doi": "10.1016/j.clnu.2023.12.017",
+      "title": "ESPEN-ESPGHAN-ECFS guideline on nutrition care for cystic fibrosis.",
+      "authorList": { "author": [ { "fullName": "Wilschanski M", "firstName": "Michael", "lastName": "Wilschanski", "initials": "M" }, { "fullName": "Munck A", "firstName": "Anne", "lastName": "Munck", "initials": "A" }, { "collectiveName": "ESPEN Working Group" } ] },
+      "journalInfo": { "issue": "2", "volume": "43", "yearOfPublication": 2024, "monthOfPublication": 2, "journal": { "title": "Clinical nutrition (Edinburgh, Scotland)", "issn": "0261-5614", "essn": "1532-1983" } },
+      "pubYear": "2024", "pageInfo": "413-445",
+      "abstractText": "<h4>Background</h4>Nutritional status is paramount in Cystic Fibrosis.<h4>Methods</h4>The study was developed by an international working group.",
+      "language": "eng", "pubTypeList": { "pubType": ["Practice Guideline", "Journal Article"] }, "keywordList": { "keyword": ["Cystic fibrosis", "Nutrition"] },
+      "isOpenAccess": "Y", "inEPMC": "Y", "citedByCount": 57,
+      "fullTextUrlList": { "fullTextUrl": [ { "availability": "Subscription required", "availabilityCode": "S", "documentStyle": "doi", "site": "DOI", "url": "https://doi.org/10.1016/j.clnu.2023.12.017" } ] } },
+    { "id": "PPR812345", "source": "PPR", "doi": "10.1101/2025.01.02.25300001", "title": "Prevalence of glaucoma in rural Uganda: a population survey",
+      "authorList": { "author": [ { "fullName": "Okello J", "firstName": "James", "lastName": "Okello", "initials": "J" } ] },
+      "pubYear": "2025", "bookOrReportDetails": { "publisher": "medRxiv", "yearOfPublication": 2025 },
+      "pubTypeList": { "pubType": ["Preprint"] }, "isOpenAccess": "N", "citedByCount": 0,
+      "fullTextUrlList": { "fullTextUrl": [ { "availability": "Free", "availabilityCode": "F", "documentStyle": "doi", "site": "DOI", "url": "https://doi.org/10.1101/2025.01.02.25300001" } ] } },
+    { "id": "AGR123", "source": "AGR", "title": "" }
+  ] }
+}

@@ -1,0 +1,10 @@
+{ "total": 1280, "offset": 0, "next": 2, "data": [
+  { "paperId": "649def34f8be52c8b66281af98ae884c09aef38b", "externalIds": { "DOI": "10.1186/S12886-020-01234-5", "PubMed": "32000001", "CorpusId": 1 },
+    "title": "Prevalence and causes of visual impairment in Uganda", "abstract": "We surveyed adults aged 50 and over.", "venue": "BMC Ophthalmology", "year": 2020,
+    "publicationDate": "2020-03-15", "journal": { "name": "BMC Ophthalmology", "volume": " 20", "pages": "101 - 109" },
+    "authors": [ { "authorId": "1", "name": "Jane Nakato" }, { "authorId": "2", "name": "A. Okello" } ],
+    "citationCount": 12, "referenceCount": 30, "isOpenAccess": true, "openAccessPdf": { "url": "https://example.org/paper.pdf", "status": "GOLD" }, "publicationTypes": ["JournalArticle"] },
+  { "paperId": "0000000000000000000000000000000000000001", "externalIds": { "CorpusId": 2 }, "title": "Conference abstract without identifiers", "abstract": null, "venue": "", "year": null,
+    "publicationDate": null, "journal": null, "authors": [], "citationCount": 0, "referenceCount": 0, "isOpenAccess": false, "openAccessPdf": null, "publicationTypes": null },
+  { "paperId": "0000000000000000000000000000000000000002", "title": null }
+] }

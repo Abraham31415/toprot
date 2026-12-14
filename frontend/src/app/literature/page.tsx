@@ -4,9 +4,9 @@ import { LiteratureExplorer } from "@/components/literature/explorer";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Literature Explorer: Search PubMed, OpenAlex, Crossref",
+  title: "Literature Explorer: Search PubMed, Europe PMC, OpenAlex and more",
   description:
-    "Search PubMed, OpenAlex and Crossref by keyword, author, journal, DOI or year. Export to RIS, BibTeX or EndNote and build an evidence table. Free.",
+    "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once or one by one, by keyword, author, journal, DOI or year. Duplicates merged. Export to RIS, BibTeX or EndNote. Free.",
   alternates: { canonical: "/literature" },
 };
 
@@ -24,7 +24,7 @@ export default function LiteraturePage() {
           offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         }}
       />
-      <PageHeading eyebrow="Literature" title="Literature Explorer" lead="Search scholarly records from OpenAlex, PubMed and Crossref. Free to search, with no AI and no invented citations." />
+      <PageHeading eyebrow="Literature" title="Literature Explorer" lead="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, one at a time or all at once. Free to search, with no AI and no invented citations." />
       <Container className="pb-16">
         <LiteratureExplorer />
       </Container>

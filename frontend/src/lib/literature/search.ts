@@ -2,7 +2,10 @@ import { normalizeDoi } from "../refs/model";
 import * as crossref from "./crossref";
 import * as openalex from "./openalex";
 import * as pubmed from "./pubmed";
-import { LiteratureError, OPENALEX_ID, SOURCE_INFO, clampPage, type LitSource, type SearchParams, type SearchResult, type Work } from "./types";
+import * as europepmc from "./europepmc";
+import * as s2 from "./semanticscholar";
+import { sameWork } from "./explorer-state";
+import { LiteratureError, OPENALEX_ID, SOURCE_INFO, clampPage, type LitSource, type SearchParams, type SearchResult, type SourceOutcome, type Work } from "./types";
 
 export type Env = {
   fetch?: typeof fetch;
@@ -10,6 +13,8 @@ export type Env = {
   ncbiKey?: string;
   /** A contact address for Crossref's polite pool. Only sent when the site owner has configured one. */
   mailto?: string;
+  /** Semantic Scholar key. Without one, requests share Semantic Scholar's pool for anonymous callers. */
+  s2Key?: string;
   timeoutMs?: number;
 };
 
@@ -17,6 +22,7 @@ export const envFromProcess = (): Env => ({
   openAlexKey: process.env.OPENALEX_API_KEY || undefined,
   ncbiKey: process.env.NCBI_API_KEY || undefined,
   mailto: process.env.LITERATURE_MAILTO || undefined,
+  s2Key: process.env.SEMANTIC_SCHOLAR_API_KEY || undefined,
 });
 
 const UA = "ToProt/1.0 (https://www.toprot.org; research reference tool)";
@@ -28,7 +34,9 @@ async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: 
   const timer = setTimeout(() => ctl.abort(), env.timeoutMs ?? 12000);
   let res: Response;
   try {
-    res = await f(url, { headers: { "User-Agent": UA, Accept: as === "json" ? "application/json" : "text/xml" }, signal: ctl.signal, cache: "no-store" });
+    const headers: Record<string, string> = { "User-Agent": UA, Accept: as === "json" ? "application/json" : "text/xml" };
+    if (source === "semanticscholar" && env.s2Key) headers["x-api-key"] = env.s2Key;
+    res = await f(url, { headers, signal: ctl.signal, cache: "no-store" });
   } catch (e) {
     throw new LiteratureError((e as Error).name === "AbortError" ? `${name} did not respond in time. Try again, or use another source.` : `Could not reach ${name}. Try again, or use another source.`, 504);
   } finally {
@@ -78,6 +86,41 @@ export async function searchLiterature(params: SearchParams, env: Env = envFromP
     return { source: "openalex", total, page: p.page!, pageSize: p.pageSize!, works, notes: [...notes, ...n], sentQuery: sentParams(url, ["filter", "search"]) };
   }
 
+  if (p.source === "europepmc") {
+    const { query, notes } = europepmc.buildQuery(p);
+    if (!query) throw new LiteratureError("Enter a keyword, title, author, journal or DOI to search.", 400);
+    const page = p.page!;
+    if (page > europepmc.EPMC_MAX_PAGE) throw new LiteratureError(`Europe PMC results can be paged to page ${europepmc.EPMC_MAX_PAGE} here. Narrow the search to see more.`, 400);
+    // Step the cursor to the page wanted with id-only requests, then fetch that page in full.
+    let cursor = "*";
+    for (let i = 1; i < page; i++) {
+      const step = (await get(europepmc.buildSearchUrl(query, { pageSize: p.pageSize!, cursor, idsOnly: true }), "europepmc", env)) as europepmc.EResponse;
+      if (!step.nextCursorMark || step.nextCursorMark === cursor) return { source: "europepmc", total: step.hitCount ?? 0, page, pageSize: p.pageSize!, works: [], notes, sentQuery: query, webUrl: europepmc.epmcWebUrl(query) };
+      cursor = step.nextCursorMark;
+    }
+    const { total, works } = europepmc.parseSearch((await get(europepmc.buildSearchUrl(query, { pageSize: p.pageSize!, cursor }), "europepmc", env)) as europepmc.EResponse);
+    return { source: "europepmc", total, page, pageSize: p.pageSize!, works, notes: [...notes, "Europe PMC also searches full texts and adds MeSH synonyms, so it finds more, including papers that only mention a term in passing."], sentQuery: query, webUrl: europepmc.epmcWebUrl(query) };
+  }
+
+  if (p.source === "semanticscholar") {
+    const notes: string[] = [];
+    const doi = normalizeDoi(p.doi);
+    if (doi) {
+      try {
+        const w = s2.parsePaper((await get(s2.buildPaperUrl(`DOI:${doi}`), "semanticscholar", env)) as s2.S2Paper);
+        return { source: "semanticscholar", total: w ? 1 : 0, page: 1, pageSize: p.pageSize!, works: w ? [w] : [], notes, sentQuery: `DOI:${doi}` };
+      } catch (e) {
+        if (e instanceof LiteratureError && e.status === 404) return { source: "semanticscholar", total: 0, page: 1, pageSize: p.pageSize!, works: [], notes: ["Semantic Scholar has no record with that DOI."], sentQuery: `DOI:${doi}` };
+        throw e;
+      }
+    }
+    const built = s2.buildSearchUrl(p);
+    if (!built) throw new LiteratureError("Semantic Scholar needs keywords or title words to search.", 400);
+    if ((p.page! - 1) * p.pageSize! >= s2.S2_MAX_RESULTS) throw new LiteratureError(`Semantic Scholar can page through its first ${s2.S2_MAX_RESULTS.toLocaleString("en-GB")} results only. Narrow the search to see more.`, 400);
+    const { total, works } = s2.parseSearch((await get(built.url, "semanticscholar", env)) as Parameters<typeof s2.parseSearch>[0]);
+    return { source: "semanticscholar", total, page: p.page!, pageSize: p.pageSize!, works, notes: [...notes, ...built.notes], sentQuery: built.query, webUrl: s2.s2WebUrl(built.query) };
+  }
+
   if (p.source === "crossref") {
     const { url, notes } = crossref.buildWorksUrl(p, env.mailto);
     const json = (await get(url, "crossref", env)) as Parameters<typeof crossref.parseWorks>[0];
@@ -101,6 +144,57 @@ export async function searchLiterature(params: SearchParams, env: Env = envFromP
   return { source: "pubmed", total: es.total, page: p.page!, pageSize: p.pageSize!, works, ...meta };
 }
 
+/** Each database's page size in a combined search, so one page shows up to this many from each before duplicates are merged. */
+export const ALL_PAGE_SIZE = 10;
+
+/**
+ * Search several databases at once. Each runs on its own, so one that fails or is busy does not stop the others. The pages
+ * are merged by taking each database's results in turn by rank, and a paper found by more than one database is shown once,
+ * completed with what the others knew about it and marked with every database that found it.
+ */
+export async function searchAll(params: Omit<SearchParams, "source">, sources: LitSource[], env: Env = envFromProcess()): Promise<SearchResult> {
+  const list = [...new Set(sources)].filter((s) => s in SOURCE_INFO);
+  if (!list.length) throw new LiteratureError("Choose at least one database.", 400);
+  const p = { ...params, page: clampPage(params.page, 1, 400, 1), pageSize: ALL_PAGE_SIZE };
+  // Fields a source cannot use are dropped for that source rather than failing the whole search.
+  const runs = await Promise.allSettled(list.map((source) => searchLiterature({ ...p, source, query: undefined, articleType: undefined, studyType: undefined, countries: undefined, citing: undefined, referencedBy: undefined }, env)));
+  const perSource: SourceOutcome[] = [];
+  const pages: Work[][] = [];
+  runs.forEach((r, i) => {
+    const source = list[i];
+    if (r.status === "fulfilled") {
+      perSource.push({ source, total: r.value.total, sentQuery: r.value.sentQuery, webUrl: r.value.webUrl, queryTranslation: r.value.queryTranslation, notes: r.value.notes });
+      pages.push(r.value.works);
+    } else {
+      const e = r.reason;
+      perSource.push({ source, total: 0, notes: [], error: e instanceof LiteratureError ? e.message : `${SOURCE_INFO[source].name} could not be searched.` });
+      pages.push([]);
+    }
+  });
+  if (perSource.every((o) => o.error)) {
+    const first = runs.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason;
+    if (first instanceof LiteratureError && first.status === 400) throw first;
+    throw new LiteratureError("None of the databases could be searched right now. Try again in a minute.", 502);
+  }
+  const merged: Work[] = [];
+  const longest = Math.max(0, ...pages.map((x) => x.length));
+  for (let rank = 0; rank < longest; rank++) {
+    for (const page of pages) {
+      const w = page[rank];
+      if (!w) continue;
+      const i = merged.findIndex((m) => sameWork(m, w));
+      if (i === -1) merged.push({ ...w, foundIn: [w.source] });
+      else {
+        const found = new Set([...(merged[i].foundIn ?? [merged[i].source]), w.source]);
+        merged[i] = { ...mergeWork(merged[i], w), foundIn: list.filter((x) => found.has(x)) };
+      }
+    }
+  }
+  const notes = perSource.some((o) => o.source === "semanticscholar" && !o.error) && (p.author?.trim() || p.journal?.trim())
+    ? ["Semantic Scholar cannot limit by author or journal, so its results ignore those fields."] : [];
+  return { source: "all", total: perSource.reduce((n, o) => n + o.total, 0), page: p.page, pageSize: ALL_PAGE_SIZE, works: merged, notes, perSource };
+}
+
 /** The abstract for one PubMed record, fetched on demand. Returns undefined when PubMed has none. */
 export async function fetchPubmedAbstract(pmid: string, env: Env = envFromProcess()): Promise<string | undefined> {
   if (!/^\d{1,9}$/.test(pmid)) throw new LiteratureError("That is not a valid PubMed ID.", 400);
@@ -108,7 +202,11 @@ export async function fetchPubmedAbstract(pmid: string, env: Env = envFromProces
   return pubmed.parseEfetchAbstract(xml);
 }
 
-export type WorkRef = { doi?: string; pmid?: string; openalexId?: string; /** Where the record was found, so it is fetched from there first. */ source?: LitSource };
+export type WorkRef = {
+  doi?: string; pmid?: string; openalexId?: string; epmcId?: string; s2Id?: string;
+  /** Where the record was found, so it is fetched from there first. */
+  source?: LitSource;
+};
 
 const filled = <T,>(v: T | undefined | null) => v !== undefined && v !== null && !(Array.isArray(v) && !v.length) && v !== "";
 
@@ -119,7 +217,7 @@ const filled = <T,>(v: T | undefined | null) => v !== undefined && v !== null &&
  */
 export function mergeWork(base: Work, extra: Partial<Work>): Work {
   const out: Work = { ...base };
-  const keys = ["doi", "pmid", "openalexId", "abstract", "publicationTypes", "keywords", "issn", "language", "volume", "issue", "pages", "publisher", "citedBy", "referencesCount", "month", "journal"] as const;
+  const keys = ["doi", "pmid", "openalexId", "abstract", "publicationTypes", "keywords", "issn", "language", "volume", "issue", "pages", "publisher", "citedBy", "referencesCount", "month", "journal", "epmcId", "s2Id"] as const;
   for (const k of keys) if (!filled(out[k]) && filled(extra[k])) (out as Record<string, unknown>)[k] = extra[k];
   if (extra.openAccess && (!out.openAccess || (!out.openAccess.isOa && extra.openAccess.isOa) || (out.openAccess.isOa && !out.openAccess.url && extra.openAccess.url))) out.openAccess = extra.openAccess;
   if (extra.isRetracted) out.isRetracted = true;
@@ -139,17 +237,24 @@ export async function fetchVerifiedWork(ref: WorkRef, env: Env = envFromProcess(
   const oaId = ref.openalexId && OPENALEX_ID.test(ref.openalexId) ? ref.openalexId : undefined;
   const byCrossref = async () => crossref.parseWork(((await get(crossref.buildWorkUrl(doi!, env.mailto), "crossref", env)) as { message?: Parameters<typeof crossref.parseWork>[0] }).message ?? {});
   const byOpenAlex = async (id: string) => openalex.parseWork((await get(openalex.buildWorkByIdUrl(id, env.openAlexKey), "openalex", env)) as Parameters<typeof openalex.parseWork>[0]);
+  const epmcQuery = ref.epmcId ? europepmc.idQuery(ref.epmcId) : null;
+  const byEuropePmc = async () => europepmc.parseSearch((await get(europepmc.buildSearchUrl(epmcQuery!, { pageSize: 1, cursor: "*" }), "europepmc", env)) as europepmc.EResponse).works[0] ?? null;
+  const s2Id = ref.s2Id && /^[0-9a-f]{40}$/i.test(ref.s2Id) ? ref.s2Id : undefined;
+  const byS2 = async () => s2.parsePaper((await get(s2.buildPaperUrl(s2Id!), "semanticscholar", env)) as s2.S2Paper);
   const byPubmed = async (id: string) => pubmed.parseEsummary((await get(pubmed.buildEsummaryUrl([id], env.ncbiKey), "pubmed", env)) as Parameters<typeof pubmed.parseEsummary>[0], [id])[0] ?? null;
 
   const crossrefDoi = doi ? [() => byCrossref()] : [];
   const openalexDoi = doi ? [() => byOpenAlex(`doi:${doi}`)] : [];
   const pubmedId = pmid ? [() => byPubmed(pmid)] : [];
   const openalexId = oaId ? [() => byOpenAlex(oaId)] : [];
+  // A preprint or other record with no DOI or PMID can still be verified by the database's own id.
+  const ownIds = [...(epmcQuery ? [byEuropePmc] : []), ...(s2Id ? [byS2] : [])];
   // The source the record came from goes first, by its own identifier when it has one.
   const tries =
-    ref.source === "pubmed" ? [...pubmedId, ...crossrefDoi, ...openalexDoi, ...openalexId]
-    : ref.source === "openalex" ? [...openalexId, ...openalexDoi, ...crossrefDoi, ...pubmedId]
-    : [...crossrefDoi, ...openalexDoi, ...pubmedId, ...openalexId];
+    ref.source === "pubmed" ? [...pubmedId, ...crossrefDoi, ...openalexDoi, ...openalexId, ...ownIds]
+    : ref.source === "openalex" ? [...openalexId, ...openalexDoi, ...crossrefDoi, ...pubmedId, ...ownIds]
+    : ref.source === "europepmc" && epmcQuery ? [byEuropePmc, ...pubmedId, ...crossrefDoi, ...openalexDoi, ...openalexId, ...(s2Id ? [byS2] : [])]
+    : [...crossrefDoi, ...openalexDoi, ...pubmedId, ...openalexId, ...ownIds];
 
   let lastError: unknown;
   let work: Work | null = null;
