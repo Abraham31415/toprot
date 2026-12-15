@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpenCheck, CheckSquare, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
-import { listMyStudiesForTools } from "@/app/tools/actions";
 import { send as sendEvent } from "@/components/analytics/tracker";
-import { getLiteratureContext, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
+import { createProjectForSaving, getLiteratureContext, getSaveTargets, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
+import { literatureReturnPath } from "@/lib/collab/next-path";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
 import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
@@ -17,6 +17,7 @@ import { Hint } from "@/components/ds/hint";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
 
@@ -61,6 +62,10 @@ export function LiteratureExplorer() {
   const [selected, setSelected] = useState<Map<string, Work>>(new Map());
   const [abstracts, setAbstracts] = useState<Record<string, string | null | "loading">>({});
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
+  /** null until known. Signed-out visitors are sent to log in when they choose Save, and come back with the save panel open. */
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [creating, setCreating] = useState(false);
   const [studyId, setStudyId] = useState("");
   /** The project named in the address, when the explorer was opened from one. */
   const [fromStudy, setFromStudy] = useState("");
@@ -76,6 +81,7 @@ export function LiteratureExplorer() {
   /** Which result shows its extra actions on a phone, and which panel of the selection bar is open. */
   const [moreFor, setMoreFor] = useState<string | null>(null);
   const [panel, setPanel] = useState<"export" | "save" | null>(null);
+  const router = useRouter();
   const abortRef = useRef<AbortController | null>(null);
   const studyRef = useRef("");
   const restored = useRef(false);
@@ -138,17 +144,28 @@ export function LiteratureExplorer() {
     // The address and the saved selection exist only in the browser, so they are read once after the page loads.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (u.study) setFromStudy(u.study);
+    let restoredCount = 0;
     try {
       const saved = JSON.parse(localStorage.getItem(SELECTION_KEY) ?? "[]") as Work[];
-      if (Array.isArray(saved) && saved.length) setSelected(new Map(saved.filter((w) => w && typeof w.id === "string" && typeof w.title === "string").map((w) => [w.id, w])));
+      const valid = Array.isArray(saved) ? saved.filter((w) => w && typeof w.id === "string" && typeof w.title === "string") : [];
+      restoredCount = valid.length;
+      if (valid.length) setSelected(new Map(valid.map((w) => [w.id, w])));
     } catch { /* storage unavailable */ }
+    // Back from logging in to save: open the save panel again, and take the marker out of the address.
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("save") === "1") {
+      q.delete("save");
+      window.history.replaceState(null, "", `${window.location.pathname}${q.size ? `?${q}` : ""}`);
+      if (restoredCount) setPanel("save");
+    }
   }, [restore]);
 
   useEffect(() => {
     let live = true;
-    listMyStudiesForTools().then((st) => {
+    getSaveTargets().then(({ signedIn: inNow, studies: st }) => {
       if (!live) return;
       const wanted = new URLSearchParams(window.location.search).get("study") ?? "";
+      setSignedIn(inNow);
       setStudies(st);
       setStudyId(st.some((x) => x.id === wanted) ? wanted : st[0]?.id ?? "");
     }).catch(() => {});
@@ -238,6 +255,23 @@ export function LiteratureExplorer() {
       const d = await res.json();
       setAbstracts((a) => ({ ...a, [w.id]: res.ok ? d.abstract : null }));
     } catch { setAbstracts((a) => ({ ...a, [w.id]: null })); }
+  }
+
+  /** Signed out: the selection is already kept in this browser, so log in and come back here with the save panel open. */
+  function goLogIn() {
+    router.push(`/login?next=${encodeURIComponent(literatureReturnPath(window.location.search))}`);
+  }
+
+  /** Signed in with no project yet: create one here, then save to it. */
+  async function createAndPick() {
+    if (!newTitle.trim()) return;
+    setCreating(true); setSaveMsg(null);
+    const r = await createProjectForSaving(newTitle).catch(() => ({ error: "Could not create the project. Try again." }) as { id?: string; title?: string; error?: string });
+    setCreating(false);
+    if (!r.id) { setSaveMsg({ ok: false, text: r.error ?? "Could not create the project." }); return; }
+    setStudies([{ id: r.id, title: r.title ?? newTitle.trim() }]);
+    setStudyId(r.id);
+    setNewTitle("");
   }
 
   /** Saves the selection in batches the server accepts, and reports the totals. Stops at the first error or rate limit. */
@@ -560,8 +594,16 @@ export function LiteratureExplorer() {
           )}
           {panel === "save" && (
             <div className="mb-3 border-b border-line pb-3">
-              {studies.length === 0 ? (
-                <p className="text-xs text-navy/65"><a href="/login" className="font-medium text-cobalt underline">Log in</a> as a student to save these to a research project.</p>
+              {signedIn === false ? (
+                <p className="text-xs text-navy/65"><button type="button" onClick={goLogIn} className="font-medium text-cobalt underline">Log in</button> to save these to a research project. Your selection is kept.</p>
+              ) : signedIn && studies.length === 0 ? (
+                <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void createAndPick(); }}>
+                  <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-new-project" className="block text-xs font-medium text-navy/70">You have no projects yet. Name one to save these to</label>
+                    <input id="lit-new-project" className={input} value={newTitle} maxLength={500} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Cataract surgery outcomes in Kampala" /></div>
+                  <button type="submit" disabled={creating || !newTitle.trim()} className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50 sm:w-auto"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {creating ? "Creating..." : "Create project"}</button>
+                </form>
+              ) : signedIn === null ? (
+                <p className="text-xs text-navy/65">Loading your projects...</p>
               ) : (
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-study-pick" className="block text-xs font-medium text-navy/70">Project</label>
@@ -588,7 +630,7 @@ export function LiteratureExplorer() {
           <div className="flex items-center gap-2">
             <p className="mr-auto text-sm font-medium text-navy">{chosen.length} selected</p>
             <button type="button" aria-expanded={panel === "export"} className={btn} onClick={() => setPanel((x) => (x === "export" ? null : "export"))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Export</button>
-            <button type="button" aria-expanded={panel === "save"} onClick={() => setPanel((x) => (x === "save" ? null : "save"))} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark"><FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Save</button>
+            <button type="button" aria-expanded={signedIn === false ? undefined : panel === "save"} onClick={() => { if (signedIn === false) goLogIn(); else setPanel((x) => (x === "save" ? null : "save")); }} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark"><FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Save</button>
             <button type="button" aria-label="Clear the selection" className="rounded-md p-1.5 text-navy/60 hover:text-navy" onClick={() => { setSelected(new Map()); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>
           </div>
         </section>

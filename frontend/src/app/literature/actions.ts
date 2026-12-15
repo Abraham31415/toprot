@@ -1,19 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCurrentProfile } from "@/lib/supabase/profile";
+import { getCurrentProfile, getSessionUser } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { fetchVerifiedWorks, type WorkRef } from "@/lib/literature/search";
 import { workToRef } from "@/lib/literature/convert";
 import { refToRowFields, rowToRef, type RefRow } from "@/lib/refs/convert";
 import { findDuplicates } from "@/lib/refs/dedupe";
-import { requireProject } from "@/lib/collab/access";
+import { listWritableStudies, requireProject } from "@/lib/collab/access";
 import { designHint } from "@/lib/evidence/model";
 import { isUuid } from "@/lib/collab/roles";
 import { normTitle } from "@/lib/refs/dedupe";
 import { normalizeDoi } from "@/lib/refs/model";
 import type { ProjectHave } from "@/lib/literature/explorer-state";
 import { SOURCE_INFO, type LitSource } from "@/lib/literature/types";
+import { createStudyRecord } from "@/lib/protocol/create-study";
 
 export type SaveWorksResult = {
   error?: string;
@@ -28,6 +29,22 @@ export type SaveWorksResult = {
 };
 
 const MAX_BATCH = 25;
+
+/** Whether the visitor is signed in, and the projects they can save to. */
+export async function getSaveTargets(): Promise<{ signedIn: boolean; studies: { id: string; title: string }[] }> {
+  if (!(await getSessionUser())) return { signedIn: false, studies: [] };
+  return { signedIn: true, studies: await listWritableStudies() };
+}
+
+/** Creates a project from the explorer, for someone who has none yet, so the selection can be saved to it straight away. */
+export async function createProjectForSaving(title: string): Promise<{ id?: string; title?: string; error?: string }> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { error: "Sign in to create a project." };
+  const r = await createStudyRecord(await createClient(), profile.id, String(title ?? "").slice(0, 500));
+  if (r.error !== undefined) return { error: r.error };
+  revalidatePath("/dashboard");
+  return { id: r.id, title: String(title).trim() };
+}
 
 /**
  * Save literature results to a study. Each record is fetched again from its source by identifier, so what is

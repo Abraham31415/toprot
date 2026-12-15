@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { redirect } from "next/navigation";
 import { sendDueEmailsSoon } from "@/lib/lifecycle/kick";
+import { safeNext } from "@/lib/collab/next-path";
 
 export type OnboardingState = { error?: string } | undefined;
 
@@ -16,9 +17,10 @@ export async function chooseRole(
     return { error: "Invalid role." };
   }
 
+  const next = safeNext(formData.get("next"));
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
-  if (profile.role) redirect(profile.role === "supervisor" ? "/supervisor" : "/dashboard");
+  if (profile.role) redirect(next ?? (profile.role === "supervisor" ? "/supervisor" : "/dashboard"));
 
   const supabase = await createClient();
 
@@ -34,5 +36,5 @@ export async function chooseRole(
 
   // The welcome email (when it is switched on in the admin console) goes out once this response has been sent.
   sendDueEmailsSoon(profile.id);
-  redirect(role === "supervisor" ? "/supervisor" : "/dashboard");
+  redirect(next ?? (role === "supervisor" ? "/supervisor" : "/dashboard"));
 }

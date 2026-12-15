@@ -5,6 +5,7 @@ import { friendlyAuthError } from "@/lib/auth-errors";
 import { recordSignupAttribution } from "@/lib/analytics/attribution";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
+import { safeNext } from "@/lib/collab/next-path";
 
 export type RegisterState = { error?: string } | undefined;
 
@@ -30,6 +31,7 @@ export async function registerUser(
   }
 
   const origin = (await headers()).get("origin");
+  const next = safeNext(formData.get("next"));
 
   try {
     const supabase = await createClient();
@@ -38,7 +40,7 @@ export async function registerUser(
       password,
       options: {
         data: { role, full_name: fullName, institution },
-        emailRedirectTo: `${origin}/auth/callback`,
+        emailRedirectTo: `${origin}/auth/callback${next ? `?next=${encodeURIComponent(next)}` : ""}`,
       },
     });
 
