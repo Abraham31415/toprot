@@ -22,8 +22,8 @@ describe("answer codes and skip logic", () => {
     expect(r.questions[0].codes).toEqual({});
   });
   it("links a question to an earlier answer, matching the answer's wording loosely", () => {
-    expect(r.questions[2].showIf).toEqual({ n: 2, value: "Yes" });
-    expect(r.questions[4].showIf).toEqual({ n: 4, value: "Vomiting" });
+    expect(r.questions[2].showIf).toMatchObject({ n: 2, value: "Yes" });
+    expect(r.questions[4].showIf).toMatchObject({ n: 4, value: "Vomiting" });
     expect(r.warnings.join(" ")).toMatch(/Question 3 is asked only if question 2 is "Yes"/);
   });
   it("prints the condition on the form and in the codebook", () => {

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Download, FilePlus2, FolderPlus, Printer, RotateCcw } from "lucide-react";
 import { applyToolAction, insertMethodsIntoProtocol, listMyStudiesForTools, saveCalculationToStudy } from "@/app/tools/actions";
 import { GridEditor } from "./grid-editor";
+import { QuestionnaireEditor } from "./questionnaire-editor";
 import { RowsEditor } from "./rows-editor";
 import { trackCalculator } from "@/components/analytics/tracker";
 import { Hint } from "@/components/ds/hint";
@@ -164,7 +165,9 @@ export function ToolRunner({ slug }: { slug: string }) {
 
   const inputClass = "mt-1 w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
-  const renderField = (f: Field) => f.kind === "rows" ? (
+  const renderField = (f: Field) => f.kind === "rows" && f.editor === "questionnaire" ? (
+    <QuestionnaireEditor key={f.id} field={f} value={values[f.id] ?? "[]"} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
+  ) : f.kind === "rows" ? (
     <RowsEditor key={f.id} field={f} value={values[f.id] ?? "[]"} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
   ) : f.kind === "grid" ? (
     <GridEditor key={f.id} field={f} value={values[f.id] ?? ""} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
