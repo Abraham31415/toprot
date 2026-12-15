@@ -613,9 +613,6 @@ export function LiteratureExplorer() {
         </section>
       )}
 
-      <p className="mt-10 text-xs leading-5 text-navy/60">
-        Records from PubMed (US National Library of Medicine), Europe PMC, OpenAlex, Semantic Scholar and Crossref, as they supply them. Check details before you cite. ToProt is not affiliated with or endorsed by these services.
-      </p>
     </div>
   );
 }

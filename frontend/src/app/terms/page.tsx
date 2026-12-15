@@ -27,6 +27,13 @@ export default function TermsPage() {
           Documents and AI reviewer questions are drafts. Review them before use. They are provided without any
           guarantee that they are correct or suitable for a particular submission.
         </p>
+        <h2>Literature search</h2>
+        <p>
+          The Literature Explorer shows records from PubMed (US National Library of Medicine), Europe PMC, OpenAlex,
+          Semantic Scholar and Crossref as those services supply them, and links to Global Index Medicus, African Index
+          Medicus and African Journals Online. Check the details of a record before you cite it. ToProt is not affiliated
+          with or endorsed by these services.
+        </p>
         <h2>Acceptable use</h2>
         <ul>
           <li>Do not enter identifiable patient or participant data.</li>

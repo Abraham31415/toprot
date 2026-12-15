@@ -33,8 +33,7 @@ export default function AboutPage() {
         <h2 id="credits">Credits</h2>
         <p>
           Citations are formatted with the open-source citeproc-js processor, using styles from the official Citation Style Language
-          repository, licensed CC BY-SA 3.0 by their authors. Literature records come from OpenAlex, PubMed (US National Library of
-          Medicine) and Crossref. ToProt is not affiliated with or endorsed by these services.
+          repository, licensed CC BY-SA 3.0 by their authors.
         </p>
         <h2>Where it stands</h2>
         <p>
