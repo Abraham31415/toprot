@@ -20,7 +20,19 @@ export default function TermsPage() {
         <h2>Using ToProt</h2>
         <p>
           You are responsible for the accuracy and ethics of your research. ToProt is a planning tool. It does not
-          replace your supervisor, statistician, or ethics committee.
+          replace your supervisor, statistician, or ethics committee, and it has no regulatory certification, clinical
+          validation or institutional endorsement.
+        </p>
+        <h2>Calculators and guides</h2>
+        <p>
+          Calculator results are planning estimates from fixed formulas, and the guides are general educational
+          information. Neither is a substitute for review by a qualified statistician, your supervisor or your ethics
+          committee.
+        </p>
+        <h2>Supervisor review</h2>
+        <p>
+          An approval recorded in ToProt is an internal supervision record. It is not ethics committee approval,
+          institutional approval or journal peer review.
         </p>
         <h2>Generated content</h2>
         <p>

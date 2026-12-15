@@ -138,10 +138,6 @@ export function ArticleView({ article, preview = false }: { article: Article; pr
               </ol>
               {preview && unverified > 0 && <p className="mt-3 text-xs text-warning-ink">{unverified} of {article.sources.length} sources are not yet marked verified.</p>}
             </section>
-
-            <p className="mt-8 rounded-control bg-surface-soft p-3 text-xs text-ink-soft">
-              This guide is general educational information. It is not a substitute for advice from your supervisor, a statistician or your ethics committee.
-            </p>
           </article>
 
           <aside aria-label="Tools and contents" className="space-y-5 lg:sticky lg:top-24 lg:self-start">

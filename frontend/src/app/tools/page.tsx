@@ -36,8 +36,7 @@ export default function ToolsPage() {
       <Container className="pb-16 pt-3">
         <ToolDirectory items={DIRECTORY} />
         <p className="type-caption mt-12">
-          Calculators run in your browser using fixed formulas. They do not use AI and do not send your inputs anywhere. They are planning aids and are not a
-          substitute for review by a qualified statistician.
+          Calculators run in your browser using fixed formulas. They do not use AI and do not send your inputs anywhere.
         </p>
       </Container>
     </PageShell>

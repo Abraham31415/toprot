@@ -24,7 +24,7 @@ function resultToHtml(tool: Calculator, values: Record<string, string>, r: ToolR
   const refs = tool.references.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
   return `<html><head><meta charset="utf-8"><title>${escapeHtml(tool.name)}</title></head><body style="font-family:Calibri,Arial,sans-serif">
 <h1>${escapeHtml(tool.name)}</h1>
-<p><em>Generated with ToProt. Planning estimate, not a substitute for review by a qualified statistician.</em></p>
+<p><em>Generated with ToProt.</em></p>
 <h2>Inputs</h2><table border="1" cellpadding="4" style="border-collapse:collapse">${inputs}</table>
 ${r.headline ? `<h2>${escapeHtml(r.headline.label)}: ${escapeHtml(r.headline.value)}</h2>` : ""}
 ${rows ? `<table border="1" cellpadding="4" style="border-collapse:collapse">${rows}</table>` : ""}
@@ -231,7 +231,7 @@ export function ToolRunner({ slug }: { slug: string }) {
                 <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-navy/85">{result.steps.map((s, i) => <li key={i} className="break-words font-mono text-xs leading-5">{s}</li>)}</ol>
               </div>
             )}
-            {result.notes && <ul className="mt-4 space-y-1 text-xs text-navy/65">{result.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+            {!!result.notes?.length && <ul className="mt-4 space-y-1 text-xs text-navy/65">{result.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
             {result.methods && (
               <div className="mt-5 rounded-lg border border-line p-4">
                 <h3 className="text-sm font-semibold text-navy">Copy-ready methods text</h3>

@@ -32,7 +32,7 @@ const STEPS = [
   {
     title: "Generate research documents",
     text: "Create a data dictionary, KoBo and REDCap forms, a Stata skeleton, statistical table shells, a methods paragraph, an ethics package and a consent form from the protocol you entered.",
-    note: "Generated documents are drafts. Review them before use.",
+    note: null,
   },
 ];
 

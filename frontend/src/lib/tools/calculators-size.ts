@@ -26,12 +26,10 @@ const REF = {
   hedges: "Hedges LV, Olkin I. Statistical Methods for Meta-Analysis. Orlando: Academic Press; 1985.",
 };
 
-const DISCLAIMER = "Results are planning estimates from closed-form formulas. They are not a substitute for review by a qualified statistician.";
-
 /** Turn a SizeResult into the common ToolResult shape. */
 function toResult(r: SizeResult, rows: [string, string][], methods: string, notes: string[] = []): ToolResult {
   if (!r.ok) return { error: r.error };
-  return { headline: { label: r.headline.label, value: String(Number.isInteger(r.headline.value) ? r.headline.value : fmt(r.headline.value, 3)) }, rows, steps: r.steps, notes: [...notes, DISCLAIMER], methods };
+  return { headline: { label: r.headline.label, value: String(Number.isInteger(r.headline.value) ? r.headline.value : fmt(r.headline.value, 3)) }, rows, steps: r.steps, notes: notes.length ? notes : undefined, methods };
 }
 
 const DEFF: Calculator["fields"][number] = {
@@ -392,7 +390,7 @@ export const SIZE_CALCULATORS: Calculator[] = [
     references: [REF.cochran, REF.kish],
     run: (n) => {
       const out = finitePopulation(n.n0, n.N);
-      return { headline: { label: "Corrected sample size", value: String(ceil(out)) }, rows: [["Before correction", fmt(n.n0, 1)], ["After correction", fmt(out, 1)]], steps: [`n = ${fmt(n.n0, 1)} / (1 + (${fmt(n.n0, 1)} - 1) / ${fmt(n.N, 0)}) = ${fmt(out, 2)}`, `Round up: ${ceil(out)}`], notes: [DISCLAIMER], methods: `A finite population correction (Cochran, 1977) was applied for a source population of ${fmt(n.N, 0)}, reducing the sample size from ${fmt(n.n0, 0)} to ${ceil(out)}.` };
+      return { headline: { label: "Corrected sample size", value: String(ceil(out)) }, rows: [["Before correction", fmt(n.n0, 1)], ["After correction", fmt(out, 1)]], steps: [`n = ${fmt(n.n0, 1)} / (1 + (${fmt(n.n0, 1)} - 1) / ${fmt(n.N, 0)}) = ${fmt(out, 2)}`, `Round up: ${ceil(out)}`], methods: `A finite population correction (Cochran, 1977) was applied for a source population of ${fmt(n.N, 0)}, reducing the sample size from ${fmt(n.n0, 0)} to ${ceil(out)}.` };
     },
   },
   {
@@ -410,7 +408,7 @@ export const SIZE_CALCULATORS: Calculator[] = [
     references: [REF.lwanga, REF.fleiss],
     run: (n) => {
       const out = nonresponseAdjust(n.n, n.r);
-      return { headline: { label: "Participants to recruit", value: String(ceil(out)) }, rows: [["Analysable sample", fmt(n.n, 0)], ["Recruit", String(ceil(out))]], steps: [`n_adjusted = ${fmt(n.n, 0)} / (1 - ${fmt(n.r)}) = ${fmt(out, 2)}`, `Round up: ${ceil(out)}`], notes: [DISCLAIMER], methods: `To allow for ${fmt(n.r * 100, 0)}% nonresponse or dropout, the sample size was inflated as n/(1 − r), giving ${ceil(out)} participants to recruit.` };
+      return { headline: { label: "Participants to recruit", value: String(ceil(out)) }, rows: [["Analysable sample", fmt(n.n, 0)], ["Recruit", String(ceil(out))]], steps: [`n_adjusted = ${fmt(n.n, 0)} / (1 - ${fmt(n.r)}) = ${fmt(out, 2)}`, `Round up: ${ceil(out)}`], methods: `To allow for ${fmt(n.r * 100, 0)}% nonresponse or dropout, the sample size was inflated as n/(1 − r), giving ${ceil(out)} participants to recruit.` };
     },
   },
   {
@@ -435,12 +433,12 @@ export const SIZE_CALCULATORS: Calculator[] = [
         if (typeof w === "string") return { error: w };
         if (w.some((x) => x <= 0)) return { error: "Weights must be positive." };
         const k = kishDesignEffect(w);
-        return { headline: { label: "Design effect (weights)", value: fmt(k.deff) }, rows: [["Respondents", String(k.n)], ["Effective sample size", fmt(k.effectiveN, 1)]], steps: [`DEFF = n x sum(w^2) / (sum w)^2 = ${fmt(k.deff, 4)}`, `Effective n = ${k.n} / ${fmt(k.deff, 4)} = ${fmt(k.effectiveN, 1)}`], notes: [DISCLAIMER], methods: `The design effect due to unequal weighting was ${fmt(k.deff)} (Kish, 1965), reducing ${k.n} respondents to an effective sample size of ${fmt(k.effectiveN, 0)}.` };
+        return { headline: { label: "Design effect (weights)", value: fmt(k.deff) }, rows: [["Respondents", String(k.n)], ["Effective sample size", fmt(k.effectiveN, 1)]], steps: [`DEFF = n x sum(w^2) / (sum w)^2 = ${fmt(k.deff, 4)}`, `Effective n = ${k.n} / ${fmt(k.deff, 4)} = ${fmt(k.effectiveN, 1)}`], methods: `The design effect due to unequal weighting was ${fmt(k.deff)} (Kish, 1965), reducing ${k.n} respondents to an effective sample size of ${fmt(k.effectiveN, 0)}.` };
       }
       const d = designEffectCluster(n.m, n.icc);
       const rows: [string, string][] = [["Design effect", fmt(d)]];
       if (n.n > 0) rows.push(["Effective sample size", fmt(n.n / d, 1)]);
-      return { headline: { label: "Design effect (clustering)", value: fmt(d) }, rows, steps: [`DEFF = 1 + (m - 1) x ICC = 1 + (${fmt(n.m, 0)} - 1) x ${fmt(n.icc)} = ${fmt(d, 4)}`], notes: [DISCLAIMER], methods: `The design effect for clustering was 1 + (m − 1)ρ = ${fmt(d)} with an average cluster size of ${fmt(n.m, 0)} and ICC of ${fmt(n.icc)} (Kish, 1965; Donner and Klar, 2000).` };
+      return { headline: { label: "Design effect (clustering)", value: fmt(d) }, rows, steps: [`DEFF = 1 + (m - 1) x ICC = 1 + (${fmt(n.m, 0)} - 1) x ${fmt(n.icc)} = ${fmt(d, 4)}`], methods: `The design effect for clustering was 1 + (m − 1)ρ = ${fmt(d)} with an average cluster size of ${fmt(n.m, 0)} and ICC of ${fmt(n.icc)} (Kish, 1965; Donner and Klar, 2000).` };
     },
   },
   {

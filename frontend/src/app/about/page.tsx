@@ -26,8 +26,6 @@ export default function AboutPage() {
         <h2>What ToProt is not</h2>
         <ul>
           <li>It does not approve or grade your protocol. AI features only raise questions for you to consider.</li>
-          <li>It has no regulatory certification, clinical validation or institutional endorsement.</li>
-          <li>It does not replace your supervisor, statistician or ethics committee.</li>
           <li>AI features, such as the AI research assistant and questions about your PDFs, use limited AI credits and work only while the AI service is switched on.</li>
         </ul>
         <h2 id="credits">Credits</h2>
