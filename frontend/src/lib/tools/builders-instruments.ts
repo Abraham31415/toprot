@@ -1,6 +1,6 @@
-import { DICT_TYPES, MILESTONE_CHOICES, QTYPES, buildConsent, buildDictionary, buildQuestionnaire, buildTimeline, codebookCsv, questionnaireText, xlsform, type ConsentInput, type DictRow, type PhaseRow, type QRow } from "../builders/instruments";
+import { DICT_TYPES, MILESTONE_CHOICES, QTYPES, buildConsent, buildDictionary, buildQuestionnaire, buildTimeline, codebookCsv, questionVariables, questionnaireText, xlsform, type ConsentInput, type DictRow, type PhaseRow, type QRow } from "../builders/instruments";
 import { parseRows } from "./builders-design";
-import type { Calculator, Field } from "./types";
+import type { ApplyVariable, Calculator, Field } from "./types";
 
 const NOTE = "These tools use templates and fixed rules. They do not check scientific validity, and your ethics committee's requirements come first.";
 const REF = {
@@ -12,6 +12,7 @@ const REF = {
   helsinki: "World Medical Association. World Medical Association Declaration of Helsinki: ethical principles for medical research involving human participants. JAMA. 2025;333(1):71-74.",
 };
 const txt = (id: string, label: string, def: string, help?: string, showIf?: Field["showIf"]): Field => ({ id, label, kind: "textarea", default: def, help, rows: 2, showIf });
+const NUMBER_TYPES = ["integer", "number"];
 const YESNO = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 
 export const INSTRUMENT_BUILDERS: Calculator[] = [
@@ -19,49 +20,60 @@ export const INSTRUMENT_BUILDERS: Calculator[] = [
     slug: "questionnaire-builder", name: "Questionnaire Builder", category: "data-collection", kind: "calculator", formulaLabel: "How it works",
     summary: "Write questions with answer types, check them for common wording problems, and export a printable form and codebook.",
     keywords: ["questionnaire", "survey", "data collection instrument", "Likert", "codebook", "double-barrelled", "leading question"],
-    description: "Enter your questions, choose how each is answered, and group them into sections. Add skip logic by naming an earlier question and answer. The builder numbers the questions, gives each a variable name and answer codes, checks for double-barrelled or leading wording, and produces a printable questionnaire, a codebook (CSV), an XLSForm for KoBoToolbox or ODK, and variables for your protocol.",
-    fields: [{
-      id: "rows", label: "Questions", kind: "rows", default: JSON.stringify([
-        { section: "About you", text: "What is your age", type: "number", options: "", required: "yes", unit: "years" },
-        { section: "About you", text: "What is your sex", type: "single", options: "Female; Male", required: "yes", unit: "" },
-        { section: "Health", text: "Have you had diarrhoea in the past two weeks", type: "yesno", options: "", required: "yes", unit: "" },
-        { section: "Health", text: "How many days did it last", type: "number", options: "", required: "yes", unit: "days", showIf: "3 = Yes" },
-        { section: "Health", text: "The clinic staff explained my treatment clearly", type: "scale", options: "", required: "yes", unit: "" },
-      ]),
-      columns: [
-        { id: "section", label: "Section", kind: "text", placeholder: "e.g. About you" },
-        { id: "text", label: "Question", kind: "text", placeholder: "Write one question" },
-        { id: "type", label: "Answer type", kind: "select", options: QTYPES.map((t) => ({ value: t.value, label: t.label })) },
-        { id: "options", label: "Answer options (separate with ;)", kind: "text", placeholder: "Used for choose-one and choose-all" },
-        { id: "required", label: "Required", kind: "select", options: YESNO },
-        { id: "unit", label: "Unit (numbers)", kind: "text" },
-        { id: "showIf", label: "Ask only if (e.g. 3 = Yes)", kind: "text", placeholder: "Leave empty to always ask" },
-      ],
-    }],
-    formula: "Questions are numbered in order. Choice questions need at least two distinct options. Yes or no and agreement-scale questions get fixed answer lists. Wording checks flag questions that contain 'and' or 'or' (possible double-barrelled), leading phrases, absolutes such as 'always' or 'never', numbers without a unit, and very long questions.",
+    description: "Enter your questions, choose how each is answered, and group them into sections. Add skip logic by naming an earlier question and answer, and an allowed range for numbers. The builder numbers the questions, gives each a variable name and answer codes, checks for double-barrelled or leading wording, and produces a printable questionnaire, a codebook (CSV), an XLSForm (.xlsx) to upload to KoBoToolbox or ODK, and variables for your protocol. Your questions are kept in this browser until you start again.",
+    fields: [
+      { id: "title", label: "Form title", kind: "text", default: "Diarrhoea and clinic care survey" },
+      {
+        id: "rows", label: "Questions", kind: "rows", default: JSON.stringify([
+          { section: "About you", text: "What is your age", type: "integer", options: "", required: "yes", unit: "years", min: "0", max: "120" },
+          { section: "About you", text: "What is your sex", type: "single", options: "Female; Male", required: "yes", unit: "" },
+          { section: "Health", text: "Have you had diarrhoea in the past two weeks", type: "yesno", options: "", required: "yes", unit: "" },
+          { section: "Health", text: "How many days did it last", type: "integer", options: "", required: "yes", unit: "days", min: "1", max: "14", showIf: "3 = Yes" },
+          { section: "Health", text: "The clinic staff explained my treatment clearly", type: "scale", options: "", required: "yes", unit: "" },
+        ]),
+        columns: [
+          { id: "section", label: "Section", kind: "text", placeholder: "e.g. About you" },
+          { id: "text", label: "Question", kind: "text", placeholder: "Write one question" },
+          { id: "type", label: "Answer type", kind: "select", options: QTYPES.map((t) => ({ value: t.value, label: t.label })) },
+          { id: "options", label: "Answer options (separate with ;)", kind: "text", placeholder: "e.g. Fever; Cough; Vomiting", showIf: { id: "type", in: ["single", "multi"] } },
+          { id: "required", label: "Required", kind: "select", options: YESNO },
+          { id: "unit", label: "Unit", kind: "text", placeholder: "e.g. years", showIf: { id: "type", in: NUMBER_TYPES } },
+          { id: "min", label: "Lowest allowed (optional)", kind: "text", inputMode: "decimal", placeholder: "e.g. 0", showIf: { id: "type", in: NUMBER_TYPES } },
+          { id: "max", label: "Highest allowed (optional)", kind: "text", inputMode: "decimal", placeholder: "e.g. 120", showIf: { id: "type", in: NUMBER_TYPES } },
+          { id: "showIf", label: "Ask only if (e.g. 3 = Yes)", kind: "text", placeholder: "Leave empty to always ask" },
+        ],
+      },
+    ],
+    formula: "Questions are numbered in order. Choice questions need at least two distinct options. Yes or no and agreement-scale questions get fixed answer lists. A 'choose all that apply' question becomes one 0/1 variable per option, named as KoBoToolbox exports it (question/option, with the slash written as _). A number question can have a lowest and highest allowed value, which becomes an XLSForm constraint. Wording checks flag questions that contain 'and' or 'or' (possible double-barrelled), leading phrases, absolutes such as 'always' or 'never', numbers without a unit, and very long questions.",
     assumptions: ["Questions are written in the language and at the reading level of the respondents."],
-    limitations: ["The checks look at wording patterns only. A questionnaire still needs expert review and a pilot test.", "Skip logic supports one condition per question (an earlier question equals one answer). More complex rules, constraints and translations can be added to the XLSForm in a spreadsheet.", "The XLSForm is a starting point: open it in KoBoToolbox or ODK and preview the form before collecting data."],
+    limitations: ["The checks look at wording patterns only. A questionnaire still needs expert review and a pilot test.", "Skip logic supports one condition per question (an earlier question equals one answer). More complex rules and translations can be added to the XLSForm in a spreadsheet.", "The XLSForm is a starting point: upload it to KoBoToolbox or ODK and preview the form before collecting data."],
     references: [REF.oppenheim, REF.dillman, REF.hulley],
     run: (_n, raw) => {
-      const rows = parseRows<QRow>(raw.rows, ["section", "text", "type", "options", "required", "unit", "showIf"]);
+      const rows = parseRows<QRow>(raw.rows, ["section", "text", "type", "options", "required", "unit", "showIf", "min", "max"]);
       if (typeof rows === "string") return { error: rows };
       const r = buildQuestionnaire(rows);
       if (!r.ok) return { error: r.error };
       const sections = [...new Set(r.questions.map((q) => q.section).filter(Boolean))];
-      const form = xlsform(r.questions);
+      const form = xlsform(r.questions, raw.title ?? "");
+      const vars = r.questions.flatMap(questionVariables);
       return {
         headline: { label: "Questions", value: String(r.questions.length) },
-        table: { head: ["Variable", "Question", "Type", "Required"], rows: r.questions.map((q) => [q.variable, q.text, q.varType, q.required ? "yes" : "no"]) },
-        blocks: [
-          { title: "Questionnaire", text: questionnaireText(r.questions) },
-          { title: "XLSForm survey sheet (paste into a sheet named survey)", text: form.survey },
-          { title: "XLSForm choices sheet (paste into a sheet named choices)", text: form.choices },
-        ],
+        table: { head: ["Variable", "Question", "Type", "Required"], rows: vars.map((v) => [v.variable, v.label, v.varType, v.question.required ? "yes" : "no"]) },
+        blocks: [{ title: "Questionnaire", text: questionnaireText(r.questions) }],
         csv: { filename: "codebook.csv", content: codebookCsv(r.questions) },
+        xlsx: { label: "Download XLSForm (.xlsx)", filename: `${form.settings[1][1]}_xlsform.xlsx`, sheets: [{ name: "survey", rows: form.survey }, { name: "choices", rows: form.choices }, { name: "settings", rows: form.settings }] },
         notes: [...r.warnings, NOTE],
         methods: `Data will be collected with a structured questionnaire of ${r.questions.length} questions${sections.length ? ` covering ${sections.join(", ").toLowerCase()}` : ""}. The questionnaire will be pilot-tested before use.`,
         apply: [
-          { kind: "variables", label: "Add questions as variables", items: r.questions.map((q) => ({ variable_name: q.variable, variable_type: q.varType as "categorical", role: "other" as const, unit: q.unit || null, value_labels: Object.keys(q.codes).length && q.type !== "multi" ? q.codes : null, description: `${q.text}${q.options.length ? ` Options: ${q.options.join("; ")}.` : ""}` })) },
+          {
+            kind: "variables", label: "Add questions as variables", items: vars.map((v) => ({
+              variable_name: v.variable, variable_type: v.varType as ApplyVariable["variable_type"], role: "other" as const, unit: v.unit || null,
+              value_labels: v.codes.length ? Object.fromEntries(v.codes) : null,
+              description: v.option !== null
+                ? `${v.question.text} Option: ${v.option} (1 if chosen, 0 if not; KoBoToolbox column ${v.exportColumn}).`
+                : `${v.question.text}${v.question.options.length ? ` Options: ${v.question.options.join("; ")}.` : ""}${v.range ? ` Allowed range: ${v.range}${v.unit ? ` ${v.unit}` : ""}.` : ""}`,
+            })),
+          },
           { kind: "text", label: "Add to Data collection methods", field: "data_collection_methods", text: `Data will be collected with a structured questionnaire of ${r.questions.length} questions${sections.length ? ` covering ${sections.join(", ").toLowerCase()}` : ""}. The questionnaire will be pilot-tested before use.` },
         ],
       };
