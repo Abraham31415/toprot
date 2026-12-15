@@ -26,6 +26,8 @@ export type Field = {
    * line with cells separated by tabs (see parseGrid), so it can be pasted from a spreadsheet and saved like any other input.
    */
   grid?: { minRows: number; maxRows: number; minCols: number; maxCols: number };
+  /** For kind "rows": a dedicated editor in place of the generic rows table. */
+  editor?: "questionnaire";
   /** For kind "rows": a starting set of rows, as JSON. */
   /** Only show this field when the predicate returns true for the current values. */
   showIf?: { id: string; equals: string };
