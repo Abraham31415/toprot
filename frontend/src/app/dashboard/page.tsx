@@ -12,6 +12,7 @@ import {
   Library,
   PenLine,
   Sparkles,
+  Trash2,
   Wrench,
 } from "lucide-react";
 import { getHeadroom } from "@/lib/ai";
@@ -52,7 +53,7 @@ export default async function DashboardPage() {
   const studyIds = studies?.map((s) => s.id) ?? [];
   const titleById = new Map((studies ?? []).map((s) => [s.id, s.title]));
 
-  const [{ data: milestones }, { data: versions }, { data: refs }, headroom] = await Promise.all([
+  const [{ data: milestones }, { data: versions }, { data: refs }, headroom, { data: trashed }] = await Promise.all([
     studyIds.length
       ? supabase
           .from("milestones")
@@ -71,7 +72,9 @@ export default async function DashboardPage() {
       ? supabase.from("study_references").select("study_id").in("study_id", studyIds)
       : Promise.resolve({ data: [] }),
     getHeadroom(createAdminClient(), profile.id).catch(() => null),
+    createAdminClient().rpc("study_trash_list", { p_actor: profile.id }),
   ]);
+  const trashCount = Array.isArray(trashed) ? trashed.length : 0;
 
   // Latest open version per study (rows arrive newest first).
   const versionByStudy = new Map<string, ProtocolVersionRow>();
@@ -162,6 +165,15 @@ export default async function DashboardPage() {
             >
               {isFree ? "Free plan" : paidName}
               {isFree && <span className="text-primary">Upgrade</span>}
+            </Link>
+          )}
+          {trashCount > 0 && (
+            <Link
+              href="/dashboard/trash"
+              aria-label={`Trash: ${trashCount} deleted project${trashCount === 1 ? "" : "s"} you can still restore`}
+              className={`${headroom ? "ml-2 " : ""}mt-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs font-medium text-ink-soft hover:border-line-strong`}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Trash ({trashCount})
             </Link>
           )}
         </div>

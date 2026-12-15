@@ -26,7 +26,7 @@ export async function createStudy(
     .single();
 
   if (studyError?.message?.includes("plan_project_limit")) {
-    return { error: `You have reached the project limit for your plan${studyError.details ? ` (${studyError.details})` : ""}. Open Billing to see the plans.` };
+    return { error: `You have reached the project limit for your plan${studyError.details ? ` (${studyError.details})` : ""}. Delete a project you no longer need, or open Billing to see the plans.` };
   }
   if (studyError || !study) {
     return { error: studyError?.message ?? "Could not create study." };
