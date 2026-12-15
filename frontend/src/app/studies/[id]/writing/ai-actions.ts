@@ -22,7 +22,7 @@ import {
   type CompletionOutcome,
    CONSISTENCY_SYSTEM, ConsistencySchema, DRAFT_SYSTEM, DraftSchema, isRewriteMode, MAX_CLAIM_CHARS,
   MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, REVIEW_SYSTEM, ReviewSchema, REWRITE_MODES, REWRITE_SYSTEM,
-  RewriteSchema, SUPPORT_SYSTEM, SUPPORT_WEB_SYSTEM, SupportSchema, tablesText, verifyConsistency, verifyDraft, verifyReview, verifyRewrite, verifySupport,
+  printedPage, RewriteSchema, SUPPORT_SYSTEM, SUPPORT_WEB_SYSTEM, SupportSchema, tablesText, verifyConsistency, verifyDraft, verifyReview, verifyRewrite, verifySupport,
   type ConsistencyItem, type DraftResult, type DraftSource, type ReviewComment, type RewriteResult, type SupportMatch, type SupportSource,
 } from "@/lib/writing/ai";
 import type { Doc } from "@/lib/writing/doc";
@@ -103,7 +103,7 @@ export async function reviewSection(studyId: string, manuscriptId: string, secti
 
 // ---- 3. Find support for a claim ----
 
-type ProjectRef = { id: string; label: string; title: string; abstract: string; doi: string | null; pmid: string | null };
+type ProjectRef = { id: string; label: string; title: string; abstract: string; doi: string | null; pmid: string | null; pages: string | null };
 
 /** The project's saved references (its own and those linked from a team library), with abstracts. Read with the user's session. */
 async function projectReferences(a: Access, studyId: string): Promise<ProjectRef[]> {
@@ -117,7 +117,7 @@ async function projectReferences(a: Access, studyId: string): Promise<ProjectRef
   ];
   return rows.map((row) => {
     const e = evidenceRefFor(row);
-    return { id: row.id, label: e.label || e.title, title: e.title, abstract: (rowToRef(row).abstract ?? "").trim(), doi: row.doi ?? null, pmid: row.pmid ?? null };
+    return { id: row.id, label: e.label || e.title, title: e.title, abstract: (rowToRef(row).abstract ?? "").trim(), doi: row.doi ?? null, pmid: row.pmid ?? null, pages: row.pages ?? null };
   });
 }
 
@@ -129,9 +129,9 @@ async function rankRefs(query: string, refs: ProjectRef[], opts: { limit: number
 }
 
 /** Ready PDFs in this project the user can read, with the saved reference each is linked to (if any). */
-async function projectPdfs(a: Access, studyId: string): Promise<{ id: string; title: string; referenceId: string | null }[]> {
-  const { data } = await a.supabase.from("pdf_documents").select("id, title, reference_id").eq("study_id", studyId).eq("status", "ready").limit(100);
-  return ((data ?? []) as { id: string; title: string; reference_id: string | null }[]).map((d) => ({ id: d.id, title: d.title, referenceId: d.reference_id }));
+async function projectPdfs(a: Access, studyId: string): Promise<{ id: string; title: string; referenceId: string | null; pageCount: number | null }[]> {
+  const { data } = await a.supabase.from("pdf_documents").select("id, title, reference_id, page_count").eq("study_id", studyId).eq("status", "ready").limit(100);
+  return ((data ?? []) as { id: string; title: string; reference_id: string | null; page_count: number | null }[]).map((d) => ({ id: d.id, title: d.title, referenceId: d.reference_id, pageCount: d.page_count ?? null }));
 }
 
 export type SupportOutcome = {
@@ -158,7 +158,8 @@ export async function findSupport(studyId: string, manuscriptId: string, claim: 
     const pdf = pdfs.find((d) => d.id === p.document_id);
     const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;
     const ref = refId ? refs.find((r) => r.id === refId) : null;
-    sources.push({ n: sources.length + 1, kind: "pdf", refId, title: ref?.title ?? pdf?.title ?? "PDF", label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text, documentId: p.document_id, page: p.page });
+    const locator = ref ? printedPage(ref.pages, pdf?.pageCount, p.page) : null;
+    sources.push({ n: sources.length + 1, kind: "pdf", refId, title: ref?.title ?? pdf?.title ?? "PDF", label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text, documentId: p.document_id, page: p.page, ...(locator ? { locator } : {}) });
   }
   const searched = { references: ranked.length, passages: passages.length };
   // Nothing in the project mentions the claim's words or meaning: no AI call, no charge.
@@ -317,7 +318,8 @@ export async function draftSection(studyId: string, manuscriptId: string, sectio
     const pdf = pdfs.find((d) => d.id === p.document_id);
     const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;
     const ref = refId ? refs.find((r) => r.id === refId) : null;
-    add({ kind: "pdf", refId, label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text });
+    const locator = ref ? printedPage(ref.pages, pdf?.pageCount, p.page) : null;
+    add({ kind: "pdf", refId, label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text, page: p.page, ...(locator ? { locator } : {}) });
   }
   const material = { protocol: !!protocol, references: ranked.length, passages: passages.length, notes: Math.min(notes.length, 15), tables: !!tables, withoutAbstract: refs.filter((r) => !r.abstract).length };
   if (!sources.length) return { error: "There is nothing in this project to draft from yet: add a protocol, saved references with abstracts, PDFs or reading notes first." };
@@ -360,7 +362,8 @@ export async function suggestContinuation(studyId: string, manuscriptId: string,
     const pdf = pdfs.find((d) => d.id === p.document_id);
     const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;
     const ref = refId ? refs.find((r) => r.id === refId) : null;
-    sources.push({ n: sources.length + 1, kind: "pdf", refId, label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text.slice(0, 4000) });
+    const locator = ref ? printedPage(ref.pages, pdf?.pageCount, p.page) : null;
+    sources.push({ n: sources.length + 1, kind: "pdf", refId, label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text.slice(0, 4000), page: p.page, ...(locator ? { locator } : {}) });
   }
   if (!sources.length) return { value: { suggestion: null, reason: "None of your saved articles or project PDFs matches this passage.", searched: 0 }, credits: 0 };
   const citable: KnownRef[] = [...g.known, ...refs.filter((r) => !g.known.some((k) => k.id === r.id)).map((r) => ({ id: r.id, families: [] }))];
