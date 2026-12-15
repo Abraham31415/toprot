@@ -144,9 +144,10 @@ export const FEATURES: Feature[] = [
     slug: "literature-explorer",
     name: "Literature Explorer",
     status: "available",
-    summary: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, open the original paper, and save records to a study.",
+    summary: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once or one by one, with duplicates merged, and save records to a study.",
     details: [
-      "Search by keyword, title, author, journal, DOI and year, with filters for open access (where the source records it), work type and, in PubMed, study type.",
+      "Search all the databases at once, with duplicates merged and each paper showing which databases found it, or search one at a time. Search by keyword, title, author, journal, DOI and year, with filters for open access (where the source records it), work type and, in PubMed, study type, or use PubMed's advanced syntax.",
+      "Follow a paper's citations forwards and backwards, and log each search to the project's Screening tab for a review. Buttons open the same search on Global Index Medicus, African Index Medicus and African Journals Online.",
       "Results are bibliographic records and abstracts only. ToProt does not hold full texts. A free-version link appears only when the source reports one.",
       "Export selected records to RIS, BibTeX, EndNote XML or CSV, build an evidence table, or save records to a study. Saved records are fetched again from their source so only verified details are stored.",
     ],
