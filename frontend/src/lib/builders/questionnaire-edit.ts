@@ -1,4 +1,4 @@
-import { asType, choicesFor, normalizeRows, type QRow } from "./questionnaire";
+import { QROW_KEYS, asType, choicesFor, normalizeRows, type QRow } from "./questionnaire";
 
 // Editing operations for the questionnaire editor. Pure: each takes the rows and returns new rows, so they are tested here and
 // the component only keeps them in state. Skip logic refers to questions by id, so moving a question never changes what a
@@ -23,7 +23,8 @@ export function readRows(value: string): ERow[] {
   if (!Array.isArray(data)) return [];
   const rows: QRow[] = data.filter((r) => r && typeof r === "object").map((r: Record<string, unknown>) => {
     const s = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
-    return { id: s("id"), section: s("section"), text: s("text"), type: s("type") || "single", options: s("options"), required: s("required") || "yes", unit: s("unit"), showIf: s("showIf"), showIfId: s("showIfId"), showIfValue: s("showIfValue"), min: s("min"), max: s("max"), dk: s("dk"), refused: s("refused"), other: s("other"), scale: s("scale"), points: s("points") };
+    const row = Object.fromEntries(QROW_KEYS.map((k) => [k, s(k)])) as unknown as QRow;
+    return { ...row, type: row.type || "single", required: row.required || "yes" };
   });
   const n = normalizeRows(rows);
   // An old "3 = Yes" that cannot be read stays as written, so the build reports it.

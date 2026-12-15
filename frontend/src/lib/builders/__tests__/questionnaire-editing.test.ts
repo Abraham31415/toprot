@@ -69,6 +69,8 @@ describe("editing operations", () => {
     expect(JSON.parse(text)).toEqual([{ id: "q_1", section: "Health", text: "", type: "single", options: "", required: "yes", unit: "" }]);
     expect(readRows(text)[0].id).toBe("q_1");
     expect(readRows("not json")).toEqual([]);
+    const translated = readRows(writeRows([{ ...blankRow("q_2"), text: "Age", text2: "Emyaka", options2: "A\nB", dk: "yes", scale: "frequency", points: "3" }]))[0];
+    expect(translated).toMatchObject({ text2: "Emyaka", options2: "A\nB", dk: "yes", scale: "frequency", points: "3" });
   });
   it("inserts a block with fresh ids and keeps its internal skip logic", () => {
     const block = QUESTION_BLOCKS.find((b) => b.id === "interview")!;

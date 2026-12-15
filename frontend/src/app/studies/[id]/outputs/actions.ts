@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { revalidatePath } from "next/cache";
 import type { OutputType } from "@/lib/protocol/outputs";
+import { questionnaireAppendices, type QuestionnaireVersionRow } from "@/lib/package/questionnaires";
 
 export type GenerateOutputResult = { error?: string };
 
@@ -60,6 +61,18 @@ export async function generateOutput(
 
   const config = OUTPUT_CONFIG[outputType];
 
+  // The ethics package carries the latest version of each saved questionnaire as an appendix.
+  let questionnaires: ReturnType<typeof questionnaireAppendices> = [];
+  if (outputType === "ethics_package") {
+    const { data: qv } = await supabase
+      .from("study_questionnaire_versions")
+      .select("questionnaire_id, title, version_number, definition, created_at")
+      .eq("study_id", studyId)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    questionnaires = questionnaireAppendices((qv ?? []) as QuestionnaireVersionRow[]);
+  }
+
   let response: Response;
   try {
     response = await fetch(`${serviceUrl}${config.endpoint}`, {
@@ -88,6 +101,7 @@ export async function generateOutput(
         consent_process: version.consent_process,
         risks_and_benefits: version.risks_and_benefits,
         confidentiality_plan: version.confidentiality_plan,
+        ...(questionnaires.length ? { questionnaires } : {}),
       }),
       cache: "no-store",
     });
