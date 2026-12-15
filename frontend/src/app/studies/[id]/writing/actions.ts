@@ -249,3 +249,70 @@ export async function addReferenceForCitation(studyId: string, identifier: strin
   revalidatePath(`/studies/${studyId}/references`);
   return { row, existed: r.saved === 0 };
 }
+
+// --- Saving a paper found by Find support, so it can be cited ------------------------------------------------------------------------
+
+/**
+ * Saves a paper that Find support found in a public database, and returns its saved row so it can be cited at once. Only the paper's
+ * identifiers are taken from the browser: the record is fetched again from its source on the server. A paper the project already
+ * holds is returned instead of being added twice.
+ */
+export async function saveFoundWork(studyId: string, work: { title?: string; doi?: string; pmid?: string; openalexId?: string; epmcId?: string; s2Id?: string; source?: string }): Promise<{ row?: RefRow & { id: string }; existed?: boolean; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+  const item = { title: str(work?.title, 300), doi: str(work?.doi, 300), pmid: str(work?.pmid, 20), openalexId: str(work?.openalexId, 40), epmcId: str(work?.epmcId, 60), s2Id: str(work?.s2Id, 80), source: str(work?.source, 30) };
+  if (!item.doi && !item.pmid && !item.openalexId && !item.epmcId && !item.s2Id) return { error: "This paper has no identifier to fetch it by, so it cannot be saved here. Find it in Find papers instead." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { error: a.error };
+  const { saveWorksToStudy } = await import("@/app/literature/actions");
+  const r = await saveWorksToStudy(studyId, [item as Parameters<typeof saveWorksToStudy>[1][number]]);
+  if (r.error) return { error: r.error };
+  if (r.failed.length) return { error: r.failed[0].reason };
+  const id = r.referenceIds?.[0];
+  if (!id) return { error: "The paper could not be saved. Try again." };
+  const { data } = await a.supabase.from("study_references").select("*").eq("study_id", studyId).eq("id", id).maybeSingle();
+  if (!data) return { error: "The reference was saved but could not be read back. Reload the page." };
+  revalidatePath(`/studies/${studyId}/references`);
+  return { row: data as RefRow & { id: string }, existed: r.saved === 0 };
+}
+
+// --- Filling in missing abstracts ----------------------------------------------------------------------------------------------------
+
+const ABSTRACT_BATCH = 15;
+
+/**
+ * Fetches abstracts for this project's saved references that have none, by DOI or PubMed ID, from Crossref, OpenAlex, PubMed and
+ * Europe PMC (lib/literature/search.ts). Only an abstract a source supplies is stored; nothing is generated. At most 15 references
+ * per run, so a large library is done in a few runs. References linked from a team library are not changed here.
+ */
+export async function fillMissingAbstracts(studyId: string, skipIds: string[] = []): Promise<{ filled?: number; checked?: number; remaining?: number; withoutId?: number; notFound?: string[]; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { error: a.error };
+  const { data, error } = await a.supabase.from("study_references").select("id, doi, pmid, abstract").eq("study_id", studyId).limit(2000);
+  if (error) return { error: error.message };
+  const missing = ((data ?? []) as { id: string; doi: string | null; pmid: string | null; abstract: string | null }[]).filter((r) => !r.abstract?.trim());
+  // References already tried in this session that no source had an abstract for are not asked again.
+  const skip = new Set((Array.isArray(skipIds) ? skipIds : []).filter((x) => typeof x === "string").slice(0, 2000));
+  const fetchable = missing.filter((r) => !skip.has(r.id) && (normalizeDoi(r.doi) || (r.pmid && /^\d{1,9}$/.test(r.pmid))));
+  const batch = fetchable.slice(0, ABSTRACT_BATCH);
+  const withoutId = missing.filter((r) => !normalizeDoi(r.doi) && !(r.pmid && /^\d{1,9}$/.test(r.pmid))).length;
+  if (!batch.length) return { filled: 0, checked: 0, remaining: 0, withoutId, notFound: [] };
+  const { fetchVerifiedWorks } = await import("@/lib/literature/search");
+  let outcomes;
+  try {
+    outcomes = await fetchVerifiedWorks(batch.map((r) => ({ doi: normalizeDoi(r.doi) ?? undefined, pmid: r.pmid ?? undefined })));
+  } catch {
+    return { error: "The sources could not be reached. Try again." };
+  }
+  let filled = 0;
+  const notFound: string[] = [];
+  for (const [i, r] of batch.entries()) {
+    const abstract = outcomes[i]?.work?.abstract?.trim();
+    if (!abstract) { notFound.push(r.id); continue; }
+    const { error: upErr } = await a.supabase.from("study_references").update({ abstract: abstract.slice(0, 20000) }).eq("id", r.id).eq("study_id", studyId);
+    if (!upErr) filled++;
+  }
+  if (filled) revalidatePath(`/studies/${studyId}/references`);
+  return { filled, checked: batch.length, remaining: fetchable.length - batch.length, withoutId, notFound };
+}
