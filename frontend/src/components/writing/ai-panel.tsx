@@ -15,11 +15,14 @@ import { docSections, draftToNodes, REWRITE_MODES, untracedResultNumbers, type N
 import type { Doc } from "@/lib/writing/doc";
 import { Hint } from "@/components/ds/hint";
 import { LogoLoader } from "@/components/brand/logo-loader";
+import { ButtonLogo } from "@/components/brand/button-logo";
 
 export type AiTool = "rewrite" | "review" | "support" | "check" | "draft";
 
 const btn = "rounded-md border border-navy/25 px-2.5 py-1 text-xs text-navy hover:border-cobalt disabled:opacity-50";
 const primary = "rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50";
+/** A button whose search is running stays at full strength (it is disabled, but not greyed out) so its animated logo shows clearly. */
+const busyLook = (cls: string) => cls.replace(/\bdisabled:opacity-\d+\b/, "");
 const box = "w-full rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
 const newKey = () => crypto.randomUUID();
 const credits = (n: number) => (n > 0 ? `Used ${n.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${n === 1 ? "" : "s"}.` : "No AI credits were used.");
@@ -353,7 +356,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
       {current === "support" && (
         <section aria-label="Find support">
           <Hint label="About this tool">Select a claim (or put the cursor in its paragraph). This searches the abstracts of your saved references and the PDFs in this project, by words and by meaning, and shows only sources that bear on it, with a quote. If none do, you can search published papers too and save one before citing it.</Hint>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy} className={`${primary} mt-2`}>{busy === "support" && !support ? "Searching..." : "Find support"}</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy} aria-busy={busy === "support" && !support} className={`${busy === "support" && !support ? busyLook(primary) : primary} mt-2 inline-flex items-center gap-1.5`}>{busy === "support" && !support ? <><ButtonLogo variant="dark" size={14} />Searching...</> : "Find support"}</button>
           {busy === "support" && !support && <SearchingLoader text="Searching your references and PDFs" />}
           {support && (
             <SupportResults support={support} web={web} readOnly={readOnly} busy={busy === "support"} cited={cited} savedWeb={savedWeb} saving={saving} abstracts={abstracts}
@@ -585,7 +588,7 @@ export function SupportResults({ support, web, readOnly, busy, cited, savedWeb, 
         </div>
       )}
       <div className="mt-3 border-t border-line pt-2">
-        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSearchWeb} disabled={busy} className={btn}>{busy ? "Searching published papers..." : "Search published papers"}</button>
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSearchWeb} disabled={busy} aria-busy={busy} className={`${busy ? busyLook(btn) : btn} inline-flex items-center gap-1.5`}>{busy ? <><ButtonLogo size={14} />Searching published papers...</> : "Search published papers"}</button>
         <Hint label="What this searches" className="mt-1">Europe PMC (which includes PubMed), OpenAlex and Semantic Scholar. Abstracts of the papers found are checked against your claim. A paper is cited only after you save it to the project; its record is fetched again from the database when saved.</Hint>
         {busy && !web && <SearchingLoader text="Searching published papers" />}
       </div>

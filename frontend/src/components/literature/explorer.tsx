@@ -15,6 +15,7 @@ import { personToString } from "@/lib/refs/model";
 import { EMPTY, chosenDbs, externalSearches, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { Hint } from "@/components/ds/hint";
 import { LogoLoader } from "@/components/brand/logo-loader";
+import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
 
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
@@ -338,7 +339,7 @@ export function LiteratureExplorer() {
               <input id="lit-keywords" type="search" enterKeyHint="search" className={input} value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={200} />
             </div>
           )}
-          <button type="submit" disabled={loading} className="inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-60 sm:w-40"><Search className="h-4 w-4" aria-hidden="true" />{loading ? "Searching..." : "Search"}</button>
+          <button type="submit" disabled={loading} aria-busy={loading} className={`inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark sm:w-40 ${loading ? "" : "disabled:opacity-60"}`}>{loading ? <ButtonLogo variant="dark" /> : <Search className="h-4 w-4" aria-hidden="true" />}{loading ? "Searching..." : "Search"}</button>
         </div>
         <button type="button" aria-expanded={filtersOpen} aria-controls="lit-filters" onClick={() => setFiltersOpen((o) => !o)} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-cobalt sm:hidden">
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Fields and filters{activeFilters ? ` (${activeFilters})` : ""}
