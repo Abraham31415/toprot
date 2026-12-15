@@ -19,7 +19,6 @@ const COLUMNS = [
     title: "Learn",
     links: [
       { href: "/how-it-works", label: "How it works" },
-      { href: "/examples", label: "Examples" },
       ...(HAS_PUBLISHED_GUIDES ? [{ href: "/resources", label: "Research guides" }] : []),
     ],
   },

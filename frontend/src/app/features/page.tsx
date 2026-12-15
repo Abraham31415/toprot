@@ -61,7 +61,7 @@ export default function FeaturesPage() {
         eyebrow="Features"
         title="Everything you need to move research forward."
         lead="Enter your study once. Search, plan, analyse, write and track in one workspace, alone or with your supervisor and team."
-        actions={<><ButtonLink href="/register">Start for free</ButtonLink><ButtonLink href="/examples" variant="secondary">Explore the sample study</ButtonLink></>}
+        actions={<ButtonLink href="/register">Start for free</ButtonLink>}
       />
 
       <Section spacing="sm">

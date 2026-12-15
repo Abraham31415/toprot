@@ -161,7 +161,7 @@ export default async function Home() {
         </Container>
       </Section>
 
-      <CTASection title="Start with your idea." description="Create a free account and build your first protocol in minutes." primary={{ label: "Start researching free", href: "/register" }} secondary={{ label: "Explore the sample study", href: "/examples" }} />
+      <CTASection title="Start with your idea." description="Create a free account and build your first protocol in minutes." primary={{ label: "Start researching free", href: "/register" }} />
     </PageShell>
   );
 }

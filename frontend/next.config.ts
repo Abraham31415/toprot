@@ -45,6 +45,9 @@ const nextConfig: NextConfig = {
       ...Object.entries(RENAMED_GUIDES).map(([from, to]) => ({ source: `/resources/${from}`, destination: `/resources/${to}`, permanent: true })),
       // The Documentation page was removed; How it works covers the same ground.
       { source: "/docs", destination: "/how-it-works", permanent: true },
+      // The sample study page was removed; old links and search results go to How it works.
+      { source: "/examples", destination: "/how-it-works", permanent: true },
+      { source: "/examples/:path*", destination: "/how-it-works", permanent: true },
     ];
   },
   // The guide pages that are rendered on request (admin list and draft preview) read Markdown from content/guides at run time, so include it.
