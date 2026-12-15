@@ -6,9 +6,6 @@ import { isAnchor, type Anchor } from "@/lib/writing/anchors";
 // Supervision review workflow: types, labels and thin server wrappers over the database functions.
 // This is an INTERNAL ToProt workflow. It is not ethics committee approval, institutional approval or journal peer review.
 
-export const REVIEW_DISCLAIMER =
-  "Approval here is ToProt's internal supervision record, not ethics committee approval, institutional approval or journal peer review.";
-
 export type ReviewStatus = "draft" | "submitted" | "under_review" | "changes_requested" | "resubmitted" | "approved";
 
 export const STATUS_LABEL: Record<ReviewStatus, string> = {
