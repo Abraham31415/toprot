@@ -28,7 +28,6 @@ const REF = {
   cochran: "Cochran WG. Some methods for strengthening the common chi-square tests. Biometrics. 1954;10(4):417-451.",
 };
 
-const NOTE = "Use these results alongside your study design. They do not replace review by a qualified statistician.";
 
 const dataField = (id: string, label: string, def: string, help?: string): Field => ({
   id, label, kind: "textarea", default: def, placeholder: "Separate values with spaces, commas or new lines", help,
@@ -48,7 +47,7 @@ function ttestResult(r: TTestResult, conf: number, groupNote: string): ToolResul
   return {
     headline: { label: "p-value", value: fmtP(r.p) },
     rows: [["Test", r.method], ["t statistic", fmt(r.t, 4)], ["Degrees of freedom", fmt(r.df, 2)], ["Mean difference", fmt(r.meanDiff, 4)], [`${confText(conf)} CI for the difference`, ci(r.ci, 4)], ["Standardised effect (Cohen's d)", fmt(r.cohenD, 3)]],
-    notes: [groupNote, NOTE],
+    notes: [groupNote],
     methods: `${r.method}: t(${fmt(r.df, 1)}) = ${fmt(r.t, 2)}, p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}; mean difference ${fmt(r.meanDiff, 2)} (${confText(conf)} CI ${ci(r.ci, 2)}).`,
   };
 }
@@ -76,7 +75,7 @@ function chiIndependence(raw: Record<string, string>): ToolResult {
     notes.push(`${r.cellsBelow5} of ${cells} cells have an expected count below 5${r.minExpected < 1 ? " and at least one is below 1" : ""}. The chi-square approximation may be poor: combine sparse categories where that makes sense, or use an exact test.`);
   }
   if (yatesAsked && !r.yates) notes.push("The Yates correction applies only to 2 x 2 tables, so it was not used.");
-  notes.push("Each cell shows the expected count with the adjusted residual in brackets. A residual beyond plus or minus 1.96 marks a cell with more (+) or fewer (-) observations than independence predicts.", NOTE);
+  notes.push("Each cell shows the expected count with the adjusted residual in brackets. A residual beyond plus or minus 1.96 marks a cell with more (+) or fewer (-) observations than independence predicts.");
 
   const e2 = (i: number, j: number) => fmt(r.expected[i][j], 2);
   const terms = t.flatMap((row, i) => row.map((o, j) => (r.yates ? `(|${o} - ${e2(i, j)}| - 0.5)^2 / ${e2(i, j)}` : `(${o} - ${e2(i, j)})^2 / ${e2(i, j)}`)));
@@ -122,7 +121,6 @@ function chiGof(raw: Record<string, string>): ToolResult {
   if (weights && Math.abs(W - 1) > 1e-9) notes.push(`The expected values add up to ${fmt(W, 4)}, so each was divided by ${fmt(W, 4)} to give a proportion.`);
   const low = r.expected.filter((e) => e < 5).length;
   if (low > 0) notes.push(`${low} of ${k} categories have an expected count below 5 (smallest ${fmt(r.minExpected, 2)}). The chi-square approximation may be poor: combine sparse categories, or use an exact multinomial test.`);
-  notes.push(NOTE);
   return {
     headline: { label: "p-value", value: fmtP(r.p) },
     rows: [
@@ -152,7 +150,7 @@ function chiFromStat(stat: number, df: number): ToolResult {
     headline: { label: "p-value", value: fmtP(p) },
     rows: [["Chi-square", fmt(stat, 4)], ["Degrees of freedom", String(df)], ...alphas.map((a, i): [string, string] => [`Critical value, alpha = ${a}`, fmt(crit[i], 3)])],
     steps: [tailStep(stat, df, p), `Critical value at alpha = 0.05: ${fmt(crit[1], 3)}. The statistic is ${above ? "at or above" : "below"} it, so p ${above ? "<=" : ">"} 0.05.`],
-    notes: ["Large values of chi-square are evidence against the null hypothesis, so the p-value is the upper tail of the distribution.", NOTE],
+    notes: ["Large values of chi-square are evidence against the null hypothesis, so the p-value is the upper tail of the distribution."],
     methods: `For χ²(${df}) = ${fmt(stat, 2)}, the p-value is ${p < 0.0001 ? "< 0.0001" : fmtP(p)}.`,
   };
 }
@@ -172,7 +170,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       const x = parseList(raw.x ?? "", "Values", 2);
       if (typeof x === "string") return { error: x };
       const d = describeData(x, n.conf);
-      return { headline: { label: "Mean", value: fmt(d.mean, 4) }, rows: [["n", String(d.n)], ["Mean", fmt(d.mean, 4)], ["Standard deviation", fmt(d.sd, 4)], ["Standard error", fmt(d.se, 4)], [`${confText(n.conf)} CI for the mean`, ci(d.meanCi, 4)], ["Median", fmt(d.median, 4)], ["Q1 to Q3", `${fmt(d.q1, 4)} to ${fmt(d.q3, 4)}`], ["Minimum to maximum", `${fmt(d.min, 4)} to ${fmt(d.max, 4)}`]], notes: [NOTE], methods: `Mean ${fmt(d.mean, 2)} (SD ${fmt(d.sd, 2)}), median ${fmt(d.median, 2)} (IQR ${fmt(d.q1, 2)} to ${fmt(d.q3, 2)}), n = ${d.n}.` };
+      return { headline: { label: "Mean", value: fmt(d.mean, 4) }, rows: [["n", String(d.n)], ["Mean", fmt(d.mean, 4)], ["Standard deviation", fmt(d.sd, 4)], ["Standard error", fmt(d.se, 4)], [`${confText(n.conf)} CI for the mean`, ci(d.meanCi, 4)], ["Median", fmt(d.median, 4)], ["Q1 to Q3", `${fmt(d.q1, 4)} to ${fmt(d.q3, 4)}`], ["Minimum to maximum", `${fmt(d.min, 4)} to ${fmt(d.max, 4)}`]], methods: `Mean ${fmt(d.mean, 2)} (SD ${fmt(d.sd, 2)}), median ${fmt(d.median, 2)} (IQR ${fmt(d.q1, 2)} to ${fmt(d.q3, 2)}), n = ${d.n}.` };
     },
   },
   {
@@ -187,7 +185,7 @@ export const STAT_CALCULATORS: Calculator[] = [
     references: [REF.altman],
     run: (n) => {
       const r = meanCi(n.m, n.s, n.n, n.conf);
-      return { headline: { label: `${confText(n.conf)} CI`, value: ci(r, 4) }, rows: [["Lower", fmt(r.lower, 4)], ["Upper", fmt(r.upper, 4)]], notes: [NOTE], methods: `The mean was ${fmt(n.m, 2)} (${confText(n.conf)} CI ${ci(r, 2)}), n = ${fmt(n.n, 0)}.` };
+      return { headline: { label: `${confText(n.conf)} CI`, value: ci(r, 4) }, rows: [["Lower", fmt(r.lower, 4)], ["Upper", fmt(r.upper, 4)]], methods: `The mean was ${fmt(n.m, 2)} (${confText(n.conf)} CI ${ci(r, 2)}), n = ${fmt(n.n, 0)}.` };
     },
   },
   {
@@ -204,7 +202,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       if (n.x > n.n) return { error: "The number with the outcome cannot exceed the total." };
       if (!Number.isInteger(n.x) || !Number.isInteger(n.n)) return { error: "Counts must be whole numbers." };
       const w = wilson(n.x, n.n, n.conf), e = clopperPearson(n.x, n.n, n.conf);
-      return { headline: { label: "Proportion", value: pct(n.x / n.n) }, rows: [["Wilson score interval", pctCi(w)], ["Clopper-Pearson exact interval", pctCi(e)]], notes: [NOTE], methods: `${n.x} of ${n.n} (${pct(n.x / n.n)}; ${confText(n.conf)} Wilson CI ${pctCi(w)}).` };
+      return { headline: { label: "Proportion", value: pct(n.x / n.n) }, rows: [["Wilson score interval", pctCi(w)], ["Clopper-Pearson exact interval", pctCi(e)]], methods: `${n.x} of ${n.n} (${pct(n.x / n.n)}; ${confText(n.conf)} Wilson CI ${pctCi(w)}).` };
     },
   },
   {
@@ -290,7 +288,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       const err = validateTable({ a: n.a, b: n.b, c: n.c, d: n.d });
       if (err) return { error: err };
       const r = fisherExact(n.a, n.b, n.c, n.d);
-      return { headline: { label: "Two-sided p-value", value: fmtP(r.pTwoSided) }, rows: [["Two-sided p", fmtP(r.pTwoSided)], ["One-sided p (less)", fmtP(r.pLess)], ["One-sided p (greater)", fmtP(r.pGreater)], ["Sample odds ratio", fmt(r.sampleOddsRatio, 3)]], notes: [NOTE], methods: `Fisher's exact test (two-sided) gave p ${r.pTwoSided < 0.0001 ? "< 0.0001" : "= " + fmtP(r.pTwoSided)}.` };
+      return { headline: { label: "Two-sided p-value", value: fmtP(r.pTwoSided) }, rows: [["Two-sided p", fmtP(r.pTwoSided)], ["One-sided p (less)", fmtP(r.pLess)], ["One-sided p (greater)", fmtP(r.pGreater)], ["Sample odds ratio", fmt(r.sampleOddsRatio, 3)]], methods: `Fisher's exact test (two-sided) gave p ${r.pTwoSided < 0.0001 ? "< 0.0001" : "= " + fmtP(r.pTwoSided)}.` };
     },
   },
   {
@@ -312,7 +310,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       }
       if (groups.length < 3) return { error: "Enter at least three groups, one per line." };
       const r = oneWayAnova(groups);
-      return { headline: { label: "p-value", value: fmtP(r.p) }, rows: [["F", fmt(r.f, 4)], ["df (between, within)", `${r.dfBetween}, ${r.dfWithin}`], ["Eta-squared", fmt(r.etaSquared, 3)]], table: { head: ["Group", "n", "Mean", "SD"], rows: r.groups.map((g, i) => [`${i + 1}`, String(g.n), fmt(g.mean, 3), fmt(g.sd, 3)]) }, notes: [NOTE], methods: `A one-way ANOVA showed F(${r.dfBetween}, ${r.dfWithin}) = ${fmt(r.f, 2)}, p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}, η² = ${fmt(r.etaSquared, 2)}.` };
+      return { headline: { label: "p-value", value: fmtP(r.p) }, rows: [["F", fmt(r.f, 4)], ["df (between, within)", `${r.dfBetween}, ${r.dfWithin}`], ["Eta-squared", fmt(r.etaSquared, 3)]], table: { head: ["Group", "n", "Mean", "SD"], rows: r.groups.map((g, i) => [`${i + 1}`, String(g.n), fmt(g.mean, 3), fmt(g.sd, 3)]) }, methods: `A one-way ANOVA showed F(${r.dfBetween}, ${r.dfWithin}) = ${fmt(r.f, 2)}, p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}, η² = ${fmt(r.etaSquared, 2)}.` };
     },
   },
   {
@@ -343,7 +341,7 @@ export const STAT_CALCULATORS: Calculator[] = [
         headline: { label: "Pairs significantly different", value: `${sig.length} of ${r.pairs.length}` },
         table: { head: ["Comparison", "Mean difference", `${c} CI`, "Adjusted p"], rows: r.pairs.map((p) => [`Group ${p.i + 1} vs ${p.j + 1}`, fmt(p.diff, 4), ci(p.ci, 4), fmtP(p.p)]) },
         rows: [["Critical q", fmt(r.qCrit, 4)], ["Error mean square", fmt(r.msWithin, 4)], ["Error df", String(r.dfWithin)]],
-        notes: ["Run this after the ANOVA. " + NOTE],
+        notes: ["Run this after the ANOVA."],
         methods: `Pairwise comparisons used Tukey's HSD (Tukey-Kramer for unequal group sizes) with a family-wise α of ${fmt(1 - n.conf, 3)}. ${sig.length === 0 ? "No pair differed significantly." : "Significant differences: " + sig.map((p) => `group ${p.i + 1} vs ${p.j + 1} (difference ${fmt(p.diff, 2)}, adjusted p ${fmtP(p.p)})`).join("; ") + "."}`,
       };
     },
@@ -363,7 +361,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       if (typeof d === "string") return { error: d };
       if (d.x.length < 3) return { error: "At least 3 pairs are needed." };
       const r = pearson(d.x, d.y, n.conf);
-      return { headline: { label: "Pearson r", value: fmt(r.r, 4) }, rows: [["r", fmt(r.r, 4)], ["R-squared", fmt(r.rSquared, 4)], ["n", String(r.n)], ["p-value", fmtP(r.p)], [`${confText(n.conf)} CI`, r.ci ? ci(r.ci, 3) : "needs n > 3"]], notes: [NOTE], methods: `Pearson's correlation was r = ${fmt(r.r, 2)} (${confText(n.conf)} CI ${r.ci ? ci(r.ci, 2) : "n/a"}), p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}, n = ${r.n}.` };
+      return { headline: { label: "Pearson r", value: fmt(r.r, 4) }, rows: [["r", fmt(r.r, 4)], ["R-squared", fmt(r.rSquared, 4)], ["n", String(r.n)], ["p-value", fmtP(r.p)], [`${confText(n.conf)} CI`, r.ci ? ci(r.ci, 3) : "needs n > 3"]], methods: `Pearson's correlation was r = ${fmt(r.r, 2)} (${confText(n.conf)} CI ${r.ci ? ci(r.ci, 2) : "n/a"}), p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}, n = ${r.n}.` };
     },
   },
   {
@@ -381,7 +379,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       if (typeof d === "string") return { error: d };
       if (d.x.length < 4) return { error: "At least 4 pairs are needed." };
       const r = spearman(d.x, d.y, n.conf);
-      return { headline: { label: "Spearman rho", value: fmt(r.rho, 4) }, rows: [["rho", fmt(r.rho, 4)], ["n", String(r.n)], ["p-value", fmtP(r.p)], [`${confText(n.conf)} CI`, r.ci ? ci(r.ci, 3) : "n/a"]], notes: [NOTE], methods: `Spearman's rank correlation was ρ = ${fmt(r.rho, 2)}, p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}, n = ${r.n}.` };
+      return { headline: { label: "Spearman rho", value: fmt(r.rho, 4) }, rows: [["rho", fmt(r.rho, 4)], ["n", String(r.n)], ["p-value", fmtP(r.p)], [`${confText(n.conf)} CI`, r.ci ? ci(r.ci, 3) : "n/a"]], methods: `Spearman's rank correlation was ρ = ${fmt(r.rho, 2)}, p ${r.p < 0.0001 ? "< 0.0001" : "= " + fmtP(r.p)}, n = ${r.n}.` };
     },
   },
   {
@@ -400,7 +398,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       if (d.x.length < 3) return { error: "At least 3 pairs are needed." };
       if (new Set(d.x).size < 2) return { error: "The predictor has no variation." };
       const r = linearRegression(d.x, d.y, n.conf);
-      return { headline: { label: "Slope", value: fmt(r.slope, 4) }, rows: [["Intercept", `${fmt(r.intercept, 4)} (SE ${fmt(r.seIntercept, 4)})`], ["Slope", `${fmt(r.slope, 4)} (SE ${fmt(r.seSlope, 4)})`], [`${confText(n.conf)} CI for slope`, ci(r.slopeCi, 4)], ["p-value for slope", fmtP(r.pSlope)], ["R-squared", fmt(r.rSquared, 4)], ["Residual SE", fmt(r.residualSe, 4)], ["Degrees of freedom", String(r.df)]], notes: [NOTE], methods: `In simple linear regression, each unit increase in X was associated with a ${fmt(r.slope, 2)} change in Y (${confText(n.conf)} CI ${ci(r.slopeCi, 2)}; p ${r.pSlope < 0.0001 ? "< 0.0001" : "= " + fmtP(r.pSlope)}; R² = ${fmt(r.rSquared, 2)}).` };
+      return { headline: { label: "Slope", value: fmt(r.slope, 4) }, rows: [["Intercept", `${fmt(r.intercept, 4)} (SE ${fmt(r.seIntercept, 4)})`], ["Slope", `${fmt(r.slope, 4)} (SE ${fmt(r.seSlope, 4)})`], [`${confText(n.conf)} CI for slope`, ci(r.slopeCi, 4)], ["p-value for slope", fmtP(r.pSlope)], ["R-squared", fmt(r.rSquared, 4)], ["Residual SE", fmt(r.residualSe, 4)], ["Degrees of freedom", String(r.df)]], methods: `In simple linear regression, each unit increase in X was associated with a ${fmt(r.slope, 2)} change in Y (${confText(n.conf)} CI ${ci(r.slopeCi, 2)}; p ${r.pSlope < 0.0001 ? "< 0.0001" : "= " + fmtP(r.pSlope)}; R² = ${fmt(r.rSquared, 2)}).` };
     },
   },
   {
@@ -418,7 +416,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       if (typeof d === "string") return { error: d };
       try {
         const r = logisticRegression(d.x, d.y, n.conf);
-        return { headline: { label: "Odds ratio per unit", value: fmt(r.oddsRatio, 4) }, rows: [["Intercept", `${fmt(r.intercept, 4)} (SE ${fmt(r.seIntercept, 4)})`], ["Slope (log odds)", `${fmt(r.slope, 4)} (SE ${fmt(r.seSlope, 4)})`], ["Odds ratio", fmt(r.oddsRatio, 4)], [`${confText(n.conf)} CI for OR`, ci(r.oddsRatioCi, 4)], ["Wald p-value", fmtP(r.pSlope)], ["Likelihood-ratio p", fmtP(r.lrP)], ["Log-likelihood", fmt(r.logLikelihood, 4)]], notes: [NOTE], methods: `In simple logistic regression, the odds ratio per unit increase in X was ${fmt(r.oddsRatio, 2)} (${confText(n.conf)} CI ${ci(r.oddsRatioCi, 2)}; Wald p ${r.pSlope < 0.0001 ? "< 0.0001" : "= " + fmtP(r.pSlope)}).` };
+        return { headline: { label: "Odds ratio per unit", value: fmt(r.oddsRatio, 4) }, rows: [["Intercept", `${fmt(r.intercept, 4)} (SE ${fmt(r.seIntercept, 4)})`], ["Slope (log odds)", `${fmt(r.slope, 4)} (SE ${fmt(r.seSlope, 4)})`], ["Odds ratio", fmt(r.oddsRatio, 4)], [`${confText(n.conf)} CI for OR`, ci(r.oddsRatioCi, 4)], ["Wald p-value", fmtP(r.pSlope)], ["Likelihood-ratio p", fmtP(r.lrP)], ["Log-likelihood", fmt(r.logLikelihood, 4)]], methods: `In simple logistic regression, the odds ratio per unit increase in X was ${fmt(r.oddsRatio, 2)} (${confText(n.conf)} CI ${ci(r.oddsRatioCi, 2)}; Wald p ${r.pSlope < 0.0001 ? "< 0.0001" : "= " + fmtP(r.pSlope)}).` };
       } catch (e) {
         return { error: (e as Error).message };
       }
@@ -445,7 +443,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       const missing = (c: string) => c === "" || /^(na|n\/a|nan|null|\.|-)$/i.test(c);
       const counts = head.map((_, j) => rows.filter((r) => missing(r[j])).length);
       const complete = rows.filter((r) => r.every((c) => !missing(c))).length;
-      return { headline: { label: "Complete cases", value: `${complete} of ${rows.length} (${pct(complete / rows.length)})` }, table: { head: ["Variable", "Missing", "Missing %", "Observed"], rows: head.map((h, j) => [h, String(counts[j]), pct(counts[j] / rows.length), String(rows.length - counts[j])]) }, notes: ["This counts missing values only. Whether they are missing at random cannot be judged from counts.", NOTE], methods: `Of ${rows.length} records, ${complete} (${pct(complete / rows.length)}) had complete data. Missingness by variable: ${head.map((h, j) => `${h} ${pct(counts[j] / rows.length)}`).join(", ")}.` };
+      return { headline: { label: "Complete cases", value: `${complete} of ${rows.length} (${pct(complete / rows.length)})` }, table: { head: ["Variable", "Missing", "Missing %", "Observed"], rows: head.map((h, j) => [h, String(counts[j]), pct(counts[j] / rows.length), String(rows.length - counts[j])]) }, notes: ["This counts missing values only. Whether they are missing at random cannot be judged from counts."], methods: `Of ${rows.length} records, ${complete} (${pct(complete / rows.length)}) had complete data. Missingness by variable: ${head.map((h, j) => `${h} ${pct(counts[j] / rows.length)}`).join(", ")}.` };
     },
   },
 ];
@@ -469,7 +467,7 @@ function exposureCalc(slug: string, name: string, summary: string, keywords: str
       const c = confText(n.conf);
       const all: [string, string][] = [["Risk in exposed", pct(r.riskExposed)], ["Risk in unexposed", pct(r.riskUnexposed)], ["Relative risk", `${fmt(r.rr, 3)} (${ci(r.rrCi, 3)})`], ["Odds ratio", `${fmt(r.or, 3)} (${ci(r.orCi, 3)})`], ["Risk difference (attributable risk)", `${fmt(r.rd, 4)} (${ci(r.rdCi, 4)})`], ["Attributable fraction among exposed", pct(r.afe)], ["Population attributable fraction", pct(r.paf)], [r.rd < 0 ? "Number needed to treat" : "Number needed to harm", r.nnt ? fmt(r.nnt, 1) : "not defined"]];
       const headline = headlineKey === "or" ? { label: `Odds ratio (${c} CI)`, value: `${fmt(r.or, 3)} (${ci(r.orCi, 2)})` } : headlineKey === "rr" ? { label: `Relative risk (${c} CI)`, value: `${fmt(r.rr, 3)} (${ci(r.rrCi, 2)})` } : headlineKey === "rd" ? { label: `Risk difference (${c} CI)`, value: `${fmt(r.rd, 4)} (${ci(r.rdCi, 3)})` } : { label: `Relative risk (${c} CI)`, value: `${fmt(r.rr, 3)} (${ci(r.rrCi, 2)})` };
-      const notes = [NOTE];
+      const notes: string[] = [];
       if (r.corrected) notes.unshift("A cell was zero, so 0.5 was added to every cell (Haldane-Anscombe).");
       if (r.nnt) notes.unshift(r.nntNote);
       return { headline, rows: all, notes, methods: `The relative risk was ${fmt(r.rr, 2)} (${c} CI ${ci(r.rrCi, 2)}), the odds ratio ${fmt(r.or, 2)} (${c} CI ${ci(r.orCi, 2)}) and the risk difference ${fmt(r.rd, 3)} (${c} CI ${ci(r.rdCi, 3)}).` };
@@ -499,7 +497,7 @@ export const EPI_CALCULATORS: Calculator[] = [
       if (n.a + n.c === 0 || n.b + n.d === 0) return { error: "Both disease columns need at least one participant." };
       const r = analyzeDiagnostic({ a: n.a, b: n.b, c: n.c, d: n.d }, n.conf);
       const c = confText(n.conf);
-      const notes = [NOTE];
+      const notes: string[] = [];
       if (r.corrected) notes.unshift("A cell was zero, so 0.5 was added to the cells used for likelihood ratios and the diagnostic odds ratio.");
       return { headline: { label: "Sensitivity / Specificity", value: `${pct(r.sensitivity)} / ${pct(r.specificity)}` }, rows: [["Sensitivity", `${pct(r.sensitivity)} (${pctCi(r.sensitivityCi)})`], ["Specificity", `${pct(r.specificity)} (${pctCi(r.specificityCi)})`], ["Positive predictive value", `${pct(r.ppv)} (${pctCi(r.ppvCi)})`], ["Negative predictive value", `${pct(r.npv)} (${pctCi(r.npvCi)})`], ["Positive likelihood ratio", `${fmt(r.lrPositive, 2)} (${ci(r.lrPositiveCi, 2)})`], ["Negative likelihood ratio", `${fmt(r.lrNegative, 3)} (${ci(r.lrNegativeCi, 3)})`], ["Diagnostic odds ratio", `${fmt(r.dor, 1)} (${ci(r.dorCi, 1)})`], ["Accuracy", `${pct(r.accuracy)} (${pctCi(r.accuracyCi)})`], ["Prevalence in sample", `${pct(r.prevalence)} (${pctCi(r.prevalenceCi)})`]], notes, methods: `Sensitivity was ${pct(r.sensitivity)} (${c} CI ${pctCi(r.sensitivityCi)}) and specificity ${pct(r.specificity)} (${pctCi(r.specificityCi)}); PPV ${pct(r.ppv)} and NPV ${pct(r.npv)}; LR+ ${fmt(r.lrPositive, 2)} and LR− ${fmt(r.lrNegative, 2)} (Wilson and log-scale intervals).` };
     },
@@ -518,7 +516,7 @@ export const EPI_CALCULATORS: Calculator[] = [
       if (n.x > n.n || !Number.isInteger(n.x) || !Number.isInteger(n.n)) return { error: "Counts must be whole numbers and cases cannot exceed the total." };
       const w = wilson(n.x, n.n, n.conf);
       const label = raw.kind === "incidence" ? "Cumulative incidence" : "Prevalence";
-      return { headline: { label, value: pct(n.x / n.n, 2) }, rows: [[label, pct(n.x / n.n, 2)], [`${confText(n.conf)} Wilson CI`, pctCi(w)], ["Per 1,000", fmt((n.x / n.n) * 1000, 1)], ["Per 100,000", fmt((n.x / n.n) * 100000, 0)]], notes: [NOTE], methods: `${label} was ${pct(n.x / n.n, 1)} (${n.x}/${n.n}; ${confText(n.conf)} Wilson CI ${pctCi(w)}).` };
+      return { headline: { label, value: pct(n.x / n.n, 2) }, rows: [[label, pct(n.x / n.n, 2)], [`${confText(n.conf)} Wilson CI`, pctCi(w)], ["Per 1,000", fmt((n.x / n.n) * 1000, 1)], ["Per 100,000", fmt((n.x / n.n) * 100000, 0)]], methods: `${label} was ${pct(n.x / n.n, 1)} (${n.x}/${n.n}; ${confText(n.conf)} Wilson CI ${pctCi(w)}).` };
     },
   },
   {
@@ -535,7 +533,7 @@ export const EPI_CALCULATORS: Calculator[] = [
       if (!Number.isInteger(n.e)) return { error: "Number of events must be a whole number." };
       const r = incidenceRate(n.e, n.pt, n.conf);
       const s = n.scale;
-      return { headline: { label: `Rate per ${fmt(s, 0)} person-time`, value: fmt(r.rate * s, 3) }, rows: [["Events", String(n.e)], ["Person-time", fmt(n.pt, 1)], [`Rate per ${fmt(s, 0)}`, fmt(r.rate * s, 3)], [`${confText(n.conf)} exact CI`, `${fmt(r.ci.lower * s, 3)} to ${fmt(r.ci.upper * s, 3)}`]], notes: [NOTE], methods: `The incidence rate was ${fmt(r.rate * s, 2)} per ${fmt(s, 0)} person-time (${n.e} events; ${confText(n.conf)} exact Poisson CI ${fmt(r.ci.lower * s, 2)} to ${fmt(r.ci.upper * s, 2)}).` };
+      return { headline: { label: `Rate per ${fmt(s, 0)} person-time`, value: fmt(r.rate * s, 3) }, rows: [["Events", String(n.e)], ["Person-time", fmt(n.pt, 1)], [`Rate per ${fmt(s, 0)}`, fmt(r.rate * s, 3)], [`${confText(n.conf)} exact CI`, `${fmt(r.ci.lower * s, 3)} to ${fmt(r.ci.upper * s, 3)}`]], methods: `The incidence rate was ${fmt(r.rate * s, 2)} per ${fmt(s, 0)} person-time (${n.e} events; ${confText(n.conf)} exact Poisson CI ${fmt(r.ci.lower * s, 2)} to ${fmt(r.ci.upper * s, 2)}).` };
     },
   },
 ];

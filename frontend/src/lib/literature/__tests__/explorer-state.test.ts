@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { EMPTY, chosenDbs, inProject, sameWork, searchFromUrl, searchToUrl, type Snapshot } from "../explorer-state";
+import type { Work } from "../types";
+
+const W = (over: Partial<Work> = {}): Work => ({ id: "pubmed:1", source: "pubmed", type: "article-journal", title: "Prevalence of glaucoma in Uganda", authors: [{ family: "Okello", given: "A" }], year: 2020, ...over });
+
+describe("search in the address bar", () => {
+  it("round-trips a search, its filters, the page, a citation chase and the project", () => {
+    const snap: Snapshot = { source: "openalex", form: { ...EMPTY, keywords: "glaucoma Uganda", yearFrom: "2015", openAccess: true, excludeRetracted: true, country: "ug", sort: "newest" }, chase: { mode: "citing", id: "W123", title: "A paper" } };
+    const u = searchFromUrl(searchToUrl(snap, 3, "s-1"));
+    expect(u).toMatchObject({ page: 3, study: "s-1", hasSearch: true });
+    expect(u.snap).toEqual(snap);
+  });
+  it("keeps a PubMed advanced query and leaves out empty fields", () => {
+    const snap: Snapshot = { source: "pubmed", form: { ...EMPTY, advanced: true, query: 'cataract[MeSH] AND "Uganda"' }, chase: null };
+    const url = searchToUrl(snap, 1, "");
+    expect(url).toBe("source=pubmed&query=cataract%5BMeSH%5D+AND+%22Uganda%22&advanced=1");
+    expect(searchFromUrl(url).snap).toEqual(snap);
+  });
+  it("treats anything odd in the address as nothing", () => {
+    const u = searchFromUrl("source=bing&yearFrom=20x15&sort=random&page=-4&citing=DROP&advanced=1");
+    expect(u.snap.source).toBe("all");
+    expect(u.snap.form).toMatchObject({ yearFrom: "2015", sort: "relevance", advanced: false });
+    expect(u.snap.chase).toBeNull();
+    expect(u).toMatchObject({ page: 1, hasSearch: false });
+    expect(searchFromUrl(`keywords=${"a".repeat(500)}`).snap.form.keywords).toHaveLength(200);
+    expect(searchFromUrl("source=pubmed&citing=W1").snap.chase).toBeNull();
+  });
+});
+
+describe("one paper across sources", () => {
+  it("matches by DOI, PubMed ID or OpenAlex ID, and by title within a year when there is nothing else", () => {
+    expect(sameWork(W({ doi: "10.1000/A" }), W({ id: "openalex:W1", source: "openalex", doi: "https://doi.org/10.1000/a", title: "Different" }))).toBe(true);
+    expect(sameWork(W({ pmid: "5" }), W({ id: "openalex:W1", pmid: "5", title: "x" }))).toBe(true);
+    expect(sameWork(W(), W({ id: "crossref:x", source: "crossref", title: "The prevalence of glaucoma in Uganda.", year: 2021 }))).toBe(true);
+    expect(sameWork(W(), W({ id: "crossref:x", year: 2023 }))).toBe(false);
+    // Two different DOIs are two papers, even with the same title (a paper and its correction).
+    expect(sameWork(W({ doi: "10.1000/a" }), W({ id: "x", doi: "10.1000/b" }))).toBe(false);
+  });
+  it("finds results already in the project", () => {
+    const have = [{ doi: "10.1000/a", pmid: null, t: "prevalence of glaucoma in uganda", y: 2019 }];
+    expect(inProject(W({ doi: "10.1000/A" }), have)).toBe(true);
+    expect(inProject(W(), have)).toBe(true);
+    expect(inProject(W({ title: "Something else" }), have)).toBe(false);
+  });
+});
+
+describe("combined search in the address bar", () => {
+  it("keeps the ticked databases, in a fixed order, and drops unknown ones", () => {
+    const snap: Snapshot = { source: "all", form: { ...EMPTY, keywords: "x", dbs: "pubmed,crossref" }, chase: null };
+    expect(searchFromUrl(searchToUrl(snap, 1, "")).snap).toEqual(snap);
+    expect(searchFromUrl("source=all&keywords=x&dbs=bing,europepmc,europepmc").snap.form.dbs).toBe("europepmc");
+    expect(chosenDbs("")).toEqual(["pubmed", "europepmc", "openalex", "semanticscholar"]);
+  });
+});
+

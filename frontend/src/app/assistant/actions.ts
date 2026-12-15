@@ -4,17 +4,19 @@ import Anthropic from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { USER_MESSAGES, runAiOperation } from "@/lib/ai";
+import { AiCallFailure, USER_MESSAGES, runAiOperation } from "@/lib/ai";
 import { loadConfig } from "@/lib/ai/ledger";
 import { isUuid } from "@/lib/refs/validate";
-import { runAgent, type CreateFn } from "@/lib/assistant/agent";
+import { messagesRequest, runAgent, type CreateFn } from "@/lib/assistant/agent";
 import { newEvidence, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
 import { buildSystem } from "@/lib/assistant/prompts";
 import { routeRequest } from "@/lib/assistant/router";
 import { contextForPrompt } from "@/lib/assistant/project-context";
-import { getTask } from "@/lib/assistant/tasks";
+import { getTask, type Tier } from "@/lib/assistant/tasks";
+import type { Effort } from "@/lib/ai/structured";
+import type { OnStep } from "@/lib/assistant/progress";
 import { STOP_NOTICE, type AssistantAnswerMessage, type AssistantMessage, type ThreadSummary } from "@/lib/assistant/types";
 
 // The assistant request pipeline. Order matters: authenticate, validate and bound every input, check access to each
@@ -27,9 +29,16 @@ export type AskInput = {
 };
 export type AskResult = { error: string } | { threadId: string; message: AssistantAnswerMessage };
 
+/** Effort per tier: the light tier answers short tasks, the deep tier is chosen for thorough multi-document work. */
+const TIER_EFFORT: Record<Tier, Effort> = { light: "low", standard: "medium", deep: "high" };
+
 const utcDayStart = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d.toISOString(); };
 
-export async function askAssistant(input: AskInput): Promise<AskResult> {
+/**
+ * `onStep` is given only by the streaming route (app/api/assistant/route.ts), for step progress; the page's server action call
+ * cannot pass a function, so there it is undefined.
+ */
+export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<AskResult> {
   if (!process.env.ANTHROPIC_API_KEY) return { error: "The AI assistant is not configured yet (the ANTHROPIC_API_KEY environment variable is missing)." };
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
@@ -53,6 +62,8 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
   if (picked.length > limits.maxDocuments) return { error: `Select at most ${limits.maxDocuments} PDFs.` };
 
   // ---- Access: everything is checked through the user's own session (row-level security) ----
+  const step: OnStep = (s) => { try { onStep?.(s); } catch { /* progress must never break the request */ } };
+  step({ kind: "start" });
   let studyTitle = "";
   let projectContext = "";
   if (studyId) {
@@ -131,10 +142,7 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
   const evidence = newEvidence();
   const client = new Anthropic();
   const create: CreateFn = async (req) => {
-    const r = await client.messages.create(
-      { model: req.model, max_tokens: req.max_tokens, system: req.system, messages: req.messages as never, tools: req.tools as never, tool_choice: req.tool_choice as never },
-      { signal: req.signal },
-    );
+    const r = await client.messages.create(messagesRequest(req), { signal: req.signal });
     return { content: r.content as never, stop_reason: r.stop_reason, usage: r.usage };
   };
 
@@ -143,10 +151,13 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
     inputChars: reserveChars, untrustedText: message, timeoutMs: 55_000,
     call: async ({ model, maxOutputTokens, signal, guard }) => {
       const run = await runAgent({
-        create, model, system, initialUser: userText, history, tools: route.tools,
+        create, model, effort: TIER_EFFORT[route.tier], system, initialUser: userText, history, tools: route.tools,
         toolContext: { data: supabaseProjectData(db), studyId, documentIds: scope.length ? scope : null, manuscriptIds: manuscriptId ? [manuscriptId] : [], maxToolOutputChars: limits.maxToolOutputChars, maxDocumentChars: limits.maxDocumentChars, evidence },
-        guard, signal, maxIterations: cfg.feature.max_iterations, maxOutputTokens, inputBudgetChars: perPassChars, maxTotalToolOutputChars: limits.maxTotalToolOutputChars,
+        guard, signal, onStep: step, maxIterations: cfg.feature.max_iterations, maxOutputTokens, inputBudgetChars: perPassChars, maxTotalToolOutputChars: limits.maxTotalToolOutputChars,
       });
+      // A refusal is reported as such (its real usage is recorded), never shown as a half answer.
+      if (run.stop === "refused" && !run.answer) throw new AiCallFailure("model refused", "refused", run.usage);
+      step({ kind: "checking" });
       const notice = STOP_NOTICE[run.stop];
       const answer: VerifiedAnswer = run.answer
         ? verifyFinalAnswer(run.answer, evidence, known)
@@ -158,6 +169,7 @@ export async function askAssistant(input: AskInput): Promise<AskResult> {
   if (!outcome.ok) return { error: outcome.message };
 
   // ---- Store ----
+  step({ kind: "saving" });
   const now = new Date().toISOString();
   const { answer, run } = outcome.value;
   const out: AssistantAnswerMessage = {

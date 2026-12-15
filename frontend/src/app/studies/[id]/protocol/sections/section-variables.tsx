@@ -111,9 +111,6 @@ export function SectionVariables({
     <div className="flex flex-col gap-4">
       <div>
         <h2 className="text-lg font-semibold text-navy">Variables</h2>
-        <p className="text-sm text-navy/65">
-          Names auto-slug to snake_case on the right, matching the generated Stata code.
-        </p>
       </div>
 
       <div className="flex flex-col gap-3">

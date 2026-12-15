@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { FormError } from "@/components/auth/fields";
+import { rememberReturnPath } from "@/app/auth/actions";
 
-/** `next` must already have passed safeNext (the login page checks it); the callback checks it again. */
+/** `next`: a path from safeNext to return to after signing in. */
 export function GoogleSignInButton({ next }: { next?: string | null } = {}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -13,10 +14,12 @@ export function GoogleSignInButton({ next }: { next?: string | null } = {}) {
     setError(null);
     setPending(true);
     try {
+      // The return path goes in a cookie, so the address Google returns to is always the plain callback.
+      if (next) await rememberReturnPath(next).catch(() => undefined);
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback${next ? `?next=${encodeURIComponent(next)}` : ""}` },
+        options: { redirectTo: `${window.location.origin}/auth/callback` },
       });
       if (error) {
         setError(error.message);

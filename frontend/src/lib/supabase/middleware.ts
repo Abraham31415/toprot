@@ -24,8 +24,11 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // Touching getUser() refreshes the session cookie if it's expired.
-  const { data: { user } } = await supabase.auth.getUser();
+  // getClaims() refreshes the session cookie if it has expired and verifies the access token. With asymmetric signing keys it
+  // checks the signature locally instead of calling the Auth server, which keeps a round trip off every page and navigation;
+  // with the older shared-secret keys it falls back to asking the Auth server, as getUser() did.
+  const { data: claims } = await supabase.auth.getClaims();
+  const user = claims?.claims.sub ? { id: claims.claims.sub } : null;
 
   // A signed-out visitor opening a signed-in page (often from an emailed link) is sent to sign in and then brought back to that page.
   // Only page loads (GET): a form or server action posted after the session ended is left to the page, which answers it as before.

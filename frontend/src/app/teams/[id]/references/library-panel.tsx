@@ -21,7 +21,7 @@ export function LibraryPanel({ teamId, userId, isAdmin, library, projects }: { t
 
   return (
     <div className="flex flex-col gap-6">
-      <p className="max-w-3xl text-sm text-ink-soft">A shared reference is linked, not copied: the team sees the one original. Your private notes, tags and collections are never shared. Linked references appear read-only in a project&apos;s References page and can be cited in its manuscripts.</p>
+      <p className="max-w-3xl text-sm text-ink-soft">Shared references are linked, not copied. Your private notes, tags and collections are never shared.</p>
       <div role="status" aria-live="polite" className="empty:hidden">{notice?.error ? <p className="rounded-control border border-danger-line bg-danger-bg p-3 text-sm text-danger-ink">{notice.error}</p> : notice?.message ? <p className="rounded-control border border-line bg-surface-soft p-3 text-sm">{notice.message}</p> : null}</div>
 
       <section className="rounded-card border border-line bg-surface p-4" aria-labelledby="share-h">

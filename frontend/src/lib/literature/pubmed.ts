@@ -171,6 +171,22 @@ export function parseEfetchAbstracts(xml: string): Record<string, string> {
   return out;
 }
 
+/**
+ * What one efetch record adds to a summary: the abstract, PubMed's publication types, a PubMed Central copy and the retraction
+ * flag. The PMC id is read from the article's own id list, which comes before any reference list in the record.
+ */
+export function parseEfetchRecord(xml: string): { abstract?: string; publicationTypes?: string[]; pmcUrl?: string; isRetracted?: boolean } {
+  const types = [...xml.matchAll(/<PublicationType[^>]*>([\s\S]*?)<\/PublicationType>/g)].map(([, t]) => stripMarkup(t)).filter(Boolean);
+  const ids = /<PubmedData>[\s\S]*?<ArticleIdList>([\s\S]*?)<\/ArticleIdList>/.exec(xml)?.[1] ?? "";
+  const pmc = /<ArticleId IdType="pmc">\s*(PMC\d+)\s*<\/ArticleId>/.exec(ids)?.[1];
+  return {
+    abstract: parseEfetchAbstract(xml),
+    publicationTypes: types.length ? types : undefined,
+    pmcUrl: pmc ? `https://www.ncbi.nlm.nih.gov/pmc/articles/${pmc}/` : undefined,
+    isRetracted: types.includes("Retracted Publication") ? true : undefined,
+  };
+}
+
 /** Pull the abstract text from an efetch XML record, keeping section labels. Returns undefined when there is none. */
 export function parseEfetchAbstract(xml: string): string | undefined {
   const blocks = [...xml.matchAll(/<AbstractText([^>]*)>([\s\S]*?)<\/AbstractText>/g)];

@@ -28,8 +28,8 @@ export async function login(
   }
 
   const profile = await getCurrentProfile();
-  if (!profile?.role) redirect("/onboarding");
   const next = safeNext(formData.get("next"));
+  if (!profile?.role) redirect(next ? `/onboarding?next=${encodeURIComponent(next)}` : "/onboarding");
   if (next) redirect(next);
   redirect(profile.role === "supervisor" ? "/supervisor" : "/dashboard");
 }

@@ -43,10 +43,6 @@ export function SectionSampleSize({
     <div className="flex flex-col gap-5">
       <div>
         <h2 className="text-lg font-semibold text-navy">Sample size</h2>
-        <p className="text-sm text-navy/65">
-          Calculated by the document service, then stress-tested across dropout rate and effect
-          size so you can see how required N moves.
-        </p>
       </div>
 
       <SampleSizeForm

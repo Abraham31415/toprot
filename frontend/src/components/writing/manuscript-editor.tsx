@@ -5,7 +5,7 @@ import Link from "next/link";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import {
   ArrowLeft, Bold, BookMarked, Download, History, ImagePlus, Italic, List, ListOrdered, Maximize2, Minimize2, Minus, Printer, Redo2,
-  Save, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2, MessageSquarePlus,
+  Save, Sparkles, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2, MessageSquarePlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { loadStyle, type LoadedStyle } from "@/lib/csl/client";
@@ -16,14 +16,18 @@ import { countWords, dropMissingCitations, outline, sectionWordCounts, safeHref,
 import { formatManuscript, type FormattedManuscript } from "@/lib/writing/format";
 import { getTemplate, hintFor, type TemplateId } from "@/lib/writing/templates";
 import { addReferenceForCitation, loadLatest, overwriteManuscript, saveManuscript, setManuscriptStyle } from "@/app/studies/[id]/writing/actions";
-import { buildExtensions, CitationCtx } from "./extensions";
+import { buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
 import { CitationDialog, type PickRef } from "./citation-dialog";
 import { HistoryPanel } from "./history-panel";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
 import { CommentsPanel, type CommentDraft } from "./comments-panel";
+import { AiPanel, type AiTool } from "./ai-panel";
+import { ghostKey, setGhost } from "./ghost-text";
+import { suggestContinuation } from "@/app/studies/[id]/writing/ai-actions";
+import { completionNodes, MAX_COMPLETE_BEFORE } from "@/lib/writing/ai";
 import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
-import { MIN_WORDS, uncitedParagraphs } from "@/lib/writing/checks";
+import { MIN_WORDS, citationCheck, citationIssueCount, uncitedParagraphs, type CheckRef } from "@/lib/writing/checks";
 import { downloadDocx, printAsPdf } from "./export";
 import { LayoutPanel, loadLayout } from "./layout-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
@@ -66,27 +70,33 @@ function Btn({ label, onClick, active, disabled, children }: { label: string; on
 }
 const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 
-export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, readOnly, canComment = false, initialThread = null, userId }: {
-  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string;
+/** A PDF linked to a reference (the user's own, or shared with the project team), with the passages its owner highlighted. */
+export type RefPdf = { id: string; title: string; highlights: { page: number; quote: string; note: string | null }[] };
+
+export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId }: {
+  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; pdfs?: Record<string, RefPdf[]>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string;
 }) {
   const { id, studyId } = manuscript;
   // References can grow while writing (added by DOI or PubMed ID from the citation dialog).
   const [references, setReferences] = useState(initialReferences);
-  const openCite = useRef<() => void>(() => {});
+  const openCite = useRef<(at?: number) => void>(() => {});
+  const suggestRef = useRef<() => void>(() => {});
+  const suggestSeq = useRef(0);
   const [title, setTitle] = useState(manuscript.title);
   const [status, setStatus] = useState<Status>("saved");
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [words, setWords] = useState(() => countWords(manuscript.content));
   const [docSnap, setDocSnap] = useState<Doc>(manuscript.content);
-  const [tab, setTab] = useState<"outline" | "refs" | "comments" | "style">(initialThread ? "comments" : "outline");
+  const [tab, setTab] = useState<"outline" | "refs" | "comments" | "style" | "ai">(initialThread ? "comments" : "outline");
+  const [aiTool, setAiTool] = useState<AiTool>(readOnly ? "review" : "rewrite");
   const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null);
   const [activeThread, setActiveThread] = useState<string | null>(initialThread);
   const [docTick, setDocTick] = useState(0);
   const selectThread = useRef<(id: string) => void>(() => {});
   const [focus, setFocus] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [citeDialog, setCiteDialog] = useState<{ pos: number | null; items: CitationRef[] } | null>(null);
+  const [citeDialog, setCiteDialog] = useState<{ pos: number | null; items: CitationRef[]; at?: number } | null>(null);
   const [tableDialog, setTableDialog] = useState(false);
   const [protocolDialog, setProtocolDialog] = useState(false);
   const [exporting, setExporting] = useState<null | "docx" | "pdf">(null);
@@ -158,7 +168,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   // ---- Editor ----
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const editor = useEditor({
-    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id), onCite: () => openCite.current() }), []),
+    extensions: useMemo(() => buildExtensions("Start writing. Use the toolbar for headings, tables, figures and citations.", { onSelectThread: (id) => selectThread.current(id), onCite: (at) => openCite.current(at), onSuggest: () => suggestRef.current() }), []),
     content: manuscript.content,
     editable: !readOnly,
     immediatelyRender: false,
@@ -220,7 +230,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   // ---- Actions ----
   const insertCitation = (picked: CitationRef[]) => {
     if (!editor || !citeDialog) return;
-    if (citeDialog.pos === null) editor.chain().focus().insertContent({ type: "citation", attrs: { items: picked } }).run();
+    if (citeDialog.pos === null) insertCitationAt(editor, picked, citeDialog.at);
     else editor.chain().focus().setNodeSelection(citeDialog.pos).updateAttributes("citation", { items: picked }).run();
     setCiteDialog(null);
   };
@@ -229,7 +239,40 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     editor.chain().focus().insertContent({ type: "citation", attrs: { items: [{ id: refId }] } }).run();
   };
   useEffect(() => { selectThread.current = (tid: string) => { setActiveThread(tid); setTab("comments"); }; }, []);
-  useEffect(() => { openCite.current = () => { if (!readOnly) setCiteDialog({ pos: null, items: [] }); }; }, [readOnly]);
+  useEffect(() => { openCite.current = (at) => { if (!readOnly) setCiteDialog({ pos: null, items: [], at }); }; }, [readOnly]);
+  // Ctrl+Space: a next-sentence suggestion from the project's saved articles, shown in grey at the cursor (Tab accepts, Esc dismisses).
+  useEffect(() => {
+    suggestRef.current = () => {
+      if (!editor || readOnly) return;
+      const { state } = editor;
+      const { empty, from, $from } = state.selection;
+      if (!empty || $from.parent.type.name !== "paragraph") { setMessage("Put the cursor where you are writing in a paragraph, then ask for a suggestion."); return; }
+      let section = "";
+      state.doc.nodesBetween(0, from, (n, pos) => { if (n.type.name === "heading" && pos < from) section = n.textContent; return !n.isTextblock; });
+      const before = state.doc.textBetween(Math.max(0, from - MAX_COMPLETE_BEFORE), from, "\n", "");
+      const seq = ++suggestSeq.current;
+      const doc = state.doc;
+      setMessage(null);
+      setGhost(editor.view, { pos: from, loading: true });
+      const settle = (note: string | null) => { setGhost(editor.view, null); if (note) setMessage(note); };
+      suggestContinuation(studyId, id, section, before, crypto.randomUUID()).then((r) => {
+        if (seq !== suggestSeq.current || editor.isDestroyed) return;
+        const g = ghostKey.getState(editor.state);
+        // Typing or moving the cursor while waiting cancels the suggestion.
+        if (!g?.loading || g.pos !== from || editor.state.doc !== doc) return;
+        if ("error" in r) return settle(r.error);
+        const s = r.value.suggestion;
+        if (!s) return settle(r.value.reason ?? "No suggestion this time.");
+        const nodes = completionNodes(s, before);
+        const lead = nodes[0]?.text?.startsWith(" ") ? " " : "";
+        setGhost(editor.view, { pos: from, loading: false, text: lead + s.text, cites: s.refIds.length, nodes });
+        // On a phone the AI panel sits below the text: bring the suggestion into view so Accept and Dismiss can be tapped.
+        editor.commands.scrollIntoView();
+        const used = r.credits > 0 ? ` Used ${r.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${r.credits === 1 ? "" : "s"}.` : "";
+        setMessage(`Suggestion based on ${s.sourceLabels.slice(0, 2).join("; ")}${s.sourceLabels.length > 2 ? " and more" : ""}. Accept or Dismiss it next to the text (Tab or Esc on a keyboard).${used}`);
+      }).catch(() => { if (seq === suggestSeq.current && !editor.isDestroyed) settle("The suggestion request failed. Try again."); });
+    };
+  }, [editor, readOnly, studyId, id]);
   const addReferenceHere = async (identifier: string): Promise<{ id?: string; error?: string; existed?: boolean }> => {
     const r = await addReferenceForCitation(studyId, identifier);
     if (!r.row) return { error: r.error ?? "Could not add that reference." };
@@ -308,6 +351,17 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     if (!editor || !styleState.style) return null;
     return formatManuscript(editor.getJSON() as Doc, items, styleState.style);
   };
+  // On a phone the side panel sits below the manuscript: this opens its AI tab and scrolls down to it. The cursor stays where it was
+  // in the text, and the AI tools scroll back to it when they change the text.
+  const panelRef = useRef<HTMLElement>(null);
+  const [pendingPanel, setPendingPanel] = useState(false);
+  const openAiTools = () => { setFocus(false); setTab("ai"); setPendingPanel(true); };
+  useEffect(() => {
+    if (!pendingPanel || !panelRef.current) return;
+    panelRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    setPendingPanel(false);
+  }, [pendingPanel, focus, tab]);
+  const checkRefs: CheckRef[] = useMemo(() => references.map((r) => ({ id: r.id, title: r.title, hasAbstract: !!r.abstract?.trim(), hasPdf: (pdfs[r.id] ?? []).length > 0 })), [references, pdfs]);
   const exportDoc = async (kind: "docx" | "pdf") => {
     if (!editor || needStyle()) return;
     setExporting(kind); setMessage(null);
@@ -316,7 +370,17 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       const json = editor.getJSON() as Doc;
       const fmt = currentFormatted();
       if (kind === "docx") await downloadDocx(json, fmt, title, layout);
-      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) setMessage(r.error); }
+      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) { setMessage(r.error); return; } }
+      // A reminder, not a block: what is worth checking before the file is submitted.
+      const c = citationCheck(json, checkRefs);
+      if (citationIssueCount(c)) {
+        const parts = [
+          c.statistics.length && `${c.statistics.length} figure${c.statistics.length === 1 ? "" : "s"} with no citation`,
+          c.missing.length && `${c.missing.length} citation${c.missing.length === 1 ? "" : "s"} to a reference no longer in the project`,
+          c.unverifiable.length && `${c.unverifiable.length} cited reference${c.unverifiable.length === 1 ? "" : "s"} with no abstract or PDF`,
+        ].filter(Boolean);
+        setMessage(`Exported. Before you submit, check: ${parts.join("; ")}. See AI, then Check citations.`);
+      }
     } catch { setMessage("The export failed. Try again, or use the other export format."); }
     finally { setExporting(null); }
   };
@@ -421,7 +485,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
           <Btn label="Insert table" onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><Table2 className="h-4 w-4" /></Btn>
           <Btn label="Insert figure" onClick={() => fileInput.current?.click()}><ImagePlus className="h-4 w-4" /></Btn>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/gif" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadFigure(f); }} />
-          <Btn label="Insert citation (type [@ or press Ctrl+Shift+C)" onClick={() => setCiteDialog({ pos: null, items: [] })}><BookMarked className="h-4 w-4" /></Btn>
+          <Btn label="Insert citation (type @ or press Ctrl+Shift+C)" onClick={() => setCiteDialog({ pos: null, items: [] })}><BookMarked className="h-4 w-4" /></Btn>
           <Sep />
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setProtocolDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Insert from protocol</button>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
@@ -461,6 +525,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
         <button type="button" onClick={() => setShowLayout((v) => !v)} aria-expanded={showLayout} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Page layout</button>
+        <button type="button" onClick={openAiTools} className="inline-flex items-center gap-1.5 rounded-md border border-cobalt px-3 py-1.5 text-xs font-medium text-cobalt-dark hover:bg-soft lg:hidden"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI tools</button>
         <button type="button" onClick={() => setFocus((f) => !f)} aria-pressed={focus} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">{focus ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />} {focus ? "Exit focus (Esc)" : "Focus mode"}</button>
       </div>
 
@@ -488,9 +553,9 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         </div>
 
         {!focus && (
-          <aside aria-label="Manuscript tools" className="min-w-0">
+          <aside ref={panelRef} aria-label="Manuscript tools" className="min-w-0 scroll-mt-3">
             <div role="tablist" aria-label="Side panel" className="flex rounded-md border border-line bg-white p-0.5 text-sm">
-              {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Style"]] as const).map(([k, l]) => (
+              {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Style"], ["ai", "AI"]] as const).map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex-1 rounded px-2 py-1.5 ${tab === k ? "bg-soft font-medium text-cobalt" : "text-navy hover:bg-soft/50"}`}>{l}</button>
               ))}
             </div>
@@ -518,7 +583,10 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                       <p className="mt-1 text-xs text-navy/60">Paragraphs of {MIN_WORDS} words or more in the introduction, literature review or discussion that cite nothing. Some will be your own reasoning; check the others need a source.</p>
                       <ul className="mt-1.5 space-y-1.5">
                         {uncited.map((u) => (
-                          <li key={u.block}><button type="button" onClick={() => goToBlock(u.block)} className="block text-left text-xs text-navy hover:text-cobalt"><span className="text-navy/55">{u.section}:</span> {u.excerpt}</button></li>
+                          <li key={u.block}>
+                            <button type="button" onClick={() => goToBlock(u.block)} className="block text-left text-xs text-navy hover:text-cobalt"><span className="text-navy/55">{u.section}:</span> {u.excerpt}</button>
+                            <button type="button" onClick={() => { goToBlock(u.block); setAiTool("support"); setTab("ai"); }} className="text-xs text-cobalt underline">Find support with AI</button>
+                          </li>
                         ))}
                       </ul>
                     </details>
@@ -545,12 +613,29 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                               </dl>
                             </details>
                           )}
+                          {(pdfs[r.id] ?? []).map((pdf) => (
+                            <details key={pdf.id} className="mt-1 rounded bg-paper px-2 py-1">
+                              <summary className="cursor-pointer text-navy/80">PDF{pdf.highlights.length ? `: ${pdf.highlights.length} highlight${pdf.highlights.length === 1 ? "" : "s"}` : ""}</summary>
+                              <a href={`/library/${pdf.id}`} target="_blank" rel="noopener" className="text-cobalt underline">Open the PDF</a>
+                              {pdf.highlights.length > 0 && (
+                                <ul className="mt-1 space-y-1.5">
+                                  {pdf.highlights.map((h, i) => (
+                                    <li key={i}>
+                                      <span className="block italic text-navy/85">&ldquo;{h.quote}&rdquo;</span>
+                                      {h.note && <span className="block text-navy/70">{h.note}</span>}
+                                      <a href={`/library/${pdf.id}?page=${h.page}`} target="_blank" rel="noopener" className="text-cobalt underline">PDF page {h.page}</a>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </details>
+                          ))}
                           {!readOnly && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => citeNow(r.id)} className="mt-0.5 text-cobalt underline">Cite here</button>}
                         </li>
                       );
                     })}
                   </ul>
-                  <p className="mt-3 text-xs"><Link href={`/studies/${studyId}/references`} className="text-cobalt underline">Manage references</Link> · <Link href={`/studies/${studyId}/evidence`} className="text-cobalt underline">Evidence table</Link> · <Link href="/literature" className="text-cobalt underline">Find papers</Link></p>
+                  <p className="mt-3 text-xs"><Link href={`/studies/${studyId}/references`} className="text-cobalt underline">Manage references</Link> · <Link href={`/studies/${studyId}/evidence`} className="text-cobalt underline">Evidence table</Link> · <Link href={`/literature?study=${studyId}`} className="text-cobalt underline">Find papers</Link></p>
                 </>
               )}
               {tab === "comments" && (
@@ -560,10 +645,16 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                   {canComment && !commentDraft && <button type="button" onClick={() => startComment(true)} className="mt-3 text-xs text-cobalt underline">Comment on the whole manuscript</button>}
                 </>
               )}
+              {tab === "ai" && (
+                <AiPanel studyId={studyId} manuscriptId={id} editor={editor} readOnly={readOnly} canComment={canComment} docSnap={docSnap} tool={aiTool} setTool={setAiTool}
+                  flush={async () => { if (!dirty.current) return true; return doSave(); }}
+                  snapshot={async (label) => { if (readOnly) return false; dirty.current = true; return doSave(label); }}
+                  onMessage={setMessage} onSuggest={() => suggestRef.current()}
+                  onReferenceAdded={(row) => setReferences((all) => (all.some((x) => x.id === row.id) ? all : [...all, row]))} checkRefs={checkRefs} />
+              )}
               {tab === "style" && (
                 <>
                   <StylePicker styleId={styleState.styleId} setStyleId={styleState.setStyleId} style={styleState.style} busy={styleState.busy} error={styleState.error ?? formatError} idPrefix="ms" />
-                  <p className="mt-2 text-xs text-navy/60">Changing the style reformats every citation and the reference list at once. Styles come from the Citation Style Language project.</p>
                 </>
               )}
             </div>

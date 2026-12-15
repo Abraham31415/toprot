@@ -12,16 +12,10 @@ const REFERENCE_PAGE_LIMIT = 1000;
 
 export default async function ReferencesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
-
   const supabase = await createClient();
-
-  const { data: study } = await supabase
-    .from("studies")
-    .select("id, title, owner_id")
-    .eq("id", studyId)
-    .single();
+  // The profile and the project row do not depend on each other, so they load together.
+  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single()]);
+  if (!profile) redirect("/login");
 
   if (!study) notFound();
 
@@ -41,9 +35,7 @@ export default async function ReferencesPage({ params }: { params: Promise<{ id:
         <StudyNav studyId={study.id} active="references" />
         <h1 className="text-xl font-semibold text-navy">References</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
-        <p className="mt-3 text-sm text-navy/65">
-          References come from Crossref, PubMed or OpenAlex, from a file you import, from your Zotero library, or from your own typing. Each shows where it came from. ToProt never generates or guesses a citation.
-        </p>
+        <p className="mt-3 text-sm text-navy/65">ToProt never generates or guesses a citation.</p>
 
         {(totalReferences ?? 0) > REFERENCE_PAGE_LIMIT && (
           <p role="status" className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">

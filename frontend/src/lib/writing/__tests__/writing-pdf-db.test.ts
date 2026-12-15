@@ -242,7 +242,8 @@ describe("pdf_documents", () => {
 
   it("rejects over-size files, bad hashes and bad status", async () => {
     const a = await newUser();
-    await expect(insertPdf(a, { size: 20971521 })).rejects.toThrow(/check/);
+    await expect(insertPdf(a, { size: 52428801 })).rejects.toThrow(/pdf_file_too_large|check/);
+    await expect(insertPdf(a, { size: 20971521 })).rejects.toThrow(/pdf_file_too_large/); // over the Free plan's 20 MB
     await expect(insertPdf(a, { size: 0 })).rejects.toThrow(/check/);
     await expect(insertPdf(a, { sha: "nothex" })).rejects.toThrow(/check/);
     await expect(insertPdf(a, { status: "weird" })).rejects.toThrow(/check/);
@@ -255,15 +256,16 @@ describe("pdf_documents", () => {
     await insertPdf(b, { sha: h });
   });
 
-  it("enforces the 100 MB library quota", async () => {
+  it("enforces the Free plan's 250 MB library quota", async () => {
     const a = await newUser();
-    for (let i = 0; i < 5; i++) await insertPdf(a, { size: 20971520 });
+    for (let i = 0; i < 12; i++) await insertPdf(a, { size: 20971520 });
+    await insertPdf(a, { size: 262144000 - 12 * 20971520 });
     await expect(insertPdf(a, { size: 1 })).rejects.toThrow(/pdf_quota_exceeded/);
     const other = await newUser();
     await insertPdf(other, { size: 20971520 });
   });
 
-  it("enforces the 100 file cap", async () => {
+  it("enforces the Free plan's 100 file cap", async () => {
     const a = await newUser();
     for (let i = 0; i < 100; i++) await insertPdf(a, { size: 10 });
     await expect(insertPdf(a, { size: 10 })).rejects.toThrow(/pdf_library_full/);
@@ -380,9 +382,9 @@ describe("pdf_annotations", () => {
 });
 
 describe("storage bucket and policies", () => {
-  it("creates a private PDF-only bucket with a 20 MB limit", async () => {
+  it("creates a private PDF-only bucket with a 50 MB ceiling (each plan's own limit is checked on registering)", async () => {
     const b = (await pool.query("select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'research-pdfs'")).rows[0];
-    expect(b).toEqual({ public: false, file_size_limit: "20971520", allowed_mime_types: ["application/pdf"] });
+    expect(b).toEqual({ public: false, file_size_limit: "52428800", allowed_mime_types: ["application/pdf"] });
   });
 
   it("limits each user to their own folder, in the shape the server registers, and never lets them delete", async () => {
@@ -400,18 +402,18 @@ describe("storage bucket and policies", () => {
     expect((await pool.query("select 1 from storage.objects where bucket_id = 'research-pdfs' and name like $1", [`${a}/%`])).rowCount).toBe(1);
   });
 
-  it("stops uploads at 100 MB, but abandoned uploads stop counting after a day", async () => {
+  it("stops uploads at the Free plan's 250 MB, but abandoned uploads stop counting after a day", async () => {
     const a = await newUser();
     const put = (size: number) => asUser(a, (c) => c.query("insert into storage.objects (bucket_id, name, metadata) values ('research-pdfs', $1, $2::jsonb)", [`${a}/${randomUUID()}.pdf`, JSON.stringify({ size })]));
-    await put(60_000_000);
-    await put(44_857_600);
+    await put(200_000_000);
+    await put(62_144_000);
     await expect(put(10)).rejects.toThrow(/row-level security/);
     // Both uploads are a day old and were never registered: they no longer count.
     await pool.query("update storage.objects set created_at = now() - interval '25 hours' where name like $1", [`${a}/%`]);
     await put(10);
     // A registered file always counts, however old.
     const id = randomUUID();
-    await pool.query("insert into storage.objects (bucket_id, name, metadata, created_at) values ('research-pdfs', $1, '{\"size\": 104857600}', now() - interval '3 days')", [`${a}/${id}.pdf`]);
+    await pool.query("insert into storage.objects (bucket_id, name, metadata, created_at) values ('research-pdfs', $1, '{\"size\": 262144000}', now() - interval '3 days')", [`${a}/${id}.pdf`]);
     await insertPdf(a, { id, path: `${a}/${id}.pdf`, size: 20971520 });
     await expect(put(10)).rejects.toThrow(/row-level security/);
   });

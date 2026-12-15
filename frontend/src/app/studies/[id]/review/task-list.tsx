@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Button, StatusIndicator } from "@/components/ds";
 import { isOverdue, TASK_STATUS_LABEL, TITLE_MAX, DETAILS_MAX, type ReviewTask, type TaskStatus } from "@/lib/collab/tasks";
 import { createTask, deleteTask, updateTask } from "./actions";
+import { Hint } from "@/components/ds/hint";
 
 type Run = (fn: () => Promise<{ error?: string; message?: string }>, after?: () => void) => void;
 export type Assignee = { id: string; name: string };
@@ -53,7 +54,7 @@ export function TaskList({ studyId, userId, role, tasks, assignees, run, pending
           {(["open", "all"] as const).map((f) => <button key={f} type="button" aria-pressed={show === f} onClick={() => setShow(f)} className={`rounded-control px-2 py-1 ${show === f ? "bg-primary text-white" : "text-ink-soft hover:text-ink"}`}>{f === "open" ? "Open" : "All"}</button>)}
         </div>
       </div>
-      <p className="mb-3 text-sm text-ink-soft">Turn a comment into a task with &quot;Make a task&quot; below it, or add one here. Tasks can be assigned to an owner or editor, who is notified in the app.</p>
+      <Hint label="About tasks" className="mb-3">Turn a comment into a task with &quot;Make a task&quot; below it, or add one here. Tasks can be assigned to an owner or editor, who is notified in the app.</Hint>
       {canEdit && (adding ? <TaskForm studyId={studyId} assignees={assignees} run={run} pending={pending} onDone={() => setAdding(false)} />
         : <Button size="sm" variant="secondary" onClick={() => setAdding(true)}>Add a task</Button>)}
       {shown.length === 0 ? <p className="mt-3 text-sm text-ink-soft">{show === "open" ? "No open tasks." : "No tasks yet."}</p> : (

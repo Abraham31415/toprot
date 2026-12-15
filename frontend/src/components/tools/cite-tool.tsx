@@ -39,7 +39,7 @@ export function CiteTool({ name, url }: { name: string; url: string }) {
     <section className="mt-12 print:hidden" aria-labelledby="cite-heading">
       <h2 id="cite-heading" className="text-lg font-semibold text-navy">Cite this calculator</h2>
       <p className="mt-1 max-w-2xl text-sm text-navy/75">If you used this calculator in a protocol, thesis or paper, you can cite it as follows.</p>
-      <ul className="mt-3 grid gap-3">
+      <ul className="mt-3 grid grid-cols-1 gap-3">
         {items.map((c) => (
           <li key={c.style} className="flex items-start gap-3 rounded-lg border border-line bg-white p-3">
             <div className="min-w-0 flex-1">

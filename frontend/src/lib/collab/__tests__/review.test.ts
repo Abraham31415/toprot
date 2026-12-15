@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addComment, decide, getManuscriptThreads, getOverview, isSection, reviewError, sectionLabel, submitForReview, REVIEW_DISCLAIMER, STATUS_LABEL } from "../review";
+import { addComment, decide, getManuscriptThreads, getOverview, isSection, reviewError, sectionLabel, submitForReview, STATUS_LABEL } from "../review";
 import type { DbLike } from "../service";
 
 const STUDY = "11111111-1111-4111-8111-111111111111";
@@ -11,10 +11,6 @@ function fakeDb(result: { data?: unknown; error?: { message: string } } = { data
 }
 
 describe("review helpers", () => {
-  it("says plainly that this is not ethics approval", () => {
-    expect(REVIEW_DISCLAIMER).toMatch(/not ethics committee approval/);
-    expect(REVIEW_DISCLAIMER).toMatch(/internal/i);
-  });
   it("names every workflow stage in order", () => {
     expect(Object.values(STATUS_LABEL)).toEqual(["Draft", "Submitted", "Under review", "Changes requested", "Resubmitted", "Approved"]);
   });

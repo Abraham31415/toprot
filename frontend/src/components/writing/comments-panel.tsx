@@ -6,6 +6,7 @@ import { listManuscriptThreads, postComment, setThreadResolved } from "@/app/stu
 import type { ManuscriptThread } from "@/lib/collab/review";
 import type { Anchor } from "@/lib/writing/anchors";
 import { locateThreads, setCommentState } from "./comment-highlights";
+import { Hint } from "@/components/ds/hint";
 
 const box = "w-full rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -124,7 +125,7 @@ export function CommentsPanel({ studyId, manuscriptId, editor, canComment, draft
           </div>
         </form>
       )}
-      {canComment && !draft && <p className="mb-2 text-xs text-navy/65">Select words in the text, then choose Comment. Everyone on the project sees comments here and on the Review page.</p>}
+      {canComment && !draft && <Hint label="How to comment" className="mb-2">Select words in the text, then choose Comment. Everyone on the project sees comments here and on the Review page.</Hint>}
       {!canComment && <p className="mb-2 text-xs text-navy/65">You can read comments. Owners, editors and supervisors can add them.</p>}
       {threads === null && !error && <p role="status" className="text-xs text-navy/60">Loading comments...</p>}
       {threads && threads.length === 0 && <p className="text-xs text-navy/60">No comments on this manuscript yet.</p>}

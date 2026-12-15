@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BudgetGuard } from "@/lib/ai/limits";
 import type { ModelPrice } from "@/lib/ai/types";
-import { runAgent, type AgentOptions, type CreateFn, type CreateRequest, type ModelResponse } from "../agent";
+import { FINAL_NOTE, PASS_MAX_TOKENS, runAgent, type AgentOptions, type CreateFn, type CreateRequest, type ModelResponse } from "../agent";
 import { newEvidence, verifyFinalAnswer, verifiedFromText, type FinalAnswer } from "../answer";
 import { runTool, sectionText, type ProjectData, type ToolContext } from "../tools";
 import type { ToolName } from "../tasks";
@@ -50,7 +50,7 @@ function script(responses: (ModelResponse | Error | ((req: CreateRequest) => Mod
 function opts(create: CreateFn, d = data(), over: Partial<AgentOptions> = {}, guardOver: { iter?: number; tools?: number; cost?: number } = {}): AgentOptions {
   const max = guardOver.iter ?? 6;
   return {
-    create, model: SONNET.model_id, system: "sys", initialUser: "question", tools: ["get_protocol", "list_references", "get_reference", "search_pdfs", "list_pdfs", "get_manuscript"] as ToolName[],
+    create, model: SONNET.model_id, effort: "medium", system: "sys", initialUser: "question", tools: ["get_protocol", "list_references", "get_reference", "search_pdfs", "list_pdfs", "get_manuscript"] as ToolName[],
     toolContext: ctx(d), guard: new BudgetGuard({ max_iterations: max, max_tool_calls: guardOver.tools ?? 10 }, SONNET, guardOver.cost ?? 500_000), signal: new AbortController().signal,
     maxIterations: max, maxOutputTokens: 3000, inputBudgetChars: 200_000, maxTotalToolOutputChars: 30_000, ...over,
   };
@@ -70,13 +70,28 @@ describe("runAgent", () => {
     expect(s.seen[1].messages.at(-1)?.role).toBe("user");
   });
 
-  it("forces an answer on the last allowed pass", async () => {
-    const s = script([resp([use("list_references")]), resp([use("list_references")]), (req) => (req.tool_choice?.type === "tool" ? resp([use("final_answer", FINAL_OK)]) : resp([use("list_references")]))]);
+  it("asks for the answer in words on the last allowed pass, never with a forced tool_choice", async () => {
+    const hasNote = (req: CreateRequest) => JSON.stringify(req.messages.at(-1)).includes(FINAL_NOTE);
+    const s = script([resp([use("list_references")]), resp([use("list_references")]), (req) => (hasNote(req) ? resp([use("final_answer", FINAL_OK)]) : resp([use("list_references")]))]);
     const r = await runAgent(opts(s.create, data(), {}, { iter: 3 }));
-    expect(s.seen[2].tool_choice).toEqual({ type: "tool", name: "final_answer" });
-    expect(s.seen[0].tool_choice).toEqual({ type: "auto" });
+    // Current Sonnet and Opus models return a 400 for tool_choice "tool" or "any".
+    for (const req of s.seen) expect(req.tool_choice).toEqual({ type: "auto" });
+    expect(hasNote(s.seen[2])).toBe(true);
+    expect(hasNote(s.seen[0])).toBe(false);
+    // The note follows the tool results in the same user turn.
+    const last = s.seen[2].messages.at(-1)!.content as { type: string }[];
+    expect(last[0].type).toBe("tool_result");
+    expect(last.at(-1)).toEqual({ type: "text", text: FINAL_NOTE });
     expect(r.stop).toBe("answered");
     expect(r.iterations).toBe(3);
+  });
+
+  it("adds the note to a plain-text first turn when that turn is already the last allowed", async () => {
+    const s = script([resp([use("final_answer", FINAL_OK)])]);
+    const r = await runAgent(opts(s.create, data(), {}, { iter: 1 }));
+    expect(s.seen[0].tool_choice).toEqual({ type: "auto" });
+    expect(s.seen[0].messages.at(-1)!.content).toEqual([{ type: "text", text: "question" }, { type: "text", text: FINAL_NOTE }]);
+    expect(r.stop).toBe("answered");
   });
 
   it("stops at the iteration limit even if a model ignores the forced answer", async () => {
@@ -122,6 +137,44 @@ describe("runAgent", () => {
     await runAgent(opts(s.create));
     expect(s.seen[0].max_tokens).toBe(3000);
     expect(s.seen[1].max_tokens).toBe(2000);
+  });
+
+  it("sends the effort on every pass and never asks one pass for more than the per-pass cap", async () => {
+    const s = script([resp([use("list_references")]), resp([use("final_answer", FINAL_OK)])]);
+    await runAgent(opts(s.create, data(), { effort: "low", maxOutputTokens: 50_000 }));
+    for (const req of s.seen) expect(req.effort).toBe("low");
+    expect(s.seen[0].max_tokens).toBe(PASS_MAX_TOKENS);
+  });
+
+  it("ends on a refusal without running its tools or keeping its text", async () => {
+    const d = data();
+    const s = script([resp([use("list_references")], usage(100, 50)), { content: [{ type: "text", text: "I can't help" }, use("get_protocol")], usage: usage(200, 10), stop_reason: "refusal" }]);
+    const r = await runAgent(opts(s.create, d));
+    expect(r.stop).toBe("refused");
+    expect(r.answer).toBeNull();
+    expect(d.calls).toEqual(["refs"]);
+    expect(r.usage).toMatchObject({ input: 300, output: 60 });
+  });
+
+  it("never runs a tool call cut off at max_tokens, but keeps a complete final answer", async () => {
+    const d = data();
+    const cut = script([{ content: [{ type: "text", text: "Reading" }, use("get_protocol", { partial: true })], usage: usage(100, 3000), stop_reason: "max_tokens" }]);
+    const r = await runAgent(opts(cut.create, d, { maxOutputTokens: 50_000 }));
+    expect(r.stop).toBe("output_tokens");
+    expect(d.calls).toEqual([]);
+    expect(r.looseText).toBe("Reading");
+    const done = script([{ content: [use("final_answer", FINAL_OK)], usage: usage(100, 3000), stop_reason: "max_tokens" }]);
+    const r2 = await runAgent(opts(done.create, data(), { maxOutputTokens: 50_000 }));
+    expect(r2.stop).toBe("answered");
+    expect(r2.answer?.summary).toMatch(/18%/);
+  });
+
+  it("reports each pass and each tool call as a step, and never the model's own text", async () => {
+    const steps: unknown[] = [];
+    const s = script([resp([{ type: "text", text: "secret plan" }, use("get_protocol"), use("search_pdfs", { query: "ROP" })]), resp([use("final_answer", FINAL_OK)])]);
+    await runAgent(opts(s.create, data(), { onStep: (x) => steps.push(x) }));
+    expect(steps).toEqual([{ kind: "thinking", pass: 1 }, { kind: "tool", name: "get_protocol" }, { kind: "tool", name: "search_pdfs" }, { kind: "thinking", pass: 2 }]);
+    expect(JSON.stringify(steps)).not.toContain("secret");
   });
 
   it("returns an error for unknown tools and for tools not allowed on this request, and counts them", async () => {
@@ -181,10 +234,12 @@ describe("runAgent", () => {
   it("stops feeding tool output once its total budget is used, and forces an answer", async () => {
     const big = "x".repeat(5000);
     const d = data({ protocolText: async () => big });
-    const s = script([resp([use("get_protocol")]), resp([use("get_protocol")]), (req) => resp([use(req.tool_choice?.type === "tool" ? "final_answer" : "get_protocol", req.tool_choice?.type === "tool" ? FINAL_OK : {})])]);
+    const asked = (req: CreateRequest) => JSON.stringify(req.messages.at(-1)).includes(FINAL_NOTE);
+    const s = script([resp([use("get_protocol")]), resp([use("get_protocol")]), (req) => resp([use(asked(req) ? "final_answer" : "get_protocol", asked(req) ? FINAL_OK : {})])]);
     const r = await runAgent(opts(s.create, d, { maxTotalToolOutputChars: 8000 }));
     expect(r.answer).not.toBeNull();
-    expect(s.seen.some((q) => q.tool_choice?.type === "tool")).toBe(true);
+    expect(s.seen.some(asked)).toBe(true);
+    expect(s.seen.every((q) => q.tool_choice?.type === "auto")).toBe(true);
   });
 
   it("refuses to start when the input budget is already exceeded", async () => {

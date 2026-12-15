@@ -38,7 +38,7 @@ async function run(userId: string, feature: string, create: CreateFn, inputChars
     db, userId, feature, idempotencyKey: key(), inputChars, settleRetryDelayMs: 0,
     call: async ({ model, maxOutputTokens, signal, guard }) => {
       const r = await runAgent({
-        create: async (req) => { calls.push(req.max_tokens); return create(req); }, model, system: "s", initialUser: "q", tools: ["get_protocol"],
+        create: async (req) => { calls.push(req.max_tokens); return create(req); }, model, effort: "medium", system: "s", initialUser: "q", tools: ["get_protocol"],
         toolContext: { data, studyId: "s1", documentIds: null, manuscriptIds: [], maxToolOutputChars: 6000, maxDocumentChars: 40000, evidence: newEvidence() },
         guard, signal, maxIterations: cfg.feature.max_iterations, maxOutputTokens, inputBudgetChars: inputChars, maxTotalToolOutputChars: 30000,
       });

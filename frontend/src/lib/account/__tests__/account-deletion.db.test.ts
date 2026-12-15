@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminDb } from "@/lib/admin/__tests__/db-harness";
 import { makeHelpers } from "@/lib/collab/__tests__/helpers";
 
-// 20261220090000_account_deletion.sql: deleting an account (a row in auth.users) works for people with a real project history, and the
+// 20261231100000_account_deletion.sql: deleting an account (a row in auth.users) works for people with a real project history, and the
 // guards it loosens still refuse the same edits from a signed-in person.
 let db: AdminDb;
 const { person, project, join, as } = makeHelpers(() => db);

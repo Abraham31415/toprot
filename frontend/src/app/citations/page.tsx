@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Container, JsonLd, PageHeading, PageShell } from "@/components/marketing/ui";
 import { CitationEditor } from "@/components/citations/citation-editor";
 import { SITE_URL } from "@/lib/site";
@@ -28,8 +29,7 @@ export default function CitationsPage() {
       <Container className="pb-16">
         <CitationEditor />
         <p className="mt-10 max-w-3xl text-xs leading-5 text-navy/60">
-          Formatting uses the open-source citeproc-js processor with styles from the official Citation Style Language repository, licensed CC BY-SA 3.0 by their authors. It runs without AI and uses no AI credits. Always check the result against
-          your journal&apos;s or institution&apos;s instructions, because style files follow published rules but your instructions may differ. This is a formatter, not a full word processor: copy the result or download it as a Word-compatible file.
+          Check the result against your journal&apos;s or institution&apos;s instructions. Style credits are on the <Link href="/about#credits" className="underline">About page</Link>.
         </p>
       </Container>
     </PageShell>

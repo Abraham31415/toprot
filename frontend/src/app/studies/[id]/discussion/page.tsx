@@ -27,8 +27,7 @@ export default async function DiscussionPage({ params }: { params: Promise<{ id:
     <div className="min-h-screen bg-paper">
       <div className="mx-auto max-w-4xl px-6 pb-16 pt-10">
         <StudyNav studyId={study.id} active="discussion" />
-        <h1 className="text-xl font-semibold text-navy">Discussion</h1>
-        <p className="mb-4 mt-1 text-sm text-navy/70">A private conversation for the people on this project. Comments on a specific section are in Review.</p>
+        <h1 className="mb-4 text-xl font-semibold text-navy">Discussion</h1>
         <Conversation conversation={conv} userId={user.id} userName={me?.full_name ?? "Someone"} initial={r.ok ? r.messages : []} canPost={can(role, "comment")} />
       </div>
     </div>

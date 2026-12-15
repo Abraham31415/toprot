@@ -15,10 +15,10 @@ const AREA: Record<Finding["area"], string> = { protocol: "Protocol", data: "Dat
 
 export default async function ConsistencyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
   const supabase = await createClient();
-  const { data: study } = await supabase.from("studies").select("id, title").eq("id", studyId).single();
+  // The profile and the project row do not depend on each other, so they load together.
+  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title").eq("id", studyId).single()]);
+  if (!profile) redirect("/login");
   if (!study) notFound();
   const findings = consistencyReport(await loadConsistencyInput(supabase, studyId));
   const groups = (["issue", "check", "info"] as Severity[]).map((s) => ({ s, items: findings.filter((f) => f.severity === s) })).filter((g) => g.items.length);
@@ -30,9 +30,7 @@ export default async function ConsistencyPage({ params }: { params: Promise<{ id
         <h1 className="flex items-center gap-2 text-xl font-semibold text-navy"><SearchCheck className="h-5 w-5 text-cobalt" aria-hidden="true" />Consistency report</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
         <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          Cross-checks between your protocol, Data Studio datasets and analyses, manuscripts, references and reporting checklist. Each finding is
-          a fixed rule you can read below, run on what is saved now. There is no score: a finding is a prompt to check something, and an empty
-          list does not mean the study is approved or complete.
+          A finding is a prompt to check something. An empty list does not mean the study is approved or complete.
         </p>
         {!groups.length ? (
           <p className="mt-6 rounded-md border border-line bg-white p-4 text-sm text-navy/75" role="status">No findings. The saved protocol, data, analyses, manuscripts and checklist agree on every rule this report checks.</p>

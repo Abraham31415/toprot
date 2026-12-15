@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
@@ -12,16 +13,10 @@ import { can } from "@/lib/collab/roles";
 
 export default async function OutputsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
-
   const supabase = await createClient();
-
-  const { data: study } = await supabase
-    .from("studies")
-    .select("id, title, owner_id, current_enrollment")
-    .eq("id", studyId)
-    .single();
+  // The profile and the project row do not depend on each other, so they load together.
+  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title, owner_id, current_enrollment").eq("id", studyId).single()]);
+  if (!profile) redirect("/login");
 
   if (!study) notFound();
 
@@ -62,6 +57,19 @@ export default async function OutputsPage({ params }: { params: Promise<{ id: st
   }
 
   const isOwner = can(await roleOf(supabase, study.id), "write"); // may edit: owner or editor
+
+  // Questionnaires saved from the Questionnaire Builder, newest first, with their latest version.
+  const { data: qs } = await supabase
+    .from("study_questionnaires")
+    .select("id, title, updated_at, study_questionnaire_versions(version_number, question_count)")
+    .eq("study_id", studyId)
+    .order("updated_at", { ascending: false })
+    .limit(20);
+  const questionnaires = (qs ?? []).map((q) => {
+    const vs = (q.study_questionnaire_versions as { version_number: number; question_count: number }[] | null) ?? [];
+    const latest = vs.reduce<{ version_number: number; question_count: number } | null>((a, v) => (!a || v.version_number > a.version_number ? v : a), null);
+    return { id: q.id as string, title: q.title as string, updatedAt: q.updated_at as string, version: latest?.version_number ?? 0, count: latest?.question_count ?? 0 };
+  });
 
   return (
     <div className="min-h-screen bg-paper">
@@ -106,6 +114,29 @@ export default async function OutputsPage({ params }: { params: Promise<{ id: st
             />
           ))}
         </div>
+
+        <section className="mt-8" aria-labelledby="questionnaires-heading">
+          <h2 id="questionnaires-heading" className="text-base font-semibold text-navy">Questionnaires</h2>
+          {questionnaires.length === 0 ? (
+            <p className="mt-1 text-sm text-navy/65">
+              None saved yet. Build one in the <Link href="/tools/questionnaire-builder" className="font-medium text-cobalt underline">Questionnaire Builder</Link> and save it to this project. Saved questionnaires go into the ethics package and the publication package.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-2">
+              {questionnaires.map((q) => (
+                <li key={q.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-white p-3">
+                  <span className="min-w-0 text-sm text-navy">
+                    <span className="block font-medium">{q.title}</span>
+                    <span className="text-xs text-navy/60">Version {q.version} · {q.count} question{q.count === 1 ? "" : "s"} · {new Date(q.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                  </span>
+                  <Link href={`/tools/questionnaire-builder?study=${study.id}&questionnaire=${q.id}`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                    {isOwner ? "Open and edit" : "Open"}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </main>
     </div>
   );

@@ -4,7 +4,7 @@ import { collabErrorCode, collabErrorMessage } from "../errors";
 import { acceptInvitationByToken, createInvitation, inviteEmailText, resendInvitation, type DbLike } from "../service";
 import { sendEmail } from "@/lib/email/send";
 import { resetRateLimits } from "@/lib/rate-limit";
-import { safeNext } from "../next-path";
+import { literatureReturnPath, safeNext } from "../next-path";
 
 const STUDY = "11111111-1111-4111-8111-111111111111";
 const INV = "22222222-2222-4222-8222-222222222222";
@@ -78,6 +78,16 @@ describe("safeNext", () => {
       "/studies/../admin", "/studies/./x/../../admin/users", "/admin/users", "/", "/pricing", "/login", "/register", "/dashboard\n", `/${"a".repeat(600)}`,
       "/studiesx", "https://www.toprot.org/dashboard",
     ]) expect(safeNext(bad), bad).toBeNull();
+  });
+
+  it("accepts the Literature Explorer with its search, and nothing that could leave the site", () => {
+    const back = literatureReturnPath("?source=pubmed&keywords=cataract+surgery&study=abc&dbs=pubmed%2Copenalex");
+    expect(back).toBe("/literature?source=pubmed&keywords=cataract+surgery&study=abc&dbs=pubmed%2Copenalex&save=1");
+    expect(safeNext(back)).toBe(back);
+    expect(safeNext(literatureReturnPath('?query=("Cataract"[MeSH]) AND <x>'))).not.toBeNull();
+    expect(safeNext("/literature")).toBe("/literature");
+    expect(safeNext("/reset-password")).toBe("/reset-password");
+    for (const bad of ["/literature//evil.test", "/literature?x=1#frag", "/literature?a=b c", "/literature?a=<b>", "/literature@evil.test", "/literature/../admin", "/literature?" + "a".repeat(2000), "@evil.test"]) expect(safeNext(bad), bad).toBeNull();
   });
 });
 

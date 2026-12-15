@@ -15,7 +15,7 @@ const LOGIN_REQUIRED = new Set<string>(LOGIN_REQUIRED_SECTIONS);
 
 /** Whether a path is in an area that needs a signed-in account (see LOGIN_REQUIRED_SECTIONS). */
 export const needsLogin = (pathname: string): boolean => LOGIN_REQUIRED.has(pathname.split("/")[1] ?? "");
-const MAX_LENGTH = 512;
+const MAX_LENGTH = 2000;
 const BASE = "https://next-path.invalid";
 
 /**
@@ -35,7 +35,16 @@ export function safeNext(value: unknown): string | null {
 
   if (/^\/invite\/[0-9a-f]{64}$/.test(path)) return path;
   if (path === "/reset-password") return path;
+  // The Literature Explorer, with its search in the query string as URLSearchParams writes it (letters, digits and * - . _ + % & =).
+  if (path === "/literature") return /^\/literature(\?[A-Za-z0-9*\-._+%&=]*)?$/.test(value) ? value : null;
   const section = path.split("/")[1] ?? "";
   if (!SECTIONS.has(section)) return null;
   return path + url.search;
+}
+
+/** The Literature Explorer's address with save=1 added, so the save panel opens again after signing in. */
+export function literatureReturnPath(search: string): string {
+  const q = new URLSearchParams(search);
+  q.set("save", "1");
+  return `/literature?${q.toString()}`;
 }

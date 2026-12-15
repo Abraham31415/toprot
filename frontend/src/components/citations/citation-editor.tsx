@@ -12,6 +12,7 @@ import { parseEndnoteXml } from "@/lib/refs/endnote";
 import { parseRis } from "@/lib/refs/ris";
 import { findDuplicates } from "@/lib/refs/dedupe";
 import { normalizeDoi, parsePersonName, personToString, sanitizeRef, type Ref } from "@/lib/refs/model";
+import { Hint } from "@/components/ds/hint";
 
 /** Demonstration data only, clearly fictional, so the tool can be tried without real citations. */
 const SAMPLE_REFS: Ref[] = [
@@ -160,7 +161,7 @@ export function CitationEditor() {
 
         <section className="rounded-xl border border-line bg-white p-4" aria-label="Your text">
           <label htmlFor="cs-text" className="block text-sm font-semibold text-navy">Your text</label>
-          <p className="mt-1 text-xs text-navy/60">Write <code>[@key]</code> where a citation belongs. Several: <code>[@a; @b]</code>. With a page: <code>[@a, p. 12]</code>. Use Cite beside a reference to insert it at the cursor.</p>
+          <Hint label="How to cite" className="mt-1">Write <code>[@key]</code> where a citation belongs. Several: <code>[@a; @b]</code>. With a page: <code>[@a, p. 12]</code>. Use Cite beside a reference to insert it at the cursor.</Hint>
           <textarea id="cs-text" ref={area} rows={9} className={`${field} mt-2 font-mono`} value={text} onChange={(e) => setText(e.target.value)} />
         </section>
       </div>

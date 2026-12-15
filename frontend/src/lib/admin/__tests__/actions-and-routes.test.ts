@@ -36,7 +36,10 @@ vi.mock("@/lib/admin/auth", async () => {
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: () => ({ insert: async (r: any) => { w.inserted.push(r); return { error: null }; } }) }) }));
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: w.user } }) },
+    auth: {
+      getUser: async () => ({ data: { user: w.user } }),
+      getClaims: async () => ({ data: w.user ? { claims: { sub: w.user.id } } : null }),
+    },
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => (w.lookupFails ? { data: null, error: { message: "boom" } } : { data: w.suspended ? { user_id: "u1" } : null, error: null }) }) }) }),
   }),
 }));

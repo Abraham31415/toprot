@@ -100,10 +100,7 @@ export function ReportPanel({
         <p className="text-sm font-medium text-navy/85">
           2. Generate the deviation report
         </p>
-        <p className="mt-1 text-sm text-navy/65">
-          Compiles logged deviations, protocol amendments, and planned-vs-actual sample size
-          against the registered protocol into a downloadable Word document.
-        </p>
+        <p className="mt-1 text-sm text-navy/65">A Word document of deviations, amendments and planned vs actual sample size.</p>
         <button
           type="button"
           disabled={pending || !uploadedPath}

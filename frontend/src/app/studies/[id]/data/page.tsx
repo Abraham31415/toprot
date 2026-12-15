@@ -33,7 +33,6 @@ export default async function DataStudioHome({ params }: { params: Promise<{ id:
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 text-xl font-semibold text-navy"><BarChart3 className="h-5 w-5 text-cobalt" aria-hidden="true" />Data Studio</h1>
-            <p className="mt-1 text-sm text-navy/65">Import, clean, analyse and report on this project&apos;s datasets. Every analysis is computed by validated statistical code and tied to an exact dataset version.</p>
           </div>
           <p className="type-caption text-right">Plan: {planName(limits.plan)} · {rows.length} of {limits.max_datasets_per_project} datasets · this project {(usedBytes / 1048576).toFixed(1)} of {(limits.max_project_storage_bytes / 1048576).toFixed(0)} MB{storage && <> · {storage.scope === "team" ? "team" : "your account"} {fmtBytes(storage.account_bytes)} of {fmtBytes(limits.max_account_storage_bytes)}</>} · statistics: {TIER_NAME[limits.method_tier]} ({methodsForTier(limits.method_tier).length} of {METHODS.length} methods) · {limits.max_analyses_per_day} analyses per day</p>
         </div>
@@ -68,7 +67,7 @@ export default async function DataStudioHome({ params }: { params: Promise<{ id:
         </section>
 
         {a.canWrite && <div className="mt-8"><ImportPanel studyId={id} maxBytes={limits.max_upload_bytes} maxRows={limits.max_rows} maxColumns={limits.max_columns} /></div>}
-        <p className="type-caption mt-6">Research data stay inside this project: only project members can see them, and the AI analyst receives summary results only. Sample-size and power calculations are in <Link href="/tools" className="text-primary underline">Research tools</Link>.</p>
+        <p className="type-caption mt-6">Only project members can see these data. The AI analyst receives summary results only.</p>
       </main>
     </div>
   );

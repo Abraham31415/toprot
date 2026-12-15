@@ -13,10 +13,10 @@ export const metadata = { title: "Reporting checklists" };
 export default async function ChecklistsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ c?: string }> }) {
   const { id: studyId } = await params;
   const { c } = await searchParams;
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
   const supabase = await createClient();
-  const { data: study } = await supabase.from("studies").select("id, title").eq("id", studyId).single();
+  // The profile and the project row do not depend on each other, so they load together.
+  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title").eq("id", studyId).single()]);
+  if (!profile) redirect("/login");
   if (!study) notFound();
 
   const [{ data: version }, { data: rows }, role, { data: manuscripts }] = await Promise.all([
@@ -44,8 +44,7 @@ export default async function ChecklistsPage({ params, searchParams }: { params:
         <h1 className="text-xl font-semibold text-navy">Reporting checklists</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
         <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          Mark where your manuscript reports each item of the reporting guideline that fits your study. Journals often ask for the completed
-          checklist at submission. Item numbers match the official checklist; read its full wording there before you mark an item.
+          Item numbers match the official checklist; read its full wording there before you mark an item.
         </p>
         <nav aria-label="Checklists" className="mt-5 flex flex-wrap gap-2">
           {offered.map((k) => (

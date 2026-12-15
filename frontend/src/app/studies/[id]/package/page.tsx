@@ -9,10 +9,10 @@ export const metadata = { title: "Publication package" };
 /** Lists what the publication package will hold and offers it as one ZIP. Counts come from what this person can read. */
 export default async function PackagePage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
   const supabase = await createClient();
-  const { data: study } = await supabase.from("studies").select("id, title").eq("id", studyId).single();
+  // The profile and the project row do not depend on each other, so they load together.
+  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title").eq("id", studyId).single()]);
+  if (!profile) redirect("/login");
   if (!study) notFound();
 
   const head = { count: "exact" as const, head: true };
@@ -44,7 +44,7 @@ export default async function PackagePage({ params }: { params: Promise<{ id: st
         <h1 className="text-xl font-semibold text-navy">Publication package</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
         <p className="mt-3 text-sm text-navy/65">
-          One ZIP file with this study&apos;s references, manuscripts, protocol documents and analyses, ready to archive or hand to a journal or supervisor. Check every file before you submit it.
+          Check every file before you submit it.
         </p>
         <PackageDownload studyId={study.id} counts={counts} />
       </main>

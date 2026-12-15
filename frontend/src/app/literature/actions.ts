@@ -1,21 +1,28 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCurrentProfile } from "@/lib/supabase/profile";
+import { getCurrentProfile, getSessionUser } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
-import { fetchVerifiedWork, type WorkRef } from "@/lib/literature/search";
-import { LiteratureError } from "@/lib/literature/types";
+import { fetchVerifiedWorks, type WorkRef } from "@/lib/literature/search";
 import { workToRef } from "@/lib/literature/convert";
 import { refToRowFields, rowToRef, type RefRow } from "@/lib/refs/convert";
 import { findDuplicates } from "@/lib/refs/dedupe";
-import { requireProject } from "@/lib/collab/access";
+import { listWritableStudies, requireProject } from "@/lib/collab/access";
 import { designHint } from "@/lib/evidence/model";
+import { isUuid } from "@/lib/collab/roles";
+import { normTitle } from "@/lib/refs/dedupe";
+import { normalizeDoi } from "@/lib/refs/model";
+import type { ProjectHave } from "@/lib/literature/explorer-state";
+import { SOURCE_INFO, type LitSource } from "@/lib/literature/types";
+import { createStudyRecord } from "@/lib/protocol/create-study";
 
 export type SaveWorksResult = {
   error?: string;
   saved: number;
   skipped: { title: string; reason: string }[];
   failed: { title: string; reason: string }[];
+  /** For each item, in order: the id of the reference it was saved as, or that the study already had; null if it failed or was not reached. */
+  referenceIds?: (string | null)[];
   /** Rows added to the project's evidence table, when that was asked for. */
   addedToEvidence?: number;
   evidenceError?: string;
@@ -23,11 +30,27 @@ export type SaveWorksResult = {
 
 const MAX_BATCH = 25;
 
+/** Whether the visitor is signed in, and the projects they can save to. */
+export async function getSaveTargets(): Promise<{ signedIn: boolean; studies: { id: string; title: string }[] }> {
+  if (!(await getSessionUser())) return { signedIn: false, studies: [] };
+  return { signedIn: true, studies: await listWritableStudies() };
+}
+
+/** Creates a project from the explorer, for someone who has none yet, so the selection can be saved to it straight away. */
+export async function createProjectForSaving(title: string): Promise<{ id?: string; title?: string; error?: string }> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { error: "Sign in to create a project." };
+  const r = await createStudyRecord(await createClient(), profile.id, String(title ?? "").slice(0, 500));
+  if (r.error !== undefined) return { error: r.error };
+  revalidatePath("/dashboard");
+  return { id: r.id, title: String(title).trim() };
+}
+
 /**
  * Save literature results to a study. Each record is fetched again from its source by identifier, so what is
  * stored comes from a bibliographic source and not from the browser. Records already in the study are skipped.
  */
-export async function saveWorksToStudy(studyId: string, items: (WorkRef & { title?: string })[], opts: { evidence?: boolean } = {}): Promise<SaveWorksResult> {
+export async function saveWorksToStudy(studyId: string, items: (WorkRef & { title?: string })[], opts: { evidence?: boolean; collectionId?: string | null } = {}): Promise<SaveWorksResult> {
   const out: SaveWorksResult = { saved: 0, skipped: [], failed: [] };
   const profile = await getCurrentProfile();
   if (!profile) return { ...out, error: "Sign in to save references to a project." };
@@ -35,7 +58,15 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   if (!access.ok) return { ...out, error: access.error };
   if (!Array.isArray(items) || !items.length) return { ...out, error: "Select at least one record." };
   if (items.length > MAX_BATCH) return { ...out, error: `Save at most ${MAX_BATCH} records at a time.` };
+  const collectionId = opts.collectionId ?? null;
+  if (collectionId !== null) {
+    if (!isUuid(collectionId)) return { ...out, error: "Unknown collection." };
+    const { data: col } = await access.supabase.from("reference_collections").select("id").eq("id", collectionId).eq("study_id", studyId).maybeSingle();
+    if (!col) return { ...out, error: "That collection is not in this project. Reload the page and pick it again." };
+  }
 
+  const ids: (string | null)[] = items.map(() => null);
+  out.referenceIds = ids;
   const supabase = await createClient();
   const { data: existing, error: readError } = await supabase.from("study_references").select("*").eq("study_id", studyId).order("display_order");
   if (readError) return { ...out, error: readError.message };
@@ -46,14 +77,25 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   const forEvidence = new Map<string, string>(); // reference id -> design hint
   let order = have.reduce((m, r) => Math.max(m, r.display_order ?? 0), -1) + 1;
 
-  for (const item of items) {
-    const label = (item.title ?? item.doi ?? item.pmid ?? item.openalexId ?? "record").slice(0, 140);
-    let work;
-    try {
-      work = await fetchVerifiedWork({ doi: item.doi, pmid: item.pmid, openalexId: item.openalexId });
-    } catch (e) {
-      if (e instanceof LiteratureError && e.status === 429) { out.failed.push({ title: label, reason: e.message }); break; }
-      out.failed.push({ title: label, reason: e instanceof LiteratureError ? e.message : "The source could not be reached." });
+  // All records are fetched again from their sources first, in batches, then saved one by one.
+  const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+  let verified;
+  try {
+    verified = await fetchVerifiedWorks(items.map((item) => ({
+      doi: str(item.doi), pmid: str(item.pmid), openalexId: str(item.openalexId), epmcId: str(item.epmcId), s2Id: str(item.s2Id),
+      source: typeof item.source === "string" && item.source in SOURCE_INFO ? (item.source as LitSource) : undefined,
+    })));
+  } catch {
+    return { ...out, error: "The sources could not be reached. Try again." };
+  }
+
+  for (const [i, item] of items.entries()) {
+    const label = String(item.title ?? item.doi ?? item.pmid ?? item.openalexId ?? "record").slice(0, 140);
+    const { work, error: lookupError } = verified[i];
+    if (lookupError) {
+      out.failed.push({ title: label, reason: lookupError.message });
+      // A rate limit stops the batch: the rest were not reached.
+      if (lookupError.status === 429) break;
       continue;
     }
     if (!work) { out.failed.push({ title: label, reason: "No source returned this record, so it was not saved." }); continue; }
@@ -62,7 +104,8 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
     const group = dups.find((g) => g.indexes.includes(pool.length));
     if (group) {
       out.skipped.push({ title: work.title, reason: "Already in this study." });
-      const existingId = poolIds[group.indexes.find((i) => i !== pool.length) ?? -1];
+      const existingId = poolIds[group.indexes.find((x) => x !== pool.length) ?? -1];
+      if (existingId) ids[i] = existingId;
       if (existingId && !forEvidence.has(existingId)) forEvidence.set(existingId, designHint(work.publicationTypes));
       continue;
     }
@@ -73,11 +116,13 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
       openalex_id: work.openalexId ?? null,
       is_open_access: work.openAccess ? work.openAccess.isOa : null,
       open_access_url: work.openAccess?.isOa ? work.openAccess.url ?? null : null,
+      collection_id: collectionId,
       display_order: order++,
     });
     if (error) { out.failed.push({ title: work.title, reason: error.message }); continue; }
     pool.push(ref);
     poolIds.push(newId);
+    ids[i] = newId;
     forEvidence.set(newId, designHint(work.publicationTypes));
     out.saved++;
   }
@@ -101,3 +146,31 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   return out;
 }
 
+
+export type LiteratureContext = {
+  collections: { id: string; name: string }[];
+  /** The collection the project's review screens, when one is set. */
+  reviewCollectionId: string | null;
+  /** What is already in the project, to mark matching results: identifiers and the normalised title with its year. */
+  have: ProjectHave[];
+};
+
+/** The chosen project's collections and what it already holds, for the explorer. Empty when the user cannot read it. */
+export async function getLiteratureContext(studyId: string): Promise<LiteratureContext> {
+  const empty: LiteratureContext = { collections: [], reviewCollectionId: null, have: [] };
+  if (!isUuid(studyId)) return empty;
+  const access = await requireProject(studyId, "read");
+  if (!access.ok) return empty;
+  const [cols, settings, refs] = await Promise.all([
+    access.supabase.from("reference_collections").select("id, name").eq("study_id", studyId).order("name"),
+    access.supabase.from("study_review_settings").select("collection_id").eq("study_id", studyId).maybeSingle(),
+    access.supabase.from("study_references").select("doi, pmid, title, year").eq("study_id", studyId).limit(5000),
+  ]);
+  return {
+    collections: (cols.data ?? []) as { id: string; name: string }[],
+    reviewCollectionId: (settings.data?.collection_id as string | null | undefined) ?? null,
+    have: ((refs.data ?? []) as { doi: string | null; pmid: string | null; title: string | null; year: number | null }[]).map((r) => ({
+      doi: normalizeDoi(r.doi) ?? null, pmid: r.pmid ?? null, t: normTitle(r.title ?? ""), y: r.year ?? null,
+    })),
+  };
+}

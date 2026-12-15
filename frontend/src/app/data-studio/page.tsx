@@ -25,7 +25,6 @@ export default async function DataStudioIndex() {
     <div className="min-h-screen bg-paper">
       <main className="mx-auto max-w-5xl px-6 py-10">
         <h1 className="flex items-center gap-2 text-xl font-semibold text-navy"><BarChart3 className="h-5 w-5 text-cobalt" aria-hidden="true" />Data Studio</h1>
-        <p className="mt-1 max-w-3xl text-sm text-navy/65">Manage datasets, run {METHODS.length} validated statistical analyses, build publication-quality figures and draft results text grounded in computed numbers. Datasets belong to a project, so collaborators and supervisors see them under the project&apos;s permissions.</p>
 
         {recent.length > 0 && (
           <section className="mt-6" aria-labelledby="recent-h">
@@ -60,7 +59,7 @@ export default async function DataStudioIndex() {
 
         <section className="mt-8 rounded-card border border-line bg-surface p-4" aria-labelledby="methods-h">
           <h2 id="methods-h" className="text-sm font-semibold text-navy">Available analyses</h2>
-          <p className="type-caption mt-1">Statistical methods depend on the subscription of the project&apos;s owner. Teams includes every method in Advanced and adds shared projects, datasets and team administration. <Link href="/pricing" className="text-primary underline">Compare plans</Link></p>
+          <p className="type-caption mt-1">Available methods follow the project owner&apos;s plan. <Link href="/pricing" className="text-primary underline">Compare plans</Link></p>
           {TIERS.map((t) => (
             <div key={t} className="mt-4">
               <h3 className="text-sm font-medium text-ink">{TIER_LABEL[t]}</h3>

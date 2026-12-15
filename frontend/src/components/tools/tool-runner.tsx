@@ -1,16 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, FilePlus2, FolderPlus, Printer } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Copy, Download, FilePlus2, FolderPlus, Printer, RotateCcw } from "lucide-react";
 import { applyToolAction, insertMethodsIntoProtocol, listMyStudiesForTools, saveCalculationToStudy } from "@/app/tools/actions";
 import { GridEditor } from "./grid-editor";
+import { QuestionnaireEditor } from "./questionnaire-editor";
+import { QuestionnaireProject } from "./questionnaire-project";
 import { RowsEditor } from "./rows-editor";
 import { trackCalculator } from "@/components/analytics/tracker";
+import { Hint } from "@/components/ds/hint";
+import { browserStorage, clearDraft, defaultValues, isDefault, readDraft, writeDraft } from "@/lib/tools/draft";
+import { buildXlsx } from "@/lib/xlsx/write";
 import { getCalculator } from "@/lib/tools/registry";
 import { parseNumbers } from "@/lib/tools/helpers";
 import type { Calculator, Field, ToolResult } from "@/lib/tools/types";
 
 const visible = (f: Field, v: Record<string, string>) => !f.showIf || v[f.showIf.id] === f.showIf.equals;
+
+/** Long unbroken text such as a variable name may wrap anywhere, so a table fits a phone; ordinary words stay whole. */
+const longWord = (c: string) => c.length > 12 && !/\s/.test(c);
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -24,7 +32,7 @@ function resultToHtml(tool: Calculator, values: Record<string, string>, r: ToolR
   const refs = tool.references.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
   return `<html><head><meta charset="utf-8"><title>${escapeHtml(tool.name)}</title></head><body style="font-family:Calibri,Arial,sans-serif">
 <h1>${escapeHtml(tool.name)}</h1>
-<p><em>Generated with ToProt. Planning estimate, not a substitute for review by a qualified statistician.</em></p>
+<p><em>Generated with ToProt.</em></p>
 <h2>Inputs</h2><table border="1" cellpadding="4" style="border-collapse:collapse">${inputs}</table>
 ${r.headline ? `<h2>${escapeHtml(r.headline.label)}: ${escapeHtml(r.headline.value)}</h2>` : ""}
 ${rows ? `<table border="1" cellpadding="4" style="border-collapse:collapse">${rows}</table>` : ""}
@@ -38,9 +46,9 @@ ${r.methods ? `<h2>Methods text</h2><p>${escapeHtml(r.methods)}</p>` : ""}
 
 export function ToolRunner({ slug }: { slug: string }) {
   const tool = getCalculator(slug);
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries((tool?.fields ?? []).map((f) => [f.id, f.default])),
-  );
+  const [values, setValues] = useState<Record<string, string>>(() => defaultValues(tool?.fields ?? []));
+  // False until the saved draft (if any) has been read, so the example never overwrites it.
+  const [restored, setRestored] = useState(false);
   const [result, setResult] = useState<ToolResult | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
@@ -56,6 +64,23 @@ export function ToolRunner({ slug }: { slug: string }) {
       .catch(() => {});
     return () => { live = false; };
   }, []);
+
+  // Inputs are kept in this browser per tool. Storage only exists after hydration, so the draft is read here, once, rather
+  // than during render (which would make the server and browser render different inputs).
+  useEffect(() => {
+    if (!tool) return;
+    const saved = readDraft(browserStorage(), tool.slug, tool.fields);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (saved) setValues(saved);
+    setRestored(true);
+  }, [tool]);
+
+  useEffect(() => {
+    if (tool && restored) writeDraft(browserStorage(), tool.slug, tool.fields, values);
+  }, [tool, restored, values]);
+
+  const replaceInputs = useCallback((next: Record<string, string>) => { setValues((s) => ({ ...s, ...next })); setResult(null); }, []);
+  const hasQuestionnaire = !!tool?.fields.some((f) => f.editor === "questionnaire");
 
   const shown = useMemo(() => (tool ? tool.fields.filter((f) => visible(f, values)) : []), [tool, values]);
   if (!tool) return null;
@@ -99,6 +124,25 @@ export function ToolRunner({ slug }: { slug: string }) {
     }
   }
 
+  function startAgain() {
+    if (!tool) return;
+    clearDraft(browserStorage(), tool.slug);
+    setValues(defaultValues(tool.fields));
+    setResult(null);
+    setStatus(null);
+  }
+
+  function downloadXlsx() {
+    if (!result?.xlsx) return;
+    const bytes = buildXlsx(result.xlsx.sheets);
+    const blob = new Blob([bytes as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = result.xlsx.filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
   function downloadCsv() {
     if (!result?.csv) return;
     const blob = new Blob([result.csv.content], { type: "text/csv;charset=utf-8" });
@@ -107,6 +151,22 @@ export function ToolRunner({ slug }: { slug: string }) {
     a.download = result.csv.filename;
     a.click();
     URL.revokeObjectURL(a.href);
+  }
+
+  async function downloadDocx() {
+    if (!result?.docx) return;
+    try {
+      const { questionnaireDocxBlob } = await import("@/lib/builders/questionnaire-docx");
+      const r = await questionnaireDocxBlob(values);
+      if ("error" in r) { setResult({ error: r.error }); return; }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(r.blob);
+      a.download = r.filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch {
+      setStatus({ ok: false, text: "The Word file could not be made. Try again." });
+    }
   }
 
   function download() {
@@ -125,7 +185,9 @@ export function ToolRunner({ slug }: { slug: string }) {
 
   const inputClass = "mt-1 w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
-  const renderField = (f: Field) => f.kind === "rows" ? (
+  const renderField = (f: Field) => f.kind === "rows" && f.editor === "questionnaire" ? (
+    <QuestionnaireEditor key={f.id} field={f} value={values[f.id] ?? "[]"} language={values.lang2 ?? ""} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
+  ) : f.kind === "rows" ? (
     <RowsEditor key={f.id} field={f} value={values[f.id] ?? "[]"} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
   ) : f.kind === "grid" ? (
     <GridEditor key={f.id} field={f} value={values[f.id] ?? ""} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
@@ -138,6 +200,8 @@ export function ToolRunner({ slug }: { slug: string }) {
         </select>
       ) : f.kind === "date" ? (
         <input id={`f-${f.id}`} type="date" className={inputClass} value={values[f.id]} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))} />
+      ) : f.kind === "text" ? (
+        <input id={`f-${f.id}`} type="text" className={inputClass} placeholder={f.placeholder} value={values[f.id]} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))} />
       ) : f.kind === "textarea" ? (
         <textarea id={`f-${f.id}`} rows={f.rows ?? 4} className={`${inputClass} font-mono`} placeholder={f.placeholder} value={values[f.id]} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))} />
       ) : (
@@ -180,9 +244,20 @@ export function ToolRunner({ slug }: { slug: string }) {
           </fieldset>
         )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{otherFields.map(renderField)}</div>
-        <button type="submit" className="mt-5 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">
-          {tool.formulaLabel === "How it works" ? "Build" : "Calculate"}
-        </button>
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="submit" className="rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">
+            {tool.formulaLabel === "How it works" ? "Build" : "Calculate"}
+          </button>
+          {restored && !isDefault(tool.fields, values) && (
+            <button type="button" onClick={startAgain} className="inline-flex items-center gap-1.5 text-xs font-medium text-navy/70 hover:text-cobalt">
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Start again from the example
+            </button>
+          )}
+          <Hint label="Saved on this device">
+            <p>Your inputs are kept in this browser, so they survive a reload or a closed tab. They are not sent anywhere until you save to a project. Clearing the browser&apos;s data removes them.</p>
+          </Hint>
+        </div>
+        {hasQuestionnaire && <QuestionnaireProject studies={studies} values={values} onReplace={replaceInputs} ready={restored} />}
       </form>
 
       <div aria-live="polite" className="mt-5">
@@ -206,7 +281,7 @@ export function ToolRunner({ slug }: { slug: string }) {
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead><tr>{result.table.head.map((h) => <th key={h} className="border-b border-line px-2 py-1.5 text-left font-medium text-navy/70">{h}</th>)}</tr></thead>
-                  <tbody>{result.table.rows.map((row, i) => <tr key={i}>{row.map((c, j) => <td key={j} className="border-b border-line px-2 py-1.5">{c}</td>)}</tr>)}</tbody>
+                  <tbody>{result.table.rows.map((row, i) => <tr key={i}>{row.map((c, j) => <td key={j} className={`border-b border-line px-2 py-1.5 ${longWord(c) ? "[overflow-wrap:anywhere]" : ""}`}>{c}</td>)}</tr>)}</tbody>
                 </table>
               </div>
             )}
@@ -231,7 +306,7 @@ export function ToolRunner({ slug }: { slug: string }) {
                 <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-navy/85">{result.steps.map((s, i) => <li key={i} className="break-words font-mono text-xs leading-5">{s}</li>)}</ol>
               </div>
             )}
-            {result.notes && <ul className="mt-4 space-y-1 text-xs text-navy/65">{result.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+            {!!result.notes?.length && <ul className="mt-4 space-y-1 text-xs text-navy/65">{result.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
             {result.methods && (
               <div className="mt-5 rounded-lg border border-line p-4">
                 <h3 className="text-sm font-semibold text-navy">Copy-ready methods text</h3>
@@ -248,9 +323,20 @@ export function ToolRunner({ slug }: { slug: string }) {
               <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                 <Printer className="h-3.5 w-3.5" /> Print or save as PDF
               </button>
-              <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                <Download className="h-3.5 w-3.5" /> Download Word (.doc)
-              </button>
+              {result.docx ? (
+                <button type="button" onClick={downloadDocx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                  <Download className="h-3.5 w-3.5" /> {result.docx.label}
+                </button>
+              ) : (
+                <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                  <Download className="h-3.5 w-3.5" /> Download Word (.doc)
+                </button>
+              )}
+              {result.xlsx && (
+                <button type="button" onClick={downloadXlsx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                  <Download className="h-3.5 w-3.5" /> {result.xlsx.label}
+                </button>
+              )}
               {result.csv && (
                 <button type="button" onClick={downloadCsv} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                   <Download className="h-3.5 w-3.5" /> Download CSV

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { hybridPassages } from "@/lib/pdf/retrieve";
 import { buildInitialSnapshot, type QualitySnapshot } from "@/lib/protocol/quality";
 import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import { plainText, outline, type Doc } from "@/lib/writing/doc";
@@ -57,8 +58,10 @@ export function supabaseProjectData(db: SupabaseClient): ProjectData {
       return data ? toEvidence(data as RefRow & { id: string }, true) : null;
     },
     async searchPdfs(query, documentIds, limit) {
-      const { data } = await db.rpc("search_pdf_chunks", { p_query: query, p_document_ids: documentIds, p_limit: limit });
-      const rows = (data ?? []) as { document_id: string; page: number; text: string }[];
+      // Within a scope: words and meaning (lib/pdf/retrieve.ts). With no scope: word search over every PDF the user can read.
+      let rows: { document_id: string; page: number; text: string }[];
+      if (documentIds?.length) rows = await hybridPassages(db, query, documentIds, limit);
+      else rows = ((await db.rpc("search_pdf_chunks", { p_query: query, p_document_ids: null, p_limit: limit })).data ?? []) as typeof rows;
       const ids = [...new Set(rows.map((r) => r.document_id))];
       const titles = new Map<string, string>();
       if (ids.length) { const { data: docs } = await db.from("pdf_documents").select("id, title").in("id", ids); for (const d of docs ?? []) titles.set(d.id as string, d.title as string); }

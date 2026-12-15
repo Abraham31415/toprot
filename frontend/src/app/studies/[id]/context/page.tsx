@@ -25,9 +25,7 @@ export default async function ContextPage({ params }: { params: Promise<{ id: st
         <h1 className="text-xl font-semibold text-navy">Project context</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
         <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          Background every member of this project can read: aims, setting, definitions, decisions and abbreviations. Owners and editors can
-          change it. When you ask the AI assistant about this project, it reads the first {CONTEXT_PROMPT_CHARS.toLocaleString("en-GB")} characters
-          as background.
+          The AI assistant reads the first {CONTEXT_PROMPT_CHARS.toLocaleString("en-GB")} characters as background.
         </p>
         {ctx && <p className="type-caption mt-2">Last saved {new Date(ctx.updated_at as string).toLocaleString("en-GB")}{editor?.full_name ? ` by ${editor.full_name}` : ""}.</p>}
         <ContextEditor studyId={id} body={(ctx?.body as string | undefined) ?? ""} revision={(ctx?.revision as number | undefined) ?? 0} canWrite={a.canWrite} />

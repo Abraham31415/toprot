@@ -2,20 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand";
 import { readNavCollapsed, readNavCollapsedOnServer, setNavCollapsed, subscribeNavCollapsed } from "@/lib/nav-pref";
 import { Bell, BarChart3, BookOpen, Users2, CreditCard, FolderOpen, LayoutDashboard, Library, LogOut, Menu, PanelLeftClose, PanelLeftOpen, PenLine, Quote, Sparkles, UserCog, Users, Wrench, X, type LucideIcon } from "lucide-react";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; badge?: number; /** Other paths that belong to this item, so it stays highlighted there. */ also?: string[] };
+type NavItem = { href: string; label: string; icon: LucideIcon; /** Shows the unread count. */ unreadBadge?: boolean; /** Other paths that belong to this item, so it stays highlighted there. */ also?: string[] };
 type NavGroup = { label: string; items: NavItem[] };
 
 // Only routes that exist. A separate projects page is not listed because there is none; projects are on the dashboard.
-function navFor(unread: number): NavGroup[] {
+function navGroups(): NavGroup[] {
   const dashboard: NavItem = { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, also: ["/studies"] };
   const supervision: NavItem = { href: "/supervisor", label: "Supervision", icon: Users };
   return [
-    { label: "Workspace", items: [dashboard, supervision, { href: "/shared", label: "Shared with me", icon: FolderOpen }, { href: "/teams", label: "Teams", icon: Users2 }, { href: "/notifications", label: "Notifications", icon: Bell, badge: unread }, { href: "/writing", label: "Writing", icon: PenLine }, { href: "/library", label: "PDF library", icon: Library }] },
+    { label: "Workspace", items: [dashboard, supervision, { href: "/shared", label: "Shared with me", icon: FolderOpen }, { href: "/teams", label: "Teams", icon: Users2 }, { href: "/notifications", label: "Notifications", icon: Bell, unreadBadge: true }, { href: "/writing", label: "Writing", icon: PenLine }, { href: "/library", label: "PDF library", icon: Library }] },
     {
       label: "Research",
       items: [
@@ -34,17 +34,50 @@ const ROLE_NAME: Record<string, string> = { student: "Researcher", supervisor: "
 
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 
+/** What the shell shows about the signed-in person. It arrives after the shell has rendered (see AppFrame). */
+export type ShellAccount = { fullName: string; role: string | null; unread: number };
+type AccountPromise = Promise<ShellAccount | null>;
+
+function UnreadBadge({ account }: { account: AccountPromise }) {
+  const unread = use(account)?.unread ?? 0;
+  if (!unread) return null;
+  return <span className="ml-auto rounded-full bg-primary px-1.5 text-xs font-semibold text-white rail-collapsed:absolute rail-collapsed:right-0.5 rail-collapsed:top-0 rail-collapsed:ml-0 rail-collapsed:px-1 rail-collapsed:text-[0.625rem] rail-collapsed:leading-4" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>;
+}
+
+function AccountInfo({ account, railTitle }: { account: AccountPromise; railTitle: boolean }) {
+  const a = use(account);
+  const fullName = a?.fullName ?? "";
+  return (
+    <>
+      <span aria-hidden="true" title={railTitle ? fullName : undefined} className="mx-auto hidden h-8 w-8 items-center justify-center rounded-full bg-surface-soft text-xs font-semibold text-primary-hover rail-collapsed:flex">{initials(fullName)}</span>
+      <p className="truncate px-3 text-sm font-medium text-ink rail-collapsed:sr-only" title={fullName}>{fullName}</p>
+      <p className="type-caption px-3 rail-collapsed:hidden">{a?.role ? ROLE_NAME[a.role] ?? a.role : ""}</p>
+    </>
+  );
+}
+
+/** Holds the space of the name and role lines while the account loads, so the sidebar does not jump. */
+function AccountInfoFallback() {
+  return (
+    <div aria-hidden="true">
+      <span className="mx-auto hidden h-8 w-8 rounded-full bg-surface-soft rail-collapsed:block" />
+      <p className="mx-3 h-5 w-32 rounded bg-surface-soft rail-collapsed:hidden" />
+      <p className="mx-3 mt-1 h-4 w-20 rounded bg-surface-soft rail-collapsed:hidden" />
+    </div>
+  );
+}
+
 /**
  * Signed-in chrome: grouped sidebar on desktop, top bar with a drawer on mobile. On desktop the sidebar collapses to an icon
  * rail. The rail's look is driven by CSS (rail-collapsed, from <html data-nav>) so it is right before hydration; React state
  * only supplies the toggle's label, aria-expanded and the rail tooltips.
  */
-export function AppShell({ fullName, role, unread = 0, children }: { fullName: string; role: string | null; unread?: number; children: ReactNode }) {
+export function AppShell({ account, children }: { account: AccountPromise; children: ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const collapsed = useSyncExternalStore(subscribeNavCollapsed, readNavCollapsed, readNavCollapsedOnServer);
-  const groups = navFor(unread);
+  const groups = navGroups();
   const isActive = (item: NavItem) => [item.href, ...(item.also ?? [])].some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
   const [seenPath, setSeenPath] = useState(pathname);
@@ -94,7 +127,7 @@ export function AppShell({ fullName, role, unread = 0, children }: { fullName: s
                     >
                       <item.icon className="h-4 w-4 flex-none" aria-hidden="true" />
                       <span className="rail-collapsed:sr-only">{item.label}</span>
-                      {!!item.badge && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs font-semibold text-white rail-collapsed:absolute rail-collapsed:right-0.5 rail-collapsed:top-0 rail-collapsed:ml-0 rail-collapsed:px-1 rail-collapsed:text-[0.625rem] rail-collapsed:leading-4" aria-label={`${item.badge} unread`}>{item.badge > 99 ? "99+" : item.badge}</span>}
+                      {item.unreadBadge && <Suspense fallback={null}><UnreadBadge account={account} /></Suspense>}
                     </Link>
                   </li>
                 );
@@ -104,9 +137,7 @@ export function AppShell({ fullName, role, unread = 0, children }: { fullName: s
         ))}
       </nav>
       <div className="mt-auto border-t border-line pt-4">
-        <span aria-hidden="true" title={rail && collapsed ? fullName : undefined} className="mx-auto hidden h-8 w-8 items-center justify-center rounded-full bg-surface-soft text-xs font-semibold text-primary-hover rail-collapsed:flex">{initials(fullName)}</span>
-        <p className="truncate px-3 text-sm font-medium text-ink rail-collapsed:sr-only" title={fullName}>{fullName}</p>
-        <p className="type-caption px-3 rail-collapsed:hidden">{role ? ROLE_NAME[role] ?? role : ""}</p>
+        <Suspense fallback={<AccountInfoFallback />}><AccountInfo account={account} railTitle={rail && collapsed} /></Suspense>
         <form action="/logout" method="post" className="mt-3">
           <button type="submit" title={rail && collapsed ? "Log out" : undefined} className="type-nav flex w-full items-center gap-3 rounded-control px-3 py-2 text-ink-soft hover:bg-hover hover:text-ink rail-collapsed:justify-center rail-collapsed:px-0">
             <LogOut className="h-4 w-4 flex-none" aria-hidden="true" />

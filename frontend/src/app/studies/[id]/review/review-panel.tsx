@@ -9,6 +9,7 @@ import { TITLE_TEXT } from "@/lib/collab/roles";
 import { titleFromComment, type ReviewTask } from "@/lib/collab/tasks";
 import { postComment, reviewDecision, setThreadResolved, submitReview } from "./actions";
 import { TaskForm, TaskList, type Assignee } from "./task-list";
+import { Hint } from "@/components/ds/hint";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const TONE = { neutral: "neutral", info: "info", warning: "warning", success: "success" } as const;
@@ -145,7 +146,7 @@ export function ReviewPanel({ studyId, userId, overview, tasks, assignees }: { s
             {(["open", "all"] as const).map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`rounded-control px-3 py-1 ${filter === f ? "bg-surface-soft font-medium text-primary-hover" : "text-ink-soft hover:bg-hover"}`}>{f === "open" ? "Open" : "All"}</button>)}
           </div>
         </div>
-        <p className="mb-3 text-sm text-ink-soft">Comments attach to a section of the protocol or to a manuscript. To comment on a particular passage, select it in the manuscript editor and choose Comment.</p>
+        <Hint label="How to comment" className="mb-3">Comments attach to a section of the protocol or to a manuscript. To comment on a particular passage, select it in the manuscript editor and choose Comment.</Hint>
 
         {canComment && (
           <form className="mb-4 rounded-card border border-line bg-surface p-4" onSubmit={(e) => { e.preventDefault(); run(() => postComment(studyId, section, body, null), () => setBody("")); }}>

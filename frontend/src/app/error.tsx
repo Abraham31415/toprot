@@ -14,7 +14,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
       </p>
       <div className="mt-6 flex flex-wrap gap-3">
         <button type="button" onClick={reset} className="rounded-md bg-cobalt px-5 py-3 text-sm font-medium text-white hover:bg-cobalt-dark">Try again</button>
-        <Link href="/dashboard" className="rounded-md border border-navy/25 bg-white px-5 py-3 text-sm font-medium text-navy hover:border-cobalt">Go to the dashboard</Link>
+        <Link href="/dashboard" className="inline-block rounded-md border border-navy/25 bg-white px-5 py-3 text-sm font-medium text-navy hover:border-cobalt">Go to the dashboard</Link>
       </div>
       {error.digest && <p className="mt-6 text-xs text-navy/55">Reference: {error.digest}</p>}
     </main>

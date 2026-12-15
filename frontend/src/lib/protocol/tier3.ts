@@ -1,11 +1,11 @@
 "use server";
 
 import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { AiCallFailure, USER_MESSAGES, UNTRUSTED_SYSTEM_NOTICE, runAiOperation, usageFromAnthropic, wrapUntrusted } from "@/lib/ai";
+import { USER_MESSAGES, UNTRUSTED_SYSTEM_NOTICE, runAiOperation, wrapUntrusted } from "@/lib/ai";
+import { callStructured } from "@/lib/ai/structured";
 import { SECTION_KEYS, type QualityIssue, type QualitySnapshot } from "./quality";
 
 const SYSTEM_PROMPT = `You are helping a research student stress-test their study protocol before it goes to a supervisor or ethics committee. You are NOT a reviewer, approver, or grader: you never say a protocol is "good", "solid", "well-designed", "acceptable", "correct", or use any other approval/disapproval language, and you never assign a score or verdict of any kind.
@@ -101,32 +101,15 @@ export async function runTier3Review(snapshot: QualitySnapshot, idempotencyKey: 
     inputChars: system.length + userContent.length,
     untrustedText: rawText,
     call: async ({ model, maxOutputTokens, signal }) => {
-      let response;
-      try {
-        response = await client.messages.parse(
-          {
-            model,
-            max_tokens: maxOutputTokens,
-            system,
-            messages: [{ role: "user", content: userContent }],
-            output_config: { format: zodOutputFormat(ResponseSchema) },
-          },
-          { signal },
-        );
-      } catch (err) {
-        throw new AiCallFailure((err as Error).message, "provider_error");
-      }
-      const usage = usageFromAnthropic(response.usage);
-      if (!response.parsed_output) {
-        throw new AiCallFailure("unparseable model output", "invalid_output", usage);
-      }
-      const issues: QualityIssue[] = response.parsed_output.considerations.map((c, i) => ({
+      // Judgement work: a high effort, with an output cap (ai_features) sized for the thinking that goes with it.
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user: userContent, schema: ResponseSchema, effort: "high", signal });
+      const issues: QualityIssue[] = r.value.considerations.map((c, i) => ({
         id: `tier3-${i}`,
         section: c.section,
         tier: 3,
         message: c.question,
       }));
-      return { value: issues, usage };
+      return { value: issues, usage: r.usage };
     },
   });
 

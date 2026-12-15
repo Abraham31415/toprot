@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { StatusIndicator } from "@/components/ds";
 import { currentStage } from "@/lib/protocol/milestones";
 import { latestOf, isStalled } from "@/lib/protocol/stalled";
-import { REVIEW_DISCLAIMER, STATUS_LABEL, STATUS_TONE, type ReviewStatus } from "@/lib/collab/review";
+import { STATUS_LABEL, STATUS_TONE, type ReviewStatus } from "@/lib/collab/review";
 import { InvitationCard } from "./invitation-card";
 import { AmendmentCard } from "./amendment-card";
 
@@ -52,7 +52,6 @@ export default async function SupervisorPage() {
     <div className="min-h-screen bg-paper">
       <main className="mx-auto max-w-3xl px-6 py-12">
         <h1 className="text-xl font-semibold text-navy">Supervision</h1>
-        <p className="mt-1 text-sm text-navy/70">Projects you review as a supervisor. You do not need a separate login: a researcher invites your email address and you accept here. {REVIEW_DISCLAIMER}</p>
 
         {!!(invitations as unknown[] | null)?.length && (
           <div className="mt-8">

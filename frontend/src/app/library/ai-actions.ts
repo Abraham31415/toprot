@@ -1,17 +1,19 @@
 "use server";
 
 import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { AiCallFailure, USER_MESSAGES, UNTRUSTED_SYSTEM_NOTICE, runAiOperation, usageFromAnthropic } from "@/lib/ai";
+import { USER_MESSAGES, UNTRUSTED_SYSTEM_NOTICE, runAiOperation } from "@/lib/ai";
+import { callStructured } from "@/lib/ai/structured";
 import {
   ASK_SYSTEM, AskSchema, buildAskUser, buildCompareUser, COMPARE_SYSTEM, CompareSchema, takeWithinBudget, verifyAnswer, verifyComparison,
   type AskResult, type ComparePaper, type Passage, type VerifiedPaper,
 } from "@/lib/pdf/qa";
+import { hybridPassages } from "@/lib/pdf/retrieve";
 import { isUuid } from "@/lib/refs/validate";
 
-// Questions are answered only from passages retrieved (by full-text search) from the caller's own PDFs. The model's
+// Questions are answered only from passages retrieved from the caller's own PDFs, by words and (when Voyage embeddings are configured)
+// by meaning, so a paraphrased question still finds its passage. The model's
 // output is then checked against the stored text: see lib/pdf/qa.ts. Metered like every other AI feature.
 
 type Db = Awaited<ReturnType<typeof createClient>>;
@@ -21,15 +23,11 @@ const ASK_CHARS = 16_000, ASK_COUNT = 10;
 const COMPARE_QUERY = "study design setting participants population sample size exposure intervention outcome measured results findings conclusion limitations";
 
 type DocRow = { id: string; title: string; status: string; text_source: "pdf" | "ocr" | "mixed" };
-async function loadDocs(db: Db, ids: string[]): Promise<DocRow[]> {
+// Named PDFs may include ones shared with the user's project (row-level security decides); with none named, the user's own library.
+async function loadDocs(db: Db, userId: string, ids: string[]): Promise<DocRow[]> {
   const q = db.from("pdf_documents").select("id, title, status, text_source").eq("status", "ready");
-  const { data } = ids.length ? await q.in("id", ids) : await q.limit(100);
+  const { data } = ids.length ? await q.in("id", ids) : await q.eq("owner_id", userId).limit(100);
   return (data ?? []) as DocRow[];
-}
-
-async function search(db: Db, query: string, ids: string[], limit: number): Promise<Row[]> {
-  const { data } = await db.rpc("search_pdf_chunks", { p_query: query, p_document_ids: ids.length ? ids : null, p_limit: limit });
-  return (data ?? []) as Row[];
 }
 
 async function auth(): Promise<{ db: Db; userId: string } | { error: string }> {
@@ -50,11 +48,11 @@ export async function askDocuments(question: string, documentIds: string[], idem
   if (!idempotencyKey || idempotencyKey.length > 100) return { error: "Invalid request." };
   const ids = documentIds.filter(isUuid).slice(0, 20);
 
-  const docs = await loadDocs(a.db, ids);
+  const docs = await loadDocs(a.db, a.userId, ids);
   if (!docs.length) return { error: ids.length ? "None of the selected PDFs has searchable text." : "Your library has no PDFs with searchable text yet." };
   const titles = new Map(docs.map((d) => [d.id, d.title]));
   const ocr = new Set(docs.filter((d) => d.text_source !== "pdf").map((d) => d.id));
-  const rows = await search(a.db, q, docs.map((d) => d.id), 14);
+  const rows = await hybridPassages(a.db, q, docs.map((d) => d.id), 14);
   const picked = takeWithinBudget(rows, ASK_CHARS, ASK_COUNT);
   if (!picked.length) {
     // Nothing matched, so there is nothing to ground an answer in and no AI call (and no charge) is made.
@@ -69,13 +67,8 @@ export async function askDocuments(question: string, documentIds: string[], idem
     db: createAdminClient(), userId: a.userId, feature: "pdf_qa", idempotencyKey,
     inputChars: system.length + user.length, untrustedText: passages.map((p) => p.text).join("\n") + "\n" + q,
     call: async ({ model, maxOutputTokens, signal }) => {
-      let response;
-      try {
-        response = await client.messages.parse({ model, max_tokens: maxOutputTokens, system, messages: [{ role: "user", content: user }], output_config: { format: zodOutputFormat(AskSchema) } }, { signal });
-      } catch (err) { throw new AiCallFailure((err as Error).message, "provider_error"); }
-      const usage = usageFromAnthropic(response.usage);
-      if (!response.parsed_output) throw new AiCallFailure("unparseable model output", "invalid_output", usage);
-      return { value: verifyAnswer(response.parsed_output, passages), usage };
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: AskSchema, effort: "medium", signal });
+      return { value: verifyAnswer(r.value, passages), usage: r.usage };
     },
   });
   if (!outcome.ok) return { error: outcome.message };
@@ -90,7 +83,7 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
   if (!idempotencyKey || idempotencyKey.length > 100) return { error: "Invalid request." };
   const ids = [...new Set(documentIds.filter(isUuid))];
   if (ids.length < 2 || ids.length > 4) return { error: "Choose 2 to 4 PDFs to compare." };
-  const docs = await loadDocs(a.db, ids);
+  const docs = await loadDocs(a.db, a.userId, ids);
   if (docs.length !== ids.length) return { error: "Every PDF you compare needs searchable text. A scanned PDF can be compared once OCR has read it." };
 
   const perDocChars = Math.floor(60_000 / ids.length);
@@ -98,7 +91,7 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
   const papers: ComparePaper[] = [];
   for (const [i, d] of ids.map((id) => docs.find((x) => x.id === id)!).entries()) {
     const [top, opening] = await Promise.all([
-      search(a.db, COMPARE_QUERY, [d.id], 12),
+      hybridPassages(a.db, COMPARE_QUERY, [d.id], 12),
       a.db.from("pdf_chunks").select("id, document_id, page, idx, text").eq("document_id", d.id).order("page", { ascending: true }).order("idx", { ascending: true }).limit(3),
     ]);
     const seen = new Set<number>();
@@ -119,13 +112,9 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
     db: createAdminClient(), userId: a.userId, feature: "pdf_compare", idempotencyKey,
     inputChars: system.length + user.length, untrustedText: passages.map((p) => p.text).join("\n"),
     call: async ({ model, maxOutputTokens, signal }) => {
-      let response;
-      try {
-        response = await client.messages.parse({ model, max_tokens: maxOutputTokens, system, messages: [{ role: "user", content: user }], output_config: { format: zodOutputFormat(CompareSchema) } }, { signal });
-      } catch (err) { throw new AiCallFailure((err as Error).message, "provider_error"); }
-      const usage = usageFromAnthropic(response.usage);
-      if (!response.parsed_output) throw new AiCallFailure("unparseable model output", "invalid_output", usage);
-      return { value: verifyComparison(response.parsed_output, papers, passages), usage };
+      // The comparison instructions and output schema are the same for every comparison, so they are cached; the papers are not.
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: CompareSchema, effort: "medium", signal, cacheSystem: true });
+      return { value: verifyComparison(r.value, papers, passages), usage: r.usage };
     },
   });
   if (!outcome.ok) return { error: outcome.message };

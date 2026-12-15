@@ -14,10 +14,10 @@ export const metadata = { title: "Writing" };
 
 export default async function WritingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
   const supabase = await createClient();
-  const { data: study } = await supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single();
+  // The profile and the project row do not depend on each other, so they load together.
+  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single()]);
+  if (!profile) redirect("/login");
   if (!study) notFound();
   const { data: manuscripts } = await supabase
     .from("manuscripts").select("id, title, template, word_count, updated_at").eq("study_id", studyId).order("updated_at", { ascending: false });
@@ -29,9 +29,6 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
         <StudyNav studyId={study.id} active="writing" />
         <h1 className="text-xl font-semibold text-navy">Writing</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
-        <p className="mt-3 text-sm text-navy/65">
-          Draft proposals, articles and theses here. Citations come from this study&apos;s references, the bibliography builds itself, and every version is kept.
-        </p>
 
         {isOwner && <div className="mt-6"><NewManuscriptForm studyId={study.id} /></div>}
 

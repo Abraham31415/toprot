@@ -46,10 +46,6 @@ export default async function LineagePage({ params }: { params: Promise<{ id: st
           <Link href={`/studies/${id}/data`} className="text-primary hover:underline">All datasets</Link> / <Link href={`/studies/${id}/data/${datasetId}`} className="text-primary hover:underline">{ds.name}</Link> / <span className="text-ink">Compare, validate and lineage</span>
         </p>
         <h1 className="text-xl font-semibold text-navy">{ds.name}: compare, validate and lineage</h1>
-        <p className="mt-1 max-w-3xl text-sm text-navy/65">
-          Compare two versions, check a version against the protocol variables linked to this dataset, and see where each version came from.
-          Every figure is counted from the stored data.
-        </p>
         <LineageView studyId={id} datasetId={datasetId} currentVersionId={(ds.current_version_id as string | null) ?? null} entries={entries}
           options={options} names={Object.fromEntries(names)} canWrite={a.canWrite} />
       </main>

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Plus, Send, Trash2 } from "lucide-react";
-import { askAssistant, deleteThread, getThread, listThreads, type ProjectOptions } from "@/app/assistant/actions";
+import { deleteThread, getThread, listThreads, type ProjectOptions } from "@/app/assistant/actions";
+import { streamAsk } from "@/lib/assistant/progress";
 import { getTask, TASKS, type TaskId } from "@/lib/assistant/tasks";
 import { routeRequest } from "@/lib/assistant/router";
 import type { AssistantMessage, ThreadSummary } from "@/lib/assistant/types";
@@ -22,6 +23,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [steps, setSteps] = useState<string[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
 
   const t = getTask(task)!;
@@ -62,7 +64,12 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
     if (!q) return;
     const optimistic: AssistantMessage = { id: null, role: "user", task, text: q, createdAt: new Date().toISOString() };
     setMessages((m) => [...m, optimistic]);
-    const r = await askAssistant({ threadId, studyId: studyId || null, task, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough, idempotencyKey: crypto.randomUUID() });
+    setSteps([]);
+    // Streamed through the route handler, so each step shows as it happens; the answer arrives once, verified, at the end.
+    const r = await streamAsk(
+      { threadId, studyId: studyId || null, task, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough, idempotencyKey: crypto.randomUUID() },
+      (label) => setSteps((s) => (s.at(-1) === label ? s : [...s, label].slice(-5))),
+    );
     if ("error" in r) { setError(r.error); setMessages((m) => m.filter((x) => x !== optimistic)); return; }
     setText("");
     setMessages((m) => [...m, r.message]);
@@ -89,13 +96,21 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           {messages.length === 0 && (
             <div className="rounded-md border border-line bg-white p-4 text-sm text-navy/70">
               <p className="font-medium text-navy">What would you like help with?</p>
-              <p className="mt-1">Pick a task and a project below. The assistant reads your protocol, saved references, PDFs and manuscripts through limited read-only tools, and never writes to them. It is an aid, not an authority: it does not approve or score your work, and it does not replace your supervisor or ethics committee.</p>
+              <p className="mt-1">Pick a task and a project below. The assistant can read your project but never changes it.</p>
             </div>
           )}
           {messages.map((m, i) => m.role === "user"
             ? <div key={i} className="ml-auto max-w-[85%] rounded-md bg-cobalt px-3 py-2 text-sm text-white"><p className="whitespace-pre-wrap">{m.text}</p></div>
             : <AnswerCard key={i} m={m} studyId={studyId || null} />)}
-          {pending && <p className="text-sm text-navy/60" role="status">Reading your project and thinking... this can take up to a minute.</p>}
+          {pending && (
+            <div role="status" aria-live="polite" className="text-sm text-navy/60">
+              {steps.length === 0 ? <p>Starting... this can take up to a minute.</p> : (
+                <ol className="space-y-0.5">
+                  {steps.map((l, i) => <li key={`${i}-${l}`} className={i === steps.length - 1 ? "font-medium text-navy/80" : "text-navy/45"}>{i === steps.length - 1 ? l : l.replace(/\.\.\.$/, "")}</li>)}
+                </ol>
+              )}
+            </div>
+          )}
           <div ref={endRef} />
         </div>
 
@@ -143,7 +158,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
             <button type="button" onClick={send} disabled={pending || !text.trim() || (t.needsStudy && !studyId) || (!!t.needsManuscript && !manuscriptId)} className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><Send className="h-4 w-4" aria-hidden="true" /> {pending ? "Working..." : "Ask"}</button>
           </div>
           {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-          <p className="mt-2 text-xs text-navy/55">Uses AI credits. AI can be wrong: check answers against your sources. Only references saved in your project can be cited; anything else is removed.</p>
+          <p className="mt-2 text-xs text-navy/55">Uses AI credits. AI can be wrong: check answers against your sources.</p>
         </div>
       </section>
     </div>

@@ -50,9 +50,6 @@ export function QualityPanel({
           </span>
         )}
       </div>
-      <p className="mt-1 text-xs text-navy/65">
-        Structural consistency and statistical rules of thumb. Updates as you type.
-      </p>
 
       <div className="mt-4 flex flex-col gap-1">
         {SECTION_KEYS.map((key) => {
@@ -101,10 +98,7 @@ export function QualityPanel({
             {pending ? "Thinking..." : considerations ? "Ask again" : "Get reviewer questions"}
           </button>
         </div>
-        <p className="mt-1 text-xs text-navy/65">
-          Questions a reviewer or committee member might raise, for your own judgement. Not a
-          verdict, and not a substitute for your supervisor&apos;s read.
-        </p>
+        <p className="mt-1 text-xs text-navy/65">Questions a reviewer might raise, for your own judgement.</p>
 
         {tier3Error && <p className="mt-2 text-xs text-red-600">{tier3Error}</p>}
 

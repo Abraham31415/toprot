@@ -22,7 +22,7 @@ export default async function TeamChatPage({ params }: { params: Promise<{ id: s
   const r = await listMessages(db, user.id, conv);
   return (
     <div className="max-w-3xl">
-      <p className="mb-3 text-sm text-ink-soft">Chat for the team&apos;s paid members. Guest reviewers are not included. Project conversations are on each project.</p>
+      <p className="mb-3 text-sm text-ink-soft">Paid members only; guest reviewers are not included.</p>
       <Conversation conversation={conv} userId={user.id} userName={me?.full_name ?? "Someone"} initial={r.ok ? r.messages : []} canPost />
     </div>
   );

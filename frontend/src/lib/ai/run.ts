@@ -208,6 +208,11 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
       await commit({ ...known, output: 0 }, { errorCode: "stream_interrupted", platformExposureMicroUsd: exposure, usageKnown: false }, "commit_interrupted");
       return fail("stream_interrupted", eventId);
     }
+    if (kind === "refused" && usage) {
+      // A refusal still used the provider: its real usage is recorded.
+      await commit(usage, { errorCode: "refused" }, "commit_refused");
+      return fail("refused", eventId);
+    }
     if (kind === "invalid_output" && usage) {
       // The provider did the work and reported usage, so that real usage is recorded.
       await commit(usage, { errorCode: "invalid_output" }, "commit_invalid_output");

@@ -18,7 +18,7 @@ export function HistoryPanel({ studyId, versionId, snapshots, canEdit }: { study
   return (
     <details className="mb-6 rounded-xl border border-line bg-white p-4">
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-navy"><History className="h-4 w-4" aria-hidden="true" />Version history ({snapshots.length})</summary>
-      <p className="mt-2 text-sm text-navy/65">ToProt keeps a snapshot of the text before changes, at most one every ten minutes. Restoring a snapshot first saves the current text, so a restore can be undone. Objectives and variables are not part of snapshots.</p>
+      <p className="mt-2 text-sm text-navy/65">Restoring saves the current text first, so a restore can be undone.</p>
       {canEdit && (
         <div className="mt-3 flex flex-wrap gap-2">
           <label className="sr-only" htmlFor="snap-label">Name for this snapshot</label>

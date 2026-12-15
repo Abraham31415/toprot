@@ -14,8 +14,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <AuthLayout
       title="Log in"
-      subtitle="Welcome back to ToProt."
-      switchLink={{ prompt: "New to ToProt?", label: "Create an account", href: "/register" }}
+      subtitle={next?.startsWith("/literature") ? "Log in to save your selected papers to a project. Your selection is kept." : "Welcome back to ToProt."}
+      switchLink={{ prompt: "New to ToProt?", label: "Create an account", href: next ? `/register?next=${encodeURIComponent(next)}` : "/register" }}
     >
       <div className="flex flex-col gap-4">
         <FormError>{callbackError(error)}</FormError>

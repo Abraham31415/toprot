@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { StudyNav } from "@/components/study-nav";
-import { getOverview, REVIEW_DISCLAIMER } from "@/lib/collab/review";
+import { getOverview } from "@/lib/collab/review";
 import { isTaskStatus, sortTasks, type ReviewTask } from "@/lib/collab/tasks";
 import { ReviewPanel } from "./review-panel";
 
@@ -42,7 +42,6 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
       <div className="mx-auto max-w-6xl px-6 pt-10 pb-16">
         <StudyNav studyId={study.id} active="review" />
         <h1 className="text-xl font-semibold text-navy">Supervisor review</h1>
-        <p className="mt-1 max-w-3xl text-sm text-navy/70">{REVIEW_DISCLAIMER}</p>
         <ReviewPanel studyId={study.id} userId={user.id} overview={r.overview} tasks={tasks} assignees={assignees} />
       </div>
     </div>

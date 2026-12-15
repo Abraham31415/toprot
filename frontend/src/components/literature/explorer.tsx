@@ -1,22 +1,33 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpenCheck, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, Search, Table2, X } from "lucide-react";
-import { listMyStudiesForTools } from "@/app/tools/actions";
+import { BookOpenCheck, CheckSquare, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
 import { send as sendEvent } from "@/components/analytics/tracker";
-import { saveWorksToStudy } from "@/app/literature/actions";
+import { createProjectForSaving, getLiteratureContext, getSaveTargets, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
+import { literatureReturnPath } from "@/lib/collab/next-path";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
-import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, type LitSource, type SearchResult, type Work } from "@/lib/literature/types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
 import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
+import { EMPTY, chosenDbs, externalSearches, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { Hint } from "@/components/ds/hint";
+import { LogoLoader } from "@/components/brand/logo-loader";
+import { ButtonLogo } from "@/components/brand/button-logo";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
-type Chase = { mode: "citing" | "referencedBy"; id: string; title: string };
-type Form = { country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string };
-const EMPTY: Form = { country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance" };
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
+
+const SELECTION_KEY = "toprot.literature.selection.v1";
+
+/** Where to send a search that failed: all databases, and the closest single database. */
+const NEAREST: Record<LitSource, LitSource> = { pubmed: "europepmc", europepmc: "pubmed", openalex: "pubmed", semanticscholar: "openalex", crossref: "openalex" };
+const alternativesTo = (s: SearchSource): SearchSource[] => (s === "all" ? [] : ["all", NEAREST[s]]);
+/** The most records the server saves in one request. Larger selections are sent in turn. */
+const SAVE_BATCH = 25;
 
 function download(name: string, content: string, type: string) {
   const a = document.createElement("a");
@@ -41,60 +52,144 @@ function citationLine(w: Work) {
 }
 
 export function LiteratureExplorer() {
-  const [source, setSource] = useState<LitSource>("openalex");
+  const [source, setSource] = useState<SearchSource>("all");
   const [form, setForm] = useState<Form>(EMPTY);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The search that failed, so it can be run again or on another database. */
+  const [failed, setFailed] = useState<{ snap: Snapshot; page: number; status: number } | null>(null);
   const [selected, setSelected] = useState<Map<string, Work>>(new Map());
   const [abstracts, setAbstracts] = useState<Record<string, string | null | "loading">>({});
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
+  /** null until known. Signed-out visitors are sent to log in when they choose Save, and come back with the save panel open. */
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [creating, setCreating] = useState(false);
   const [studyId, setStudyId] = useState("");
+  /** The project named in the address, when the explorer was opened from one. */
+  const [fromStudy, setFromStudy] = useState("");
+  const [context, setContext] = useState<LiteratureContext>({ collections: [], reviewCollectionId: null, have: [] });
+  const [collectionId, setCollectionId] = useState("");
   const [saving, setSaving] = useState(false);
   const [logMsg, setLogMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [alsoEvidence, setAlsoEvidence] = useState(true);
-  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string; studyId?: string; evidence?: boolean } | null>(null);
   const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
-  const abortRef = useRef<AbortController | null>(null);
-  const info = SOURCE_INFO[source];
-
-  useEffect(() => {
-    let live = true;
-    listMyStudiesForTools().then((s) => { if (live) { setStudies(s); setStudyId(s[0]?.id ?? ""); } }).catch(() => {});
-    return () => { live = false; };
-  }, []);
-
   const [chase, setChase] = useState<Chase | null>(null);
-  const run = useCallback(async (page: number, chaseNow: Chase | null = chase) => {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  /** Which result shows its extra actions on a phone, and which panel of the selection bar is open. */
+  const [moreFor, setMoreFor] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"export" | "save" | null>(null);
+  const router = useRouter();
+  const abortRef = useRef<AbortController | null>(null);
+  const studyRef = useRef("");
+  const restored = useRef(false);
+  const info = infoFor(source);
+
+  /** Runs a search and, unless told not to, records it in the address bar (a new entry for a new search, the same entry for paging). */
+  const runSnap = useCallback(async (snap: Snapshot, page: number, history: "push" | "replace" | "none") => {
     abortRef.current?.abort();
     const ctl = new AbortController();
     abortRef.current = ctl;
     setLoading(true); setError(null);
-    const q = new URLSearchParams({ source, page: String(page), pageSize: "20", sort: form.sort });
-    const advanced = source === "pubmed" && form.advanced;
-    if (advanced) { if (form.query.trim()) q.set("query", form.query.trim()); }
-    else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (form[k].trim()) q.set(k, form[k].trim());
-    for (const k of ["yearFrom", "yearTo"] as const) if (form[k].trim()) q.set(k, form[k].trim());
-    if (form.openAccess && info.filters.openAccess) q.set("openAccess", "1");
-    if (form.articleType && info.filters.articleType) q.set("articleType", form.articleType);
-    if (form.studyType && info.filters.studyType) q.set("studyType", form.studyType);
-    if (source === "openalex") {
-      if (chaseNow) q.set(chaseNow.mode, chaseNow.id);
-      const country = COUNTRY_FILTERS.find(([v]) => v === form.country);
+    const { form: f, source: src, chase: ch } = snap;
+    const filters = infoFor(src).filters;
+    const q = new URLSearchParams({ source: src, page: String(page), pageSize: "20", sort: f.sort });
+    if (src === "all") q.set("dbs", chosenDbs(f.dbs).join(","));
+    const advanced = src === "pubmed" && f.advanced;
+    if (advanced) { if (f.query.trim()) q.set("query", f.query.trim()); }
+    else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (f[k].trim()) q.set(k, f[k].trim());
+    for (const k of ["yearFrom", "yearTo"] as const) if (f[k].trim()) q.set(k, f[k].trim());
+    if (f.openAccess && filters.openAccess) q.set("openAccess", "1");
+    if (f.articleType && filters.articleType) q.set("articleType", f.articleType);
+    if (f.studyType && filters.studyType) q.set("studyType", f.studyType);
+    if (src === "openalex") {
+      if (ch) q.set(ch.mode, ch.id);
+      const country = COUNTRY_FILTERS.find(([v]) => v === f.country);
       if (country) q.set("countries", country[2].join(","));
-      if (form.excludeRetracted) q.set("excludeRetracted", "1");
+      if (f.excludeRetracted) q.set("excludeRetracted", "1");
+    }
+    if (history !== "none") {
+      const url = `${window.location.pathname}?${searchToUrl(snap, page, studyRef.current)}`;
+      if (history === "push") window.history.pushState(null, "", url); else window.history.replaceState(null, "", url);
     }
     try {
       const res = await fetch(`/api/literature/search?${q}`, { signal: ctl.signal });
       const data = await res.json();
-      if (!res.ok) { setError(data.error ?? "The search failed."); setResult(null); }
-      else { setResult(data as SearchResult); sendEvent({ e: "literature_search", p: window.location.pathname }); }
+      if (!res.ok) { setError(data.error ?? "The search failed."); setFailed({ snap, page, status: res.status }); setResult(null); }
+      else { setFailed(null); setResult(data as SearchResult); sendEvent({ e: "literature_search", p: window.location.pathname }); }
     } catch (e) {
-      if ((e as Error).name !== "AbortError") { setError("Could not reach the search service. Check your connection and try again."); setResult(null); }
+      if ((e as Error).name !== "AbortError") { setError("Could not reach the search service. Check your connection and try again."); setFailed({ snap, page, status: 0 }); setResult(null); }
     } finally {
       if (abortRef.current === ctl) setLoading(false);
     }
-  }, [source, form, chase, info.filters.openAccess, info.filters.articleType, info.filters.studyType]);
+  }, []);
+
+  const run = (page: number, history: "push" | "replace" = "push", chaseNow: Chase | null = chase) => runSnap({ source, form, chase: chaseNow }, page, history);
+
+  /** Puts the search held in the address bar on screen, and runs it when there is one. */
+  const restore = useCallback((search: string) => {
+    const u = searchFromUrl(search);
+    setSource(u.snap.source); setForm(u.snap.form); setChase(u.snap.chase);
+    if (u.hasSearch) void runSnap(u.snap, u.page, "none");
+    else { abortRef.current?.abort(); setResult(null); setError(null); }
+    return u;
+  }, [runSnap]);
+
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const u = restore(window.location.search);
+    // The address and the saved selection exist only in the browser, so they are read once after the page loads.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (u.study) setFromStudy(u.study);
+    let restoredCount = 0;
+    try {
+      const saved = JSON.parse(localStorage.getItem(SELECTION_KEY) ?? "[]") as Work[];
+      const valid = Array.isArray(saved) ? saved.filter((w) => w && typeof w.id === "string" && typeof w.title === "string") : [];
+      restoredCount = valid.length;
+      if (valid.length) setSelected(new Map(valid.map((w) => [w.id, w])));
+    } catch { /* storage unavailable */ }
+    // Back from logging in to save: open the save panel again, and take the marker out of the address.
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("save") === "1") {
+      q.delete("save");
+      window.history.replaceState(null, "", `${window.location.pathname}${q.size ? `?${q}` : ""}`);
+      if (restoredCount) setPanel("save");
+    }
+  }, [restore]);
+
+  useEffect(() => {
+    let live = true;
+    getSaveTargets().then(({ signedIn: inNow, studies: st }) => {
+      if (!live) return;
+      const wanted = new URLSearchParams(window.location.search).get("study") ?? "";
+      setSignedIn(inNow);
+      setStudies(st);
+      setStudyId(st.some((x) => x.id === wanted) ? wanted : st[0]?.id ?? "");
+    }).catch(() => {});
+    const onPop = () => restore(window.location.search);
+    window.addEventListener("popstate", onPop);
+    return () => { live = false; window.removeEventListener("popstate", onPop); };
+  }, [restore]);
+
+  // The chosen project: keep it in the address, and load its collections and what it already holds.
+  useEffect(() => {
+    studyRef.current = studyId;
+    if (!studyId) return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("study") !== studyId) { q.set("study", studyId); window.history.replaceState(null, "", `${window.location.pathname}?${q}`); }
+    let live = true;
+    getLiteratureContext(studyId).then((c) => { if (live) { setContext(c); setCollectionId(c.reviewCollectionId && c.collections.some((x) => x.id === c.reviewCollectionId) ? c.reviewCollectionId : ""); } }).catch(() => {});
+    return () => { live = false; };
+  }, [studyId]);
+
+  // The selection survives a reload or the phone closing the tab.
+  useEffect(() => {
+    if (!restored.current) return;
+    try { if (selected.size) localStorage.setItem(SELECTION_KEY, JSON.stringify([...selected.values()].slice(0, 200))); else localStorage.removeItem(SELECTION_KEY); } catch { /* storage full or unavailable */ }
+  }, [selected]);
 
   /** Records this search in a project's search log: the query as the source ran it, the limits, today's date and the hit count. */
   async function logThis() {
@@ -103,27 +198,52 @@ export function LiteratureExplorer() {
     const limits = [
       form.yearFrom || form.yearTo ? `Years ${form.yearFrom || "any"} to ${form.yearTo || "any"}` : "",
       form.openAccess && info.filters.openAccess ? "Open access only" : "",
-      typeLabel ? `Type: ${typeLabel}` : "",
+      typeLabel && (info.filters.articleType || info.filters.studyType) ? `Type: ${typeLabel}` : "",
       source === "openalex" && form.country ? `Author country: ${COUNTRY_FILTERS.find(([v]) => v === form.country)?.[1]}` : "",
       source === "openalex" && form.excludeRetracted ? "Retracted papers left out" : "",
       chase && source === "openalex" ? `${chase.mode === "citing" ? "Papers citing" : "References of"}: ${chase.title}` : "",
     ].filter(Boolean).join("; ");
-    const query = result.sentQuery || [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");
+    const typed = [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");
     setLogMsg(null);
-    const r = await logSearch(studyId, { source: info.name, kind: "database", query, filters: limits, resultsCount: result.total, recordsIdentified: result.total, note: chase ? "Citation searching" : "" });
-    setLogMsg(r.ok ? { ok: true, text: `Logged to the project's search log (${result.total.toLocaleString("en-GB")} records found).` } : { ok: false, text: r.error });
+    // A combined search is logged as one search per database, as a PRISMA flow diagram reports them.
+    const entries = result.perSource
+      ? result.perSource.filter((o) => !o.error).map((o) => ({ name: SOURCE_INFO[o.source].name, query: o.sentQuery || typed, total: o.total }))
+      : [{ name: info.name, query: result.sentQuery || typed, total: result.total }];
+    let logged = 0, failure = "";
+    for (const e of entries) {
+      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.total, note: chase ? "Citation searching" : "" });
+      if (r.ok) logged++; else { failure = r.error; break; }
+    }
+    if (failure && !logged) setLogMsg({ ok: false, text: failure });
+    else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} database searches to the project's search log.${failure ? ` ${failure}` : ""}` });
+    else setLogMsg({ ok: true, text: `Logged to the project's search log (${result.total.toLocaleString("en-GB")} records found).` });
   }
+
+  /** Runs the current search on another database (or all of them), as a new search. */
+  const switchTo = (alt: SearchSource) => {
+    const snap: Snapshot = { source: alt, form, chase: alt === "openalex" ? chase : null };
+    setSource(alt); setChase(snap.chase);
+    void runSnap(snap, 1, "push");
+  };
 
   /** Citation chasing: the papers that cite this one, or the papers it cites. Other search fields narrow the list further. */
   const startChase = (w: Work, mode: Chase["mode"]) => {
     if (!w.openalexId) return;
     const c: Chase = { mode, id: w.openalexId, title: w.title };
-    setChase(c);
+    // Citation chasing uses OpenAlex's citation links, so it runs there whichever database the paper came from.
+    setSource("openalex"); setChase(c);
     window.scrollTo({ top: 0, behavior: "smooth" });
-    void run(1, c);
+    void runSnap({ source: "openalex", form, chase: c }, 1, "push");
   };
 
-  const toggle = (w: Work) => setSelected((m) => { const n = new Map(m); if (n.has(w.id)) n.delete(w.id); else n.set(w.id, w); return n; });
+  /** The selected record that is the same paper as this one, from any source. */
+  const selectedAs = (w: Work): Work | undefined => selected.get(w.id) ?? [...selected.values()].find((x) => sameWork(x, w));
+  const toggle = (w: Work) => setSelected((m) => {
+    const n = new Map(m);
+    const match = n.get(w.id) ?? [...n.values()].find((x) => sameWork(x, w));
+    if (match) n.delete(match.id); else n.set(w.id, w);
+    return n;
+  });
   const chosen = useMemo(() => [...selected.values()], [selected]);
   const refs = () => chosen.map(workToRef);
 
@@ -137,112 +257,239 @@ export function LiteratureExplorer() {
     } catch { setAbstracts((a) => ({ ...a, [w.id]: null })); }
   }
 
+  /** Signed out: the selection is already kept in this browser, so log in and come back here with the save panel open. */
+  function goLogIn() {
+    router.push(`/login?next=${encodeURIComponent(literatureReturnPath(window.location.search))}`);
+  }
+
+  /** Signed in with no project yet: create one here, then save to it. */
+  async function createAndPick() {
+    if (!newTitle.trim()) return;
+    setCreating(true); setSaveMsg(null);
+    const r = await createProjectForSaving(newTitle).catch(() => ({ error: "Could not create the project. Try again." }) as { id?: string; title?: string; error?: string });
+    setCreating(false);
+    if (!r.id) { setSaveMsg({ ok: false, text: r.error ?? "Could not create the project." }); return; }
+    setStudies([{ id: r.id, title: r.title ?? newTitle.trim() }]);
+    setStudyId(r.id);
+    setNewTitle("");
+  }
+
+  /** Saves the selection in batches the server accepts, and reports the totals. Stops at the first error or rate limit. */
   async function save() {
     if (!studyId || !chosen.length) return;
     setSaving(true); setSaveMsg(null);
+    const total = { saved: 0, skipped: 0, failed: [] as { reason: string }[], addedToEvidence: 0, evidenceError: "" };
+    let error = "";
     try {
-      const r = await saveWorksToStudy(studyId, chosen.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, title: w.title })), { evidence: alsoEvidence });
-      if (r.error) setSaveMsg({ ok: false, text: r.error });
-      else {
-        const parts = [
-          `${r.saved} saved`, r.skipped.length ? `${r.skipped.length} already in the study` : "", r.failed.length ? `${r.failed.length} could not be saved (${r.failed[0].reason})` : "",
-          r.addedToEvidence ? `${r.addedToEvidence} added to the evidence table` : "",
-        ].filter(Boolean);
-        setSaveMsg({ ok: r.failed.length === 0 && !r.evidenceError, text: parts.join(", ") + "." + (r.evidenceError ? ` ${r.evidenceError}` : "") });
+      for (let i = 0; i < chosen.length; i += SAVE_BATCH) {
+        if (chosen.length > SAVE_BATCH) setSaveMsg({ ok: true, text: `Saving ${Math.min(i + SAVE_BATCH, chosen.length)} of ${chosen.length}...` });
+        const batch = chosen.slice(i, i + SAVE_BATCH);
+        const r = await saveWorksToStudy(studyId, batch.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, epmcId: w.epmcId, s2Id: w.s2Id, source: w.source, title: w.title })), { evidence: alsoEvidence, collectionId: collectionId || null });
+        if (r.error) { error = r.error; break; }
+        total.saved += r.saved; total.skipped += r.skipped.length; total.failed.push(...r.failed); total.addedToEvidence += r.addedToEvidence ?? 0;
+        if (r.evidenceError) total.evidenceError = r.evidenceError;
+        // A rate limit stops the server's batch; the rest would only fail the same way.
+        if (r.saved + r.skipped.length + r.failed.length < batch.length) break;
       }
-    } catch { setSaveMsg({ ok: false, text: "Could not reach the server. Try again." }); }
-    finally { setSaving(false); }
+    } catch { error = "Could not reach the server. Try again."; }
+    const reached = total.saved + total.skipped + total.failed.length;
+    if (error && !reached) setSaveMsg({ ok: false, text: error });
+    else {
+      const parts = [
+        `${total.saved} saved`, total.skipped ? `${total.skipped} already in the project` : "", total.failed.length ? `${total.failed.length} could not be saved (${total.failed[0].reason})` : "",
+        reached < chosen.length ? `${chosen.length - reached} not tried` : "", total.addedToEvidence ? `${total.addedToEvidence} added to the evidence table` : "",
+      ].filter(Boolean);
+      setSaveMsg({ ok: !total.failed.length && !total.evidenceError && !error && reached === chosen.length, text: parts.join(", ") + "." + (total.evidenceError ? ` ${total.evidenceError}` : "") + (error ? ` ${error}` : ""), studyId, evidence: total.addedToEvidence > 0 });
+      if (total.saved) getLiteratureContext(studyId).then((c) => setContext(c)).catch(() => {});
+    }
+    setSaving(false);
   }
+
+  const allOnPage = !!result?.works.length && result.works.every((w) => selectedAs(w));
+  const togglePage = () => setSelected((m) => {
+    const n = new Map(m);
+    for (const w of result?.works ?? []) {
+      const match = n.get(w.id) ?? [...n.values()].find((x) => sameWork(x, w));
+      if (allOnPage) { if (match) n.delete(match.id); } else if (!match) n.set(w.id, w);
+    }
+    return n;
+  });
 
   const addToEvidence = () => setEvidence((rows) => { const have = new Set(rows.map((r) => r.workId)); return [...rows, ...chosen.filter((w) => !have.has(w.id)).map(evidenceRowFor)]; });
   const setCell = (i: number, id: string, v: string) => setEvidence((rows) => rows.map((r, j) => (j === i ? { ...r, [id]: v } : r)));
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const advanced = source === "pubmed" && form.advanced;
+  // Folded fields and filters that are set, counted on the button that opens them on a phone.
+  const activeFilters = [
+    ...(advanced ? [] : [form.title, form.author, form.journal, form.doi].map((v) => !!v.trim())),
+    !!(form.yearFrom || form.yearTo), form.openAccess && info.filters.openAccess,
+    info.filters.studyType ? !!form.studyType : info.filters.articleType && !!form.articleType,
+    source === "all" && !!form.dbs,
+    source === "openalex" && !!form.country, source === "openalex" && form.excludeRetracted, form.sort !== "relevance",
+  ].filter(Boolean).length;
   const typeOptions = source === "openalex" ? ARTICLE_TYPES.openalex : source === "crossref" ? ARTICLE_TYPES.crossref : [];
-  const pages = result ? Math.max(1, Math.ceil(Math.min(result.total, 10000) / result.pageSize)) : 1;
+  const pages = result ? pageCount(result) : 1;
+  const links = externalSearches(form);
 
   return (
     <div>
-      <div role="tablist" aria-label="Source" className="flex flex-wrap gap-2">
-        {(Object.keys(SOURCE_INFO) as LitSource[]).map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => { setSource(s); setResult(null); setError(null); if (s !== "openalex") setChase(null); }}
-            className={`rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
-            {SOURCE_INFO[s].name}
+      {fromStudy && studies.some((st) => st.id === fromStudy) && (
+        <p className="mb-3 text-sm"><Link href={`/studies/${fromStudy}/references`} className="inline-flex items-center gap-1 text-cobalt underline"><ChevronLeft className="h-4 w-4" aria-hidden="true" />Back to {studies.find((st) => st.id === fromStudy)?.title}</Link></p>
+      )}
+      <div role="tablist" aria-label="Source" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap">
+        {(["all", ...SOURCE_ORDER] as SearchSource[]).map((s) => (
+          <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => {
+              const nextChase = s === "openalex" ? chase : null;
+              setSource(s); setResult(null); setError(null); setFailed(null); setChase(nextChase);
+              window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source: s, form, chase: nextChase }, 1, studyId)}`);
+            }}
+            className={`shrink-0 rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
+            {s === "all" ? "All" : SOURCE_INFO[s].name}
           </button>
         ))}
       </div>
       <p className="mt-2 text-sm text-navy/70">{info.blurb}</p>
 
-      <form onSubmit={(e) => { e.preventDefault(); void run(1); }} className="mt-4 rounded-xl border border-line bg-white p-4" aria-label="Search">
+      <form onSubmit={(e) => { e.preventDefault(); setFiltersOpen(false); void run(1); }} className="mt-4 rounded-xl border border-line bg-white p-4" aria-label="Search">
         {source === "pubmed" && (
           <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
             <label className="flex items-center gap-2 text-sm font-medium text-navy">
               <input type="checkbox" checked={form.advanced} onChange={(e) => set("advanced", e.target.checked)} /> Advanced query (PubMed syntax)
             </label>
-            <span className="text-xs text-navy/60">{form.advanced ? "Sent to PubMed exactly as typed: MeSH, field tags, quotes, brackets and truncation all work." : "Keywords keep quotes, brackets, AND, OR, NOT and *. Use the advanced query for MeSH and field tags."}</span>
+            <Hint label={form.advanced ? "Advanced query" : "Keywords"}>{form.advanced
+              ? <>Sent to PubMed exactly as typed: MeSH, field tags, quotes, brackets and truncation all work. You can paste a strategy built in PubMed&apos;s Advanced Search. The year, study type and free full text filters are added with AND.</>
+              : <>Keywords keep quotes, brackets, AND, OR, NOT and *. Use the advanced query for MeSH and field tags.</>}</Hint>
           </div>
         )}
-        {source === "pubmed" && form.advanced ? (
-          <div className="min-w-0">
-            <label htmlFor="lit-query" className="block text-xs font-medium text-navy/70">PubMed query</label>
-            <textarea id="lit-query" rows={4} spellCheck={false} className={`${input} font-mono`} value={form.query} onChange={(e) => set("query", e.target.value)} maxLength={4000} placeholder={ADVANCED_EXAMPLE} />
-            <p className="mt-1 text-xs text-navy/60">You can paste a search strategy built in PubMed&apos;s Advanced Search. The year, study type and free full text filters below are added with AND.</p>
-            <div className="mt-3 grid max-w-xs grid-cols-2 gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          {advanced ? (
+            <div className="min-w-0 flex-1">
+              <label htmlFor="lit-query" className="block text-xs font-medium text-navy/70">PubMed query</label>
+              <textarea id="lit-query" rows={4} spellCheck={false} className={`${input} font-mono`} value={form.query} onChange={(e) => set("query", e.target.value)} maxLength={4000} placeholder={ADVANCED_EXAMPLE} />
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <label htmlFor="lit-keywords" className="block text-xs font-medium text-navy/70">Keywords</label>
+              <input id="lit-keywords" type="search" enterKeyHint="search" className={input} value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={200} />
+            </div>
+          )}
+          <button type="submit" disabled={loading} aria-busy={loading} className={`inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark sm:w-40 ${loading ? "" : "disabled:opacity-60"}`}>{loading ? <ButtonLogo variant="dark" /> : <Search className="h-4 w-4" aria-hidden="true" />}{loading ? "Searching..." : "Search"}</button>
+        </div>
+        <button type="button" aria-expanded={filtersOpen} aria-controls="lit-filters" onClick={() => setFiltersOpen((o) => !o)} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-cobalt sm:hidden">
+          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Fields and filters{activeFilters ? ` (${activeFilters})` : ""}
+          <ChevronDown className={`h-4 w-4 transition-transform ${filtersOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+        </button>
+        <div id="lit-filters" className={filtersOpen ? "mt-3" : "mt-3 hidden sm:block"}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {!advanced && ([["title", "Title words"], ["author", source === "pubmed" ? "Author (Surname Initials)" : "Author"], ["journal", "Journal"], ["doi", "DOI"]] as const).map(([k, label]) => (
+              <div key={k} className="min-w-0">
+                <label htmlFor={`lit-${k}`} className="block text-xs font-medium text-navy/70">{label}</label>
+                <input id={`lit-${k}`} className={input} value={form[k]} onChange={(e) => set(k, e.target.value)} maxLength={200} />
+              </div>
+            ))}
+            <div className="grid min-w-0 grid-cols-2 gap-2">
               <div><label htmlFor="lit-from" className="block text-xs font-medium text-navy/70">Year from</label><input id="lit-from" inputMode="numeric" className={input} value={form.yearFrom} onChange={(e) => set("yearFrom", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
               <div><label htmlFor="lit-to" className="block text-xs font-medium text-navy/70">Year to</label><input id="lit-to" inputMode="numeric" className={input} value={form.yearTo} onChange={(e) => set("yearTo", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
             </div>
-          </div>
-        ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {([["keywords", "Keywords"], ["title", "Title words"], ["author", source === "pubmed" ? "Author (Surname Initials)" : "Author"], ["journal", "Journal"], ["doi", "DOI"]] as const).map(([k, label]) => (
-            <div key={k} className="min-w-0">
-              <label htmlFor={`lit-${k}`} className="block text-xs font-medium text-navy/70">{label}</label>
-              <input id={`lit-${k}`} className={input} value={form[k]} onChange={(e) => set(k, e.target.value)} maxLength={200} />
-            </div>
-          ))}
-          <div className="grid min-w-0 grid-cols-2 gap-2">
-            <div><label htmlFor="lit-from" className="block text-xs font-medium text-navy/70">Year from</label><input id="lit-from" inputMode="numeric" className={input} value={form.yearFrom} onChange={(e) => set("yearFrom", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
-            <div><label htmlFor="lit-to" className="block text-xs font-medium text-navy/70">Year to</label><input id="lit-to" inputMode="numeric" className={input} value={form.yearTo} onChange={(e) => set("yearTo", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
-          </div>
-        </div>
-        )}
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className={`flex items-center gap-2 text-sm ${info.filters.openAccess ? "text-navy" : "text-navy/40"}`} title={info.filters.openAccess ? undefined : `${info.name} does not record open access reliably`}>
-            <input type="checkbox" disabled={!info.filters.openAccess} checked={form.openAccess && info.filters.openAccess} onChange={(e) => set("openAccess", e.target.checked)} /> Open access only
-          </label>
-          {source === "pubmed" ? (
-            <div><label htmlFor="lit-study" className="block text-xs font-medium text-navy/70">Study type (assigned by PubMed)</label>
-              <select id="lit-study" className={input} value={form.studyType} onChange={(e) => set("studyType", e.target.value)}><option value="">Any</option>{PUBMED_STUDY_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-          ) : (
-            <div><label htmlFor="lit-type" className="block text-xs font-medium text-navy/70">Work type</label>
-              <select id="lit-type" className={input} value={form.articleType} onChange={(e) => set("articleType", e.target.value)}><option value="">Any</option>{typeOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-          )}
-          {source === "openalex" && (
-            <>
+            {source === "all" && (
+              <fieldset className="min-w-0 sm:col-span-2 lg:col-span-3">
+                <legend className="block text-xs font-medium text-navy/70">Databases</legend>
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  {SOURCE_ORDER.map((d) => {
+                    const on = chosenDbs(form.dbs).includes(d);
+                    return (
+                      <label key={d} className="flex items-center gap-2 text-sm text-navy">
+                        <input type="checkbox" checked={on} onChange={() => { const now = chosenDbs(form.dbs); const next = on ? now.filter((x) => x !== d) : [...now, d]; if (next.length) set("dbs", SOURCE_ORDER.filter((x) => next.includes(x)).join(",")); }} /> {SOURCE_INFO[d].name}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+            {info.filters.studyType ? (
+              <div><label htmlFor="lit-study" className="block text-xs font-medium text-navy/70">Study type (assigned by PubMed)</label>
+                <select id="lit-study" className={input} value={form.studyType} onChange={(e) => set("studyType", e.target.value)}><option value="">Any</option>{PUBMED_STUDY_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+            ) : info.filters.articleType && (
+              <div><label htmlFor="lit-type" className="block text-xs font-medium text-navy/70">Work type</label>
+                <select id="lit-type" className={input} value={form.articleType} onChange={(e) => set("articleType", e.target.value)}><option value="">Any</option>{typeOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+            )}
+            {source === "openalex" && (
               <div><label htmlFor="lit-country" className="block text-xs font-medium text-navy/70">Author country</label>
                 <select id="lit-country" className={input} value={form.country} onChange={(e) => set("country", e.target.value)}><option value="">Any</option>{COUNTRY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-              <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.excludeRetracted} onChange={(e) => set("excludeRetracted", e.target.checked)} /> Leave out retracted papers</label>
-            </>
-          )}
-          <div><label htmlFor="lit-sort" className="block text-xs font-medium text-navy/70">Sort by</label>
-            <select id="lit-sort" className={input} value={form.sort} onChange={(e) => set("sort", e.target.value)}><option value="relevance">Relevance</option><option value="newest">Newest first</option>{source !== "pubmed" && <option value="cited">Most cited</option>}</select></div>
-          <div className="flex items-end"><button type="submit" disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-60"><Search className="h-4 w-4" aria-hidden="true" />{loading ? "Searching..." : "Search"}</button></div>
+            )}
+            {info.filters.sort && (
+              <div><label htmlFor="lit-sort" className="block text-xs font-medium text-navy/70">Sort by</label>
+                <select id="lit-sort" className={input} value={form.sort} onChange={(e) => set("sort", e.target.value)}><option value="relevance">Relevance</option>{info.filters.newest && <option value="newest">Newest first</option>}{info.filters.cited && <option value="cited">Most cited</option>}</select></div>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+            <label className={`flex items-center gap-2 text-sm ${info.filters.openAccess ? "text-navy" : "text-navy/40"}`} title={info.filters.openAccess ? undefined : `${info.name} does not record open access reliably`}>
+              <input type="checkbox" disabled={!info.filters.openAccess} checked={form.openAccess && info.filters.openAccess} onChange={(e) => set("openAccess", e.target.checked)} /> Open access only
+            </label>
+            {source === "openalex" && <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.excludeRetracted} onChange={(e) => set("excludeRetracted", e.target.checked)} /> Leave out retracted papers</label>}
+          </div>
         </div>
       </form>
       {chase && source === "openalex" && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-cobalt/40 bg-soft/50 p-3 text-sm text-navy">
           <span className="min-w-0 flex-1">{chase.mode === "citing" ? "Papers that cite" : "Papers cited by"}: <span className="font-medium">{chase.title}</span>. Other fields above narrow this list.</span>
-          <button type="button" className={btn} onClick={() => { setChase(null); setResult(null); }}>Clear</button>
+          <button type="button" className={btn} onClick={() => { setChase(null); setResult(null); window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source, form, chase: null }, 1, studyId)}`); }}>Clear</button>
+        </div>
+      )}
+
+      {/* While a search runs, the animated logo takes the place of the results (old results would look like the answer). */}
+      {loading && (
+        <div className="flex flex-col items-center gap-2 py-12">
+          <LogoLoader size={48} label={`Searching ${source === "all" ? "all databases" : info.name}`} />
+          <p aria-hidden="true" className="type-caption">Searching {source === "all" ? "all databases" : info.name}</p>
         </div>
       )}
 
       <div aria-live="polite" className="mt-4">
-        {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        {result && !error && (
+        {error && (
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <p>{error}</p>
+            {failed && failed.status !== 400 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className={`${btn} bg-white`} disabled={loading} onClick={() => void runSnap(failed.snap, failed.page, "none")}><RotateCw className="h-3.5 w-3.5" aria-hidden="true" /> Try again</button>
+                {alternativesTo(failed.snap.source).map((alt) => (
+                  <button key={alt} type="button" className={`${btn} bg-white`} disabled={loading} onClick={() => switchTo(alt)}>Search {alt === "all" ? "all databases" : SOURCE_INFO[alt].name} instead</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {!loading && result && !error && (
           <>
-            <p className="text-sm text-navy/70">
-              {result.total.toLocaleString("en-GB")} {result.total === 1 ? "result" : "results"} from {info.name}. Showing page {result.page} of {pages.toLocaleString("en-GB")}.
-              {result.total > 10000 && " Only the first 10,000 can be paged through. Narrow the search to see the rest."}
-            </p>
+            {result.perSource ? (
+              <>
+                <p className="text-sm text-navy/70">{result.works.length} {result.works.length === 1 ? "paper" : "papers"} on page {result.page} of {pages.toLocaleString("en-GB")}, duplicates merged.</p>
+                <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-navy/70">
+                  {result.perSource.map((o) => (
+                    <li key={o.source} title={o.error}>
+                      {o.webUrl ? <a href={o.webUrl} target="_blank" rel="noopener noreferrer" className="underline">{SOURCE_INFO[o.source].name}</a> : SOURCE_INFO[o.source].name}{" "}
+                      {o.error ? (
+                        <span className="text-navy/50">
+                          {o.errorStatus === 429 ? "busy" : "unavailable"} ·{" "}
+                          <button type="button" className="text-cobalt underline disabled:opacity-50" disabled={loading} onClick={() => void runSnap({ source, form, chase }, result.page, "none")}>try again</button>
+                        </span>
+                      ) : o.total.toLocaleString("en-GB")}
+                    </li>
+                  ))}
+                </ul>
+                {result.perSource.some((o) => o.notes.length) && (
+                  <details className="mt-1 text-xs text-navy/60">
+                    <summary className="cursor-pointer">Notes from the databases</summary>
+                    {result.perSource.flatMap((o) => o.notes.map((n) => <p key={o.source + n} className="mt-1">{SOURCE_INFO[o.source].name}: {n}</p>))}
+                  </details>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-navy/70">
+                {result.total.toLocaleString("en-GB")} {result.total === 1 ? "result" : "results"} from {info.name}. Showing page {result.page} of {pages.toLocaleString("en-GB")}.
+                {result.total > result.pageSize * pages && " Only these pages can be paged through here. Narrow the search, or open it on the database's website, to see the rest."}
+              </p>
+            )}
             {result.notes.map((n) => <p key={n} className="mt-1 text-xs text-navy/60">{n}</p>)}
             {result.queryTranslation && (
               <details className="mt-2 text-xs text-navy/70">
@@ -251,6 +498,13 @@ export function LiteratureExplorer() {
               </details>
             )}
             {result.webUrl && <p className="mt-1 text-xs"><a href={result.webUrl} target="_blank" rel="noopener noreferrer" className="text-cobalt underline">Open this search on the {info.name} website</a></p>}
+            {links.length > 0 && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-navy/70">
+                <span>Also search African and regional indexes:</span>
+                {links.map((l) => <a key={l.name} href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-cobalt underline">{l.name}<ExternalLink className="h-3 w-3" aria-hidden="true" /></a>)}
+                <Hint label="About these">These databases have no public search interface for other sites, so the search opens on their own website. Log it in Screening by hand if you use it for a review.</Hint>
+              </p>
+            )}
             {studies.length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                 <label htmlFor="lit-log-study" className="text-navy/70">For a review, record this search in</label>
@@ -263,20 +517,33 @@ export function LiteratureExplorer() {
         )}
       </div>
 
-      {result && result.works.length === 0 && !error && <p className="mt-4 rounded-lg border border-dashed border-navy/25 p-6 text-center text-sm text-navy/65">No records matched. Try fewer or broader terms.</p>}
+      {!loading && result && result.works.length === 0 && !error && <p className="mt-4 rounded-lg border border-dashed border-navy/25 p-6 text-center text-sm text-navy/65">No records matched. Try fewer or broader terms.</p>}
 
-      <ul className="mt-4 space-y-3">
-        {result?.works.map((w) => {
+      {!loading && result && result.works.length > 0 && (
+        <div className="mt-3">
+          <button type="button" className={btn} onClick={togglePage}><CheckSquare className="h-3.5 w-3.5" aria-hidden="true" /> {allOnPage ? "Unselect this page" : "Select all on this page"}</button>
+        </div>
+      )}
+
+      <ul className="mt-3 space-y-3">
+        {!loading && result?.works.map((w) => {
+          const match = selectedAs(w);
+          const have = studyId && inProject(w, context.have);
           const abs = w.abstract ?? (typeof abstracts[w.id] === "string" && abstracts[w.id] !== "loading" ? (abstracts[w.id] as string) : undefined);
+          const canShowAbstract = !w.abstract && !!w.pmid && abs === undefined && abstracts[w.id] !== null;
+          const hasMore = !!w.openalexId || canShowAbstract;
           return (
             <li key={w.id} className="rounded-lg border border-line bg-white p-4">
               <div className="flex items-start gap-3">
-                <input type="checkbox" className="mt-1.5 h-4 w-4 shrink-0" aria-label={`Select: ${w.title}`} checked={selected.has(w.id)} onChange={() => toggle(w)} />
+                <input type="checkbox" className="mt-1.5 h-4 w-4 shrink-0" aria-label={`Select: ${w.title}`} checked={!!match} onChange={() => toggle(w)} />
                 <div className="min-w-0 flex-1">
                   <h3 className="text-base font-semibold text-navy">{w.landingUrl ? <a href={w.landingUrl} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{w.title}</a> : w.title}</h3>
                   <p className="mt-1 text-sm text-navy/75">{authorLine(w)}</p>
                   <p className="text-sm text-navy/65">{citationLine(w) || "No journal details supplied"}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    {have && <span className="rounded-full bg-teal/15 px-2 py-0.5 font-semibold text-teal-ink" title="This paper is already in the chosen project's references.">In project</span>}
+                    {match && match.source !== w.source && <span className="text-navy/60">Selected from {SOURCE_INFO[match.source].name}</span>}
+                    {source === "all" && w.foundIn && <span className="text-navy/60">Found in {w.foundIn.map((f) => SOURCE_INFO[f].name).join(", ")}</span>}
                     {w.isRetracted && <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800" title={`${SOURCE_INFO[w.source].name} records this paper as retracted. Check the publisher's notice before citing it.`}>Retracted</span>}
                     {w.sourceType && <span className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{w.sourceType}</span>}
                     {w.publicationTypes?.slice(0, 3).map((t) => <span key={t} className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{t}</span>)}
@@ -287,9 +554,12 @@ export function LiteratureExplorer() {
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {w.landingUrl && <a href={w.landingUrl} target="_blank" rel="noopener noreferrer" className={btn}><ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open original</a>}
                     {w.openAccess?.isOa && w.openAccess.url && <a href={w.openAccess.url} target="_blank" rel="noopener noreferrer" className={`${btn} border-teal text-teal-ink`}><LockOpen className="h-3.5 w-3.5" aria-hidden="true" /> Free version (reported by {SOURCE_INFO[w.source].name})</a>}
-                    {w.openalexId && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "citing")}>Papers citing this{w.citedBy ? ` (${w.citedBy.toLocaleString("en-GB")})` : ""}</button>}
-                    {w.openalexId && w.referencesCount !== 0 && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "referencedBy")}>Its references{w.referencesCount ? ` (${w.referencesCount.toLocaleString("en-GB")})` : ""}</button>}
-                    {!w.abstract && w.pmid && abs === undefined && <button type="button" className={btn} onClick={() => showAbstract(w)} disabled={abstracts[w.id] === "loading"}>{abstracts[w.id] === "loading" ? "Loading..." : "Show abstract"}</button>}
+                    {hasMore && <button type="button" className={`${btn} sm:hidden`} aria-expanded={moreFor === w.id} onClick={() => setMoreFor((m) => (m === w.id ? null : w.id))}><MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" /> More</button>}
+                    <span className={moreFor === w.id ? "contents" : "hidden sm:contents"}>
+                      {w.openalexId && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "citing")}>Papers citing this{w.citedBy ? ` (${w.citedBy.toLocaleString("en-GB")})` : ""}</button>}
+                      {w.openalexId && w.referencesCount !== 0 && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "referencedBy")}>Its references{w.referencesCount ? ` (${w.referencesCount.toLocaleString("en-GB")})` : ""}</button>}
+                      {canShowAbstract && <button type="button" className={btn} onClick={() => showAbstract(w)} disabled={abstracts[w.id] === "loading"}>{abstracts[w.id] === "loading" ? "Loading..." : "Show abstract"}</button>}
+                    </span>
                   </div>
                   {abstracts[w.id] === null && <p className="mt-2 text-xs text-navy/60">PubMed has no abstract for this record.</p>}
                   {abs && <details className="mt-2 text-sm"><summary className="cursor-pointer text-navy/75">Abstract (as supplied by {SOURCE_INFO[w.source].name}; copyright stays with the publisher)</summary><p className="mt-1 whitespace-pre-line text-navy/85">{abs}</p></details>}
@@ -300,55 +570,83 @@ export function LiteratureExplorer() {
         })}
       </ul>
 
-      {result && result.works.length > 0 && (
+      {!loading && result && result.works.length > 0 && (
         <div className="mt-4 flex items-center justify-between">
-          <button type="button" className={btn} disabled={loading || result.page <= 1} onClick={() => void run(result.page - 1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous</button>
+          <button type="button" className={btn} disabled={loading || result.page <= 1} onClick={() => { window.scrollTo({ top: 0 }); void run(result.page - 1, "replace"); }}><ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous</button>
           <span className="text-xs text-navy/60">Page {result.page}</span>
-          <button type="button" className={btn} disabled={loading || result.page >= pages} onClick={() => void run(result.page + 1)}>Next <ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
+          <button type="button" className={btn} disabled={loading || result.page >= pages} onClick={() => { window.scrollTo({ top: 0 }); void run(result.page + 1, "replace"); }}>Next <ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
         </div>
       )}
 
       {chosen.length > 0 && (
-        <section aria-label="Selected records" className="sticky bottom-3 z-10 mt-6 rounded-xl border border-cobalt bg-white p-4 shadow-lg">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium text-navy">{chosen.length} selected</p>
-            <button type="button" className="inline-flex items-center gap-1 text-xs text-navy/60 hover:text-navy" onClick={() => setSelected(new Map())}><X className="h-3.5 w-3.5" aria-hidden="true" /> Clear</button>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className={btn} onClick={() => download("references.ris", writeRis(refs()), "application/x-research-info-systems")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> RIS</button>
-            <button type="button" className={btn} onClick={() => download("references.bib", writeBibtex(refs()), "text/x-bibtex")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> BibTeX</button>
-            <button type="button" className={btn} onClick={() => download("references.xml", writeEndnoteXml(refs()), "application/xml")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> EndNote XML</button>
-            <button type="button" className={btn} onClick={() => download("references.csv", worksToCsv(chosen), "text/csv;charset=utf-8")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
-            <button type="button" className={btn} onClick={addToEvidence}><Table2 className="h-3.5 w-3.5" aria-hidden="true" /> Add to evidence table</button>
-          </div>
-          <div className="mt-3 border-t border-line pt-3">
-            {studies.length === 0 ? (
-              <p className="text-xs text-navy/65"><a href="/login" className="font-medium text-cobalt underline">Log in</a> as a student to save these to a research project.</p>
-            ) : (
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="min-w-0 flex-1"><label htmlFor="lit-study-pick" className="block text-xs font-medium text-navy/70">Save to project</label>
-                  <select id="lit-study-pick" className={input} value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</select></div>
-                <label className="flex w-full items-center gap-2 text-xs text-navy/75"><input type="checkbox" checked={alsoEvidence} onChange={(e) => setAlsoEvidence(e.target.checked)} /> Also add to the project&apos;s evidence table, to keep reading notes</label>
-                <button type="button" disabled={saving} onClick={save} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {saving ? "Saving..." : "Save"}</button>
+        <section aria-label="Selected records" className="sticky bottom-3 z-10 mt-6 rounded-xl border border-cobalt bg-white p-3 shadow-lg">
+          {panel === "export" && (
+            <div className="mb-3 border-b border-line pb-3">
+              <p className="text-xs font-medium text-navy/70">Download the selected records</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className={btn} onClick={() => download("references.ris", writeRis(refs()), "application/x-research-info-systems")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> RIS</button>
+                <button type="button" className={btn} onClick={() => download("references.bib", writeBibtex(refs()), "text/x-bibtex")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> BibTeX</button>
+                <button type="button" className={btn} onClick={() => download("references.xml", writeEndnoteXml(refs()), "application/xml")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> EndNote XML</button>
+                <button type="button" className={btn} onClick={() => download("references.csv", worksToCsv(chosen), "text/csv;charset=utf-8")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
+                <button type="button" className={`${btn.replace("inline-flex ", "")} hidden sm:inline-flex`} onClick={() => { addToEvidence(); setPanel(null); }}><Table2 className="h-3.5 w-3.5" aria-hidden="true" /> Quick evidence table</button>
               </div>
-            )}
-            {saveMsg && <p role="status" className={`mt-2 text-sm ${saveMsg.ok ? "text-teal-ink" : "text-red-700"}`}>{saveMsg.text}</p>}
-            <p className="mt-2 text-xs text-navy/55">Each record is fetched again from its source when saved, so only verified bibliographic details are stored.</p>
+            </div>
+          )}
+          {panel === "save" && (
+            <div className="mb-3 border-b border-line pb-3">
+              {signedIn === false ? (
+                <p className="text-xs text-navy/65"><button type="button" onClick={goLogIn} className="font-medium text-cobalt underline">Log in</button> to save these to a research project. Your selection is kept.</p>
+              ) : signedIn && studies.length === 0 ? (
+                <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void createAndPick(); }}>
+                  <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-new-project" className="block text-xs font-medium text-navy/70">You have no projects yet. Name one to save these to</label>
+                    <input id="lit-new-project" className={input} value={newTitle} maxLength={500} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Cataract surgery outcomes in Kampala" /></div>
+                  <button type="submit" disabled={creating || !newTitle.trim()} className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50 sm:w-auto"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {creating ? "Creating..." : "Create project"}</button>
+                </form>
+              ) : signedIn === null ? (
+                <p className="text-xs text-navy/65">Loading your projects...</p>
+              ) : (
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-study-pick" className="block text-xs font-medium text-navy/70">Project</label>
+                    <select id="lit-study-pick" className={input} value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}</select></div>
+                  {context.collections.length > 0 && (
+                    <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-collection" className="block text-xs font-medium text-navy/70">Collection</label>
+                      <select id="lit-collection" className={input} value={collectionId} onChange={(e) => setCollectionId(e.target.value)}>
+                        <option value="">No collection</option>
+                        {context.collections.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === context.reviewCollectionId ? " (screened in the review)" : ""}</option>)}
+                      </select></div>
+                  )}
+                  <label className="flex w-full items-center gap-2 text-xs text-navy/75"><input type="checkbox" checked={alsoEvidence} onChange={(e) => setAlsoEvidence(e.target.checked)} /> Also add to the project&apos;s evidence table</label>
+                  <button type="button" disabled={saving} onClick={save} className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50 sm:w-auto"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {saving ? "Saving..." : `Save ${chosen.length}`}</button>
+                </div>
+              )}
+              {saveMsg && (
+                <p role="status" className={`mt-2 text-sm ${saveMsg.ok ? "text-teal-ink" : "text-red-700"}`}>
+                  {saveMsg.text}
+                  {saveMsg.studyId && <> <Link href={`/studies/${saveMsg.studyId}/references`} className="text-cobalt underline">Open references</Link>{saveMsg.evidence && <> · <Link href={`/studies/${saveMsg.studyId}/evidence`} className="text-cobalt underline">Evidence table</Link></>}</>}
+                </p>
+              )}
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <p className="mr-auto text-sm font-medium text-navy">{chosen.length} selected</p>
+            <button type="button" aria-expanded={panel === "export"} className={btn} onClick={() => setPanel((x) => (x === "export" ? null : "export"))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Export</button>
+            <button type="button" aria-expanded={signedIn === false ? undefined : panel === "save"} onClick={() => { if (signedIn === false) goLogIn(); else setPanel((x) => (x === "save" ? null : "save")); }} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark"><FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Save</button>
+            <button type="button" aria-label="Clear the selection" className="rounded-md p-1.5 text-navy/60 hover:text-navy" onClick={() => { setSelected(new Map()); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>
           </div>
         </section>
       )}
 
       {evidence.length > 0 && (
-        <section aria-label="Evidence table" className="mt-8">
+        <section aria-label="Evidence table" className="mt-8 hidden sm:block">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-semibold text-navy"><BookOpenCheck className="h-5 w-5 text-cobalt" aria-hidden="true" /> Evidence table</h2>
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-navy"><BookOpenCheck className="h-5 w-5 text-cobalt" aria-hidden="true" /> Quick evidence table</h2>
             <div className="flex gap-2">
               <button type="button" className={btn} onClick={() => download("evidence-table.csv", evidenceCsv(evidence), "text/csv;charset=utf-8")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
               <button type="button" className={btn} onClick={() => download("evidence-table.doc", evidenceDoc(evidence, "Evidence table"), "application/msword")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Word (.doc)</button>
               <button type="button" className={btn} onClick={() => setEvidence([])}>Clear table</button>
             </div>
           </div>
-          <p className="mt-1 text-xs text-navy/60">Only the citation details are filled in. Read each paper and complete the other columns yourself. ToProt does not summarise findings. This table is not saved: it is lost when you leave the page. To keep notes, save the papers to a project with &quot;Also add to the project&apos;s evidence table&quot; ticked.</p>
+          <p className="mt-1 text-xs text-navy/60">This table is not saved: it is lost when you leave the page. To keep notes, save the papers to a project with &quot;Also add to the project&apos;s evidence table&quot; ticked.</p>
           <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-white">
             <table className="min-w-[1100px] w-full text-sm">
               <thead><tr className="bg-paper text-left text-xs text-navy/70"><th className="px-2 py-2">Study</th><th className="px-2 py-2">Journal and year</th>{EVIDENCE_COLUMNS.map((c) => <th key={c.id} className="px-2 py-2">{c.label}</th>)}<th className="px-2 py-2"><span className="sr-only">Remove</span></th></tr></thead>
@@ -367,10 +665,6 @@ export function LiteratureExplorer() {
         </section>
       )}
 
-      <p className="mt-10 text-xs leading-5 text-navy/60">
-        Records come from OpenAlex, PubMed (US National Library of Medicine) and Crossref, shown as those sources supply them, which can contain errors. Check details against the publisher&apos;s page before you cite. These are bibliographic
-        records and abstracts only. ToProt does not hold full texts. &quot;Open original&quot; goes to the publisher or DOI page, and a free-version link is shown only when the source reports one. ToProt is not affiliated with or endorsed by these services.
-      </p>
     </div>
   );
 }

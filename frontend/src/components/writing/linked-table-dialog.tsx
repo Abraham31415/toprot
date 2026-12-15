@@ -43,7 +43,7 @@ export function LinkedTableDialog({ studyId, editor, onClose, onMessage }: { stu
           <h2 id="lt-title" className="text-base font-semibold text-navy">Insert a Data Studio table</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-navy/60 hover:text-navy"><X className="h-4 w-4" /></button>
         </div>
-        <p className="mt-1 text-sm text-navy/65">The numbers come from the saved analysis, formatted to 2 decimals with APA-style p-values. The table stays linked to the analysis.</p>
+        <p className="mt-1 text-sm text-navy/65">The table stays linked to the saved analysis.</p>
         {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
         {!list && !error && <p className="mt-4 text-sm text-navy/60" role="status">Loading saved analyses...</p>}
         {list && !list.length && <p className="mt-4 text-sm text-navy/60">No saved analyses with tables yet. Run an analysis in Data Studio first.</p>}

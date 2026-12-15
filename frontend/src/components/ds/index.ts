@@ -6,3 +6,4 @@ export * from "./icons";
 export * from "./card";
 export * from "./showcase";
 export * from "./pricing";
+export * from "./hint";
