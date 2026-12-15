@@ -30,6 +30,16 @@ Enforcement, in three layers: the server (`lib/collab/access.ts` calls `study_ro
 
 Plan limits are data: `collab_role_limits` (Free: 2 reviewers and nothing else; Pro: 5 reviewers, 5 editors, 10 viewers; Team: 10 / 20 / 20) and `billing_settings` (invitation expiry, per-owner and per-recipient daily limits, resend cooldown). They count the role column, so a "co-investigator" label cannot bypass them. If an owner's plan stops including a role, those memberships go dormant (no access) and return when the plan does.
 
+## Deleting a project
+
+Only the owner can delete a project, from the trash button next to Share in the project header (`supabase/migrations/20261230090000_project_trash.sql`).
+
+- **Move to Trash.** The project closes at once for everyone, its owner included (`study_role` returns nothing for it, so every policy and server check refuses it). The owner can restore it from Trash on the dashboard (`/dashboard/trash`) for 30 days. A project in Trash does not count towards the plan's project limit; restoring is refused while the owner (or the team) is at the limit.
+- **Delete permanently.** The owner types the project's title, from the project or from Trash. The project closes and is purged straight away.
+- Either way, pending invitations are withdrawn and the other people on the project get an in-app notice that stays after the purge.
+- **Purging** (`lib/collab/project-delete.ts`) removes the project's files first (generated documents and reports, datasets, pending uploads, manuscript figures), then its records. PDF library files and team documents belong to a person or team and stay. If a file cannot be removed, the records are left and the daily `/api/billing/maintenance` job tries again; the same job purges projects whose 30 days in Trash are over.
+- A team cannot be deleted while it has projects, including projects in Trash.
+
 ## Features by stage
 
 1. **Foundation**: Share dialog on every project, Shared with me (`/shared`), invitation page (`/invite/<token>`). Tokens are 256 bit, stored as SHA-256 only, expire (14 days), are single use, and accepting requires the signed-in, confirmed email to equal the invited email. Mismatch looks identical to "not found". Resend issues a new token. Email is sent through Resend and the invitation records `provider_accepted`, `failed` or `not_configured`; the owner always gets a copyable link.
