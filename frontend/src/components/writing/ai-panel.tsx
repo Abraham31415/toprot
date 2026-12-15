@@ -14,6 +14,7 @@ import { anchorFor, buildTextIndex, docRange, findAnchor, type Anchor } from "@/
 import { docSections, draftToNodes, REWRITE_MODES, untracedResultNumbers, type NumberIssue, type ReviewComment, type RewriteMode, type RewriteResult } from "@/lib/writing/ai";
 import type { Doc } from "@/lib/writing/doc";
 import { Hint } from "@/components/ds/hint";
+import { LogoLoader } from "@/components/brand/logo-loader";
 
 export type AiTool = "rewrite" | "review" | "support" | "check" | "draft";
 
@@ -353,6 +354,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
         <section aria-label="Find support">
           <Hint label="About this tool">Select a claim (or put the cursor in its paragraph). This searches the abstracts of your saved references and the PDFs in this project, by words and by meaning, and shows only sources that bear on it, with a quote. If none do, you can search published papers too and save one before citing it.</Hint>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy} className={`${primary} mt-2`}>{busy === "support" && !support ? "Searching..." : "Find support"}</button>
+          {busy === "support" && !support && <SearchingLoader text="Searching your references and PDFs" />}
           {support && (
             <SupportResults support={support} web={web} readOnly={readOnly} busy={busy === "support"} cited={cited} savedWeb={savedWeb} saving={saving} abstracts={abstracts}
               onCite={citeAt} onSaveAndCite={(i) => void saveAndCite(i)} onSearchWeb={runWeb} onFetchAbstracts={() => void fetchAbstracts()} />
@@ -585,6 +587,7 @@ export function SupportResults({ support, web, readOnly, busy, cited, savedWeb, 
       <div className="mt-3 border-t border-line pt-2">
         <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSearchWeb} disabled={busy} className={btn}>{busy ? "Searching published papers..." : "Search published papers"}</button>
         <Hint label="What this searches" className="mt-1">Europe PMC (which includes PubMed), OpenAlex and Semantic Scholar. Abstracts of the papers found are checked against your claim. A paper is cited only after you save it to the project; its record is fetched again from the database when saved.</Hint>
+        {busy && !web && <SearchingLoader text="Searching published papers" />}
       </div>
       {web && (
         <div className="mt-2">
@@ -610,6 +613,16 @@ export function SupportResults({ support, web, readOnly, busy, cited, savedWeb, 
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The animated ToProt logo with a short caption, shown under a search button while the search runs. */
+function SearchingLoader({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 py-6">
+      <LogoLoader size={36} label={text} />
+      <p aria-hidden="true" className="type-caption">{text}</p>
     </div>
   );
 }
