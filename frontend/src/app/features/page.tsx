@@ -95,7 +95,7 @@ export default function FeaturesPage() {
               <FeatureShowcase
                 key={s.slug} id={s.slug} icon={s.icon} tone={s.tone} eyebrow={s.eyebrow} title={f.name} description={f.summary}
                 benefits={f.details} reverse={i % 2 === 1} media={s.media}
-                cta={CTA[s.slug] ?? { label: "Read the guide", href: "/docs" }}
+                cta={CTA[s.slug]}
               />
             );
           })}

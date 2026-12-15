@@ -4,7 +4,7 @@ import { allPublicToolSlugs } from "@/lib/tools/seo";
 import { publishedArticles } from "@/lib/resources/articles";
 
 // Only indexable public pages (/calculator is not indexed: /tools/sample-size-calculator is the search page for it). /resources and its guides are listed once at least one guide has been reviewed and published.
-const PATHS = ["", "/features", "/how-it-works", "/examples", "/pricing", "/about", "/docs", "/tools", "/literature", "/citations", "/contact", "/privacy", "/terms"];
+const PATHS = ["", "/features", "/how-it-works", "/examples", "/pricing", "/about", "/tools", "/literature", "/citations", "/contact", "/privacy", "/terms"];
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const articles = publishedArticles();
