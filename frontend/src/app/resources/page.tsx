@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BookOpen, Calculator, FileText, FlaskConical, Info, Library, Wrench } from "lucide-react";
+import { BookOpen, Calculator, FlaskConical, Info, Library, Wrench } from "lucide-react";
 import { PageShell } from "@/components/marketing/ui";
 import { Container, PageHeader, Section, SectionHeader } from "@/components/ds/layout";
 import { ResearchModuleCard } from "@/components/ds/card";
@@ -55,7 +55,6 @@ export default function ResourcesPage() {
             <li><ResearchModuleCard icon={BookOpen} tone="violet" title="Literature Explorer" description="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, free" href="/literature" /></li>
             <li><ResearchModuleCard icon={Library} tone="ocean" title="Citation formatter" description="Format references in common styles, free" href="/citations" /></li>
             <li><ResearchModuleCard icon={FlaskConical} tone="gold" title="Sample study" description="A fictional study with a downloadable data dictionary" href="/examples" /></li>
-            <li><ResearchModuleCard icon={FileText} tone="terracotta" title="Documentation" description="How to use ToProt" href="/docs" /></li>
           </ul>
         </Container>
       </Section>

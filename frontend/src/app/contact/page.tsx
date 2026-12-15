@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 };
 
 const HELP = [
-  { href: "/docs", label: "Documentation" },
+  { href: "/how-it-works", label: "How it works" },
   { href: "/pricing", label: "Plans and pricing" },
   { href: "/privacy", label: "Privacy policy" },
   { href: "/terms", label: "Terms of service" },

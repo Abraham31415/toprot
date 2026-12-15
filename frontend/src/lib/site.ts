@@ -38,7 +38,6 @@ export const PRIMARY_NAV: readonly NavLink[] = [
 export const MORE_NAV = [
   { href: "/how-it-works", label: "How it works", hint: "From idea to protocol" },
   { href: "/examples", label: "Examples", hint: "A sample study" },
-  { href: "/docs", label: "Documentation", hint: "Guides to using ToProt" },
 ] as const;
 
 /** Pages that belong to a primary link without sharing its address, so the right link shows as current. */
