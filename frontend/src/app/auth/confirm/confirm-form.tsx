@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { EmailOtpType } from "@supabase/supabase-js";
+import { takeReturnPath } from "@/app/auth/actions";
 
 const LABELS: Partial<Record<EmailOtpType, { title: string; button: string; onSuccess: string }>> = {
   recovery: {
@@ -14,6 +15,11 @@ const LABELS: Partial<Record<EmailOtpType, { title: string; button: string; onSu
   signup: {
     title: "Confirm your email to finish creating your account.",
     button: "Confirm email",
+    onSuccess: "/",
+  },
+  email_change: {
+    title: "Confirm your new email address.",
+    button: "Confirm new email",
     onSuccess: "/",
   },
 };
@@ -33,7 +39,9 @@ export function ConfirmForm({ tokenHash, type }: { tokenHash: string; type: Emai
       setError(error.message);
       setPending(false);
     } else {
-      router.push(copy.onSuccess);
+      // A new account goes back to where the person was when they signed up (for example the Literature Explorer), if this browser knows.
+      const back = type === "signup" ? await takeReturnPath().catch(() => null) : null;
+      router.push(back ?? copy.onSuccess);
     }
   }
 
@@ -59,7 +67,7 @@ export function ConfirmForm({ tokenHash, type }: { tokenHash: string; type: Emai
               </a>{" "}
               page.
             </>
-          ) : (
+          ) : type === "signup" ? (
             <>
               Try{" "}
               <a href="/register" className="font-medium underline">
@@ -67,6 +75,8 @@ export function ConfirmForm({ tokenHash, type }: { tokenHash: string; type: Emai
               </a>{" "}
               again.
             </>
+          ) : (
+            <>Request a new link and use it within the hour.</>
           )}
         </p>
       )}
