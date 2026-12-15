@@ -1,6 +1,6 @@
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class VariablePayload(BaseModel):
@@ -12,6 +12,20 @@ class VariablePayload(BaseModel):
     value_labels: Optional[dict[str, str]] = None
     measurement_timepoint: Optional[str] = None
     description: Optional[str] = None
+
+
+class AppendixItem(BaseModel):
+    # section | question | instruction | option | answer | note
+    kind: str
+    text: str = Field(max_length=2000)
+    text2: Optional[str] = Field(default=None, max_length=2000)
+
+
+class QuestionnaireAppendix(BaseModel):
+    title: str = Field(max_length=200)
+    version: int
+    language: str = Field(default="", max_length=40)
+    items: list[AppendixItem] = Field(default_factory=list, max_length=4000)
 
 
 class GenerateRequest(BaseModel):
@@ -49,3 +63,6 @@ class GenerateRequest(BaseModel):
     consent_process: Optional[str] = None
     risks_and_benefits: Optional[str] = None
     confidentiality_plan: Optional[str] = None
+
+    # saved questionnaires (ethics package appendix)
+    questionnaires: list[QuestionnaireAppendix] = Field(default_factory=list, max_length=5)

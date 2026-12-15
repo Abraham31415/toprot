@@ -21,10 +21,15 @@ export type QRow = {
   dk?: string; refused?: string; other?: string;
   /** Rating scales: the kind and the number of points. */
   scale?: string; points?: string;
+  /** Second language: the question, and every answer label one per line in the order of choicesFor. */
+  text2?: string; options2?: string;
 };
 
+/** The most rows (questions and notes) one questionnaire may have. */
+export const MAX_QUESTION_ROWS = 300;
+
 /** Every text column of a QRow, for reading rows from JSON. */
-export const QROW_KEYS: (keyof QRow)[] = ["id", "section", "text", "type", "options", "required", "unit", "showIf", "showIfId", "showIfValue", "min", "max", "dk", "refused", "other", "scale", "points"];
+export const QROW_KEYS: (keyof QRow)[] = ["id", "section", "text", "type", "options", "required", "unit", "showIf", "showIfId", "showIfValue", "min", "max", "dk", "refused", "other", "scale", "points", "text2", "options2"];
 
 type ProtocolType = "categorical" | "binary" | "continuous" | "text" | "date" | "ordinal";
 
@@ -128,7 +133,22 @@ export type Question = {
   min: number | null; max: number | null;
   scale: { kind: ScaleKind; points: ScalePoints } | null;
   other: boolean;
+  /** Second-language question text and answer labels (same order as choices); "" where not translated. */
+  text2: string; labels2: string[];
 };
+
+/** The first language's name in XLSForm column headers. */
+export const MAIN_LANGUAGE = "English (en)";
+
+/** A second language as written in XLSForm headers, e.g. "Luganda (lg)". Colons and control characters are removed. */
+export function languageLabel(raw: string | undefined): string {
+  return (raw ?? "").replace(/[:\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+}
+
+/** Numbers (or note texts) of items missing a translation for the question or any answer. */
+export function untranslated(qs: Question[]): string[] {
+  return qs.filter((q) => !q.text2 || q.labels2.some((l) => !l)).map((q) => (q.n ? String(q.n) : `note "${q.text.slice(0, 24)}"`));
+}
 
 /**
  * One column of the dataset. Most questions make one; a "choose all that apply" question makes one 0/1 column per option and
@@ -244,6 +264,7 @@ export function buildQuestionnaire(rows: QRow[]): { ok: true; questions: Questio
       required: !isNote && r.required !== "no",
       unit: isNumeric(type) ? r.unit.trim() : "", variable, varType: QTYPES.find((t) => t.value === type)!.varType ?? "text",
       codes: Object.fromEntries(choices), showIf: null, min, max, scale: type === "scale" ? asScale(r) : null, other: allowsOther(type) && yes(r.other),
+      text2: (r.text2 ?? "").trim().replace(/\s+/g, " "), labels2: ((l) => choices.map((_, k) => (l[k] ?? "").trim()))((r.options2 ?? "").split("\n")),
     });
   }
   // Skip logic: an earlier question with answer options, and one of its answers.
@@ -308,7 +329,8 @@ function askedIf(q: Question, byId: Map<string, Question>): string {
   return src.type === "multi" ? `${src.variable}_${code} = 1` : `${src.variable} = ${code}`;
 }
 
-export function questionnaireText(qs: Question[]): string {
+export function questionnaireText(qs: Question[], language = ""): string {
+  const both = (a: string, b: string) => (language && b ? `${a} / ${b}` : a);
   const out: string[] = [];
   const byId = new Map(qs.map((q) => [q.id, q]));
   let section = "";
@@ -316,15 +338,15 @@ export function questionnaireText(qs: Question[]): string {
     if (q.section && q.section !== section) { section = q.section; out.push(`\n${section.toUpperCase()}`); }
     const cond = q.showIf ? (byId.get(q.showIf.id)!.type === "multi" ? `(Ask only if "${q.showIf.value}" was chosen in question ${q.showIf.n})` : `(Ask only if question ${q.showIf.n} is "${q.showIf.value}")`) : "";
     if (q.type === "note") {
-      out.push(`NOTE: ${q.text}`);
+      out.push(`NOTE: ${both(q.text, q.text2)}`);
       if (cond) out.push(`   ${cond.replace("Ask only", "Read only")}`);
       continue;
     }
-    out.push(`${q.n}. ${q.text}${q.required ? "" : " (optional)"}`);
+    out.push(`${q.n}. ${both(q.text, q.text2)}${q.required ? "" : " (optional)"}`);
     if (cond) out.push(`   ${cond}`);
     if (q.type === "multi") out.push("   (select all that apply)");
     const range = rangeText(q);
-    if (q.choices.length) out.push(...q.choices.map(([c, o]) => (c === OTHER[0] ? `   [ ] ${o}: ____________________` : `   [ ] ${o}`)));
+    if (q.choices.length) out.push(...q.choices.map(([c, o], k) => (c === OTHER[0] ? `   [ ] ${both(o, q.labels2[k])}: ____________________` : `   [ ] ${both(o, q.labels2[k])}`)));
     else if (isNumeric(q.type)) out.push(`   ______ ${q.unit}${range ? ` (${range})` : ""}`.trimEnd());
     else if (q.type === "date") out.push("   __ / __ / ____");
     else if (q.type === "time") out.push("   __ : __ (24-hour clock)");
@@ -373,12 +395,17 @@ function relevantFor(q: Question, byId: Map<string, Question>): string {
  * Choice lists are named after the question's variable; skip logic becomes a "relevant" expression on the stored code; a
  * number range becomes a constraint with a message; "Other" adds a text question shown only when Other is chosen.
  */
-export function xlsform(qs: Question[], title = "Questionnaire"): XlsformSheets {
+export function xlsform(qs: Question[], title = "Questionnaire", language = ""): XlsformSheets {
   const byId = new Map(qs.map((q) => [q.id, q]));
-  const head = ["type", "name", "label", "required", "relevant", "constraint", "constraint_message", "hint"];
-  const blank = (type: string, name = "", label = "") => [type, name, label, "", "", "", "", ""];
+  const lang = languageLabel(language);
+  // With a second language every text column comes twice, label::English (en) and label::<language>. A missing translation
+  // repeats the English, so the form still shows something; the tool lists what is untranslated.
+  const tx = (col: string) => (lang ? [`${col}::${MAIN_LANGUAGE}`, `${col}::${lang}`] : [col]);
+  const two = (en: string, other = "") => (lang ? [en, en ? other || en : ""] : [en]);
+  const head = ["type", "name", ...tx("label"), "required", "relevant", "constraint", ...tx("constraint_message"), ...tx("hint")];
+  const blank = (type: string, name = "", label = "") => [type, name, ...two(label), "", "", "", ...two(""), ...two("")];
   const survey: string[][] = [head];
-  const choices: string[][] = [["list_name", "name", "label"]];
+  const choices: string[][] = [["list_name", "name", ...tx("label")]];
   let section = "", group = 0;
   for (const q of qs) {
     if (q.section !== section) {
@@ -401,14 +428,24 @@ export function xlsform(qs: Question[], title = "Questionnaire"): XlsformSheets 
         message = `${solo.map(([, l]) => l).join(" or ")} cannot be chosen with other answers.`;
       }
     }
-    survey.push([list ? `${XLS_TYPE[q.type]} ${list}` : XLS_TYPE[q.type], q.variable, cell(q.text), q.required ? "yes" : "", relevant, constraint, cell(message), q.unit ? cell(`In ${q.unit}`) : ""]);
+    survey.push([list ? `${XLS_TYPE[q.type]} ${list}` : XLS_TYPE[q.type], q.variable, ...two(cell(q.text), cell(q.text2)), q.required ? "yes" : "", relevant, constraint, ...two(cell(message)), ...two(q.unit ? cell(`In ${q.unit}`) : "")]);
     if (q.other) {
       const when = `selected(\${${q.variable}}, '${OTHER[0]}')`;
-      survey.push(["text", `${q.variable}_other`, "Please specify the other answer", q.required ? "yes" : "", relevant ? `${relevant} and ${when}` : when, "", "", ""]);
+      const otherLabel2 = q.labels2[q.choices.findIndex(([c]) => c === OTHER[0])] ?? "";
+      survey.push(["text", `${q.variable}_other`, ...two("Please specify the other answer", cell(otherLabel2)), q.required ? "yes" : "", relevant ? `${relevant} and ${when}` : when, "", ...two(""), ...two("")]);
     }
-    for (const [code, label] of q.choices) choices.push([list, code, cell(label)]);
+    q.choices.forEach(([code, label], k) => choices.push([list, code, ...two(cell(label), cell(q.labels2[k]))]));
   }
   if (section) survey.push(blank("end_group"));
   const t = cell(title.trim()) || "Questionnaire";
-  return { survey, choices, settings: [["form_title", "form_id"], [t, formId(t)]] };
+  return { survey, choices, settings: lang ? [["form_title", "form_id", "default_language"], [t, formId(t), MAIN_LANGUAGE]] : [["form_title", "form_id"], [t, formId(t)]] };
+}
+
+/** A questionnaire saved to a project: the builder's own inputs. */
+export type QuestionnaireDefinition = { v: 1; title: string; language: string; rows: QRow[] };
+
+/** Reads a stored definition back into the tool's inputs. Unknown shapes give empty inputs rather than an error. */
+export function definitionInputs(def: unknown): { title: string; lang2: string; rows: string } {
+  const d = (def && typeof def === "object" ? def : {}) as Partial<QuestionnaireDefinition>;
+  return { title: typeof d.title === "string" ? d.title : "", lang2: typeof d.language === "string" ? d.language : "", rows: JSON.stringify(Array.isArray(d.rows) ? d.rows : []) };
 }

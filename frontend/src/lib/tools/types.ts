@@ -77,6 +77,8 @@ export type ToolResult = {
   csv?: { filename: string; content: string };
   /** A downloadable spreadsheet (.xlsx) built in the browser from these sheets, for example an XLSForm. */
   xlsx?: { label: string; filename: string; sheets: { name: string; rows: string[][] }[] };
+  /** A Word document built in the browser from the inputs, replacing the generic HTML .doc download. */
+  docx?: { label: string; kind: "questionnaire" };
 };
 
 export type ToolCategory =

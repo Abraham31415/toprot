@@ -1,4 +1,4 @@
-import { DICT_TYPES, MILESTONE_CHOICES, buildConsent, buildDictionary, buildQuestionnaire, buildTimeline, OTHER, QROW_KEYS, codebookCsv, questionVariables, questionnaireText, xlsform, type ConsentInput, type DictRow, type PhaseRow, type QRow, type QVariable } from "../builders/instruments";
+import { DICT_TYPES, MILESTONE_CHOICES, buildConsent, buildDictionary, buildQuestionnaire, buildTimeline, MAX_QUESTION_ROWS, OTHER, QROW_KEYS, codebookCsv, languageLabel, untranslated, questionVariables, questionnaireText, xlsform, type ConsentInput, type DictRow, type PhaseRow, type QRow, type QVariable } from "../builders/instruments";
 import { parseRows } from "./builders-design";
 import type { ApplyVariable, Calculator, Field } from "./types";
 
@@ -29,9 +29,10 @@ export const INSTRUMENT_BUILDERS: Calculator[] = [
     slug: "questionnaire-builder", name: "Questionnaire Builder", category: "data-collection", kind: "calculator", formulaLabel: "How it works",
     summary: "Write questions with answer types, check them for common wording problems, and export a printable form and codebook.",
     keywords: ["questionnaire", "survey", "data collection instrument", "Likert", "codebook", "double-barrelled", "leading question"],
-    description: "Enter your questions, choose how each is answered, and group them into sections. Add skip logic by choosing an earlier question and answer, an allowed range for numbers, Don't know, Refused and Other options, rating scales, notes, times and GPS locations, or insert ready-made blocks. Preview it one question at a time as a respondent would see it. The builder numbers the questions, gives each a variable name and answer codes, checks for double-barrelled or leading wording, and produces a printable questionnaire, a codebook (CSV), an XLSForm (.xlsx) to upload to KoBoToolbox or ODK, and variables for your protocol. Your questions are kept in this browser until you start again.",
+    description: "Enter your questions, choose how each is answered, and group them into sections. Add skip logic by choosing an earlier question and answer, an allowed range for numbers, Don't know, Refused and Other options, rating scales, notes, times and GPS locations, or insert ready-made blocks. Preview it one question at a time as a respondent would see it. Add a second language, import an existing XLSForm, download a Word questionnaire for printing, and save versions to a project, where they go into the ethics and publication packages. The builder numbers the questions, gives each a variable name and answer codes, checks for double-barrelled or leading wording, and produces a printable questionnaire, a codebook (CSV), an XLSForm (.xlsx) to upload to KoBoToolbox or ODK, and variables for your protocol. Your questions are kept in this browser until you start again.",
     fields: [
       { id: "title", label: "Form title", kind: "text", default: "Diarrhoea and clinic care survey" },
+      { id: "lang2", label: "Second language (optional)", kind: "text", default: "", placeholder: "e.g. Luganda (lg)" },
       {
         id: "rows", label: "Questions", kind: "rows", editor: "questionnaire", default: JSON.stringify([
           { id: "age", section: "About you", text: "What is your age", type: "integer", options: "", required: "yes", unit: "years", min: "0", max: "120" },
@@ -44,24 +45,29 @@ export const INSTRUMENT_BUILDERS: Calculator[] = [
     ],
     formula: "Questions are numbered in order; notes are not numbered and record nothing. Choice questions need at least two distinct options and are coded 1, 2, 3 in the order written. Yes is 1 and No is 0. Rating scales (agreement, frequency, satisfaction or importance, with 3, 4, 5 or 7 points) are coded 1 upwards from the lowest answer. Don't know is 88, Refused 99 and Other, please specify 96; Other adds a text question asked only when Other is chosen. Skip logic points at an earlier question, not its number, so reordering keeps it. A 'choose all that apply' question becomes one 0/1 variable per option, named as KoBoToolbox exports it (question/option, with the slash written as _). A number question can have a lowest and highest allowed value, which becomes an XLSForm constraint. Wording checks flag questions that contain 'and' or 'or' (possible double-barrelled), leading phrases, absolutes such as 'always' or 'never', numbers without a unit, and very long questions.",
     assumptions: ["Questions are written in the language and at the reading level of the respondents."],
-    limitations: ["The checks look at wording patterns only. A questionnaire still needs expert review and a pilot test.", "Skip logic supports one condition per question (an earlier question has one answer). More complex rules and translations can be added to the XLSForm in a spreadsheet.", "The preview shows the order and skip logic only. It does not record GPS or save answers; test the real form in KoBoToolbox or ODK.", "The XLSForm is a starting point: upload it to KoBoToolbox or ODK and preview the form before collecting data."],
+    limitations: ["The checks look at wording patterns only. A questionnaire still needs expert review and a pilot test.", "Skip logic supports one condition per question (an earlier question has one answer). More complex rules can be added to the XLSForm in a spreadsheet.", "One second language is supported. Importing an XLSForm keeps the questions, answers, sections, simple conditions and ranges; other parts are listed as not kept.", "The preview shows the order and skip logic only. It does not record GPS or save answers; test the real form in KoBoToolbox or ODK.", "The XLSForm is a starting point: upload it to KoBoToolbox or ODK and preview the form before collecting data."],
     references: [REF.oppenheim, REF.dillman, REF.hulley],
     run: (_n, raw) => {
-      const rows = parseRows<QRow>(raw.rows, QROW_KEYS);
+      const rows = parseRows<QRow>(raw.rows, QROW_KEYS, MAX_QUESTION_ROWS);
       if (typeof rows === "string") return { error: rows };
       const r = buildQuestionnaire(rows);
       if (!r.ok) return { error: r.error };
       const sections = [...new Set(r.questions.map((q) => q.section).filter(Boolean))];
-      const form = xlsform(r.questions, raw.title ?? "");
+      const language = languageLabel(raw.lang2);
+      const form = xlsform(r.questions, raw.title ?? "", language);
       const vars = r.questions.flatMap(questionVariables);
+      const count = r.questions.filter((q) => q.n).length;
+      const missing = language ? untranslated(r.questions) : [];
+      if (missing.length) r.warnings.unshift(`No ${language} translation yet for ${missing.length === 1 ? "question" : "questions"} ${missing.slice(0, 12).join(", ")}${missing.length > 12 ? ` and ${missing.length - 12} more` : ""}. The XLSForm repeats the English there.`);
       return {
-        headline: { label: "Questions", value: String(r.questions.length) },
+        headline: { label: "Questions", value: String(count) },
         table: { head: ["Variable", "Question", "Type", "Required"], rows: vars.map((v) => [v.variable, v.label, v.varType, v.question.required ? "yes" : "no"]) },
-        blocks: [{ title: "Questionnaire", text: questionnaireText(r.questions) }],
+        blocks: [{ title: "Questionnaire", text: questionnaireText(r.questions, language) }],
         csv: { filename: "codebook.csv", content: codebookCsv(r.questions) },
+        docx: { label: "Download Word (.docx)", kind: "questionnaire" },
         xlsx: { label: "Download XLSForm (.xlsx)", filename: `${form.settings[1][1]}_xlsform.xlsx`, sheets: [{ name: "survey", rows: form.survey }, { name: "choices", rows: form.choices }, { name: "settings", rows: form.settings }] },
         notes: [...r.warnings, NOTE],
-        methods: `Data will be collected with a structured questionnaire of ${r.questions.length} questions${sections.length ? ` covering ${sections.join(", ").toLowerCase()}` : ""}. The questionnaire will be pilot-tested before use.`,
+        methods: `Data will be collected with a structured questionnaire of ${count} questions${sections.length ? ` covering ${sections.join(", ").toLowerCase()}` : ""}. The questionnaire will be pilot-tested before use.`,
         apply: [
           {
             kind: "variables", label: "Add questions as variables", items: vars.map((v) => ({
@@ -70,7 +76,7 @@ export const INSTRUMENT_BUILDERS: Calculator[] = [
               description: variableDescription(v),
             })),
           },
-          { kind: "text", label: "Add to Data collection methods", field: "data_collection_methods", text: `Data will be collected with a structured questionnaire of ${r.questions.length} questions${sections.length ? ` covering ${sections.join(", ").toLowerCase()}` : ""}. The questionnaire will be pilot-tested before use.` },
+          { kind: "text", label: "Add to Data collection methods", field: "data_collection_methods", text: `Data will be collected with a structured questionnaire of ${count} questions${sections.length ? ` covering ${sections.join(", ").toLowerCase()}` : ""}. The questionnaire will be pilot-tested before use.` },
         ],
       };
     },

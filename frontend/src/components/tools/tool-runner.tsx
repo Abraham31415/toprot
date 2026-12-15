@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Copy, Download, FilePlus2, FolderPlus, Printer, RotateCcw } from "lucide-react";
 import { applyToolAction, insertMethodsIntoProtocol, listMyStudiesForTools, saveCalculationToStudy } from "@/app/tools/actions";
 import { GridEditor } from "./grid-editor";
 import { QuestionnaireEditor } from "./questionnaire-editor";
+import { QuestionnaireProject } from "./questionnaire-project";
 import { RowsEditor } from "./rows-editor";
 import { trackCalculator } from "@/components/analytics/tracker";
 import { Hint } from "@/components/ds/hint";
@@ -78,6 +79,9 @@ export function ToolRunner({ slug }: { slug: string }) {
     if (tool && restored) writeDraft(browserStorage(), tool.slug, tool.fields, values);
   }, [tool, restored, values]);
 
+  const replaceInputs = useCallback((next: Record<string, string>) => { setValues((s) => ({ ...s, ...next })); setResult(null); }, []);
+  const hasQuestionnaire = !!tool?.fields.some((f) => f.editor === "questionnaire");
+
   const shown = useMemo(() => (tool ? tool.fields.filter((f) => visible(f, values)) : []), [tool, values]);
   if (!tool) return null;
 
@@ -149,6 +153,22 @@ export function ToolRunner({ slug }: { slug: string }) {
     URL.revokeObjectURL(a.href);
   }
 
+  async function downloadDocx() {
+    if (!result?.docx) return;
+    try {
+      const { questionnaireDocxBlob } = await import("@/lib/builders/questionnaire-docx");
+      const r = await questionnaireDocxBlob(values);
+      if ("error" in r) { setResult({ error: r.error }); return; }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(r.blob);
+      a.download = r.filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch {
+      setStatus({ ok: false, text: "The Word file could not be made. Try again." });
+    }
+  }
+
   function download() {
     if (!tool || !result || result.error) return;
     const blob = new Blob([resultToHtml(tool, values, result)], { type: "application/msword" });
@@ -166,7 +186,7 @@ export function ToolRunner({ slug }: { slug: string }) {
   const inputClass = "mt-1 w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
   const renderField = (f: Field) => f.kind === "rows" && f.editor === "questionnaire" ? (
-    <QuestionnaireEditor key={f.id} field={f} value={values[f.id] ?? "[]"} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
+    <QuestionnaireEditor key={f.id} field={f} value={values[f.id] ?? "[]"} language={values.lang2 ?? ""} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
   ) : f.kind === "rows" ? (
     <RowsEditor key={f.id} field={f} value={values[f.id] ?? "[]"} onChange={(v) => setValues((s) => ({ ...s, [f.id]: v }))} />
   ) : f.kind === "grid" ? (
@@ -237,6 +257,7 @@ export function ToolRunner({ slug }: { slug: string }) {
             <p>Your inputs are kept in this browser, so they survive a reload or a closed tab. They are not sent anywhere until you save to a project. Clearing the browser&apos;s data removes them.</p>
           </Hint>
         </div>
+        {hasQuestionnaire && <QuestionnaireProject studies={studies} values={values} onReplace={replaceInputs} ready={restored} />}
       </form>
 
       <div aria-live="polite" className="mt-5">
@@ -302,9 +323,15 @@ export function ToolRunner({ slug }: { slug: string }) {
               <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                 <Printer className="h-3.5 w-3.5" /> Print or save as PDF
               </button>
-              <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                <Download className="h-3.5 w-3.5" /> Download Word (.doc)
-              </button>
+              {result.docx ? (
+                <button type="button" onClick={downloadDocx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                  <Download className="h-3.5 w-3.5" /> {result.docx.label}
+                </button>
+              ) : (
+                <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                  <Download className="h-3.5 w-3.5" /> Download Word (.doc)
+                </button>
+              )}
               {result.xlsx && (
                 <button type="button" onClick={downloadXlsx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                   <Download className="h-3.5 w-3.5" /> {result.xlsx.label}

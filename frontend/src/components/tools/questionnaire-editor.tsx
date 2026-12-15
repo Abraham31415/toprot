@@ -6,7 +6,7 @@ import { Hint } from "@/components/ds/hint";
 import { QUESTION_BLOCKS } from "@/lib/builders/questionnaire-blocks";
 import { blankRow, canMoveDown, canMoveUp, conditionSources, duplicate, freshId, insertBlock, move, numbers, readRows, remove, writeRows, type ERow } from "@/lib/builders/questionnaire-edit";
 import { answerProblem, nextAsked, type Answers } from "@/lib/builders/questionnaire-preview";
-import { DONT_KNOW, OTHER, QTYPES, REFUSED, SCALES, SCALE_POINTS, allowsOther, asType, buildQuestionnaire, choicesFor, hasChoices, isNumeric, type Question, type ScaleKind } from "@/lib/builders/questionnaire";
+import { DONT_KNOW, MAIN_LANGUAGE, OTHER, QTYPES, REFUSED, SCALES, SCALE_POINTS, allowsOther, asType, buildQuestionnaire, choicesFor, hasChoices, isNumeric, languageLabel, type Question, type ScaleKind } from "@/lib/builders/questionnaire";
 import type { Field } from "@/lib/tools/types";
 
 const input = "mt-1 w-full min-w-0 rounded-md border border-navy/25 bg-white px-2.5 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
@@ -16,7 +16,8 @@ const typeLabel = (t: string) => QTYPES.find((x) => x.value === asType(t))?.labe
 const short = (s: string, n = 48) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** The Questionnaire Builder's own editor: one card per question, reordering, copies, skip logic from dropdowns, ready-made blocks and a respondent preview. */
-export function QuestionnaireEditor({ field, value, onChange }: { field: Field; value: string; onChange: (next: string) => void }) {
+export function QuestionnaireEditor({ field, value, onChange, language = "" }: { field: Field; value: string; onChange: (next: string) => void; language?: string }) {
+  const lang = languageLabel(language);
   const rows = useMemo(() => readRows(value), [value]);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [notice, setNotice] = useState("");
@@ -156,6 +157,8 @@ export function QuestionnaireEditor({ field, value, onChange }: { field: Field; 
                     </div>
                   )}
 
+                  {lang && <Translation row={r} lang={lang} idFor={id} onChange={(p) => patch(i, p)} />}
+
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label htmlFor={id("cond")} className={small}>{type === "note" ? "Show this note" : "Ask this question"}</label>
@@ -221,7 +224,30 @@ export function QuestionnaireEditor({ field, value, onChange }: { field: Field; 
         </details>
       </div>
 
-      {previewing && <Preview rows={rows} onClose={() => setPreviewing(false)} />}
+      {previewing && <Preview rows={rows} language={lang} onClose={() => setPreviewing(false)} />}
+    </div>
+  );
+}
+
+/** The question and each answer in the second language, one box per answer in the same order as the English. */
+function Translation({ row, lang, idFor, onChange }: { row: ERow; lang: string; idFor: (k: string) => string; onChange: (p: Partial<ERow>) => void }) {
+  const choices = choicesFor(row);
+  const labels2 = (row.options2 ?? "").split("\n");
+  const setLabel = (k: number, v: string) => onChange({ options2: choices.map((_, j) => (j === k ? v.replace(/\n/g, " ") : labels2[j] ?? "")).join("\n") });
+  return (
+    <div className="rounded-md border border-dashed border-navy/20 p-2.5">
+      <label htmlFor={idFor("text2")} className={small}>{asType(row.type) === "note" ? "Note" : "Question"} in {lang}</label>
+      <textarea id={idFor("text2")} rows={2} className={input} value={row.text2 ?? ""} placeholder={row.text.trim() || "Translation"} onChange={(e) => onChange({ text2: e.target.value })} />
+      {choices.length > 0 && (
+        <fieldset className="mt-2">
+          <legend className={small}>Answers in {lang}</legend>
+          <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {choices.map(([code, l], k) => (
+              <input key={`${code}-${k}`} aria-label={`${l} in ${lang}`} className={`${input} mt-0`} value={labels2[k] ?? ""} placeholder={l} onChange={(e) => setLabel(k, e.target.value)} />
+            ))}
+          </div>
+        </fieldset>
+      )}
     </div>
   );
 }
@@ -236,7 +262,8 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
 }
 
 /** One question at a time with skip logic working. Answers live only in this component and vanish when it closes. */
-function Preview({ rows, onClose }: { rows: ERow[]; onClose: () => void }) {
+function Preview({ rows, language, onClose }: { rows: ERow[]; language: string; onClose: () => void }) {
+  const [inSecond, setInSecond] = useState(false);
   const built = useMemo(() => buildQuestionnaire(rows), [rows]);
   const qs = built.ok ? built.questions : [];
   const [answers, setAnswers] = useState<Answers>({});
@@ -283,6 +310,13 @@ function Preview({ rows, onClose }: { rows: ERow[]; onClose: () => void }) {
           <p id={titleId} className="text-sm font-semibold text-navy">Preview as respondent</p>
           <p className="text-xs text-navy/60">Answers are not saved.</p>
         </div>
+        {language && (
+          <div className="ml-auto flex rounded-md border border-navy/20 text-xs" role="group" aria-label="Language">
+            {[[false, MAIN_LANGUAGE], [true, language]].map(([v, name]) => (
+              <button key={String(v)} type="button" aria-pressed={inSecond === v} onClick={() => setInSecond(v as boolean)} className={`px-2.5 py-1.5 ${inSecond === v ? "bg-cobalt text-white" : "text-navy"}`}>{String(name).replace(/\s*\(.*\)$/, "")}</button>
+            ))}
+          </div>
+        )}
         <button ref={closeRef} type="button" onClick={onClose} className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-navy/20 text-navy hover:border-cobalt hover:text-cobalt" aria-label="Close preview">
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -292,7 +326,7 @@ function Preview({ rows, onClose }: { rows: ERow[]; onClose: () => void }) {
           {!built.ok ? (
             <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">Fix this before previewing: {built.error}</p>
           ) : q ? (
-            <QuestionView q={q} answer={answer} other={others[q.id] ?? ""} onAnswer={setAnswer} onOther={(t) => { setOthers((o) => ({ ...o, [q.id]: t })); setProblem(""); }} />
+            <QuestionView q={q} second={inSecond} answer={answer} other={others[q.id] ?? ""} onAnswer={setAnswer} onOther={(t) => { setOthers((o) => ({ ...o, [q.id]: t })); setProblem(""); }} />
           ) : (
             <div className="text-center">
               <p className="text-lg font-semibold text-navy">End of the questionnaire</p>
@@ -314,7 +348,9 @@ function Preview({ rows, onClose }: { rows: ERow[]; onClose: () => void }) {
   );
 }
 
-function QuestionView({ q, answer, other, onAnswer, onOther }: { q: Question; answer: string | string[] | undefined; other: string; onAnswer: (v: string | string[]) => void; onOther: (t: string) => void }) {
+function QuestionView({ q, second, answer, other, onAnswer, onOther }: { q: Question; second: boolean; answer: string | string[] | undefined; other: string; onAnswer: (v: string | string[]) => void; onOther: (t: string) => void }) {
+  const text = second && q.text2 ? q.text2 : q.text;
+  const labelAt = (k: number, l: string) => (second && q.labels2[k] ? q.labels2[k] : l);
   const fid = useId();
   const one = typeof answer === "string" ? answer : "";
   const many = Array.isArray(answer) ? answer : [];
@@ -324,21 +360,21 @@ function QuestionView({ q, answer, other, onAnswer, onOther }: { q: Question; an
     <div>
       {q.section && <p className="text-xs font-semibold uppercase tracking-wide text-navy/55">{q.section}</p>}
       {q.type === "note" ? (
-        <p className="mt-2 rounded-lg bg-soft p-4 text-base text-navy">{q.text}</p>
+        <p className="mt-2 rounded-lg bg-soft p-4 text-base text-navy">{text}</p>
       ) : (
         <fieldset className="mt-2">
           <legend className="text-lg font-medium text-navy">
-            <span className="text-navy/55">{q.n}. </span>{q.text}{!q.required && <span className="ml-1 text-sm font-normal text-navy/55">(optional)</span>}
+            <span className="text-navy/55">{q.n}. </span>{text}{!q.required && <span className="ml-1 text-sm font-normal text-navy/55">(optional)</span>}
           </legend>
           {q.type === "multi" && <p className="mt-1 text-sm text-navy/60">Select all that apply</p>}
           <div className="mt-4 space-y-2">
-            {q.choices.length > 0 ? q.choices.map(([code, label]) => {
+            {q.choices.length > 0 ? q.choices.map(([code, label], k) => {
               const checked = q.type === "multi" ? many.includes(code) : one === code;
               return (
                 <label key={code} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-base ${checked ? "border-cobalt bg-soft" : "border-line"}`}>
                   <input type={q.type === "multi" ? "checkbox" : "radio"} name={fid} className="h-5 w-5 accent-cobalt" checked={checked}
                     onChange={() => onAnswer(q.type === "multi" ? (checked ? many.filter((c) => c !== code) : [...many, code]) : code)} />
-                  <span className="text-navy">{label}</span>
+                  <span className="text-navy">{labelAt(k, label)}</span>
                 </label>
               );
             }) : isNumeric(q.type) ? (
