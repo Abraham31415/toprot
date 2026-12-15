@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 
 // The sign-in callback sends people back only to our own known paths, and sends a new account to choose its type first.
 const state = { exchangeError: null as null | { message: string }, role: "student" as string | null };
@@ -15,11 +15,11 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const call = async (query: string) => {
+const send = async (query: string, cookie?: string) => {
   const { GET } = await import("@/app/auth/callback/route");
-  const res = await GET(new Request(`https://www.toprot.org/auth/callback?${query}`) as unknown as NextRequest);
-  return res.headers.get("location");
+  return GET(new NextRequest(`https://www.toprot.org/auth/callback?${query}`, { headers: cookie ? { cookie } : {} }));
 };
+const call = async (query: string, cookie?: string) => (await send(query, cookie)).headers.get("location");
 const lit = "/literature?keywords=cataract&save=1";
 
 describe("GET /auth/callback", () => {
@@ -40,6 +40,17 @@ describe("GET /auth/callback", () => {
   it("asks a new account to choose its type first, then carries on", async () => {
     state.role = null;
     expect(await call(`code=c&next=${encodeURIComponent(lit)}`)).toBe(`https://www.toprot.org/onboarding?next=${encodeURIComponent(lit)}`);
+  });
+
+  it("reads the return path from the cookie set before Google sign-in or sign-up, and clears it", async () => {
+    const res = await send("code=c", `tp_next=${encodeURIComponent(lit)}`);
+    expect(res.headers.get("location")).toBe(`https://www.toprot.org${lit}`);
+    expect(res.headers.get("set-cookie")).toMatch(/tp_next=;.*(Max-Age=0|Expires=Thu, 01 Jan 1970)/i);
+    expect(await call("code=c", `tp_next=${encodeURIComponent("https://evil.test")}`)).toBe("https://www.toprot.org/");
+    // The address wins over the cookie (password reset).
+    expect(await call("code=c&next=/reset-password", `tp_next=${encodeURIComponent(lit)}`)).toBe("https://www.toprot.org/reset-password");
+    // Without a cookie nothing is cleared.
+    expect((await send("code=c")).headers.get("set-cookie")).toBeNull();
   });
 
   it("reports a failed sign-in", async () => {
