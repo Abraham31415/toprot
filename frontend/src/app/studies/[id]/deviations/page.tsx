@@ -8,16 +8,10 @@ import { can } from "@/lib/collab/roles";
 
 export default async function DeviationsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
-
   const supabase = await createClient();
-
-  const { data: study } = await supabase
-    .from("studies")
-    .select("id, title, owner_id")
-    .eq("id", studyId)
-    .single();
+  // The profile and the project row do not depend on each other, so they load together.
+  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single()]);
+  if (!profile) redirect("/login");
 
   if (!study) notFound();
 

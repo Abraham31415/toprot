@@ -1,18 +1,45 @@
 import { redirect } from "next/navigation";
-import type { ReactNode } from "react";
-import { getCurrentProfile } from "@/lib/supabase/profile";
+import { Suspense, type ReactNode } from "react";
+import { getCurrentProfile, getSessionUser } from "@/lib/supabase/profile";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { AppShell } from "./app-shell";
+import { AppShell, type ShellAccount } from "./app-shell";
 
-/** Server wrapper for signed-in routes: resolves the profile and renders the shared shell. */
-export async function AppFrame({ children }: { children: ReactNode }) {
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
-  if (!profile.role) redirect("/onboarding");
-  // Unread count for the Notifications badge. A failure here must never break the page, so it falls back to no badge.
-  const unread = await Promise.resolve(createAdminClient().rpc("collab_unread_count", { p_actor: profile.id })).then((r) => (typeof r.data === "number" ? r.data : 0)).catch(() => 0);
+/** Unread count for the Notifications badge. A failure here must never break the page, so it falls back to no badge. */
+async function unreadFor(userId: string): Promise<number> {
+  return Promise.resolve(createAdminClient().rpc("collab_unread_count", { p_actor: userId }))
+    .then((r) => (typeof r.data === "number" ? r.data : 0))
+    .catch(() => 0);
+}
+
+async function loadAccount(): Promise<(ShellAccount & { hasRole: boolean }) | null> {
+  const user = await getSessionUser();
+  if (!user) return null;
+  // The profile and the unread count only need the user id, so they are fetched together.
+  const [profile, unread] = await Promise.all([getCurrentProfile(), unreadFor(user.id)]);
+  if (!profile) return null;
+  return { fullName: profile.full_name, role: profile.role, unread, hasRole: !!profile.role };
+}
+
+/** Sends signed-out people to sign in and new accounts to onboarding, once the account has loaded. */
+async function AccountGate({ account }: { account: ReturnType<typeof loadAccount> }) {
+  const a = await account;
+  if (!a) redirect("/login");
+  if (!a.hasRole) redirect("/onboarding");
+  return null;
+}
+
+/**
+ * Server wrapper for signed-in routes. It does not wait for the account: the shell renders at once and the name, role and
+ * unread badge stream in, so a click moves to the new page (and its loading screen) straight away instead of holding the old
+ * page until the account lookups finish.
+ */
+export function AppFrame({ children }: { children: ReactNode }) {
+  const account = loadAccount();
   return (
-    <AppShell fullName={profile.full_name} role={profile.role} unread={unread}>
+    <AppShell account={account}>
+      <Suspense fallback={null}>
+        <AccountGate account={account} />
+      </Suspense>
       {children}
     </AppShell>
   );

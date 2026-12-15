@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getSessionUser } from "@/lib/supabase/profile";
 import { can, isUuid, type Capability, type ProjectRole } from "./roles";
 
 // The one server-side gate for project access. Server actions and pages call this instead of looking at profile labels or
@@ -31,8 +32,7 @@ const DENIED: Record<Capability, string> = {
 
 /** Requires a signed-in user who holds `capability` on the project. */
 export async function requireProject(studyId: string, capability: Capability = "read"): Promise<Access> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getSessionUser()]);
   if (!user) return { ok: false, error: "Sign in to continue.", status: 401 };
   const role = await roleOf(supabase, studyId);
   if (!role) return { ok: false, error: "This project does not exist or you do not have access to it.", status: 404 };
