@@ -123,7 +123,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     if (!editor || !rewrite) return;
     const { from, to, text } = rewrite.sel;
     if (to > editor.state.doc.content.size || editor.state.doc.textBetween(from, to, " ") !== text) { setError("The passage has changed since the suggestion was made. Select it again and ask for a new suggestion."); return; }
-    editor.chain().focus().insertContentAt({ from, to }, { type: "text", text: rewrite.result.text }).run();
+    editor.chain().focus().insertContentAt({ from, to }, { type: "text", text: rewrite.result.text }).scrollIntoView().run();
     setRewrite(null); onMessage("Suggestion applied. Undo (Ctrl+Z) brings your original wording back.");
   };
 
@@ -197,7 +197,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   const citeAt = (refId: string, locator?: string) => {
     if (!editor || !support) return;
     const at = Math.min(support.at, editor.state.doc.content.size);
-    editor.chain().focus().insertContentAt(at, { type: "citation", attrs: { items: [locator ? { id: refId, locator } : { id: refId }] } }).run();
+    editor.chain().focus().insertContentAt(at, { type: "citation", attrs: { items: [locator ? { id: refId, locator } : { id: refId }] } }).scrollIntoView().run();
     setCited((s) => new Set(s).add(refId));
     onMessage(`Citation added after the passage${locator ? `, with page ${locator}` : ""}. Check it says what you mean before keeping it.`);
   };
@@ -260,7 +260,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     if (!nodes.length) return;
     const label = `Before AI draft: ${draft.title}`.slice(0, 120);
     if (!(await snapshot(label))) { setError("Could not save a version before inserting the draft, so nothing was inserted. Try again."); return; }
-    editor.chain().focus().insertContent(nodes).run();
+    editor.chain().focus().insertContent(nodes).scrollIntoView().run();
     setDraft(null);
     onMessage(`Draft inserted at the cursor. Your text before it is in History as "${label}". Rewrite it in your own words and check every citation.`);
   };
