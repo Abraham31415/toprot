@@ -14,6 +14,7 @@ import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
 import { EMPTY, chosenDbs, externalSearches, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { Hint } from "@/components/ds/hint";
+import { LogoLoader } from "@/components/brand/logo-loader";
 import Link from "next/link";
 
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
@@ -401,6 +402,14 @@ export function LiteratureExplorer() {
         </div>
       )}
 
+      {/* While a search runs, the animated logo takes the place of the results (old results would look like the answer). */}
+      {loading && (
+        <div className="flex flex-col items-center gap-2 py-12">
+          <LogoLoader size={48} label={`Searching ${source === "all" ? "all databases" : info.name}`} />
+          <p aria-hidden="true" className="type-caption">Searching {source === "all" ? "all databases" : info.name}</p>
+        </div>
+      )}
+
       <div aria-live="polite" className="mt-4">
         {error && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
@@ -415,7 +424,7 @@ export function LiteratureExplorer() {
             )}
           </div>
         )}
-        {result && !error && (
+        {!loading && result && !error && (
           <>
             {result.perSource ? (
               <>
@@ -473,16 +482,16 @@ export function LiteratureExplorer() {
         )}
       </div>
 
-      {result && result.works.length === 0 && !error && <p className="mt-4 rounded-lg border border-dashed border-navy/25 p-6 text-center text-sm text-navy/65">No records matched. Try fewer or broader terms.</p>}
+      {!loading && result && result.works.length === 0 && !error && <p className="mt-4 rounded-lg border border-dashed border-navy/25 p-6 text-center text-sm text-navy/65">No records matched. Try fewer or broader terms.</p>}
 
-      {result && result.works.length > 0 && (
+      {!loading && result && result.works.length > 0 && (
         <div className="mt-3">
           <button type="button" className={btn} onClick={togglePage}><CheckSquare className="h-3.5 w-3.5" aria-hidden="true" /> {allOnPage ? "Unselect this page" : "Select all on this page"}</button>
         </div>
       )}
 
       <ul className="mt-3 space-y-3">
-        {result?.works.map((w) => {
+        {!loading && result?.works.map((w) => {
           const match = selectedAs(w);
           const have = studyId && inProject(w, context.have);
           const abs = w.abstract ?? (typeof abstracts[w.id] === "string" && abstracts[w.id] !== "loading" ? (abstracts[w.id] as string) : undefined);
@@ -526,7 +535,7 @@ export function LiteratureExplorer() {
         })}
       </ul>
 
-      {result && result.works.length > 0 && (
+      {!loading && result && result.works.length > 0 && (
         <div className="mt-4 flex items-center justify-between">
           <button type="button" className={btn} disabled={loading || result.page <= 1} onClick={() => { window.scrollTo({ top: 0 }); void run(result.page - 1, "replace"); }}><ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous</button>
           <span className="text-xs text-navy/60">Page {result.page}</span>

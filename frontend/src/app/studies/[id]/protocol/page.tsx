@@ -10,28 +10,22 @@ import { HistoryPanel, type SnapshotRow } from "./history-panel";
 
 export default async function ProtocolPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
-
   const supabase = await createClient();
-
-  const { data: study } = await supabase
-    .from("studies")
-    .select("id, title, owner_id, current_enrollment")
-    .eq("id", studyId)
-    .single();
-
+  // The profile, the project row and its current protocol version do not depend on each other, so they load together.
+  const [profile, { data: study }, { data: version }] = await Promise.all([
+    getCurrentProfile(),
+    supabase.from("studies").select("id, title, owner_id, current_enrollment").eq("id", studyId).single(),
+    supabase
+      .from("protocol_versions")
+      .select("*")
+      .eq("study_id", studyId)
+      .in("status", ["draft", "registered"])
+      .order("version_number", { ascending: false })
+      .limit(1)
+      .single(),
+  ]);
+  if (!profile) redirect("/login");
   if (!study) notFound();
-
-  const { data: version } = await supabase
-    .from("protocol_versions")
-    .select("*")
-    .eq("study_id", studyId)
-    .in("status", ["draft", "registered"])
-    .order("version_number", { ascending: false })
-    .limit(1)
-    .single();
-
   if (!version) notFound();
 
   const [{ data: objectives }, { data: variables }, { data: studySupervisor }, { data: pendingInvitation }, { data: amendment }] =
