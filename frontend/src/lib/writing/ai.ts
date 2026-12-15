@@ -175,8 +175,14 @@ export function verifyReview(out: z.infer<typeof ReviewSchema>, sectionText: str
 
 export const MAX_CLAIM_CHARS = 1500;
 
-/** A source the model may point to: a saved reference's abstract or a passage of a PDF in the project. */
-export type SupportSource = { n: number; kind: "reference" | "pdf"; refId: string | null; title: string; label: string; text: string; documentId?: string; page?: number };
+/** A paper found in a public database, by the identifiers needed to fetch and save it again. */
+export type FoundWork = { title: string; doi?: string; pmid?: string; openalexId?: string; epmcId?: string; s2Id?: string; source?: string; url?: string; year?: number };
+
+/**
+ * A source the model may point to: a saved reference's abstract, a passage of a PDF in the project, or the abstract of a paper found
+ * in a public database ("web"), which can only be cited once it is saved to the project.
+ */
+export type SupportSource = { n: number; kind: "reference" | "pdf" | "web"; refId: string | null; title: string; label: string; text: string; documentId?: string; page?: number; work?: FoundWork };
 
 export const SUPPORT_SYSTEM = `A researcher has written a claim in their manuscript and wants to know which of their OWN saved sources support it. You are given the claim and numbered sources: abstracts of references saved in their project and passages from PDFs in their project.
 
@@ -195,10 +201,19 @@ export const SupportSchema = z.object({
   })).max(6),
 });
 
-export type SupportMatch = { refId: string | null; title: string; label: string; relation: "supports" | "partly" | "contradicts"; quote: string; note: string; documentId?: string; page?: number };
+export type SupportMatch = { refId: string | null; title: string; label: string; relation: "supports" | "partly" | "contradicts"; quote: string; note: string; documentId?: string; page?: number; work?: FoundWork };
+
+export const SUPPORT_WEB_SYSTEM = `A researcher has written a claim in their manuscript. Nothing in their own library supports it, so they searched public databases. You are given the claim and numbered abstracts of papers found there.
+
+Rules:
+- Only use the numbered abstracts. Never mention any other paper, author or reference.
+- For each abstract that bears on the claim, give its number, how it relates (supports, partly supports, or contradicts), a quote copied exactly from that abstract (a full phrase or sentence, at most 300 characters) and a one-sentence note on why.
+- Partly means it supports only some of the claim, or a different population, setting or measure. Say which in the note.
+- An abstract that is only on the same topic does not support the claim. If none bears on it, return no matches. Never stretch a source to fit. At most 6 matches, strongest first.`;
 
 export function buildSupportUser(claim: string, sources: SupportSource[]): string {
-  const list = sources.map((s) => `[${s.n}] ${s.kind === "reference" ? "Saved reference (abstract)" : "PDF passage"}: ${s.label}\n${s.text}`).join("\n\n");
+  const kind = { reference: "Saved reference (abstract)", pdf: "PDF passage", web: "Paper found online (abstract)" } as const;
+  const list = sources.map((s) => `[${s.n}] ${kind[s.kind]}: ${s.label}\n${s.text}`).join("\n\n");
   return `CLAIM:\n${claim}\n\nSOURCES:\n${list}`;
 }
 
@@ -212,7 +227,7 @@ export function verifySupport(out: z.infer<typeof SupportSchema>, sources: Suppo
     const key = `${s.n}:${quote}`;
     if (seen.has(key)) return [];
     seen.add(key);
-    return [{ refId: s.refId, title: s.title, label: s.label, relation: m.relation, quote, note: redactUnverifiedCitations(m.note.trim(), known).text, documentId: s.documentId, page: s.page }];
+    return [{ refId: s.refId, title: s.title, label: s.label, relation: m.relation, quote, note: redactUnverifiedCitations(m.note.trim(), known).text, documentId: s.documentId, page: s.page, ...(s.work ? { work: s.work } : {}) }];
   });
 }
 

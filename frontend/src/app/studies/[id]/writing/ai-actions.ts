@@ -11,13 +11,18 @@ import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import type { KnownRef } from "@/lib/assistant/citations";
 import { cleanCells, EVIDENCE_COLUMNS, evidenceRefFor } from "@/lib/evidence/model";
 import { hybridPassages } from "@/lib/pdf/retrieve";
+import { embeddingsEnabled, embedTexts } from "@/lib/pdf/embed";
+import { searchAll } from "@/lib/literature/search";
+import { LiteratureError, type LitSource, type Work } from "@/lib/literature/types";
+import { rankByWordsAndMeaning } from "@/lib/writing/rank";
+import { claimTerms, haveFrom, webCandidates, webSources } from "@/lib/writing/support-web";
 import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import {
   buildCompleteUser, buildDraftUser, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
   type CompletionOutcome,
    CONSISTENCY_SYSTEM, ConsistencySchema, DRAFT_SYSTEM, DraftSchema, isRewriteMode, MAX_CLAIM_CHARS,
-  MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, overlapScore, REVIEW_SYSTEM, ReviewSchema, REWRITE_MODES, REWRITE_SYSTEM,
-  RewriteSchema, SUPPORT_SYSTEM, SupportSchema, tablesText, verifyConsistency, verifyDraft, verifyReview, verifyRewrite, verifySupport,
+  MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, REVIEW_SYSTEM, ReviewSchema, REWRITE_MODES, REWRITE_SYSTEM,
+  RewriteSchema, SUPPORT_SYSTEM, SUPPORT_WEB_SYSTEM, SupportSchema, tablesText, verifyConsistency, verifyDraft, verifyReview, verifyRewrite, verifySupport,
   type ConsistencyItem, type DraftResult, type DraftSource, type ReviewComment, type RewriteResult, type SupportMatch, type SupportSource,
 } from "@/lib/writing/ai";
 import type { Doc } from "@/lib/writing/doc";
@@ -98,7 +103,7 @@ export async function reviewSection(studyId: string, manuscriptId: string, secti
 
 // ---- 3. Find support for a claim ----
 
-type ProjectRef = { id: string; label: string; title: string; abstract: string };
+type ProjectRef = { id: string; label: string; title: string; abstract: string; doi: string | null; pmid: string | null };
 
 /** The project's saved references (its own and those linked from a team library), with abstracts. Read with the user's session. */
 async function projectReferences(a: Access, studyId: string): Promise<ProjectRef[]> {
@@ -112,8 +117,15 @@ async function projectReferences(a: Access, studyId: string): Promise<ProjectRef
   ];
   return rows.map((row) => {
     const e = evidenceRefFor(row);
-    return { id: row.id, label: e.label || e.title, title: e.title, abstract: (rowToRef(row).abstract ?? "").trim() };
+    return { id: row.id, label: e.label || e.title, title: e.title, abstract: (rowToRef(row).abstract ?? "").trim(), doi: row.doi ?? null, pmid: row.pmid ?? null };
   });
+}
+
+/** Saved references with an abstract, ranked against `query` by words and, when embeddings are configured, by meaning. */
+async function rankRefs(query: string, refs: ProjectRef[], opts: { limit: number; minWords?: number; fill?: boolean }): Promise<ProjectRef[]> {
+  const items = refs.filter((r) => r.abstract).map((r) => ({ id: r.id, text: `${r.title}\n${r.abstract}`, r }));
+  const ranked = await rankByWordsAndMeaning(query, items, { ...opts, embed: embeddingsEnabled() ? embedTexts : null });
+  return ranked.map((x) => x.item.r);
 }
 
 /** Ready PDFs in this project the user can read, with the saved reference each is linked to (if any). */
@@ -122,7 +134,12 @@ async function projectPdfs(a: Access, studyId: string): Promise<{ id: string; ti
   return ((data ?? []) as { id: string; title: string; reference_id: string | null }[]).map((d) => ({ id: d.id, title: d.title, referenceId: d.reference_id }));
 }
 
-export type SupportOutcome = { matches: SupportMatch[]; searched: { references: number; passages: number } };
+export type SupportOutcome = {
+  matches: SupportMatch[];
+  searched: { references: number; passages: number };
+  /** Saved references with no abstract, which could not be searched. */
+  withoutAbstract: number;
+};
 
 export async function findSupport(studyId: string, manuscriptId: string, claim: string, key: string): Promise<Ok<SupportOutcome> | Fail> {
   const text = oneLine(claim, MAX_CLAIM_CHARS + 1);
@@ -132,11 +149,11 @@ export async function findSupport(studyId: string, manuscriptId: string, claim: 
   if ("error" in g) return g;
   const [refs, pdfs] = await Promise.all([projectReferences(g.a, studyId), projectPdfs(g.a, studyId)]);
   const refIds = new Set(refs.map((r) => r.id));
-  const ranked = refs.filter((r) => r.abstract).map((r) => ({ r, s: overlapScore(text, `${r.title} ${r.abstract}`) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 8);
-  const passages = await hybridPassages(g.a.supabase, text, pdfs.map((p) => p.id), 8);
+  const [ranked, passages] = await Promise.all([rankRefs(text, refs, { limit: 8 }), hybridPassages(g.a.supabase, text, pdfs.map((p) => p.id), 8)]);
+  const withoutAbstract = refs.filter((r) => !r.abstract).length;
 
   const sources: SupportSource[] = [];
-  for (const { r } of ranked) sources.push({ n: sources.length + 1, kind: "reference", refId: r.id, title: r.title, label: r.label, text: r.abstract.slice(0, 2500) });
+  for (const r of ranked) sources.push({ n: sources.length + 1, kind: "reference", refId: r.id, title: r.title, label: r.label, text: r.abstract.slice(0, 2500) });
   for (const p of passages) {
     const pdf = pdfs.find((d) => d.id === p.document_id);
     const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;
@@ -145,12 +162,69 @@ export async function findSupport(studyId: string, manuscriptId: string, claim: 
   }
   const searched = { references: ranked.length, passages: passages.length };
   // Nothing in the project mentions the claim's words or meaning: no AI call, no charge.
-  if (!sources.length) return { value: { matches: [], searched }, credits: 0 };
+  if (!sources.length) return { value: { matches: [], searched, withoutAbstract }, credits: 0 };
   return metered({
     userId: g.a.userId, studyId, feature: "writing_support", key, system: SUPPORT_SYSTEM, effort: "low", schema: SupportSchema,
     untrusted: `${text}\n${sources.map((s) => s.text).join("\n")}`,
     user: wrapUntrusted(buildSupportUser(text, sources)),
-    verify: (out) => ({ matches: verifySupport(out, sources, g.known), searched }),
+    verify: (out) => ({ matches: verifySupport(out, sources, g.known), searched, withoutAbstract }),
+  });
+}
+
+// ---- 3b. Find support in published papers ----
+
+export type WebSupportOutcome = {
+  matches: SupportMatch[];
+  /** The words searched, the papers checked, and what was left out before checking. */
+  terms: string[]; checked: number; alreadySaved: number; retracted: number; noAbstract: number;
+  /** Databases that could not be searched this time. */
+  unavailable: string[];
+};
+
+const WEB_SOURCES: LitSource[] = ["europepmc", "openalex", "semanticscholar"];
+const SOURCE_NAMES: Record<string, string> = { europepmc: "Europe PMC", openalex: "OpenAlex", semanticscholar: "Semantic Scholar" };
+
+/**
+ * Searches Europe PMC, OpenAlex and Semantic Scholar for papers on a claim, and checks their abstracts the same way as saved sources:
+ * each match quotes its abstract word for word. A paper found this way is never cited directly; the author saves it to the project
+ * first (it is fetched again from its source when saved). Papers already saved, retracted, or without an abstract are left out.
+ */
+export async function findSupportOutside(studyId: string, manuscriptId: string, claim: string, key: string): Promise<Ok<WebSupportOutcome> | Fail> {
+  const text = oneLine(claim, MAX_CLAIM_CHARS + 1);
+  if (text.length < 15) return { error: "Select the sentence you want to support (at least a few words)." };
+  if (text.length > MAX_CLAIM_CHARS) return { error: `Select a shorter passage (up to ${MAX_CLAIM_CHARS.toLocaleString("en-GB")} characters).` };
+  const terms = claimTerms(text);
+  if (terms.length < 2) return { error: "This passage has too few searchable words. Select a more specific claim." };
+  const g = await gate(studyId, manuscriptId, "comment", key);
+  if ("error" in g) return g;
+
+  const refs = await projectReferences(g.a, studyId);
+  const unavailable = new Set<string>();
+  const run = async (keywords: string) => {
+    const r = await searchAll({ keywords, page: 1, excludeRetracted: true }, WEB_SOURCES);
+    for (const o of r.perSource ?? []) if (o.error) unavailable.add(SOURCE_NAMES[o.source] ?? o.source);
+    return r.works;
+  };
+  let works: Work[];
+  try {
+    // All the words first; when that finds little, any of them, ranked by each database's relevance.
+    works = await run(terms.join(" "));
+    if (works.filter((w) => w.abstract).length < 5) works = [...works, ...(await run(terms.join(" OR ")))];
+  } catch (e) {
+    return { error: e instanceof LiteratureError ? e.message : "The databases could not be searched right now. Try again in a minute." };
+  }
+  const c = webCandidates(works, haveFrom(refs));
+  const ranked = await rankByWordsAndMeaning(text, c.usable.map((w, i) => ({ id: String(i), text: `${w.title}\n${w.abstract}`, w })), {
+    limit: 8, embed: embeddingsEnabled() ? embedTexts : null, fill: true,
+  });
+  const sources = webSources(ranked.map((x) => x.item.w));
+  const base = { terms, checked: sources.length, alreadySaved: c.alreadySaved, retracted: c.retracted, noAbstract: c.noAbstract, unavailable: [...unavailable] };
+  if (!sources.length) return { value: { matches: [], ...base }, credits: 0 };
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_support", key, system: SUPPORT_WEB_SYSTEM, effort: "low", schema: SupportSchema,
+    untrusted: `${text}\n${sources.map((s) => s.text).join("\n")}`,
+    user: wrapUntrusted(buildSupportUser(text, sources)),
+    verify: (out) => ({ matches: verifySupport(out, sources, g.known), ...base }),
   });
 }
 
@@ -197,7 +271,7 @@ export async function setDraftingAllowed(studyId: string, allowed: boolean): Pro
   return error ? { error: "Could not save the setting." } : {};
 }
 
-export type DraftOutcome = { draft: DraftResult; material: { protocol: boolean; references: number; passages: number; notes: number; tables: boolean } };
+export type DraftOutcome = { draft: DraftResult; material: { protocol: boolean; references: number; passages: number; notes: number; tables: boolean; withoutAbstract: number } };
 
 const MAX_MATERIAL_CHARS = 60_000;
 
@@ -237,15 +311,15 @@ export async function draftSection(studyId: string, manuscriptId: string, sectio
     const text = EVIDENCE_COLUMNS.filter((c) => n.cells[c.id]).map((c) => `${c.label}: ${n.cells[c.id]}`).join("\n");
     add({ kind: "note", refId: n.refId, label: `Your reading notes on ${ref.label}`, text });
   }
-  const ranked = refs.filter((r) => r.abstract).map((r) => ({ r, s: overlapScore(query, `${r.title} ${r.abstract}`) })).sort((x, y) => y.s - x.s).slice(0, 12);
-  for (const { r } of ranked) add({ kind: "reference", refId: r.id, label: r.label, text: `${r.title}\n${r.abstract}` });
+  const ranked = await rankRefs(query, refs, { limit: 12, fill: true });
+  for (const r of ranked) add({ kind: "reference", refId: r.id, label: r.label, text: `${r.title}\n${r.abstract}` });
   for (const p of passages) {
     const pdf = pdfs.find((d) => d.id === p.document_id);
     const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;
     const ref = refId ? refs.find((r) => r.id === refId) : null;
     add({ kind: "pdf", refId, label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text });
   }
-  const material = { protocol: !!protocol, references: ranked.length, passages: passages.length, notes: Math.min(notes.length, 15), tables: !!tables };
+  const material = { protocol: !!protocol, references: ranked.length, passages: passages.length, notes: Math.min(notes.length, 15), tables: !!tables, withoutAbstract: refs.filter((r) => !r.abstract).length };
   if (!sources.length) return { error: "There is nothing in this project to draft from yet: add a protocol, saved references with abstracts, PDFs or reading notes first." };
   // Citations may be any reference saved in the project, including those linked from a team library.
   const citable: KnownRef[] = [...g.known, ...refs.filter((r) => !g.known.some((k) => k.id === r.id)).map((r) => ({ id: r.id, families: [] }))];
@@ -262,7 +336,7 @@ export async function draftSection(studyId: string, manuscriptId: string, sectio
 
 /**
  * Suggests how the passage before the cursor continues, from the saved references and project PDFs that match its last sentences.
- * Only called when the author asks (Ctrl+Space). Follows the project's drafting switch. With no matching source nothing is charged.
+ * Only called when the author asks (Ctrl+Space, or the button in the AI panel). Follows the project's drafting switch. With no matching source nothing is charged.
  */
 export async function suggestContinuation(studyId: string, manuscriptId: string, sectionTitle: string, beforeText: string, key: string): Promise<Ok<CompletionOutcome> | Fail> {
   const before = String(beforeText ?? "").slice(-MAX_COMPLETE_BEFORE);
@@ -278,11 +352,10 @@ export async function suggestContinuation(studyId: string, manuscriptId: string,
   const [refs, pdfs] = await Promise.all([projectReferences(g.a, studyId), projectPdfs(g.a, studyId)]);
   const refIds = new Set(refs.map((r) => r.id));
   const passages = await hybridPassages(g.a.supabase, query, pdfs.map((p) => p.id), 5);
-  const ranked = refs.filter((r) => r.abstract).map((r) => ({ r, s: overlapScore(query, `${r.title} ${r.abstract}`) })).filter((x) => x.s >= 0.15)
-    .sort((x, y) => y.s - x.s).slice(0, 5);
+  const ranked = await rankRefs(query, refs, { limit: 5, minWords: 0.15 });
 
   const sources: DraftSource[] = [];
-  for (const { r } of ranked) sources.push({ n: sources.length + 1, kind: "reference", refId: r.id, label: r.label, text: `${r.title}\n${r.abstract}`.slice(0, 4000) });
+  for (const r of ranked) sources.push({ n: sources.length + 1, kind: "reference", refId: r.id, label: r.label, text: `${r.title}\n${r.abstract}`.slice(0, 4000) });
   for (const p of passages) {
     const pdf = pdfs.find((d) => d.id === p.document_id);
     const refId = pdf?.referenceId && refIds.has(pdf.referenceId) ? pdf.referenceId : null;

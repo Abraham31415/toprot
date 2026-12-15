@@ -246,7 +246,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       if (!editor || readOnly) return;
       const { state } = editor;
       const { empty, from, $from } = state.selection;
-      if (!empty || $from.parent.type.name !== "paragraph") { setMessage("Put the cursor where you are writing in a paragraph, then press Ctrl+Space for a suggestion."); return; }
+      if (!empty || $from.parent.type.name !== "paragraph") { setMessage("Put the cursor where you are writing in a paragraph, then ask for a suggestion."); return; }
       let section = "";
       state.doc.nodesBetween(0, from, (n, pos) => { if (n.type.name === "heading" && pos < from) section = n.textContent; return !n.isTextblock; });
       const before = state.doc.textBetween(Math.max(0, from - MAX_COMPLETE_BEFORE), from, "\n", "");
@@ -266,8 +266,10 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         const nodes = completionNodes(s, before);
         const lead = nodes[0]?.text?.startsWith(" ") ? " " : "";
         setGhost(editor.view, { pos: from, loading: false, text: lead + s.text, cites: s.refIds.length, nodes });
+        // On a phone the AI panel sits below the text: bring the suggestion into view so Accept and Dismiss can be tapped.
+        editor.commands.scrollIntoView();
         const used = r.credits > 0 ? ` Used ${r.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${r.credits === 1 ? "" : "s"}.` : "";
-        setMessage(`Suggestion based on ${s.sourceLabels.slice(0, 2).join("; ")}${s.sourceLabels.length > 2 ? " and more" : ""}. Tab accepts it, Esc dismisses it.${used}`);
+        setMessage(`Suggestion based on ${s.sourceLabels.slice(0, 2).join("; ")}${s.sourceLabels.length > 2 ? " and more" : ""}. Accept or Dismiss it next to the text (Tab or Esc on a keyboard).${used}`);
       }).catch(() => { if (seq === suggestSeq.current && !editor.isDestroyed) settle("The suggestion request failed. Try again."); });
     };
   }, [editor, readOnly, studyId, id]);
@@ -625,7 +627,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                 <AiPanel studyId={studyId} manuscriptId={id} editor={editor} readOnly={readOnly} canComment={canComment} docSnap={docSnap} tool={aiTool} setTool={setAiTool}
                   flush={async () => { if (!dirty.current) return true; return doSave(); }}
                   snapshot={async (label) => { if (readOnly) return false; dirty.current = true; return doSave(label); }}
-                  onMessage={setMessage} onSuggest={() => suggestRef.current()} />
+                  onMessage={setMessage} onSuggest={() => suggestRef.current()}
+                  onReferenceAdded={(row) => setReferences((all) => (all.some((x) => x.id === row.id) ? all : [...all, row]))} />
               )}
               {tab === "style" && (
                 <>
