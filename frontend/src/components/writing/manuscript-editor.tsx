@@ -5,7 +5,7 @@ import Link from "next/link";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import {
   ArrowLeft, Bold, BookMarked, Download, History, ImagePlus, Italic, List, ListOrdered, Maximize2, Minimize2, Minus, Printer, Redo2,
-  Save, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2, MessageSquarePlus,
+  Save, Sparkles, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2, MessageSquarePlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { loadStyle, type LoadedStyle } from "@/lib/csl/client";
@@ -351,6 +351,16 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     if (!editor || !styleState.style) return null;
     return formatManuscript(editor.getJSON() as Doc, items, styleState.style);
   };
+  // On a phone the side panel sits below the manuscript: this opens its AI tab and scrolls down to it. The cursor stays where it was
+  // in the text, and the AI tools scroll back to it when they change the text.
+  const panelRef = useRef<HTMLElement>(null);
+  const [pendingPanel, setPendingPanel] = useState(false);
+  const openAiTools = () => { setFocus(false); setTab("ai"); setPendingPanel(true); };
+  useEffect(() => {
+    if (!pendingPanel || !panelRef.current) return;
+    panelRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    setPendingPanel(false);
+  }, [pendingPanel, focus, tab]);
   const checkRefs: CheckRef[] = useMemo(() => references.map((r) => ({ id: r.id, title: r.title, hasAbstract: !!r.abstract?.trim(), hasPdf: (pdfs[r.id] ?? []).length > 0 })), [references, pdfs]);
   const exportDoc = async (kind: "docx" | "pdf") => {
     if (!editor || needStyle()) return;
@@ -515,6 +525,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
         <button type="button" onClick={() => setShowLayout((v) => !v)} aria-expanded={showLayout} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Page layout</button>
+        <button type="button" onClick={openAiTools} className="inline-flex items-center gap-1.5 rounded-md border border-cobalt px-3 py-1.5 text-xs font-medium text-cobalt-dark hover:bg-soft lg:hidden"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI tools</button>
         <button type="button" onClick={() => setFocus((f) => !f)} aria-pressed={focus} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">{focus ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />} {focus ? "Exit focus (Esc)" : "Focus mode"}</button>
       </div>
 
@@ -542,7 +553,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         </div>
 
         {!focus && (
-          <aside aria-label="Manuscript tools" className="min-w-0">
+          <aside ref={panelRef} aria-label="Manuscript tools" className="min-w-0 scroll-mt-3">
             <div role="tablist" aria-label="Side panel" className="flex rounded-md border border-line bg-white p-0.5 text-sm">
               {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Style"], ["ai", "AI"]] as const).map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex-1 rounded px-2 py-1.5 ${tab === k ? "bg-soft font-medium text-cobalt" : "text-navy hover:bg-soft/50"}`}>{l}</button>
