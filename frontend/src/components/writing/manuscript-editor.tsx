@@ -27,7 +27,7 @@ import { ghostKey, setGhost } from "./ghost-text";
 import { suggestContinuation } from "@/app/studies/[id]/writing/ai-actions";
 import { completionNodes, MAX_COMPLETE_BEFORE } from "@/lib/writing/ai";
 import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
-import { MIN_WORDS, uncitedParagraphs } from "@/lib/writing/checks";
+import { MIN_WORDS, citationCheck, citationIssueCount, uncitedParagraphs, type CheckRef } from "@/lib/writing/checks";
 import { downloadDocx, printAsPdf } from "./export";
 import { LayoutPanel, loadLayout } from "./layout-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
@@ -351,6 +351,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     if (!editor || !styleState.style) return null;
     return formatManuscript(editor.getJSON() as Doc, items, styleState.style);
   };
+  const checkRefs: CheckRef[] = useMemo(() => references.map((r) => ({ id: r.id, title: r.title, hasAbstract: !!r.abstract?.trim(), hasPdf: (pdfs[r.id] ?? []).length > 0 })), [references, pdfs]);
   const exportDoc = async (kind: "docx" | "pdf") => {
     if (!editor || needStyle()) return;
     setExporting(kind); setMessage(null);
@@ -359,7 +360,17 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       const json = editor.getJSON() as Doc;
       const fmt = currentFormatted();
       if (kind === "docx") await downloadDocx(json, fmt, title, layout);
-      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) setMessage(r.error); }
+      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) { setMessage(r.error); return; } }
+      // A reminder, not a block: what is worth checking before the file is submitted.
+      const c = citationCheck(json, checkRefs);
+      if (citationIssueCount(c)) {
+        const parts = [
+          c.statistics.length && `${c.statistics.length} figure${c.statistics.length === 1 ? "" : "s"} with no citation`,
+          c.missing.length && `${c.missing.length} citation${c.missing.length === 1 ? "" : "s"} to a reference no longer in the project`,
+          c.unverifiable.length && `${c.unverifiable.length} cited reference${c.unverifiable.length === 1 ? "" : "s"} with no abstract or PDF`,
+        ].filter(Boolean);
+        setMessage(`Exported. Before you submit, check: ${parts.join("; ")}. See AI, then Check citations.`);
+      }
     } catch { setMessage("The export failed. Try again, or use the other export format."); }
     finally { setExporting(null); }
   };
@@ -628,7 +639,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                   flush={async () => { if (!dirty.current) return true; return doSave(); }}
                   snapshot={async (label) => { if (readOnly) return false; dirty.current = true; return doSave(label); }}
                   onMessage={setMessage} onSuggest={() => suggestRef.current()}
-                  onReferenceAdded={(row) => setReferences((all) => (all.some((x) => x.id === row.id) ? all : [...all, row]))} />
+                  onReferenceAdded={(row) => setReferences((all) => (all.some((x) => x.id === row.id) ? all : [...all, row]))} checkRefs={checkRefs} />
               )}
               {tab === "style" && (
                 <>
