@@ -10,6 +10,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/literature" },
 };
 
+// "Save PDF to library" downloads a free copy and extracts its text on the server; give it the PDF library's time.
+export const maxDuration = 60;
+
 export default function LiteraturePage() {
   return (
     <PageShell>

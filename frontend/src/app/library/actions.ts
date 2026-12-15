@@ -1,6 +1,6 @@
 "use server";
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { chunkDocument, MAX_CHUNKS } from "@/lib/pdf/chunk";
@@ -10,7 +10,9 @@ import { adminDb, cleanupAbandonedUploads, insertChunks, PDF_BUCKET, removeStore
 import { cleanTags, isUuid } from "@/lib/refs/validate";
 import { normalizeDoi } from "@/lib/refs/model";
 import { samePaperAs, type SamePaper } from "@/lib/pdf/duplicates";
-import { chooseReference, escapeLike, type AutoLink, type RefMatch } from "@/lib/pdf/link";
+import { chooseReference, escapeLike, linkNote, type AutoLink, type RefMatch } from "@/lib/pdf/link";
+import { FullTextError, cleanProxyPrefix, findFreeCopies } from "@/lib/literature/fulltext";
+import { PdfFetchError, fetchPdf } from "@/lib/literature/fetch-pdf";
 import { saveWorksToStudy } from "@/app/literature/actions";
 import { parseLimits, refusalMessage, uploadVerdict } from "@/lib/pdf/limits";
 import { embeddingsEnabled } from "@/lib/pdf/embed";
@@ -302,4 +304,98 @@ export async function deleteAnnotation(id: string): Promise<{ error?: string }> 
   if (!isUuid(id)) return { error: "Invalid request." };
   const { error } = await m.db.from("pdf_annotations").delete().eq("id", id);
   return error ? { error: "Could not delete the annotation." } : {};
+}
+
+// ---- Free full texts saved from a DOI, and the user's library link ----
+
+export type SaveFromDoiResult = { ok: true; id: string; note?: string } | { ok: false; error: string; duplicateOf?: string };
+
+/** How many of the free PDFs a lookup returns are tried before giving up. */
+const PDF_TRIES = 3;
+
+/**
+ * Saves a free PDF of a paper to the user's library. The server asks Unpaywall for the paper's free copies by DOI and downloads
+ * the first PDF it lists that really is one; no address from the browser is fetched. The file is stored in the user's own folder
+ * and registered as an upload is (text extracted, checked against the plan's limits and the library's duplicates), then linked
+ * to the reference it was saved from, or to the user's reference with the same DOI.
+ */
+export async function savePdfFromDoi(doiInput: string, opts: { studyId?: string | null; referenceId?: string | null } = {}): Promise<SaveFromDoiResult> {
+  const m = await me();
+  if ("error" in m) return { ok: false, error: m.error };
+  const doi = normalizeDoi(typeof doiInput === "string" ? doiInput : "");
+  if (!doi) return { ok: false, error: "That is not a valid DOI." };
+  const studyId = opts.studyId && isUuid(opts.studyId) ? opts.studyId : null;
+  const referenceId = studyId && opts.referenceId && isUuid(opts.referenceId) ? opts.referenceId : null;
+  if (referenceId) {
+    const { data: ref } = await m.db.from("study_references").select("doi").eq("id", referenceId).eq("study_id", studyId!).maybeSingle();
+    if (!ref || normalizeDoi(ref.doi as string | null) !== doi) return { ok: false, error: "That reference is not in the study, or has another DOI." };
+  }
+
+  const admin = adminDb();
+  const { data: rawLimits } = await admin.rpc("pdf_library_usage", { p_user: m.userId });
+  const limits = parseLimits(rawLimits);
+  const full = uploadVerdict(limits, 1);
+  if (full) return { ok: false, error: full };
+
+  let copies;
+  try { copies = await findFreeCopies(doi, { email: process.env.LITERATURE_MAILTO || undefined }); }
+  catch (e) { return { ok: false, error: e instanceof FullTextError ? e.message : "The free copy could not be looked up. Try again." }; }
+  const pdfUrls = [...new Set(copies.map((c) => c.pdfUrl).filter((u): u is string => !!u))].slice(0, PDF_TRIES);
+  if (!pdfUrls.length) return { ok: false, error: copies.length ? "The free copy is a web page, not a PDF file. Open it and download the PDF there, then upload it to your library." : "No free copy of this paper was found." };
+
+  let bytes: Uint8Array | null = null;
+  let why = "";
+  for (const url of pdfUrls) {
+    try { bytes = await fetchPdf(url, { maxBytes: limits.maxFileBytes }); break; }
+    catch (e) {
+      if (e instanceof PdfFetchError && e.kind === "too_large") { why = uploadVerdict({ ...limits, documents: 0, bytes: 0 }, limits.maxFileBytes + 1) ?? "The PDF is over your plan's limit per file."; continue; }
+      why = e instanceof PdfFetchError ? e.message : "The PDF could not be downloaded.";
+    }
+  }
+  if (!bytes) return { ok: false, error: `${why || "The PDF could not be downloaded."} You can open the free version and upload the file yourself.` };
+
+  await cleanupAbandonedUploads(admin, { userId: m.userId });
+  const id = randomUUID();
+  // Stored as the user, so the storage rules check it is their own folder.
+  const { error: upError } = await m.db.storage.from(PDF_BUCKET).upload(`${m.userId}/${id}.pdf`, bytes, { contentType: "application/pdf", upsert: false });
+  if (upError) return { ok: false, error: "Could not store the PDF. Try again." };
+  const reg = await registerPdf(id, `${doi.replace(/[^a-z0-9._-]+/gi, "_").slice(0, 200)}.pdf`, studyId);
+  if (!reg.ok) return reg;
+
+  // The PDF is the paper with this DOI, whatever its text says, so the DOI is recorded and the link made from it.
+  const { data: doc } = await m.db.from("pdf_documents").select("doi, reference_id").eq("id", id).eq("owner_id", m.userId).maybeSingle();
+  if (doc && !doc.doi) await m.db.from("pdf_documents").update({ doi, updated_at: new Date().toISOString() }).eq("id", id).eq("owner_id", m.userId);
+  let note = "";
+  if (referenceId) {
+    const l = await linkPdf(id, studyId, referenceId);
+    note = l.error ? "It could not be linked to the reference; link it from the PDF's page." : "Linked to the reference.";
+  } else if (doc && !doc.reference_id) {
+    note = linkNote(await autoLink(m.db, m.userId, id, doi, studyId)) ?? "";
+  } else if (reg.linked) note = linkNote(reg.linked) ?? "";
+  revalidatePath("/library");
+  return { ok: true, id, ...(note ? { note } : {}) };
+}
+
+/** The user's library link prefix, or null when none is set. */
+export async function getLibraryAccess(): Promise<string | null> {
+  const m = await me();
+  if ("error" in m) return null;
+  const { data } = await m.db.from("user_library_access").select("proxy_prefix").eq("user_id", m.userId).maybeSingle();
+  return (data?.proxy_prefix as string | undefined) ?? null;
+}
+
+/** Sets or (with an empty value) clears the user's library link prefix. */
+export async function saveLibraryAccess(prefix: string): Promise<{ error?: string }> {
+  const m = await me();
+  if ("error" in m) return m;
+  if (!String(prefix ?? "").trim()) {
+    const { error } = await m.db.from("user_library_access").delete().eq("user_id", m.userId);
+    return error ? { error: "Could not clear the library link." } : {};
+  }
+  const clean = cleanProxyPrefix(prefix);
+  if (!clean) return { error: "Enter your library's link as an https address, for example https://proxy.example.edu/login?url=" };
+  const { error } = await m.db.from("user_library_access").upsert({ user_id: m.userId, proxy_prefix: clean, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  if (error) return { error: /user_library_access/.test(error.message) && /does not exist|schema cache/i.test(error.message) ? "Library links are not set up yet on this site." : "Could not save the library link." };
+  revalidatePath("/library");
+  return {};
 }
