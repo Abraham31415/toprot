@@ -1,4 +1,5 @@
 {
+  "regions": ["fra1"],
   "crons": [
     { "path": "/api/billing/maintenance", "schedule": "17 3 * * *" },
     { "path": "/api/collab/dispatch", "schedule": "47 4 * * *" },
