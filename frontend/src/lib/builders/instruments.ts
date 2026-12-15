@@ -1,14 +1,15 @@
 import { safeCsvField } from "../csv-safe";
-import { uniqueSlug } from "../protocol/slug";
+import { slugify, uniqueSlug } from "../protocol/slug";
 
-export type QType = "single" | "multi" | "yesno" | "number" | "text" | "date" | "scale";
-export type QRow = { section: string; text: string; type: string; options: string; required: string; unit: string; showIf?: string };
+export type QType = "single" | "multi" | "yesno" | "number" | "integer" | "text" | "date" | "scale";
+export type QRow = { section: string; text: string; type: string; options: string; required: string; unit: string; showIf?: string; min?: string; max?: string };
 
 export const QTYPES: { value: QType; label: string; varType: "categorical" | "binary" | "continuous" | "text" | "date" | "ordinal" }[] = [
   { value: "single", label: "Choose one", varType: "categorical" },
-  { value: "multi", label: "Choose all that apply", varType: "categorical" },
+  { value: "multi", label: "Choose all that apply", varType: "binary" },
   { value: "yesno", label: "Yes or no", varType: "binary" },
-  { value: "number", label: "A number", varType: "continuous" },
+  { value: "integer", label: "Whole number", varType: "continuous" },
+  { value: "number", label: "Number with decimals", varType: "continuous" },
   { value: "scale", label: "Agreement scale (1 to 5)", varType: "ordinal" },
   { value: "date", label: "A date", varType: "date" },
   { value: "text", label: "Free text", varType: "text" },
@@ -16,33 +17,84 @@ export const QTYPES: { value: QType; label: string; varType: "categorical" | "bi
 
 export const LIKERT = ["Strongly disagree", "Disagree", "Neither agree nor disagree", "Agree", "Strongly agree"];
 
+/** Codes of the 0/1 columns made for each option of a "choose all that apply" question (KoBoToolbox and ODK export 1 when chosen). */
+export const MULTI_CODES: [string, string][] = [["1", "Yes"], ["0", "No"]];
+
 export type Question = {
   n: number; section: string; text: string; type: QType; options: string[]; required: boolean; unit: string; variable: string; varType: string;
   /** Stored code for each answer option: 1 = Yes and 0 = No for yes or no questions, otherwise 1, 2, 3 in the order written. */
   codes: Record<string, string>;
   /** Skip logic: the question is asked only when an earlier question has this answer. */
   showIf: { n: number; value: string } | null;
+  /** Allowed range for number questions (either end may be open). */
+  min: number | null; max: number | null;
 };
+
+/**
+ * One column of the dataset. Most questions make one; a "choose all that apply" question makes one 0/1 column per option.
+ * KoBoToolbox names those columns question/choice (for example q4_symptoms/1) when exported with XML values and headers;
+ * a slash is not allowed in variable names, so the variable is q4_symptoms_1 (Stata turns the slash into _ on import).
+ */
+export type QVariable = { variable: string; exportColumn: string; label: string; option: string | null; varType: string; codes: [string, string][]; unit: string; range: string; question: Question };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const isNumeric = (t: QType) => t === "number" || t === "integer";
 /** A question's answer codes in the order the options are written (an object would reorder numeric keys). */
 const codeList = (q: Pick<Question, "type" | "options">): [string, string][] => q.options.map((o, k) => [q.type === "yesno" ? (k === 0 ? "1" : "0") : String(k + 1), o]);
 const codeFor = (q: Question, answer: string) => codeList(q).find(([, o]) => o === answer)![0];
+const num = (v: number) => String(v);
+
+/** The allowed range in words: "0 to 120", "at least 0", "at most 120", or "" when open. */
+export function rangeText(q: Pick<Question, "min" | "max">): string {
+  if (q.min !== null && q.max !== null) return `${num(q.min)} to ${num(q.max)}`;
+  if (q.min !== null) return `at least ${num(q.min)}`;
+  if (q.max !== null) return `at most ${num(q.max)}`;
+  return "";
+}
+
+export function questionVariables(q: Question): QVariable[] {
+  if (q.type === "multi") {
+    return codeList(q).map(([code, label]) => ({ variable: `${q.variable}_${code}`, exportColumn: `${q.variable}/${code}`, label: `${q.text} ${label}`, option: label, varType: "binary", codes: MULTI_CODES, unit: "", range: "", question: q }));
+  }
+  return [{ variable: q.variable, exportColumn: q.variable, label: q.text, option: null, varType: q.varType, codes: codeList(q), unit: q.unit, range: rangeText(q), question: q }];
+}
+
+/** The skip-logic condition as a check on stored data, for example "q2_smoke = 1" or "q4_symptoms_2 = 1". */
+function askedIf(q: Question, byN: Map<number, Question>): string {
+  if (!q.showIf) return "";
+  const src = byN.get(q.showIf.n)!;
+  const code = codeFor(src, q.showIf.value);
+  return src.type === "multi" ? `${src.variable}_${code} = 1` : `${src.variable} = ${code}`;
+}
 
 export function buildQuestionnaire(rows: QRow[]): { ok: true; questions: Question[]; warnings: string[] } | { ok: false; error: string } {
   const used = rows.filter((r) => r.text.trim());
   if (!used.length) return { ok: false, error: "Add at least one question." };
   const taken = new Set<string>();
   const warnings: string[] = [];
-  const questions: Question[] = used.map((r, i) => {
+  const questions: Question[] = [];
+  for (const [i, r] of used.entries()) {
     const type = (QTYPES.some((t) => t.value === r.type) ? r.type : "text") as QType;
     const options = type === "scale" ? LIKERT : type === "yesno" ? ["Yes", "No"] : r.options.split(/[;\n]/).map((o) => o.trim()).filter(Boolean);
     const slug = uniqueSlug(r.text.split(/\s+/).slice(0, 6).join(" "), taken);
     taken.add(slug);
     const codes = Object.fromEntries(codeList({ type, options }));
-    return { n: i + 1, section: r.section.trim(), text: cap(r.text.trim().replace(/\?*$/, "")) + (/[a-z)]$/i.test(r.text.trim().replace(/\?*$/, "")) ? "?" : ""), type, options, required: r.required !== "no", unit: r.unit.trim(), variable: `q${i + 1}_${slug}`.slice(0, 40), varType: QTYPES.find((t) => t.value === type)!.varType, codes, showIf: null };
-  });
+    let min: number | null = null, max: number | null = null;
+    if (isNumeric(type)) {
+      for (const [end, raw] of [["lowest", r.min], ["highest", r.max]] as const) {
+        const t = (raw ?? "").trim();
+        if (!t) continue;
+        const v = Number(t);
+        if (!/^-?\d+(\.\d+)?$/.test(t) || !Number.isFinite(v)) return { ok: false, error: `Question ${i + 1}: the ${end} allowed value must be a number, for example 0 or 120.` };
+        if (type === "integer" && !Number.isInteger(v)) return { ok: false, error: `Question ${i + 1} asks for a whole number, so its ${end} allowed value must be a whole number.` };
+        if (end === "lowest") min = v; else max = v;
+      }
+      if (min !== null && max !== null && min >= max) return { ok: false, error: `Question ${i + 1}: the lowest allowed value (${num(min)}) must be below the highest (${num(max)}).` };
+    }
+    const bare = r.text.trim().replace(/\?*$/, "");
+    questions.push({ n: i + 1, section: r.section.trim(), text: cap(bare) + (/[a-z)]$/i.test(bare) ? "?" : ""), type, options, required: r.required !== "no", unit: r.unit.trim(), variable: `q${i + 1}_${slug}`.slice(0, 40), varType: QTYPES.find((t) => t.value === type)!.varType, codes, showIf: null, min, max });
+  }
   // Skip logic, written as "3 = Yes" (question number, then one of its answers). It may only point back to an earlier choice question.
   for (const [i, r] of used.entries()) {
     const raw = (r.showIf ?? "").trim();
@@ -68,7 +120,7 @@ export function buildQuestionnaire(rows: QRow[]): { ok: true; questions: Questio
     if (/\b(and|or)\b/i.test(q.text) && q.text.split(" ").length > 6 && q.type !== "multi") warnings.push(`Question ${q.n} may ask two things at once (double-barrelled): "${q.text}". Split it into two questions.`);
     if (/\b(don't you|do not you|wouldn't you|isn't it|surely|obviously|everyone knows)\b/i.test(q.text)) warnings.push(`Question ${q.n} may be a leading question. Ask neutrally.`);
     if (/\b(always|never|all the time)\b/i.test(q.text)) warnings.push(`Question ${q.n} uses an absolute word (always or never). People struggle to answer these accurately.`);
-    if (q.type === "number" && !q.unit) warnings.push(`Question ${q.n} asks for a number without a unit.`);
+    if (isNumeric(q.type) && !q.unit) warnings.push(`Question ${q.n} asks for a number without a unit.`);
     if (q.text.split(" ").length > 30) warnings.push(`Question ${q.n} is very long. Shorter questions are easier to answer reliably.`);
   }
   if (questions.length > 40) warnings.push(`${questions.length} questions is long. Long questionnaires lower response quality. Keep only what the objectives need.`);
@@ -84,8 +136,9 @@ export function questionnaireText(qs: Question[]): string {
     out.push(`${q.n}. ${q.text}${q.required ? "" : " (optional)"}`);
     if (q.showIf) out.push(`   (Ask only if question ${q.showIf.n} is "${q.showIf.value}")`);
     if (q.type === "multi") out.push("   (select all that apply)");
+    const range = rangeText(q);
     if (q.options.length) out.push(...q.options.map((o) => `   [ ] ${o}`));
-    else if (q.type === "number") out.push(`   ______ ${q.unit}`.trimEnd());
+    else if (isNumeric(q.type)) out.push(`   ______ ${q.unit}${range ? ` (${range})` : ""}`.trimEnd());
     else if (q.type === "date") out.push("   __ / __ / ____");
     else out.push("   ____________________________");
   }
@@ -95,34 +148,46 @@ export function questionnaireText(qs: Question[]): string {
 /** CSV for downloads made from user text (codebooks, dictionaries, references, evidence tables). Formula-like cells are neutralised. */
 export const toCsv = (head: string[], rows: string[][]) => [head, ...rows].map((r) => r.map(safeCsvField).join(",")).join("\n");
 
+/** One row per dataset column: a "choose all that apply" question has a 0/1 row for each option. */
 export function codebookCsv(qs: Question[]): string {
   const byN = new Map(qs.map((q) => [q.n, q]));
-  return toCsv(["variable", "question", "type", "values", "unit", "required", "section", "asked_if"], qs.map((q) => [
-    q.variable, q.text, q.varType, codeList(q).map(([c, o]) => `${c}=${o}`).join("; "), q.unit, q.required ? "yes" : "no", q.section,
-    q.showIf ? `${byN.get(q.showIf.n)!.variable} = ${codeFor(byN.get(q.showIf.n)!, q.showIf.value)}` : "",
-  ]));
+  return toCsv(["variable", "kobo_column", "question", "type", "values", "unit", "range", "required", "section", "asked_if"], qs.flatMap((q) => questionVariables(q).map((v) => [
+    v.variable, v.exportColumn, v.label, v.varType, v.codes.map(([c, o]) => `${c}=${o}`).join("; "), v.unit, v.range, q.required ? "yes" : "no", q.section, askedIf(q, byN),
+  ])));
 }
 
 // ---- XLSForm (KoBoToolbox, ODK Collect, SurveyCTO) ----
 
-const XLS_TYPE: Record<QType, string> = { single: "select_one", multi: "select_multiple", yesno: "select_one", scale: "select_one", number: "decimal", date: "date", text: "text" };
-const TAB = String.fromCharCode(9);
-const tsv = (rows: string[][]) => rows.map((r) => r.map((c) => c.replace(/\s*[\t\r\n]+\s*/g, " ")).join(TAB)).join("\n");
+const XLS_TYPE: Record<QType, string> = { single: "select_one", multi: "select_multiple", yesno: "select_one", scale: "select_one", number: "decimal", integer: "integer", date: "date", text: "text" };
+/** Cells stay on one line: tabs and line breaks become spaces, other control characters are dropped. */
+const cell = (s: string) => s.replace(/\s*[\t\r\n]+\s*/g, " ").replace(/[\u0000-\u001f\u007f]/g, "");
+
+/** A form_id for the settings sheet: letters, digits and underscores, starting with a letter. */
+export function formId(title: string): string {
+  if (!/[a-z0-9]/i.test(title)) return "questionnaire";
+  const s = slugify(title).slice(0, 40).replace(/_+$/, "");
+  return /^[a-z]/.test(s) ? s : `form_${s}`.replace(/_+$/, "");
+}
+
+export type XlsformSheets = { survey: string[][]; choices: string[][]; settings: string[][] };
 
 /**
- * The questionnaire as an XLSForm: a "survey" sheet and a "choices" sheet, tab-separated so they paste straight into a spreadsheet.
- * Choice lists are named after the question's variable; skip logic becomes a "relevant" expression on the stored code.
+ * The questionnaire as an XLSForm: "survey", "choices" and "settings" sheets, ready to write to an .xlsx for KoBoToolbox or ODK.
+ * Choice lists are named after the question's variable; skip logic becomes a "relevant" expression on the stored code, and a
+ * number range becomes a constraint with a message.
  */
-export function xlsform(qs: Question[]): { survey: string; choices: string } {
+export function xlsform(qs: Question[], title = "Questionnaire"): XlsformSheets {
   const byN = new Map(qs.map((q) => [q.n, q]));
-  const survey: string[][] = [["type", "name", "label", "required", "relevant", "hint"]];
+  const head = ["type", "name", "label", "required", "relevant", "constraint", "constraint_message", "hint"];
+  const blank = (type: string, name = "", label = "") => [type, name, label, "", "", "", "", ""];
+  const survey: string[][] = [head];
   const choices: string[][] = [["list_name", "name", "label"]];
   let section = "", group = 0;
   for (const q of qs) {
     if (q.section !== section) {
-      if (section) survey.push(["end_group", "", "", "", "", ""]);
+      if (section) survey.push(blank("end_group"));
       section = q.section;
-      if (section) { group++; survey.push(["begin_group", `section_${group}`, section, "", "", ""]); }
+      if (section) { group++; survey.push(blank("begin_group", `section_${group}`, cell(section))); }
     }
     const list = q.options.length ? q.variable : "";
     let relevant = "";
@@ -131,11 +196,15 @@ export function xlsform(qs: Question[]): { survey: string; choices: string } {
       const code = codeFor(src, q.showIf.value);
       relevant = src.type === "multi" ? `selected(\${${src.variable}}, '${code}')` : `\${${src.variable}} = '${code}'`;
     }
-    survey.push([list ? `${XLS_TYPE[q.type]} ${list}` : XLS_TYPE[q.type], q.variable, q.text, q.required ? "yes" : "", relevant, q.unit ? `In ${q.unit}` : ""]);
-    for (const [code, label] of codeList(q)) choices.push([list, code, label]);
+    const bounds = [q.min !== null ? `. >= ${num(q.min)}` : "", q.max !== null ? `. <= ${num(q.max)}` : ""].filter(Boolean);
+    const range = rangeText(q);
+    const message = range ? `Enter ${q.type === "integer" ? "a whole number" : "a number"} ${q.min !== null && q.max !== null ? `from ${range}` : range}${q.unit ? ` ${q.unit}` : ""}.` : "";
+    survey.push([list ? `${XLS_TYPE[q.type]} ${list}` : XLS_TYPE[q.type], q.variable, cell(q.text), q.required ? "yes" : "", relevant, bounds.join(" and "), cell(message), q.unit ? cell(`In ${q.unit}`) : ""]);
+    for (const [code, label] of codeList(q)) choices.push([list, code, cell(label)]);
   }
-  if (section) survey.push(["end_group", "", "", "", "", ""]);
-  return { survey: tsv(survey), choices: tsv(choices) };
+  if (section) survey.push(blank("end_group"));
+  const t = cell(title.trim()) || "Questionnaire";
+  return { survey, choices, settings: [["form_title", "form_id"], [t, formId(t)]] };
 }
 
 // ---- Data dictionary ----
