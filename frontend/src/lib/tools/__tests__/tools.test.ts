@@ -195,3 +195,30 @@ describe("chi-square calculator", () => {
     expect(parseCountTable("1 2.5\n3 4", lim)).toMatch(/Row 1, column 2: counts must be whole numbers/);
   });
 });
+
+describe("two-group sample sizes with dropout", () => {
+  it("shows the dropout-adjusted total as the main result, matching the table", () => {
+    const cases: [string, Record<string, string>, string][] = [
+      ["sample-size-two-proportions", { nonresponse: "0.1" }, "338"],
+      ["sample-size-two-means", { nonresponse: "0.1" }, "140"],
+      ["sample-size-cohort", { nonresponse: "0.15" }, "470"],
+    ];
+    for (const [slug, over, total] of cases) {
+      const r = runWith(slug, over);
+      if ("error" in r && r.error) throw new Error(r.error);
+      expect(r.headline?.value, slug).toBe(total);
+      expect(r.rows?.find(([label]) => label === "Total")?.[1], slug).toBe(total);
+      expect(r.steps?.at(-1), slug).toContain(`total = ${total}`);
+    }
+  });
+
+  it("leaves the result unchanged when no dropout is entered", () => {
+    expect(runWith("sample-size-two-proportions").headline?.value).toBe("304");
+    expect(runWith("sample-size-cohort").headline?.value).toBe("398");
+    expect(runWith("sample-size-two-proportions").steps?.some((s) => s.startsWith("Nonresponse"))).toBe(false);
+  });
+
+  it("says in the cohort methods text that the numbers allow for dropout", () => {
+    expect(runWith("sample-size-cohort", { nonresponse: "0.15" }).methods).toContain("235 exposed and 235 unexposed participants after allowing for 15% nonresponse");
+  });
+});
