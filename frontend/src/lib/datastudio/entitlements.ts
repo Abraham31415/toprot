@@ -43,6 +43,16 @@ export const TIER_SUMMARY: Record<Tier, string> = {
   advanced: "Every implemented method, including survival analysis, Cox regression, Mantel-Haenszel and PCA",
 };
 
+/**
+ * A short line on what each tier's statistics bring, for plan cards. `methods` are the registry ids the line names: a test checks that
+ * every one of them exists and first appears in this tier, so the line cannot promise a method the tier does not grant.
+ */
+export const TIER_HIGHLIGHT: Record<Tier, { text: string; methods: string[] }> = {
+  basic: { text: "Descriptive statistics, t-tests, chi-square, ANOVA and correlation", methods: ["describe", "ttest_ind", "crosstab", "anova_oneway", "correlation"] },
+  standard: { text: "Regression, ROC, diagnostic accuracy, reliability and agreement", methods: ["linear_regression", "roc", "diagnostic", "reliability", "bland_altman"] },
+  advanced: { text: "Survival analysis, Cox regression, Mantel-Haenszel and PCA", methods: ["kaplan_meier", "cox", "mantel_haenszel", "pca"] },
+};
+
 const isTier = (x: unknown): x is Tier => typeof x === "string" && (TIERS as readonly string[]).includes(x);
 
 /** Reads a tier from untrusted input (a database row, a prop). Anything unrecognised is the lowest tier, so a bad value never grants more. */

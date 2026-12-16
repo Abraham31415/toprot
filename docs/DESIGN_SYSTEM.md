@@ -12,7 +12,7 @@ One set of tokens and components for every page. Code lives in `frontend/src/com
 
 ## Components (`components/ds`)
 
-Layout: `Container`, `Section`, `PageHeader`, `SectionHeader`. Buttons: `Button`, `ButtonLink`, `buttonClass`. Cards: `Card`, `FeatureCard`, `ToolCard`, `FeaturedToolCard`, `ResearchModuleCard`, `MetricCard`, `ProjectCard`, `Panel`, `EmptyState`, `StatusIndicator`, `CTASection`. Pricing: `PricingCard`, `FeatureComparison`, `Accordion`. Product: `ProductScreenshot`, `FeatureShowcase`, `WorkflowSteps` (images and sizes are listed in `lib/screenshots.ts`). Navigation: `ActiveNavLink`, `NavigationDropdown`, `MobileNavigation`.
+Layout: `Container`, `Section`, `PageHeader`, `SectionHeader`. Buttons: `Button`, `ButtonLink`, `buttonClass`. Cards: `Card`, `FeatureCard`, `ToolCard`, `FeaturedToolCard`, `ResearchModuleCard`, `MetricCard`, `ProjectCard`, `Panel`, `EmptyState`, `StatusIndicator`, `CTASection`. Pricing: `PricingCard` (price, action, key figures, then "Everything in X, plus"), `PlanBadge`, `SegmentedControl` (the Monthly / Annual switch, a radio group), `FeatureComparison` (sticky plan header, grouped rows with optional hints), `Accordion`. Plan wording is built in `lib/billing/plan-display.ts` from the catalog and `ds_plan_limits`; cells stay short and explanations go in row hints or the questions. Product: `ProductScreenshot`, `FeatureShowcase`, `WorkflowSteps` (images and sizes are listed in `lib/screenshots.ts`). Navigation: `ActiveNavLink`, `NavigationDropdown`, `MobileNavigation`.
 
 Not built because nothing needs them yet: Modal, Tooltip, Tabs, Select.
 
