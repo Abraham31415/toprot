@@ -41,8 +41,23 @@ const sumBy = (rows: SearchRow[]) => {
 };
 
 /**
- * Counts for the diagram. `setSize` is the number of records in the review set (the references being screened), so records
- * not yet screened can be reported.
+ * Whether a collection's records are in the review set. `reviewCollections` are the collections the review screens; when it
+ * names none, the review set is all of the project's references.
+ */
+export function inReviewSet(collectionId: string | null, reviewCollections: readonly string[]): boolean {
+  return reviewCollections.length === 0 || (collectionId !== null && reviewCollections.includes(collectionId));
+}
+
+/** The review set: the references in any of the review's collections, or all of them when it names none. */
+export function reviewSetOf<T extends { collectionId: string | null }>(references: T[], reviewCollections: readonly string[]): T[] {
+  if (!reviewCollections.length) return references;
+  const chosen = new Set(reviewCollections);
+  return references.filter((r) => r.collectionId !== null && chosen.has(r.collectionId));
+}
+
+/**
+ * Counts for the diagram. `setSize` is the number of records in the review set (the references being screened, from
+ * reviewSetOf), so records not yet screened can be reported.
  */
 export function prismaCounts(searches: SearchRow[], screening: ScreeningRow[], removed: Removals, setSize: number): PrismaCounts {
   const databases = sumBy(searches.filter((s) => s.kind === "database"));

@@ -96,16 +96,27 @@ export async function setScreening(studyId: string, referenceId: string, d: Deci
   return { ok: true, decision };
 }
 
-export async function saveReviewSettings(studyId: string, s: { collectionId: string | null; duplicates: number; automation: number; other: number }): Promise<Out> {
-  if (!isUuid(studyId) || (s.collectionId !== null && !isUuid(s.collectionId))) return { ok: false, error: "Invalid request." };
+export async function saveReviewSettings(studyId: string, s: { duplicates: number; automation: number; other: number }): Promise<Out> {
+  if (!isUuid(studyId)) return { ok: false, error: "Invalid request." };
   const nums = [s.duplicates, s.automation, s.other].map(count);
   if (nums.some((x) => x === null)) return { ok: false, error: "Removal counts must be whole numbers of 0 or more." };
   const a = await requireProject(studyId, "write");
   if (!a.ok) return { ok: false, error: a.error };
   const { error } = await a.supabase.from("study_review_settings").upsert(
-    { study_id: studyId, collection_id: s.collectionId, duplicates_removed: nums[0], automation_removed: nums[1], other_removed: nums[2], updated_by: a.userId, updated_at: new Date().toISOString() },
+    { study_id: studyId, duplicates_removed: nums[0], automation_removed: nums[1], other_removed: nums[2], updated_by: a.userId, updated_at: new Date().toISOString() },
     { onConflict: "study_id" },
   );
+  if (error) return { ok: false, error: "Could not save. Try again." };
+  revalidatePath(`/studies/${studyId}/screening`);
+  return { ok: true };
+}
+
+/** Sets which collections the review screens: exactly these, or all of the project's references when the list is empty. */
+export async function saveReviewCollections(studyId: string, collectionIds: string[]): Promise<Out> {
+  if (!isUuid(studyId) || !Array.isArray(collectionIds) || collectionIds.length > 500 || !collectionIds.every(isUuid)) return { ok: false, error: "Invalid request." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { ok: false, error: a.error };
+  const { error } = await a.supabase.rpc("set_review_collections", { p_study: studyId, p_collections: [...new Set(collectionIds)] });
   if (error) return { ok: false, error: error.message.includes("collection_not_in_project") ? "That collection is not in this project." : "Could not save. Try again." };
   revalidatePath(`/studies/${studyId}/screening`);
   return { ok: true };

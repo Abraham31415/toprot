@@ -3,16 +3,16 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { Download, Sparkles, Trash2 } from "lucide-react";
-import { FULL_TEXT_REASONS, prismaCounts, prismaSvg, searchStrategyText, type FullText, type TitleAbstract } from "@/lib/review/prisma";
+import { FULL_TEXT_REASONS, prismaCounts, prismaSvg, reviewSetOf, searchStrategyText, type FullText, type TitleAbstract } from "@/lib/review/prisma";
 import { toCsv } from "@/lib/builders/instruments";
 import { ACCEPT_AS, SUGGEST_BATCH, type Criterion, type Suggestion } from "@/lib/review/suggest";
-import { deleteSearch, logSearch, saveReviewSettings, setScreening, updateSearch, type Decision, type SearchInput } from "./actions";
+import { deleteSearch, logSearch, saveReviewCollections, saveReviewSettings, setScreening, updateSearch, type Decision, type SearchInput } from "./actions";
 import { Hint } from "@/components/ds/hint";
 import { suggestScreening } from "./ai-actions";
 
 export type ScreenRef = { id: string; label: string; title: string; authors: string; journal: string; abstract: string; collectionId: string | null; link: string };
 export type LoggedSearch = { id: string; source: string; kind: "database" | "register" | "other"; query: string; filters: string; searchedOn: string; resultsCount: number | null; recordsIdentified: number | null; note: string };
-type Settings = { collectionId: string | null; duplicates: number; automation: number; other: number };
+type Settings = { duplicates: number; automation: number; other: number };
 
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 const field = "w-full rounded-md border border-navy/25 bg-white px-2.5 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
@@ -28,18 +28,20 @@ function download(name: string, blob: Blob) {
 }
 const fileSafe = (t: string) => t.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 60) || "review";
 
-export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {} }: {
-  studyId: string; studyTitle: string; canWrite: boolean; references: ScreenRef[]; collections: { id: string; name: string }[];
+export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, reviewCollections: initialReview = [], searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {} }: {
+  studyId: string; studyTitle: string; canWrite: boolean; references: ScreenRef[]; collections: { id: string; name: string }[]; reviewCollections?: string[];
   searches: LoggedSearch[]; decisions: Record<string, Decision>; settings: Settings; criteria?: Criterion[]; suggestions?: Record<string, Suggestion>;
 }) {
   const [tab, setTab] = useState<"searches" | "screening" | "prisma">(initialSearches.length ? "screening" : "searches");
   const [searches, setSearches] = useState(initialSearches);
   const [decisions, setDecisions] = useState(initialDecisions);
   const [settings, setSettings] = useState(initialSettings);
+  // The collections the review screens; none means all of the project's references.
+  const [inReview, setInReview] = useState(initialReview);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
 
-  const reviewSet = useMemo(() => (settings.collectionId ? references.filter((r) => r.collectionId === settings.collectionId) : references), [references, settings.collectionId]);
+  const reviewSet = useMemo(() => reviewSetOf(references, inReview), [references, inReview]);
   const setIds = useMemo(() => new Set(reviewSet.map((r) => r.id)), [reviewSet]);
   const counts = useMemo(() => prismaCounts(
     searches, Object.entries(decisions).filter(([id]) => setIds.has(id)).map(([referenceId, d]) => ({ referenceId, ...d })),
@@ -63,11 +65,11 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
 
       {tab === "screening" && (
         <Screening studyId={studyId} canWrite={canWrite} refs={reviewSet} decisions={decisions} setDecisions={setDecisions} onError={fail}
-          collections={collections} collectionId={settings.collectionId} total={references.length} criteria={criteria} initialSuggestions={suggestions}
-          onCollection={(collectionId) => {
-            const next = { ...settings, collectionId };
-            setSettings(next);
-            if (canWrite) start(async () => { const r = await saveReviewSettings(studyId, next); if (!r.ok) fail(r.error); });
+          collections={collections} inReview={inReview} references={references} criteria={criteria} initialSuggestions={suggestions}
+          onReviewChange={(next) => {
+            const prev = inReview;
+            setInReview(next);
+            if (canWrite) start(async () => { const r = await saveReviewCollections(studyId, next); if (!r.ok) { setInReview(prev); fail(r.error); } });
           }} />
       )}
 
@@ -195,9 +197,52 @@ function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onErro
 
 // ---- Screening ----
 
-function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, collectionId, total, onCollection, criteria, initialSuggestions }: {
+/** Which collections the review screens. None ticked: every reference in the project. */
+function ReviewSetPicker({ canWrite, collections, inReview, references, setSize, onChange }: {
+  canWrite: boolean; collections: { id: string; name: string }[]; inReview: string[]; references: ScreenRef[]; setSize: number; onChange: (ids: string[]) => void;
+}) {
+  const sizes = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of references) if (r.collectionId) m.set(r.collectionId, (m.get(r.collectionId) ?? 0) + 1);
+    return m;
+  }, [references]);
+  const chosen = collections.filter((c) => inReview.includes(c.id));
+  const summary = !chosen.length ? `All references in the project (${references.length})`
+    : chosen.length === 1 ? `Collection: ${chosen[0].name} (${setSize})` : `${chosen.length} collections (${setSize} records)`;
+  const toggle = (id: string, on: boolean) => onChange(on ? [...inReview, id] : inReview.filter((x) => x !== id));
+  return (
+    <div className="relative">
+      <span id="sc-set-label" className="block text-xs text-navy/70">Records to screen</span>
+      <details className="group">
+        <summary aria-labelledby="sc-set-label sc-set-value" className={`${field} flex cursor-pointer list-none items-center gap-2 pr-8 [&::-webkit-details-marker]:hidden`}>
+          <span id="sc-set-value" className="truncate">{summary}</span>
+        </summary>
+        <div className="absolute z-10 mt-1 w-80 max-w-[90vw] rounded-md border border-line bg-white p-3 shadow-lg">
+          {collections.length === 0 ? (
+            <p className="text-sm text-navy/70">This project has no collections, so every reference is screened.</p>
+          ) : (
+            <fieldset disabled={!canWrite}>
+              <legend className="text-xs text-navy/70">Collections in the review</legend>
+              <ul className="mt-1 max-h-64 space-y-1 overflow-y-auto">
+                {collections.map((c) => (
+                  <li key={c.id}><label className="flex items-start gap-2 text-sm text-navy">
+                    <input type="checkbox" className="mt-1" checked={inReview.includes(c.id)} onChange={(e) => toggle(c.id, e.target.checked)} />
+                    <span>{c.name} <span className="text-navy/55">({sizes.get(c.id) ?? 0})</span></span>
+                  </label></li>
+                ))}
+              </ul>
+              {chosen.length > 0 && <button type="button" className={`${btn} mt-2`} onClick={() => onChange([])}>Screen all references instead</button>}
+            </fieldset>
+          )}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, inReview, references, onReviewChange, criteria, initialSuggestions }: {
   studyId: string; canWrite: boolean; refs: ScreenRef[]; decisions: Record<string, Decision>; setDecisions: (f: (d: Record<string, Decision>) => Record<string, Decision>) => void;
-  onError: (t: string) => void; collections: { id: string; name: string }[]; collectionId: string | null; total: number; onCollection: (id: string | null) => void;
+  onError: (t: string) => void; collections: { id: string; name: string }[]; inReview: string[]; references: ScreenRef[]; onReviewChange: (ids: string[]) => void;
   criteria: Criterion[]; initialSuggestions: Record<string, Suggestion>;
 }) {
   const [stage, setStage] = useState<"ta" | "ft">("ta");
@@ -255,11 +300,7 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
   return (
     <section className="mt-4">
       <div className="flex flex-wrap items-end gap-3 rounded-md border border-line bg-white p-3">
-        <div><label htmlFor="sc-set" className="block text-xs text-navy/70">Records to screen</label>
-          <select id="sc-set" className={field} value={collectionId ?? ""} disabled={!canWrite} onChange={(e) => onCollection(e.target.value || null)}>
-            <option value="">All references in the project ({total})</option>
-            {collections.map((c) => <option key={c.id} value={c.id}>Collection: {c.name}</option>)}
-          </select></div>
+        <ReviewSetPicker canWrite={canWrite} collections={collections} inReview={inReview} references={references} setSize={refs.length} onChange={onReviewChange} />
         <div role="group" aria-label="Stage" className="flex gap-1">
           {([["ta", "Title and abstract"], ["ft", "Full text"]] as const).map(([k, l]) => (
             <button key={k} type="button" aria-pressed={stage === k} onClick={() => { setStage(k); setShow("todo"); }} className={`rounded-md border px-3 py-1.5 text-sm ${stage === k ? "border-cobalt bg-soft font-medium text-cobalt" : "border-navy/25 text-navy"}`}>{l}</button>
@@ -287,7 +328,7 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
           )}
         </div>
       )}
-      <Hint label="Where records come from" className="mt-2">Put the records from your searches in one collection on the References tab if the project also holds background references. Import records with &quot;Import file or Zotero&quot; or save them from the Literature Explorer.</Hint>
+      <Hint label="Where records come from" className="mt-2">If the project also holds background references, keep your search results in collections on the References tab and tick them under Records to screen. With none ticked, every reference in the project is screened. A search sent from the Literature Explorer gets a collection of its own, ticked for you when other collections are. Import records with &quot;Import file or Zotero&quot; or save them from the Literature Explorer.</Hint>
 
       {shown.length === 0 ? <p className="mt-4 rounded-md border border-dashed border-navy/25 bg-white p-6 text-center text-sm text-navy/60">{pool.length ? "Nothing here. Choose another filter above." : stage === "ft" ? "No records included at title and abstract yet." : "No references to screen yet."}</p> : (
         <ul className="mt-3 space-y-3">

@@ -152,15 +152,18 @@ export type SendStart = {
   error?: string;
   collectionId?: string;
   collectionName?: string;
-  /** Which references Screening screens: all of the project's ("all"), or another collection ("other", with its name). */
-  reviewSet?: "all" | "other";
-  reviewSetName?: string;
+  /**
+   * Which references Screening screens: all of the project's ("all"), or chosen collections, to which the new collection was
+   * added ("collections").
+   */
+  reviewSet?: "all" | "collections";
 };
 
 /**
  * The first step of sending a whole search to Screening: a new collection named after the search (a number is added when
  * the name is taken) and one search-log entry per database. If any entry cannot be logged, what was made is removed again,
  * so a send never leaves a half-logged search. The records are then saved into the collection with saveWorksToStudy.
+ * When Screening screens chosen collections, the new collection joins them; when it screens all references, it is in already.
  */
 export async function startSearchSend(studyId: string, input: { name: string; entries: SearchInput[] }): Promise<SendStart> {
   if (!isUuid(studyId)) return { error: "Choose a project." };
@@ -173,11 +176,15 @@ export async function startSearchSend(studyId: string, input: { name: string; en
   const entries = Array.isArray(input.entries) ? input.entries : [];
   if (!entries.length || entries.length > 5) return { error: "Log between 1 and 5 database searches." };
 
+  const { data: chosen, error: setError } = await access.supabase.from("reference_collections").select("id").eq("study_id", studyId).eq("in_review", true).limit(1);
+  if (setError) return { error: "Could not read which collections Screening screens. Try again." };
+  const inReview = (chosen ?? []).length > 0;
+
   let collectionId = "", collectionName = "";
   for (let n = 1; n <= 9 && !collectionId; n++) {
     const suffix = n === 1 ? "" : ` (${n})`;
     const name = base.slice(0, 80 - suffix.length).trimEnd() + suffix;
-    const { data, error } = await access.supabase.from("reference_collections").insert({ study_id: studyId, name }).select("id").single();
+    const { data, error } = await access.supabase.from("reference_collections").insert({ study_id: studyId, name, in_review: inReview }).select("id").single();
     if (!error && data) { collectionId = (data as { id: string }).id; collectionName = name; }
     else if (!/duplicate|unique/i.test(error?.message ?? "")) return { error: "Could not create the collection. Try again." };
   }
@@ -194,29 +201,30 @@ export async function startSearchSend(studyId: string, input: { name: string; en
     return { error: r.error };
   }
   revalidatePath(`/studies/${studyId}/references`);
-
-  const { data: settings } = await access.supabase.from("study_review_settings").select("collection_id").eq("study_id", studyId).maybeSingle();
-  const setId = (settings?.collection_id as string | null | undefined) ?? null;
-  if (!setId) return { collectionId, collectionName, reviewSet: "all" };
-  const { data: col } = await access.supabase.from("reference_collections").select("name").eq("id", setId).eq("study_id", studyId).maybeSingle();
-  return { collectionId, collectionName, reviewSet: "other", reviewSetName: (col?.name as string | undefined) ?? "another collection" };
+  revalidatePath(`/studies/${studyId}/screening`);
+  return { collectionId, collectionName, reviewSet: inReview ? "collections" : "all" };
 }
 
 /**
  * Adds a send's duplicates to the review's "Duplicates removed" count, so records identified minus records removed still
- * equals the review set. Only when Screening screens all of the project's references: when it screens one collection, the
- * new collection is not in the review set, and the count is left for the researcher to enter if they choose it.
+ * equals the review set. Only when the send's collection is in the review set: Screening screens all of the project's
+ * references, or chosen collections that include this one. Otherwise the count is left for the researcher to enter if they
+ * add the collection.
  */
 export async function countSendDuplicates(studyId: string, collectionId: string, n: number): Promise<{ counted: boolean; error?: string }> {
   if (!isUuid(studyId) || !isUuid(collectionId) || !Number.isInteger(n) || n < 0 || n > 10_000) return { counted: false, error: "Invalid request." };
   const access = await requireProject(studyId, "write");
   if (!access.ok) return { counted: false, error: access.error };
-  const { data: col } = await access.supabase.from("reference_collections").select("id").eq("id", collectionId).eq("study_id", studyId).maybeSingle();
+  const { data: col } = await access.supabase.from("reference_collections").select("id, in_review").eq("id", collectionId).eq("study_id", studyId).maybeSingle();
   if (!col) return { counted: false, error: "That collection is not in this project." };
-  const { data: settings, error: readError } = await access.supabase.from("study_review_settings").select("collection_id, duplicates_removed").eq("study_id", studyId).maybeSingle();
-  if (readError) return { counted: false, error: "Could not read the review settings." };
-  if (settings?.collection_id) return { counted: false };
+  if (!col.in_review) {
+    const { data: chosen, error: setError } = await access.supabase.from("reference_collections").select("id").eq("study_id", studyId).eq("in_review", true).limit(1);
+    if (setError) return { counted: false, error: "Could not read the review settings." };
+    if ((chosen ?? []).length) return { counted: false };
+  }
   if (!n) return { counted: true };
+  const { data: settings, error: readError } = await access.supabase.from("study_review_settings").select("duplicates_removed").eq("study_id", studyId).maybeSingle();
+  if (readError) return { counted: false, error: "Could not read the review settings." };
   const { error } = await access.supabase.from("study_review_settings").upsert(
     { study_id: studyId, duplicates_removed: ((settings?.duplicates_removed as number | undefined) ?? 0) + n, updated_by: access.userId, updated_at: new Date().toISOString() },
     { onConflict: "study_id" },
@@ -228,26 +236,25 @@ export async function countSendDuplicates(studyId: string, collectionId: string,
 
 export type LiteratureContext = {
   collections: { id: string; name: string }[];
-  /** The collection the project's review screens, when one is set. */
-  reviewCollectionId: string | null;
+  /** The collections the project's review screens. Empty when it screens all of the project's references. */
+  reviewCollectionIds: string[];
   /** What is already in the project, to mark matching results: identifiers and the normalised title with its year. */
   have: ProjectHave[];
 };
 
 /** The chosen project's collections and what it already holds, for the explorer. Empty when the user cannot read it. */
 export async function getLiteratureContext(studyId: string): Promise<LiteratureContext> {
-  const empty: LiteratureContext = { collections: [], reviewCollectionId: null, have: [] };
+  const empty: LiteratureContext = { collections: [], reviewCollectionIds: [], have: [] };
   if (!isUuid(studyId)) return empty;
   const access = await requireProject(studyId, "read");
   if (!access.ok) return empty;
-  const [cols, settings, refs] = await Promise.all([
-    access.supabase.from("reference_collections").select("id, name").eq("study_id", studyId).order("name"),
-    access.supabase.from("study_review_settings").select("collection_id").eq("study_id", studyId).maybeSingle(),
+  const [cols, refs] = await Promise.all([
+    access.supabase.from("reference_collections").select("id, name, in_review").eq("study_id", studyId).order("name"),
     access.supabase.from("study_references").select("doi, pmid, title, year").eq("study_id", studyId).limit(5000),
   ]);
   return {
-    collections: (cols.data ?? []) as { id: string; name: string }[],
-    reviewCollectionId: (settings.data?.collection_id as string | null | undefined) ?? null,
+    collections: ((cols.data ?? []) as { id: string; name: string }[]).map((c) => ({ id: c.id, name: c.name })),
+    reviewCollectionIds: ((cols.data ?? []) as { id: string; in_review: boolean }[]).filter((c) => c.in_review).map((c) => c.id),
     have: ((refs.data ?? []) as { doi: string | null; pmid: string | null; title: string | null; year: number | null }[]).map((r) => ({
       doi: normalizeDoi(r.doi) ?? null, pmid: r.pmid ?? null, t: normTitle(r.title ?? ""), y: r.year ?? null,
     })),

@@ -77,7 +77,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [proxyPrefix, setProxyPrefix] = useState<string | null>(null);
   /** The project named in the address, when the explorer was opened from one. */
   const [fromStudy, setFromStudy] = useState("");
-  const [context, setContext] = useState<LiteratureContext>({ collections: [], reviewCollectionId: null, have: [] });
+  const [context, setContext] = useState<LiteratureContext>({ collections: [], reviewCollectionIds: [], have: [] });
   const [collectionId, setCollectionId] = useState("");
   const [saving, setSaving] = useState(false);
   const [logMsg, setLogMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -180,7 +180,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     const q = new URLSearchParams(window.location.search);
     if (q.get("study") !== studyId) { q.set("study", studyId); window.history.replaceState(null, "", `${window.location.pathname}?${q}`); }
     let live = true;
-    getLiteratureContext(studyId).then((c) => { if (live) { setContext(c); setCollectionId(c.reviewCollectionId && c.collections.some((x) => x.id === c.reviewCollectionId) ? c.reviewCollectionId : ""); } }).catch(() => {});
+    getLiteratureContext(studyId).then((c) => { if (live) { setContext(c); setCollectionId(c.collections.find((x) => c.reviewCollectionIds.includes(x.id))?.id ?? ""); } }).catch(() => {});
     return () => { live = false; };
   }, [studyId]);
 
@@ -260,9 +260,10 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     const removedNow = duplicates + saved.inProject;
     const counted = await countSendDuplicates(sid, collectionId, removedNow).catch(() => ({ counted: false, error: "Could not update the duplicates removed." }));
     const tally: SendTally = { identified: Object.values(identified).reduce((a, b) => a + (b ?? 0), 0), crossDuplicates: duplicates, saved: saved.saved, inProject: saved.inProject, failed: saved.failed, notReached: saved.notReached, firstFailure: saved.firstFailure };
-    const reviewNote = start.reviewSet === "other"
-      ? `Screening screens the collection "${start.reviewSetName}". To screen this search, choose "${collectionName}" there and enter its duplicates removed.`
-      : counted.counted ? "The duplicates were added to Screening's records removed before screening." : counted.error ?? "";
+    const reviewNote = [
+      start.reviewSet === "collections" ? `"${collectionName}" was added to the collections Screening screens.` : "",
+      counted.counted ? "The duplicates were added to Screening's records removed before screening." : counted.error ?? "",
+    ].filter(Boolean).join(" ");
     setSend({ busy: false, ok: !saved.failed && !saved.notReached && !saved.error, text: [sendSummary(tally, collectionName), saved.error ?? "", reviewNote].filter(Boolean).join(" "), studyId: sid, collectionId, collectionName, reviewNote, tally, remaining: saved.remaining });
     if (saved.saved) getLiteratureContext(sid).then((c) => setContext(c)).catch(() => {});
   }
@@ -706,7 +707,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                     <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-collection" className="block text-xs font-medium text-navy/70">Collection</label>
                       <select id="lit-collection" className={input} value={collectionId} onChange={(e) => setCollectionId(e.target.value)}>
                         <option value="">No collection</option>
-                        {context.collections.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === context.reviewCollectionId ? " (screened in the review)" : ""}</option>)}
+                        {context.collections.map((c) => <option key={c.id} value={c.id}>{c.name}{context.reviewCollectionIds.includes(c.id) ? " (screened in the review)" : ""}</option>)}
                       </select></div>
                   )}
                   <label className="flex w-full items-center gap-2 text-xs text-navy/75"><input type="checkbox" checked={alsoEvidence} onChange={(e) => setAlsoEvidence(e.target.checked)} /> Also add to the project&apos;s evidence table</label>
