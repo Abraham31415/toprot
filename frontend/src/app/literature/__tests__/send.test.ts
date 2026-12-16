@@ -10,6 +10,8 @@ const fakeDb = {
     const where: Row = {};
     const q: Record<string, unknown> = {};
     q.eq = (k: string, v: unknown) => { where[k] = v; return q; };
+    // Rows of a table that match every .eq() so far.
+    q.limit = async (n: number) => ({ data: state.collections.filter((c) => Object.entries(where).every(([k, v]) => (c[k] ?? false) === v)).slice(0, n), error: null });
     q.maybeSingle = async () => {
       if (table === "reference_collections") return { data: state.collections.find((c) => c.id === where.id && c.study_id === where.study_id) ?? null, error: null };
       return { data: state.settings, error: null };
@@ -73,10 +75,17 @@ describe("startSearchSend", () => {
     expect(state.deletedSearches).toEqual(["s1"]);
     expect(state.collections).toEqual([]);
   });
-  it("names the review set when Screening screens another collection", async () => {
-    state.collections.push({ id: "22222222-2222-4222-8222-222222222222", study_id: STUDY, name: "First search" });
-    state.settings = { collection_id: "22222222-2222-4222-8222-222222222222", duplicates_removed: 4 };
-    expect(await startSearchSend(STUDY, { name: "C", entries: [entry("PubMed", 1)] })).toMatchObject({ reviewSet: "other", reviewSetName: "First search" });
+  it("adds the new collection to the review set when Screening screens chosen collections", async () => {
+    state.collections.push({ id: "22222222-2222-4222-8222-222222222222", study_id: STUDY, name: "First search", in_review: true });
+    const r = await startSearchSend(STUDY, { name: "C", entries: [entry("PubMed", 1)] });
+    expect(r).toMatchObject({ reviewSet: "collections", collectionName: "C" });
+    expect(state.collections.find((c) => c.id === r.collectionId)).toMatchObject({ in_review: true });
+  });
+  it("leaves the new collection out of the flag when Screening screens all references", async () => {
+    state.collections.push({ id: "22222222-2222-4222-8222-222222222222", study_id: STUDY, name: "Background", in_review: false });
+    const r = await startSearchSend(STUDY, { name: "C", entries: [entry("PubMed", 1)] });
+    expect(r.reviewSet).toBe("all");
+    expect(state.collections.find((c) => c.id === r.collectionId)).toMatchObject({ in_review: false });
   });
   it("refuses without write access, without entries, or with a bad name", async () => {
     expect((await startSearchSend(STUDY, { name: "C", entries: [] })).error).toMatch(/between 1 and 5/);
@@ -91,15 +100,23 @@ describe("countSendDuplicates", () => {
   const COL = "00000000-0000-4000-8000-000000000001";
   beforeEach(() => { state.collections.push({ id: COL, study_id: STUDY, name: "C" }); });
   it("adds the duplicates when Screening screens all references", async () => {
-    state.settings = { collection_id: null, duplicates_removed: 7 };
+    state.settings = { duplicates_removed: 7 };
     expect(await countSendDuplicates(STUDY, COL, 5)).toEqual({ counted: true });
     expect(state.upserts[0]).toMatchObject({ study_id: STUDY, duplicates_removed: 12 });
     state.settings = null;
     await countSendDuplicates(STUDY, COL, 3);
     expect(state.upserts[1]).toMatchObject({ duplicates_removed: 3 });
   });
-  it("leaves the count alone when Screening screens one collection", async () => {
-    state.settings = { collection_id: "22222222-2222-4222-8222-222222222222", duplicates_removed: 7 };
+  it("adds the duplicates when the send's collection is one of the collections Screening screens", async () => {
+    state.collections[0].in_review = true;
+    state.collections.push({ id: "22222222-2222-4222-8222-222222222222", study_id: STUDY, name: "First search", in_review: true });
+    state.settings = { duplicates_removed: 7 };
+    expect(await countSendDuplicates(STUDY, COL, 5)).toEqual({ counted: true });
+    expect(state.upserts[0]).toMatchObject({ study_id: STUDY, duplicates_removed: 12 });
+  });
+  it("leaves the count alone when Screening screens other collections only", async () => {
+    state.collections.push({ id: "22222222-2222-4222-8222-222222222222", study_id: STUDY, name: "First search", in_review: true });
+    state.settings = { duplicates_removed: 7 };
     expect(await countSendDuplicates(STUDY, COL, 5)).toEqual({ counted: false });
     expect(state.upserts).toEqual([]);
   });

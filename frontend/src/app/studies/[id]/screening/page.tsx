@@ -22,15 +22,16 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
 
   const [refs, collections, searches, screening, settings, role, criteria, suggested] = await Promise.all([
     supabase.from("study_references").select("id, doi, pmid, authors, author_details, title, journal, year, volume, issue, pages, abstract, collection_id").eq("study_id", studyId).order("display_order").limit(2000),
-    supabase.from("reference_collections").select("id, name").eq("study_id", studyId).order("name"),
+    supabase.from("reference_collections").select("id, name, in_review").eq("study_id", studyId).order("name"),
     supabase.from("study_searches").select("id, source, kind, query, filters, searched_on, results_count, records_identified, note").eq("study_id", studyId).order("searched_on").order("created_at"),
     supabase.from("reference_screening").select("reference_id, title_abstract, full_text, exclusion_reason").eq("study_id", studyId),
-    supabase.from("study_review_settings").select("collection_id, duplicates_removed, automation_removed, other_removed").eq("study_id", studyId).maybeSingle(),
+    supabase.from("study_review_settings").select("duplicates_removed, automation_removed, other_removed").eq("study_id", studyId).maybeSingle(),
     roleOf(supabase, studyId),
     reviewCriteria(supabase, studyId),
     supabase.from("reference_screening_suggestions").select("reference_id, suggestion, reason, criteria, quote, downgraded_from, criteria_key").eq("study_id", studyId),
   ]);
-  const unavailable = !!(searches.error || screening.error || settings.error);
+  const unavailable = !!(collections.error || searches.error || screening.error || settings.error);
+  const cols = (collections.data ?? []) as { id: string; name: string; in_review: boolean }[];
 
   const references: ScreenRef[] = ((refs.data ?? []) as (RefRow & { id: string; collection_id: string | null })[]).map((row) => {
     const r = rowToRef(row);
@@ -72,10 +73,9 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
         ) : (
           <ScreeningWorkspace
             studyId={study.id} studyTitle={study.title} canWrite={can(role, "write")} references={references}
-            collections={(collections.data ?? []) as { id: string; name: string }[]} searches={logged} decisions={decisions}
+            collections={cols.map((c) => ({ id: c.id, name: c.name }))} reviewCollections={cols.filter((c) => c.in_review).map((c) => c.id)} searches={logged} decisions={decisions}
             criteria={criteria} suggestions={suggestions}
             settings={{
-              collectionId: (settings.data?.collection_id as string | null) ?? null,
               duplicates: (settings.data?.duplicates_removed as number) ?? 0, automation: (settings.data?.automation_removed as number) ?? 0, other: (settings.data?.other_removed as number) ?? 0,
             }}
           />

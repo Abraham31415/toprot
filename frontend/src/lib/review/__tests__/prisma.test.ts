@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prismaCounts, prismaSvg, searchStrategyText, type ScreeningRow, type SearchRow } from "../prisma";
+import { inReviewSet, prismaCounts, prismaSvg, reviewSetOf, searchStrategyText, type ScreeningRow, type SearchRow } from "../prisma";
 
 const searches: SearchRow[] = [
   { source: "PubMed", kind: "database", recordsIdentified: 120, resultsCount: 150 },
@@ -9,6 +9,25 @@ const searches: SearchRow[] = [
   { source: "Citation searching", kind: "other", recordsIdentified: 3, resultsCount: 3 },
 ];
 const row = (i: number, ta: ScreeningRow["titleAbstract"], ft: ScreeningRow["fullText"] = null, reason = ""): ScreeningRow => ({ referenceId: `r${i}`, titleAbstract: ta, fullText: ft, reason });
+
+describe("review set", () => {
+  const refs = [{ id: "a", collectionId: "s1" }, { id: "b", collectionId: "s2" }, { id: "c", collectionId: "bg" }, { id: "d", collectionId: null }];
+  it("is every reference when the review names no collection", () => {
+    expect(reviewSetOf(refs, []).map((r) => r.id)).toEqual(["a", "b", "c", "d"]);
+    expect(inReviewSet(null, [])).toBe(true);
+    expect(inReviewSet("bg", [])).toBe(true);
+  });
+  it("is the references of every chosen collection, and only those", () => {
+    expect(reviewSetOf(refs, ["s1", "s2"]).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(reviewSetOf(refs, ["s2"]).map((r) => r.id)).toEqual(["b"]);
+    expect([inReviewSet("s1", ["s1", "s2"]), inReviewSet("s2", ["s1", "s2"]), inReviewSet("bg", ["s1", "s2"]), inReviewSet(null, ["s1"])]).toEqual([true, true, false, false]);
+  });
+  it("sizes the PRISMA set across several collections", () => {
+    const set = reviewSetOf(refs, ["s1", "s2"]);
+    const c = prismaCounts([{ source: "PubMed", kind: "database", recordsIdentified: 3, resultsCount: 3 }], [row(1, "exclude")], { duplicates: 1, automation: 0, other: 0 }, set.length);
+    expect(c.warnings).toEqual(["1 record has not been screened yet."]);
+  });
+});
 
 describe("PRISMA 2020 counts", () => {
   it("adds up identification, screening, retrieval, eligibility and inclusion from the researcher's own decisions", () => {
