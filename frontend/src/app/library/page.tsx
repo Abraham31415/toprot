@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { LibraryView, type LibraryDoc } from "@/components/library/library-view";
+import { LibraryAccessForm } from "@/components/library/library-access-form";
 import { parseLimits } from "@/lib/pdf/limits";
 import { embeddingsEnabled } from "@/lib/pdf/embed";
 import Link from "next/link";
@@ -40,6 +41,8 @@ export default async function LibraryPage() {
     .limit(500);
   // The user's saved AI answers and comparisons (newest first).
   const { data: notes } = await supabase.from("pdf_ai_notes").select("id, kind, title, created_at").eq("owner_id", profile.id).order("created_at", { ascending: false }).limit(200);
+  // The user's library link, for "Open via my library". Missing until the library-access migration has run.
+  const { data: access } = await supabase.from("user_library_access").select("proxy_prefix").eq("user_id", profile.id).maybeSingle();
   const sharedStudies = [...new Set((sharedRows ?? []).map((r) => r.study_id as string))];
   const { data: studyRows } = sharedStudies.length ? await supabase.from("studies").select("id, title").in("id", sharedStudies) : { data: [] };
   const studyTitle = new Map((studyRows ?? []).map((s) => [s.id as string, s.title as string]));
@@ -79,6 +82,7 @@ export default async function LibraryPage() {
             </ul>
           </section>
         )}
+        <LibraryAccessForm initial={(access?.proxy_prefix as string | undefined) ?? null} />
       </main>
     </div>
   );

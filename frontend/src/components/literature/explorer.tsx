@@ -15,6 +15,8 @@ import { personToString } from "@/lib/refs/model";
 import { EMPTY, apiQuery, chosenDbs, limitsText, typedText, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeForSend, saveInBatches, sendCollectionName, sendSummary, type SendTally } from "@/lib/literature/send-search";
 import { Hint } from "@/components/ds/hint";
+import { FullText } from "@/components/literature/full-text";
+import { getLibraryAccess } from "@/app/library/actions";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
@@ -71,6 +73,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [studyId, setStudyId] = useState("");
+  /** The user's library link prefix, for "Open via my library". */
+  const [proxyPrefix, setProxyPrefix] = useState<string | null>(null);
   /** The project named in the address, when the explorer was opened from one. */
   const [fromStudy, setFromStudy] = useState("");
   const [context, setContext] = useState<LiteratureContext>({ collections: [], reviewCollectionId: null, have: [] });
@@ -162,6 +166,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
       setSignedIn(inNow);
       setStudies(st);
       setStudyId(st.some((x) => x.id === wanted) ? wanted : st[0]?.id ?? "");
+      if (inNow) getLibraryAccess().then((p) => { if (live) setProxyPrefix(p); }).catch(() => {});
     }).catch(() => {});
     const onPop = () => restore(window.location.search);
     window.addEventListener("popstate", onPop);
@@ -620,7 +625,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
           const have = studyId && inProject(w, context.have);
           const abs = w.abstract ?? (typeof abstracts[w.id] === "string" && abstracts[w.id] !== "loading" ? (abstracts[w.id] as string) : undefined);
           const canShowAbstract = !w.abstract && !!w.pmid && abs === undefined && abstracts[w.id] !== null;
-          const hasMore = !!w.openalexId || canShowAbstract;
+          const hasMore = !!w.openalexId || canShowAbstract || !!w.doi;
           return (
             <li key={w.id} className="rounded-lg border border-line bg-white p-4">
               <div className="flex items-start gap-3">
@@ -647,6 +652,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                       {w.openalexId && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "citing")}>Papers citing this{w.citedBy ? ` (${w.citedBy.toLocaleString("en-GB")})` : ""}</button>}
                       {w.openalexId && w.referencesCount !== 0 && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "referencedBy")}>Its references{w.referencesCount ? ` (${w.referencesCount.toLocaleString("en-GB")})` : ""}</button>}
                       {canShowAbstract && <button type="button" className={btn} onClick={() => showAbstract(w)} disabled={abstracts[w.id] === "loading"}>{abstracts[w.id] === "loading" ? "Loading..." : "Show abstract"}</button>}
+                      {w.doi && <FullText doi={w.doi} hasFreeCopy={!!(w.openAccess?.isOa && w.openAccess.url)} proxyPrefix={proxyPrefix} canSave={signedIn === true} studyId={studyId || null} />}
                     </span>
                   </div>
                   {abstracts[w.id] === null && <p className="mt-2 text-xs text-navy/60">PubMed has no abstract for this record.</p>}

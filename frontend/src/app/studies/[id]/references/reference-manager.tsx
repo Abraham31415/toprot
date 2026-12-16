@@ -15,6 +15,7 @@ import { toCsv } from "@/lib/builders/instruments";
 import { checkRetractions, addTagsToReferences, assignCollection, createCollection, deleteCollection, deleteReferences, importReferences, lookupReference, mergeReferences, renameCollection, updateReference } from "./actions";
 import { RefEditor, authorsFromText, emptyValue, patchFromValue, valueFromRow, type EditorValue } from "./ref-editor";
 import { ImportPanel } from "./import-panel";
+import { FullText } from "@/components/literature/full-text";
 
 export type StudyRefRow = RefRow & { id: string; display_order: number; created_at?: string };
 type Collection = { id: string; name: string };
@@ -37,7 +38,7 @@ const authorLine = (r: StudyRefRow) => {
 const firstAuthor = (r: StudyRefRow) => ((Array.isArray(r.author_details) && r.author_details[0] ? personToString(r.author_details[0]) : r.authors?.[0]) ?? "").toLowerCase();
 const SOURCE_LABEL: Record<string, string> = { crossref: "Crossref", pubmed: "PubMed", openalex: "OpenAlex", import: "Imported file", zotero: "Zotero", manual: "Typed in" };
 
-export function ReferenceManager({ studyId, references, collections, readOnly }: { studyId: string; references: StudyRefRow[]; collections: Collection[]; readOnly: boolean }) {
+export function ReferenceManager({ studyId, references, collections, readOnly, proxyPrefix = null }: { studyId: string; references: StudyRefRow[]; collections: Collection[]; readOnly: boolean; /** The user's library link prefix, for "Open via my library". */ proxyPrefix?: string | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -245,6 +246,12 @@ export function ReferenceManager({ studyId, references, collections, readOnly }:
                     {r.pmid && <a href={`https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`} target="_blank" rel="noopener noreferrer" className="text-navy/60 underline">PubMed</a>}
                     {r.is_open_access && r.open_access_url && <a href={r.open_access_url} target="_blank" rel="noopener noreferrer" className="text-teal-ink underline">Free version</a>}
                   </div>
+                  {r.doi && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {/* Only the project's owner can link a PDF to its references; anyone can save a copy to their own library. */}
+                      <FullText doi={r.doi} hasFreeCopy={!!(r.is_open_access && r.open_access_url)} proxyPrefix={proxyPrefix} canSave studyId={readOnly ? null : studyId} referenceId={readOnly ? null : r.id} compact />
+                    </div>
+                  )}
                   {r.notes && <p className="mt-1.5 rounded bg-paper p-2 text-xs text-navy/75">{r.notes}</p>}
                 </div>
                 {!readOnly && <div className="flex shrink-0 gap-1"><button type="button" aria-label={`Edit ${r.title}`} className="rounded-md p-1.5 text-navy/55 hover:bg-navy/5 hover:text-cobalt" onClick={() => setEditing(r.id)}><Pencil className="h-4 w-4" /></button><button type="button" aria-label={`Delete ${r.title}`} disabled={pending} className="rounded-md p-1.5 text-navy/55 hover:bg-navy/5 hover:text-red-700 disabled:opacity-50" onClick={() => { if (window.confirm("Delete this reference?")) run(() => deleteReferences(studyId, [r.id]), "Deleted."); }}><X className="h-4 w-4" /></button></div>}
