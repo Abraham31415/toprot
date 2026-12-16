@@ -5,12 +5,12 @@ import { usePathname } from "next/navigation";
 import { Suspense, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand";
 import { readNavCollapsed, readNavCollapsedOnServer, setNavCollapsed, subscribeNavCollapsed } from "@/lib/nav-pref";
-import { Bell, BarChart3, BookOpen, Users2, CreditCard, FolderOpen, LayoutDashboard, Library, LogOut, Menu, PanelLeftClose, PanelLeftOpen, PenLine, Quote, Sparkles, Users, Wrench, X, type LucideIcon } from "lucide-react";
+import { Bell, BarChart3, BookOpen, Users2, CreditCard, FolderOpen, LayoutDashboard, Library, LogOut, Menu, PanelLeftClose, PanelLeftOpen, PenLine, Quote, Sparkles, UserCog, Users, Wrench, X, type LucideIcon } from "lucide-react";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; /** Shows the unread count. */ unreadBadge?: boolean; /** Other paths that belong to this item, so it stays highlighted there. */ also?: string[] };
 type NavGroup = { label: string; items: NavItem[] };
 
-// Only routes that exist. Settings and a separate projects page are not listed because there is no page behind them; projects are on the dashboard.
+// Only routes that exist. A separate projects page is not listed because there is none; projects are on the dashboard.
 function navGroups(): NavGroup[] {
   const dashboard: NavItem = { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, also: ["/studies"] };
   const supervision: NavItem = { href: "/supervisor", label: "Supervision", icon: Users };
@@ -26,7 +26,7 @@ function navGroups(): NavGroup[] {
         { href: "/assistant", label: "AI assistant", icon: Sparkles },
       ],
     },
-    { label: "Account", items: [{ href: "/billing", label: "Billing and credits", icon: CreditCard }] },
+    { label: "Account", items: [{ href: "/account", label: "Account settings", icon: UserCog }, { href: "/billing", label: "Billing and credits", icon: CreditCard }] },
   ];
 }
 

@@ -64,6 +64,22 @@ describe("safeNext", () => {
     for (const bad of ["https://evil.test", "//evil.test", "/admin", `/invite/${TOKEN}/../../x`, "/invite/short", undefined, 5]) expect(safeNext(bad)).toBeNull();
   });
 
+  it("returns signed-in pages with their query, and the password reset page", () => {
+    expect(safeNext(`/studies/${STUDY}/review?thread=1`)).toBe(`/studies/${STUDY}/review?thread=1`);
+    expect(safeNext("/dashboard")).toBe("/dashboard");
+    expect(safeNext("/teams/abc/members#top")).toBe("/teams/abc/members");
+    expect(safeNext("/reset-password")).toBe("/reset-password");
+    expect(safeNext("/account")).toBe("/account");
+  });
+
+  it("never returns another host or a path that escapes its section", () => {
+    for (const bad of [
+      "@evil.test", ".evil.test", "/\\evil.test", "/\tevil.test", "\\\\evil.test", "/%2fevil.test", "/studies%2f..%2fadmin", "javascript:alert(1)",
+      "/studies/../admin", "/studies/./x/../../admin/users", "/admin/users", "/", "/pricing", "/login", "/register", "/dashboard\n", `/${"a".repeat(600)}`,
+      "/studiesx", "https://www.toprot.org/dashboard",
+    ]) expect(safeNext(bad), bad).toBeNull();
+  });
+
   it("accepts the Literature Explorer with its search, and nothing that could leave the site", () => {
     const back = literatureReturnPath("?source=pubmed&keywords=cataract+surgery&study=abc&dbs=pubmed%2Copenalex");
     expect(back).toBe("/literature?source=pubmed&keywords=cataract+surgery&study=abc&dbs=pubmed%2Copenalex&save=1");

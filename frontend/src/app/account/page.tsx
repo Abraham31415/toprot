@@ -1,0 +1,50 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Download } from "lucide-react";
+import { Container, PageHeader, buttonClass } from "@/components/ds";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { deletionBlockers } from "@/lib/account/deletion";
+import { loadDeletionFacts, ownedProjects } from "@/lib/account/server";
+import { DeleteForm, EmailForm, PasswordForm, ProfileForm } from "./forms";
+
+export const metadata: Metadata = { title: "Account settings", robots: { index: false } };
+export const dynamic = "force-dynamic";
+
+export default async function AccountPage() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login?next=/account");
+  const db = createAdminClient();
+  const [{ data: profile }, facts, projects] = await Promise.all([
+    supabase.from("profiles").select("full_name, institution").eq("id", user.id).maybeSingle(),
+    loadDeletionFacts(db, user.id).catch(() => null),
+    ownedProjects(db, user.id).catch(() => []),
+  ]);
+  const hasPassword = (user.identities ?? []).some((i) => i.provider === "email");
+  // If the checks cannot be read, deletion is not offered rather than offered without them.
+  const blockers = facts ? deletionBlockers(facts) : ["We could not check your account just now. Reload the page to try again."];
+  const email = user.email ?? "";
+
+  return (
+    <Container width="default">
+      <PageHeader title="Account settings" eyebrow="Account" lead="Your details, how you sign in, and your data." />
+      <div className="flex flex-col gap-6 pb-16">
+        <ProfileForm fullName={profile?.full_name ?? ""} institution={profile?.institution ?? ""} />
+        <EmailForm email={email} />
+        <PasswordForm hasPassword={hasPassword} />
+        <section aria-labelledby="data-title" className="rounded-card border border-line bg-surface p-5">
+          <h2 id="data-title" className="text-base font-semibold text-ink">Your data</h2>
+          <p className="mt-1 text-sm text-ink-soft">
+            One file with your account details and everything in the projects you own: protocols, references, data set details, analyses,
+            manuscripts and reviews, plus your library list, assistant conversations and payments. Uploaded files are listed, not included.
+          </p>
+          <a href="/account/export" download className={`${buttonClass("secondary")} mt-4`}>
+            <Download className="h-4 w-4" aria-hidden="true" /> Download my data
+          </a>
+        </section>
+        <DeleteForm email={email} hasPassword={hasPassword} blockers={blockers} projects={projects} />
+      </div>
+    </Container>
+  );
+}
