@@ -103,6 +103,10 @@ export async function startCheckout(kind: "subscription" | "pack", productKey: s
 // ---- Automatic renewal and in-place upgrades (Dodo) ----
 
 const NOT_RESPONDING = "The payment provider is not responding. Please try again in a moment.";
+/** Dodo answered 404 for our subscription id: usually one made with the test keys, while the site now uses the live ones (or the
+ *  other way round). Retrying cannot help, so say so instead of "try again". */
+const notAtProvider = (what: string) => `The payment provider has no record of this subscription, so ${what} here. Your plan stays active until the end of the period you paid for. Please contact support.`;
+const isNotFound = (e: unknown) => e instanceof DodoError && e.status === 404;
 
 /** Server log line for a failed Dodo call: what failed and how, never the key or the customer. */
 function logDodo(evt: string, cfg: DodoConfig, e: unknown) {
@@ -142,6 +146,7 @@ export async function cancelRenewal(): Promise<{ error?: string }> {
     await cancelAtPeriodEnd(m.cfg, m.subId);
   } catch (e) {
     logDodo("dodo_cancel_error", m.cfg, e);
+    if (isNotFound(e)) return { error: notAtProvider("its renewal cannot be cancelled") };
     // Already stopped at Dodo (for example from Dodo's own pages, or by an earlier attempt): record that rather than report a failure.
     const now = await getSubscription(m.cfg, m.subId).catch(() => null);
     if (!now || !(now.cancelAtPeriodEnd || ["cancelled", "expired"].includes(now.status))) {
@@ -164,6 +169,7 @@ export async function resumeRenewal(): Promise<{ error?: string }> {
     if (now.cancelAtPeriodEnd) await dodoResumeRenewal(m.cfg, m.subId);
   } catch (e) {
     logDodo("dodo_resume_error", m.cfg, e);
+    if (isNotFound(e)) return { error: notAtProvider("its renewal cannot be resumed") };
     return { error: e instanceof DodoError && e.retryable ? NOT_RESPONDING : "Could not resume the renewal. Please try again, or contact support." };
   }
   await recordRenewal(m, false);
@@ -245,7 +251,7 @@ export async function upgradePlan(productKey: string): Promise<{ status?: "upgra
     logDodo("dodo_plan_change_error", m.cfg, e);
     if (e instanceof DodoError && !e.retryable) {
       await m.admin.from("payments").update({ status: "failed", failure_reason: "plan_change_refused" }).eq("tx_ref", txRef).eq("status", "pending");
-      return { error: e.status === 409 ? CHANGE_IN_PROGRESS : "The payment provider did not change your plan. Please try again later, or contact support." };
+      return { error: e.status === 409 ? CHANGE_IN_PROGRESS : e.status === 404 ? notAtProvider("it cannot be upgraded") : "The payment provider did not change your plan. Please try again later, or contact support." };
     }
     // No answer: the change may still go through. The order stays open, so a late confirmation from Dodo still applies it.
     revalidatePath("/billing");
