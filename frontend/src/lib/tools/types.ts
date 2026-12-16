@@ -3,7 +3,7 @@ export type FieldOption = { value: string; label: string };
 export type Field = {
   id: string;
   label: string;
-  kind: "number" | "select" | "textarea" | "rows" | "date" | "grid";
+  kind: "number" | "select" | "text" | "textarea" | "rows" | "date" | "grid";
   default: string;
   help?: string;
   min?: number;
@@ -14,12 +14,20 @@ export type Field = {
   /** For kind "textarea": visible rows. */
   rows?: number;
   /** For kind "rows": the columns of a repeating table. The value is stored as a JSON array of objects. */
-  columns?: { id: string; label: string; kind: "text" | "select"; options?: FieldOption[]; placeholder?: string }[];
+  columns?: {
+    id: string; label: string; kind: "text" | "select"; options?: FieldOption[]; placeholder?: string;
+    /** Only show this column in a row whose value for `id` is one of `in` (for example a range only for number questions). */
+    showIf?: { id: string; in: string[] };
+    /** Text input keyboard on phones, for example "decimal" for numbers typed as text. */
+    inputMode?: "text" | "decimal" | "numeric";
+  }[];
   /**
    * For kind "grid": a table of numbers the user can grow and shrink within these limits. The value is text, one table row per
    * line with cells separated by tabs (see parseGrid), so it can be pasted from a spreadsheet and saved like any other input.
    */
   grid?: { minRows: number; maxRows: number; minCols: number; maxCols: number };
+  /** For kind "rows": a dedicated editor in place of the generic rows table. */
+  editor?: "questionnaire";
   /** For kind "rows": a starting set of rows, as JSON. */
   /** Only show this field when the predicate returns true for the current values. */
   showIf?: { id: string; equals: string };
@@ -67,6 +75,10 @@ export type ToolResult = {
   apply?: ApplyAction[];
   /** A downloadable CSV, for example a codebook or data dictionary. */
   csv?: { filename: string; content: string };
+  /** A downloadable spreadsheet (.xlsx) built in the browser from these sheets, for example an XLSForm. */
+  xlsx?: { label: string; filename: string; sheets: { name: string; rows: string[][] }[] };
+  /** A Word document built in the browser from the inputs, replacing the generic HTML .doc download. */
+  docx?: { label: string; kind: "questionnaire" };
 };
 
 export type ToolCategory =

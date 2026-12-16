@@ -10,10 +10,10 @@ const PATHS: Record<(typeof SOCIAL_LINKS)[number]["id"], string> = {
     "M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z",
 };
 
-/** Icon links to the ToProt profiles. Each opens in a new tab and is labelled for screen readers. */
-export function SocialLinks({ className = "" }: { className?: string }) {
+/** Icon links to the ToProt profiles. Each opens in a new tab and is labelled for screen readers. With `labelled`, the name shows beside the icon. */
+export function SocialLinks({ className = "", labelled = false }: { className?: string; labelled?: boolean }) {
   return (
-    <ul className={`flex items-center gap-3 ${className}`} aria-label="ToProt on social media">
+    <ul className={`flex flex-wrap items-center gap-3 ${className}`} aria-label="ToProt on social media">
       {SOCIAL_LINKS.map((s) => (
         <li key={s.id}>
           <a
@@ -21,12 +21,15 @@ export function SocialLinks({ className = "" }: { className?: string }) {
             target="_blank"
             rel="noopener noreferrer me"
             aria-label={`ToProt on ${s.label}`}
-            title={s.label}
-            className="inline-flex size-9 items-center justify-center rounded-md border border-line text-ink-muted hover:border-primary hover:text-primary"
+            title={labelled ? undefined : s.label}
+            className={labelled
+              ? "inline-flex h-10 items-center gap-2 rounded-control border border-line bg-surface px-3.5 text-sm font-medium text-ink hover:border-primary hover:text-primary"
+              : "inline-flex size-9 items-center justify-center rounded-md border border-line text-ink-muted hover:border-primary hover:text-primary"}
           >
             <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden="true">
               <path d={PATHS[s.id]} />
             </svg>
+            {labelled && <span aria-hidden="true">{s.label}</span>}
           </a>
         </li>
       ))}

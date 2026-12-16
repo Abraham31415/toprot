@@ -14,7 +14,7 @@ export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "";
 /** Official ToProt profiles. The footer, contact page and Organization structured data all read this list. */
 export const SOCIAL_LINKS = [
   { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/145522282/" },
-  { id: "x", label: "X", href: "https://x.com/theSkeptic73" },
+  { id: "x", label: "X", href: "https://x.com/toprotapp" },
   { id: "facebook", label: "Facebook", href: "https://www.facebook.com/profile.php?id=61596914377172" },
   { id: "youtube", label: "YouTube", href: "https://www.youtube.com/@toprot" },
 ] as const;
@@ -38,7 +38,6 @@ export const PRIMARY_NAV: readonly NavLink[] = [
 export const MORE_NAV = [
   { href: "/how-it-works", label: "How it works", hint: "From idea to protocol" },
   { href: "/examples", label: "Examples", hint: "A sample study" },
-  { href: "/docs", label: "Documentation", hint: "Guides to using ToProt" },
 ] as const;
 
 /** Pages that belong to a primary link without sharing its address, so the right link shows as current. */
@@ -144,9 +143,10 @@ export const FEATURES: Feature[] = [
     slug: "literature-explorer",
     name: "Literature Explorer",
     status: "available",
-    summary: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, open the original paper, and save records to a study.",
+    summary: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once or one by one, with duplicates merged, and save records to a study.",
     details: [
-      "Search by keyword, title, author, journal, DOI and year, with filters for open access (where the source records it), work type and, in PubMed, study type.",
+      "Search all the databases at once, with duplicates merged and each paper showing which databases found it, or search one at a time. Search by keyword, title, author, journal, DOI and year, with filters for open access (where the source records it), work type and, in PubMed, study type, or use PubMed's advanced syntax.",
+      "Follow a paper's citations forwards and backwards, and log each search to the project's Screening tab for a review. Buttons open the same search on Global Index Medicus, African Index Medicus and African Journals Online.",
       "Results are bibliographic records and abstracts only. ToProt does not hold full texts. A free-version link appears only when the source reports one.",
       "Export selected records to RIS, BibTeX, EndNote XML or CSV, build an evidence table, or save records to a study. Saved records are fetched again from their source so only verified details are stored.",
     ],
@@ -256,4 +256,4 @@ export const FEATURES: Feature[] = [
   },
 ];
 
-export const LEGAL_LAST_UPDATED = "29 November 2026";
+export const LEGAL_LAST_UPDATED = "15 December 2026";

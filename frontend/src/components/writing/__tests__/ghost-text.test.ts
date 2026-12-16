@@ -73,4 +73,26 @@ describe("suggestion at the cursor", () => {
     expect(key(e, "Tab")).toBe(true);
     expect(e.getText()).toBe("ROP is common.");
   });
+
+  it("can be accepted or dismissed with buttons on a touch screen", () => {
+    const e = make();
+    setGhost(e.view, SHOWN);
+    const buttons = [...e.view.dom.querySelectorAll("button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["Accept with citation", "Dismiss"]);
+    buttons[1].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(ghostKey.getState(e.state)).toBeNull();
+    expect(e.getText()).toBe("ROP is common.");
+    setGhost(e.view, { ...SHOWN, cites: 0 });
+    const accept = e.view.dom.querySelector("button")!;
+    expect(accept.textContent).toBe("Accept");
+    accept.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(ghostKey.getState(e.state)).toBeNull();
+    expect(e.getText()).toBe("ROP is common. In Kampala, 18 percent had ROP .");
+  });
+
+  it("shows no buttons while loading", () => {
+    const e = make();
+    setGhost(e.view, { pos: 15, loading: true });
+    expect(e.view.dom.querySelectorAll("button")).toHaveLength(0);
+  });
 });

@@ -9,7 +9,7 @@ import { RoleSwitch, ROLE_LABEL, type Role } from "@/components/auth/role-switch
 
 const initialState: RegisterState = undefined;
 
-export function RegisterForm() {
+export function RegisterForm({ next }: { next?: string | null }) {
   const [state, formAction, pending] = useActionState(registerUser, initialState);
   const [role, setRole] = useState<Role>("student");
   // Controlled so that what a person typed is still there if the server sends back an error.
@@ -21,8 +21,9 @@ export function RegisterForm() {
     <form action={formAction} className="flex flex-col gap-4">
       <RoleSwitch value={role} onChange={setRole} />
       <input type="hidden" name="role" value={role} />
+      {next && <input type="hidden" name="next" value={next} />}
 
-      <GoogleSignInButton />
+      <GoogleSignInButton next={next} />
       <OrDivider />
 
       <TextField label="Full name" name="full_name" autoComplete="name" required value={fullName} onChange={(e) => setFullName(e.target.value)} />

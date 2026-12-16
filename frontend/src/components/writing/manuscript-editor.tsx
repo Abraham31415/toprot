@@ -5,7 +5,7 @@ import Link from "next/link";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import {
   ArrowLeft, Bold, BookMarked, Download, History, ImagePlus, Italic, List, ListOrdered, Maximize2, Minimize2, Minus, Printer, Redo2,
-  Save, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2, MessageSquarePlus,
+  Save, Sparkles, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2, MessageSquarePlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { loadStyle, type LoadedStyle } from "@/lib/csl/client";
@@ -27,7 +27,7 @@ import { ghostKey, setGhost } from "./ghost-text";
 import { suggestContinuation } from "@/app/studies/[id]/writing/ai-actions";
 import { completionNodes, MAX_COMPLETE_BEFORE } from "@/lib/writing/ai";
 import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
-import { MIN_WORDS, uncitedParagraphs } from "@/lib/writing/checks";
+import { MIN_WORDS, citationCheck, citationIssueCount, uncitedParagraphs, type CheckRef } from "@/lib/writing/checks";
 import { downloadDocx, printAsPdf } from "./export";
 import { LayoutPanel, loadLayout } from "./layout-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
@@ -246,7 +246,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       if (!editor || readOnly) return;
       const { state } = editor;
       const { empty, from, $from } = state.selection;
-      if (!empty || $from.parent.type.name !== "paragraph") { setMessage("Put the cursor where you are writing in a paragraph, then press Ctrl+Space for a suggestion."); return; }
+      if (!empty || $from.parent.type.name !== "paragraph") { setMessage("Put the cursor where you are writing in a paragraph, then ask for a suggestion."); return; }
       let section = "";
       state.doc.nodesBetween(0, from, (n, pos) => { if (n.type.name === "heading" && pos < from) section = n.textContent; return !n.isTextblock; });
       const before = state.doc.textBetween(Math.max(0, from - MAX_COMPLETE_BEFORE), from, "\n", "");
@@ -266,8 +266,10 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         const nodes = completionNodes(s, before);
         const lead = nodes[0]?.text?.startsWith(" ") ? " " : "";
         setGhost(editor.view, { pos: from, loading: false, text: lead + s.text, cites: s.refIds.length, nodes });
+        // On a phone the AI panel sits below the text: bring the suggestion into view so Accept and Dismiss can be tapped.
+        editor.commands.scrollIntoView();
         const used = r.credits > 0 ? ` Used ${r.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${r.credits === 1 ? "" : "s"}.` : "";
-        setMessage(`Suggestion based on ${s.sourceLabels.slice(0, 2).join("; ")}${s.sourceLabels.length > 2 ? " and more" : ""}. Tab accepts it, Esc dismisses it.${used}`);
+        setMessage(`Suggestion based on ${s.sourceLabels.slice(0, 2).join("; ")}${s.sourceLabels.length > 2 ? " and more" : ""}. Accept or Dismiss it next to the text (Tab or Esc on a keyboard).${used}`);
       }).catch(() => { if (seq === suggestSeq.current && !editor.isDestroyed) settle("The suggestion request failed. Try again."); });
     };
   }, [editor, readOnly, studyId, id]);
@@ -349,6 +351,17 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     if (!editor || !styleState.style) return null;
     return formatManuscript(editor.getJSON() as Doc, items, styleState.style);
   };
+  // On a phone the side panel sits below the manuscript: this opens its AI tab and scrolls down to it. The cursor stays where it was
+  // in the text, and the AI tools scroll back to it when they change the text.
+  const panelRef = useRef<HTMLElement>(null);
+  const [pendingPanel, setPendingPanel] = useState(false);
+  const openAiTools = () => { setFocus(false); setTab("ai"); setPendingPanel(true); };
+  useEffect(() => {
+    if (!pendingPanel || !panelRef.current) return;
+    panelRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    setPendingPanel(false);
+  }, [pendingPanel, focus, tab]);
+  const checkRefs: CheckRef[] = useMemo(() => references.map((r) => ({ id: r.id, title: r.title, hasAbstract: !!r.abstract?.trim(), hasPdf: (pdfs[r.id] ?? []).length > 0 })), [references, pdfs]);
   const exportDoc = async (kind: "docx" | "pdf") => {
     if (!editor || needStyle()) return;
     setExporting(kind); setMessage(null);
@@ -357,7 +370,17 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       const json = editor.getJSON() as Doc;
       const fmt = currentFormatted();
       if (kind === "docx") await downloadDocx(json, fmt, title, layout);
-      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) setMessage(r.error); }
+      else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) { setMessage(r.error); return; } }
+      // A reminder, not a block: what is worth checking before the file is submitted.
+      const c = citationCheck(json, checkRefs);
+      if (citationIssueCount(c)) {
+        const parts = [
+          c.statistics.length && `${c.statistics.length} figure${c.statistics.length === 1 ? "" : "s"} with no citation`,
+          c.missing.length && `${c.missing.length} citation${c.missing.length === 1 ? "" : "s"} to a reference no longer in the project`,
+          c.unverifiable.length && `${c.unverifiable.length} cited reference${c.unverifiable.length === 1 ? "" : "s"} with no abstract or PDF`,
+        ].filter(Boolean);
+        setMessage(`Exported. Before you submit, check: ${parts.join("; ")}. See AI, then Check citations.`);
+      }
     } catch { setMessage("The export failed. Try again, or use the other export format."); }
     finally { setExporting(null); }
   };
@@ -502,6 +525,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
         <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
         <button type="button" onClick={() => setShowLayout((v) => !v)} aria-expanded={showLayout} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Page layout</button>
+        <button type="button" onClick={openAiTools} className="inline-flex items-center gap-1.5 rounded-md border border-cobalt px-3 py-1.5 text-xs font-medium text-cobalt-dark hover:bg-soft lg:hidden"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI tools</button>
         <button type="button" onClick={() => setFocus((f) => !f)} aria-pressed={focus} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">{focus ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />} {focus ? "Exit focus (Esc)" : "Focus mode"}</button>
       </div>
 
@@ -529,7 +553,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         </div>
 
         {!focus && (
-          <aside aria-label="Manuscript tools" className="min-w-0">
+          <aside ref={panelRef} aria-label="Manuscript tools" className="min-w-0 scroll-mt-3">
             <div role="tablist" aria-label="Side panel" className="flex rounded-md border border-line bg-white p-0.5 text-sm">
               {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Style"], ["ai", "AI"]] as const).map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex-1 rounded px-2 py-1.5 ${tab === k ? "bg-soft font-medium text-cobalt" : "text-navy hover:bg-soft/50"}`}>{l}</button>
@@ -625,7 +649,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                 <AiPanel studyId={studyId} manuscriptId={id} editor={editor} readOnly={readOnly} canComment={canComment} docSnap={docSnap} tool={aiTool} setTool={setAiTool}
                   flush={async () => { if (!dirty.current) return true; return doSave(); }}
                   snapshot={async (label) => { if (readOnly) return false; dirty.current = true; return doSave(label); }}
-                  onMessage={setMessage} onSuggest={() => suggestRef.current()} />
+                  onMessage={setMessage} onSuggest={() => suggestRef.current()}
+                  onReferenceAdded={(row) => setReferences((all) => (all.some((x) => x.id === row.id) ? all : [...all, row]))} checkRefs={checkRefs} />
               )}
               {tab === "style" && (
                 <>

@@ -29,7 +29,7 @@ export function RowsEditor({ field, value, onChange }: { field: Field; value: st
         {rows.map((row, i) => (
           <li key={i} className="rounded-lg border border-line bg-paper p-3">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {cols.map((c) => {
+              {cols.filter((c) => !c.showIf || c.showIf.in.includes(row[c.showIf.id] ?? "")).map((c) => {
                 const id = `${field.id}-${i}-${c.id}`;
                 return (
                   <div key={c.id} className={`min-w-0 ${c.id === "text" || c.id === "definition" || c.id === "name" ? "sm:col-span-2" : ""}`}>
@@ -39,7 +39,7 @@ export function RowsEditor({ field, value, onChange }: { field: Field; value: st
                         {c.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                       </select>
                     ) : (
-                      <input id={id} type="text" className={cls} placeholder={c.placeholder} value={row[c.id] ?? ""} onChange={(e) => set(rows.map((r, j) => (j === i ? { ...r, [c.id]: e.target.value } : r)))} />
+                      <input id={id} type="text" inputMode={c.inputMode} className={cls} placeholder={c.placeholder} value={row[c.id] ?? ""} onChange={(e) => set(rows.map((r, j) => (j === i ? { ...r, [c.id]: e.target.value } : r)))} />
                     )}
                   </div>
                 );

@@ -9,6 +9,7 @@ import { OUTPUT_LABELS, type OutputType } from "@/lib/protocol/outputs";
 import { buildZip, safeSegment, type PackageEntry } from "@/lib/package/build";
 import { collectDataStudio } from "@/lib/package/datastudio";
 import { collectManuscripts, MAX_MANUSCRIPTS, type ManuscriptRow } from "@/lib/package/manuscripts";
+import { collectQuestionnaires, type QuestionnaireVersionRow } from "@/lib/package/questionnaires";
 import { loadStyleServer } from "@/lib/csl/load-server";
 import { audit, loadVersionData, projectLimits, usage, type VersionRow } from "@/lib/datastudio/server";
 
@@ -76,6 +77,22 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     notes.push("Manuscripts could not be read and were left out.");
   }
 
+  // Saved questionnaires: the latest version of each, as a Word form, an XLSForm and a codebook.
+  try {
+    const { data: qv } = await supabase
+      .from("study_questionnaire_versions")
+      .select("questionnaire_id, title, version_number, definition, created_at")
+      .eq("study_id", id)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    const out = await collectQuestionnaires((qv ?? []) as QuestionnaireVersionRow[]);
+    entries.push(...out.entries);
+    notes.push(...out.notes);
+  } catch (err) {
+    console.error(JSON.stringify({ evt: "package_questionnaires_failed", err: err instanceof Error ? err.message.slice(0, 200) : "unknown" }));
+    notes.push("Saved questionnaires could not be read and were left out.");
+  }
+
   // The most recent generated document of each type, across all protocol versions of the study.
   const { data: versions } = await supabase.from("protocol_versions").select("id, version_number").eq("study_id", id);
   const versionNo = new Map((versions ?? []).map((v) => [v.id as string, v.version_number as number]));
@@ -130,7 +147,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   if (!entries.length) {
-    return NextResponse.json({ error: "There is nothing to include yet. Save references, write a manuscript or generate a protocol document first." }, { status: 409, headers: NO_STORE });
+    return NextResponse.json({ error: "There is nothing to include yet. Save references, write a manuscript, save a questionnaire or generate a protocol document first." }, { status: 409, headers: NO_STORE });
   }
 
   const zip = buildZip({ studyTitle: title, entries, notes });

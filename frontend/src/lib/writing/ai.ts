@@ -175,8 +175,14 @@ export function verifyReview(out: z.infer<typeof ReviewSchema>, sectionText: str
 
 export const MAX_CLAIM_CHARS = 1500;
 
-/** A source the model may point to: a saved reference's abstract or a passage of a PDF in the project. */
-export type SupportSource = { n: number; kind: "reference" | "pdf"; refId: string | null; title: string; label: string; text: string; documentId?: string; page?: number };
+/** A paper found in a public database, by the identifiers needed to fetch and save it again. */
+export type FoundWork = { title: string; doi?: string; pmid?: string; openalexId?: string; epmcId?: string; s2Id?: string; source?: string; url?: string; year?: number };
+
+/**
+ * A source the model may point to: a saved reference's abstract, a passage of a PDF in the project, or the abstract of a paper found
+ * in a public database ("web"), which can only be cited once it is saved to the project.
+ */
+export type SupportSource = { n: number; kind: "reference" | "pdf" | "web"; refId: string | null; title: string; label: string; text: string; documentId?: string; page?: number; work?: FoundWork; locator?: string };
 
 export const SUPPORT_SYSTEM = `A researcher has written a claim in their manuscript and wants to know which of their OWN saved sources support it. You are given the claim and numbered sources: abstracts of references saved in their project and passages from PDFs in their project.
 
@@ -195,10 +201,39 @@ export const SupportSchema = z.object({
   })).max(6),
 });
 
-export type SupportMatch = { refId: string | null; title: string; label: string; relation: "supports" | "partly" | "contradicts"; quote: string; note: string; documentId?: string; page?: number };
+export type SupportMatch = {
+  refId: string | null; title: string; label: string; relation: "supports" | "partly" | "contradicts"; quote: string; note: string;
+  documentId?: string; page?: number; work?: FoundWork;
+  /** The printed page to cite, when it can be worked out from the PDF page (see printedPage). */
+  locator?: string;
+};
+
+/**
+ * The journal page a PDF page shows, when the reference's page range has exactly as many pages as the PDF (so PDF page 1 is the
+ * first printed page). "345-52" is read as 345 to 352. Anything else (e-locators, supplements, a PDF with a cover page) gives null:
+ * the page is then left for the author to add, rather than guessed.
+ */
+export function printedPage(pages: string | null | undefined, pageCount: number | null | undefined, pdfPage: number | undefined): string | null {
+  const m = /^\s*(\d{1,6})\s*[-\u2013\u2014]\s*(\d{1,6})\s*$/.exec(pages ?? "");
+  if (!m || !pageCount || !pdfPage) return null;
+  const start = Number(m[1]);
+  let end = Number(m[2]);
+  if (end < start && m[2].length < m[1].length) end = Number(m[1].slice(0, m[1].length - m[2].length) + m[2]);
+  if (end < start || end - start + 1 !== pageCount || pdfPage < 1 || pdfPage > pageCount) return null;
+  return String(start + pdfPage - 1);
+}
+
+export const SUPPORT_WEB_SYSTEM = `A researcher has written a claim in their manuscript. Nothing in their own library supports it, so they searched public databases. You are given the claim and numbered abstracts of papers found there.
+
+Rules:
+- Only use the numbered abstracts. Never mention any other paper, author or reference.
+- For each abstract that bears on the claim, give its number, how it relates (supports, partly supports, or contradicts), a quote copied exactly from that abstract (a full phrase or sentence, at most 300 characters) and a one-sentence note on why.
+- Partly means it supports only some of the claim, or a different population, setting or measure. Say which in the note.
+- An abstract that is only on the same topic does not support the claim. If none bears on it, return no matches. Never stretch a source to fit. At most 6 matches, strongest first.`;
 
 export function buildSupportUser(claim: string, sources: SupportSource[]): string {
-  const list = sources.map((s) => `[${s.n}] ${s.kind === "reference" ? "Saved reference (abstract)" : "PDF passage"}: ${s.label}\n${s.text}`).join("\n\n");
+  const kind = { reference: "Saved reference (abstract)", pdf: "PDF passage", web: "Paper found online (abstract)" } as const;
+  const list = sources.map((s) => `[${s.n}] ${kind[s.kind]}: ${s.label}\n${s.text}`).join("\n\n");
   return `CLAIM:\n${claim}\n\nSOURCES:\n${list}`;
 }
 
@@ -212,7 +247,7 @@ export function verifySupport(out: z.infer<typeof SupportSchema>, sources: Suppo
     const key = `${s.n}:${quote}`;
     if (seen.has(key)) return [];
     seen.add(key);
-    return [{ refId: s.refId, title: s.title, label: s.label, relation: m.relation, quote, note: redactUnverifiedCitations(m.note.trim(), known).text, documentId: s.documentId, page: s.page }];
+    return [{ refId: s.refId, title: s.title, label: s.label, relation: m.relation, quote, note: redactUnverifiedCitations(m.note.trim(), known).text, documentId: s.documentId, page: s.page, ...(s.work ? { work: s.work } : {}), ...(s.locator ? { locator: s.locator } : {}) }];
   });
 }
 
@@ -254,13 +289,14 @@ export function verifyConsistency(out: z.infer<typeof ConsistencySchema>, method
 export const MAX_DRAFT_INSTRUCTIONS = 1000;
 
 /** Material the draft may use. Only reference and pdf sources carry a refId, and only those become citations. */
-export type DraftSource = { n: number; kind: "protocol" | "reference" | "pdf" | "table" | "note"; refId: string | null; label: string; text: string };
+export type DraftSource = { n: number; kind: "protocol" | "reference" | "pdf" | "table" | "note"; refId: string | null; label: string; text: string; page?: number; locator?: string };
 
 export const DRAFT_SYSTEM = `You draft one section of a student's or researcher's manuscript, using ONLY the numbered material from their own project: their protocol, abstracts of references they saved, passages of PDFs in their project, their reading notes, and the tables in their manuscript. The author will rewrite your draft in their own words; it is a starting point, not finished text.
 
 Rules:
 - Write in plain academic prose, in short paragraphs, for the section named. Follow the author's instructions where they fit these rules.
 - Split the draft into sentences. For each sentence list the numbers of the sources it relies on. A sentence that states a finding, figure or claim from the literature must list the source it comes from.
+- For each reference or PDF source a sentence relies on, give a short quote copied exactly from that source (a phrase or sentence, at most 200 characters) that backs the sentence. The author checks these before accepting the draft.
 - Use only facts, numbers and results that are in the numbered material. Copy numbers exactly as they appear. Never estimate, round differently or invent data, results, sample sizes or p-values.
 - Never write author names with years, DOIs, reference lists or citations in the text. Citations are added from the source numbers you list.
 - If the material is not enough for part of the section, say so in "gaps" instead of writing it. Do not pad.
@@ -268,12 +304,24 @@ Rules:
 
 export const DraftSchema = z.object({
   paragraphs: z.array(z.object({
-    sentences: z.array(z.object({ text: z.string(), sources: z.array(z.number().int()).max(6) })).max(12),
+    sentences: z.array(z.object({
+      text: z.string(),
+      sources: z.array(z.number().int()).max(6),
+      quotes: z.array(z.object({ source: z.number().int(), quote: z.string() })).max(6).optional().describe("For each reference or PDF source used: words copied exactly from it that back the sentence"),
+    })).max(12),
   })).max(8),
   gaps: z.array(z.string()).max(6).describe("What the section needs that the material does not cover"),
 });
 
-export type DraftSentence = { text: string; refIds: string[]; sourceLabels: string[]; flags: string[] };
+/** Why a citation is there: words found word for word in the source the sentence relies on. */
+export type DraftEvidence = { refId: string; label: string; quote: string | null; page?: number };
+export type DraftSentence = {
+  text: string; refIds: string[]; sourceLabels: string[]; flags: string[];
+  /** One entry per cited source: its verified quote, or null when none was found in it. */
+  evidence?: DraftEvidence[];
+  /** Printed page per cited reference, when the sentence relies on one page of its PDF and that page can be worked out. */
+  locators?: Record<string, string>;
+};
 export type DraftResult = { paragraphs: DraftSentence[][]; gaps: string[] };
 
 export function buildDraftUser(section: string, instructions: string, sources: DraftSource[]): string {
@@ -298,7 +346,21 @@ export function verifyDraft(out: z.infer<typeof DraftSchema>, sources: DraftSour
     const missing = nums.filter((n) => !traced(n, pool(used.map((u) => u.text))));
     if (missing.length) flags.push(`${missing.join(", ")} could not be found in the material this sentence relies on.`);
     const refIds = [...new Set(used.map((u) => u.refId).filter((id): id is string => !!id && knownIds.has(id)))];
-    return [{ text: red.text, refIds, sourceLabels: used.map((u) => u.label), flags }];
+    // Quotes are checked against the source they name; one that is not found word for word is shown as missing, never as evidence.
+    const cited = used.filter((u) => u.refId && refIds.includes(u.refId) && (u.kind === "reference" || u.kind === "pdf"));
+    const evidence: DraftEvidence[] = cited.map((u) => {
+      const asked = (s.quotes ?? []).filter((q) => q.source === u.n).map((q) => q.quote);
+      const quote = asked.map((q) => locateQuote(u.text, q)).find((q): q is string => !!q && !q.includes(" ... ")) ?? null;
+      return { refId: u.refId!, label: u.label, quote, ...(u.page ? { page: u.page } : {}) };
+    });
+    // A page goes into the citation only when every source the sentence uses for that reference is the same page of its PDF.
+    const locators: Record<string, string> = {};
+    for (const id of refIds) {
+      const forRef = used.filter((u) => u.refId === id);
+      const locs = new Set(forRef.map((u) => u.locator ?? ""));
+      if (locs.size === 1 && forRef[0].locator) locators[id] = forRef[0].locator;
+    }
+    return [{ text: red.text, refIds, sourceLabels: used.map((u) => u.label), flags, evidence, ...(Object.keys(locators).length ? { locators } : {}) }];
   })).filter((p) => p.length > 0);
   return { paragraphs, gaps: out.gaps.map((g) => redactUnverifiedCitations(g.trim(), known).text).filter(Boolean) };
 }
@@ -314,7 +376,7 @@ export function draftToNodes(draft: DraftResult): DocNode[] {
       const end = s.text.trim().match(/[.!?]$/)?.[0] ?? ".";
       if (s.refIds.length) {
         content.push({ type: "text", text: `${text} ` });
-        content.push({ type: "citation", attrs: { items: s.refIds.map((id): CitationRef => ({ id })) } });
+        content.push({ type: "citation", attrs: { items: s.refIds.map((id): CitationRef => (s.locators?.[id] ? { id, locator: s.locators[id] } : { id })) } });
         content.push({ type: "text", text: end });
       } else content.push({ type: "text", text: `${text}${end}` });
     }
@@ -355,7 +417,7 @@ export const CompleteSchema = z.object({
   sources: z.array(z.number().int()).max(4),
 });
 
-export type Completion = { text: string; refIds: string[]; sourceLabels: string[] };
+export type Completion = { text: string; refIds: string[]; sourceLabels: string[]; locators?: Record<string, string> };
 export type CompletionOutcome = { suggestion: Completion | null; reason: string | null; searched: number };
 
 export function buildCompleteUser(section: string, before: string, sources: DraftSource[]): string {
@@ -376,7 +438,7 @@ export function verifyCompletion(out: z.infer<typeof CompleteSchema>, sources: D
   if (s.flags.length) return { suggestion: null, reason: `The suggestion was dropped: ${s.flags.join(" ")}` };
   if (!s.sourceLabels.length) return { suggestion: null, reason: "The suggestion did not come from your articles, so it was dropped." };
   if (before.replace(/\s+/g, " ").includes(s.text)) return { suggestion: null, reason: "The suggestion repeated your own text." };
-  return { suggestion: { text: s.text, refIds: s.refIds, sourceLabels: s.sourceLabels }, reason: null };
+  return { suggestion: { text: s.text, refIds: s.refIds, sourceLabels: s.sourceLabels, ...(s.locators ? { locators: s.locators } : {}) }, reason: null };
 }
 
 /**
@@ -391,7 +453,7 @@ export function completionNodes(c: Completion, before: string): DocNode[] {
   const body = end ? text.slice(0, -1).trimEnd() : text;
   return [
     { type: "text", text: `${body} ` },
-    { type: "citation", attrs: { items: c.refIds.map((id): CitationRef => ({ id })) } },
+    { type: "citation", attrs: { items: c.refIds.map((id): CitationRef => (c.locators?.[id] ? { id, locator: c.locators[id] } : { id })) } },
     ...(end ? [{ type: "text", text: end } as DocNode] : []),
   ];
 }
