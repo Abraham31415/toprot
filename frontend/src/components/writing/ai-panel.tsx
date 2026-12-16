@@ -3,20 +3,26 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { postComment } from "@/app/studies/[id]/review/actions";
-import { getProtocolSnapshot } from "@/app/studies/[id]/writing/actions";
+import { fillMissingAbstracts, getProtocolSnapshot, saveFoundWork } from "@/app/studies/[id]/writing/actions";
 import {
-  checkMethodsAgainstProtocol, draftSection, findSupport, getDraftingSetting, reviewSection, rewritePassage, setDraftingAllowed,
-  type ConsistencyOutcome, type DraftOutcome, type SupportOutcome,
+  checkMethodsAgainstProtocol, draftSection, findSupport, findSupportOutside, getDraftingSetting, reviewSection, rewritePassage, setDraftingAllowed,
+  type ConsistencyOutcome, type DraftOutcome, type SupportOutcome, type WebSupportOutcome,
 } from "@/app/studies/[id]/writing/ai-actions";
+import type { RefRow } from "@/lib/refs/convert";
+import { citationCheck, citationIssueCount, type CheckRef, type CitationCheck } from "@/lib/writing/checks";
 import { anchorFor, buildTextIndex, docRange, findAnchor, type Anchor } from "@/lib/writing/anchors";
 import { docSections, draftToNodes, REWRITE_MODES, untracedResultNumbers, type NumberIssue, type ReviewComment, type RewriteMode, type RewriteResult } from "@/lib/writing/ai";
 import type { Doc } from "@/lib/writing/doc";
 import { Hint } from "@/components/ds/hint";
+import { LogoLoader } from "@/components/brand/logo-loader";
+import { ButtonLogo } from "@/components/brand/button-logo";
 
 export type AiTool = "rewrite" | "review" | "support" | "check" | "draft";
 
 const btn = "rounded-md border border-navy/25 px-2.5 py-1 text-xs text-navy hover:border-cobalt disabled:opacity-50";
 const primary = "rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50";
+/** A button whose search is running stays at full strength (it is disabled, but not greyed out) so its animated logo shows clearly. */
+const busyLook = (cls: string) => cls.replace(/\bdisabled:opacity-\d+\b/, "");
 const box = "w-full rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
 const newKey = () => crypto.randomUUID();
 const credits = (n: number) => (n > 0 ? `Used ${n.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${n === 1 ? "" : "s"}.` : "No AI credits were used.");
@@ -66,7 +72,7 @@ function anchorOf(editor: Editor, quote: string | null): Anchor | null {
  * word, numbers traced, and citations limited to references saved in the project. Nothing changes the manuscript until the user
  * chooses to apply it, and an applied draft is preceded by a saved version in History.
  */
-export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, docSnap, tool, setTool, flush, snapshot, onMessage, onSuggest }: {
+export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, docSnap, tool, setTool, flush, snapshot, onMessage, onSuggest, onReferenceAdded, checkRefs }: {
   studyId: string; manuscriptId: string; editor: Editor | null; readOnly: boolean; canComment: boolean; docSnap: Doc;
   tool: AiTool; setTool: (t: AiTool) => void;
   /** Saves pending edits. */
@@ -76,6 +82,10 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   onMessage: (m: string | null) => void;
   /** Asks for a next-sentence suggestion at the cursor (the same as Ctrl+Space). */
   onSuggest: () => void;
+  /** A reference was saved to the project from here (a paper found online), so the editor can show and format it. */
+  onReferenceAdded: (row: RefRow & { id: string }) => void;
+  /** The project's references, with whether each has an abstract or a PDF, for the citation check. */
+  checkRefs: CheckRef[];
 }) {
   const [busy, setBusy] = useState<AiTool | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -117,7 +127,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     if (!editor || !rewrite) return;
     const { from, to, text } = rewrite.sel;
     if (to > editor.state.doc.content.size || editor.state.doc.textBetween(from, to, " ") !== text) { setError("The passage has changed since the suggestion was made. Select it again and ask for a new suggestion."); return; }
-    editor.chain().focus().insertContentAt({ from, to }, { type: "text", text: rewrite.result.text }).run();
+    editor.chain().focus().insertContentAt({ from, to }, { type: "text", text: rewrite.result.text }).scrollIntoView().run();
     setRewrite(null); onMessage("Suggestion applied. Undo (Ctrl+Z) brings your original wording back.");
   };
 
@@ -141,22 +151,74 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   // ---- Support ----
   const [support, setSupport] = useState<{ claim: string; at: number; out: SupportOutcome } | null>(null);
   const [cited, setCited] = useState<Set<string>>(new Set());
+  const [web, setWeb] = useState<WebSupportOutcome | null>(null);
+  const [saving, setSaving] = useState<number | null>(null);
+  const [savedWeb, setSavedWeb] = useState<Map<number, string>>(new Map());
+  const [abstracts, setAbstracts] = useState<{ busy: boolean; text: string | null; tried: string[] }>({ busy: false, text: null, tried: [] });
   const runSupport = () => {
     if (!editor) return;
     const c = claimAtCursor(editor);
     if (!c) { setError("Select a sentence, or put the cursor in a paragraph, to find support for it."); return; }
-    setSupport(null); setCited(new Set());
+    setSupport(null); setCited(new Set()); setWeb(null); setSavedWeb(new Map());
     void go("support", () => findSupport(studyId, manuscriptId, c.text, newKey()), (out) => setSupport({ claim: c.text, at: c.at, out }));
   };
-  const citeAt = (refId: string) => {
+  const runWeb = () => {
+    if (!support) return;
+    setWeb(null); setSavedWeb(new Map());
+    void go("support", () => findSupportOutside(studyId, manuscriptId, support.claim, newKey()), (out) => setWeb(out));
+  };
+  const saveAndCite = async (i: number) => {
+    const m = web?.matches[i];
+    if (!m?.work || !editor || !support) return;
+    setSaving(i); setError(null);
+    try {
+      const r = await saveFoundWork(studyId, m.work);
+      if (!r.row) { setError(r.error ?? "The paper could not be saved."); return; }
+      onReferenceAdded(r.row);
+      setSavedWeb((x) => new Map(x).set(i, r.row!.id));
+      citeAt(r.row.id);
+      onMessage(`${r.existed ? "This paper was already saved, so it was cited." : "Saved to the project's references and cited after the passage."} Check it says what you mean before keeping it.`);
+    } catch {
+      setError("Could not reach the server. Try again.");
+    } finally { setSaving(null); }
+  };
+  const fetchAbstracts = async () => {
+    setAbstracts((a) => ({ ...a, busy: true, text: null }));
+    try {
+      const r = await fillMissingAbstracts(studyId, abstracts.tried);
+      if (r.error) { setAbstracts((a) => ({ ...a, busy: false, text: r.error! })); return; }
+      const parts = [
+        r.checked ? `Found ${r.filled} abstract${r.filled === 1 ? "" : "s"} for ${r.checked} reference${r.checked === 1 ? "" : "s"} checked.` : "No more references can be looked up.",
+        r.remaining ? `${r.remaining} more to check: run it again.` : "",
+        r.withoutId ? `${r.withoutId} have no DOI or PubMed ID, so add their abstracts in References.` : "",
+        r.filled ? "Run Find support again to include them." : "",
+      ];
+      setAbstracts((a) => ({ busy: false, text: parts.filter(Boolean).join(" "), tried: [...a.tried, ...(r.notFound ?? [])] }));
+    } catch {
+      setAbstracts((a) => ({ ...a, busy: false, text: "Could not reach the server. Try again." }));
+    }
+  };
+  const citeAt = (refId: string, locator?: string) => {
     if (!editor || !support) return;
     const at = Math.min(support.at, editor.state.doc.content.size);
-    editor.chain().focus().insertContentAt(at, { type: "citation", attrs: { items: [{ id: refId }] } }).run();
+    editor.chain().focus().insertContentAt(at, { type: "citation", attrs: { items: [locator ? { id: refId, locator } : { id: refId }] } }).scrollIntoView().run();
     setCited((s) => new Set(s).add(refId));
-    onMessage("Citation added after the passage. Check it says what you mean before keeping it.");
+    onMessage(`Citation added after the passage${locator ? `, with page ${locator}` : ""}. Check it says what you mean before keeping it.`);
   };
 
   // ---- Check ----
+  const [citeCheck, setCiteCheck] = useState<CitationCheck | null>(null);
+  const runCiteCheck = () => {
+    if (!editor) return;
+    setError(null);
+    setCiteCheck(citationCheck(editor.getJSON() as Doc, checkRefs));
+    setNote("Checked without AI: no credits were used.");
+  };
+  const goTo = (sentence: string, thenSupport = false) => {
+    if (!editor) return;
+    if (!showQuote(editor, sentence)) { setError("That sentence is no longer in the text. Run the check again."); return; }
+    if (thenSupport) setTool("support");
+  };
   const methodsIdx = Math.max(0, sections.findIndex((s) => /method/i.test(s.title)));
   const [checkIdx, setCheckIdx] = useState<number | null>(null);
   const [numbers, setNumbers] = useState<NumberIssue[] | null>(null);
@@ -202,7 +264,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     if (!nodes.length) return;
     const label = `Before AI draft: ${draft.title}`.slice(0, 120);
     if (!(await snapshot(label))) { setError("Could not save a version before inserting the draft, so nothing was inserted. Try again."); return; }
-    editor.chain().focus().insertContent(nodes).run();
+    editor.chain().focus().insertContent(nodes).scrollIntoView().run();
     setDraft(null);
     onMessage(`Draft inserted at the cursor. Your text before it is in History as "${label}". Rewrite it in your own words and check every citation.`);
   };
@@ -293,37 +355,64 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {current === "support" && (
         <section aria-label="Find support">
-          <Hint label="About this tool">Select a claim (or put the cursor in its paragraph). This searches the abstracts of your saved references and the PDFs in this project, by words and by meaning, and shows only sources that bear on it, with a quote.</Hint>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy} className={`${primary} mt-2`}>{busy === "support" ? "Searching..." : "Find support"}</button>
+          <Hint label="About this tool">Select a claim (or put the cursor in its paragraph). This searches the abstracts of your saved references and the PDFs in this project, by words and by meaning, and shows only sources that bear on it, with a quote. If none do, you can search published papers too and save one before citing it.</Hint>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy} aria-busy={busy === "support" && !support} className={`${busy === "support" && !support ? busyLook(primary) : primary} mt-2 inline-flex items-center gap-1.5`}>{busy === "support" && !support ? <><ButtonLogo variant="dark" size={14} />Searching...</> : "Find support"}</button>
+          {busy === "support" && !support && <SearchingLoader text="Searching your references and PDFs" />}
           {support && (
-            <div className="mt-3">
-              <p className="text-xs text-navy/60">For: &ldquo;{support.claim.length > 160 ? `${support.claim.slice(0, 160)}...` : support.claim}&rdquo;</p>
-              {support.out.matches.length === 0 ? (
-                <p className="mt-1 text-xs text-navy/70">{support.out.searched.references + support.out.searched.passages === 0 ? "Nothing in your saved references or project PDFs mentions this." : "None of the sources found supports or contradicts this."} Search for papers in Find papers, save them, then try again.</p>
-              ) : (
-                <ul className="mt-1.5 space-y-2">
-                  {support.out.matches.map((m, i) => (
-                    <li key={i} className="rounded-md border border-line p-2.5 text-xs">
-                      <span className={`font-medium ${m.relation === "contradicts" ? "text-red-700" : m.relation === "partly" ? "text-amber-800" : "text-teal-ink"}`}>{RELATION[m.relation]}</span>
-                      <span className="block text-navy">{m.label}</span>
-                      <span className="mt-1 block italic text-navy/80">&ldquo;{m.quote}&rdquo;</span>
-                      {m.note && <span className="mt-1 block text-navy/70">{m.note}</span>}
-                      <span className="mt-1.5 flex flex-wrap gap-2">
-                        {m.refId && !readOnly && <button type="button" disabled={cited.has(m.refId)} onMouseDown={(e) => e.preventDefault()} onClick={() => citeAt(m.refId!)} className={btn}>{cited.has(m.refId) ? "Cited" : "Cite after the passage"}</button>}
-                        {!m.refId && <span className="text-navy/55">This PDF is not linked to a saved reference, so it cannot be cited yet.</span>}
-                        {m.documentId && <a href={`/library/${m.documentId}${m.page ? `?page=${m.page}` : ""}`} target="_blank" rel="noopener" className="text-cobalt underline">Open the PDF</a>}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <SupportResults support={support} web={web} readOnly={readOnly} busy={busy === "support"} cited={cited} savedWeb={savedWeb} saving={saving} abstracts={abstracts}
+              onCite={citeAt} onSaveAndCite={(i) => void saveAndCite(i)} onSearchWeb={runWeb} onFetchAbstracts={() => void fetchAbstracts()} />
           )}
         </section>
       )}
 
       {current === "check" && (
         <section aria-label="Check" className="space-y-4">
+          <div>
+            <p className="text-xs font-medium text-navy">Citations</p>
+            <Hint label="About this check">A plain check, no AI: figures in your introduction or discussion that cite nothing, citations to references no longer in the project, cited references that have no abstract or PDF to check them against, and references never cited. Run it before you export or submit.</Hint>
+            <button type="button" onClick={runCiteCheck} disabled={!!busy} className={`${btn} mt-1.5`}>Check citations</button>
+            {citeCheck && (
+              <div className="mt-2 space-y-2 text-xs">
+                {citationIssueCount(citeCheck) === 0 && <p className="text-teal-ink">No citation problems found.{citeCheck.neverCited.length ? "" : " Every reference in the project is cited."}</p>}
+                {citeCheck.statistics.length > 0 && (
+                  <div>
+                    <p className="font-medium text-navy">Figures with no citation ({citeCheck.statistics.length})</p>
+                    <ul className="mt-1 space-y-1.5">
+                      {citeCheck.statistics.map((x, i) => (
+                        <li key={i}>
+                          <button type="button" onClick={() => goTo(x.sentence)} className="block text-left text-navy hover:text-cobalt"><span className="text-navy/55">{x.section}:</span> {x.sentence.length > 160 ? `${x.sentence.slice(0, 160)}...` : x.sentence}</button>
+                          {!readOnly && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => goTo(x.sentence, true)} className="text-cobalt underline">Find support</button>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {citeCheck.missing.length > 0 && (
+                  <div>
+                    <p className="font-medium text-red-800">Citations to references no longer in the project ({citeCheck.missing.length})</p>
+                    <p className="text-navy/65">These print as (?). Cite another reference or add it back.</p>
+                    <ul className="mt-1 space-y-1">{citeCheck.missing.map((x, i) => <li key={i}><button type="button" onClick={() => goTo(x.sentence)} className="text-left text-navy hover:text-cobalt">{x.sentence.length > 160 ? `${x.sentence.slice(0, 160)}...` : x.sentence}</button></li>)}</ul>
+                  </div>
+                )}
+                {citeCheck.unverifiable.length > 0 && (
+                  <div>
+                    <p className="font-medium text-navy">Cited, with no abstract or PDF ({citeCheck.unverifiable.length})</p>
+                    <p className="text-navy/65">Find support and drafting cannot check what these say. Fetch their abstracts or add their PDFs.</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">{citeCheck.unverifiable.map((r) => <li key={r.id}>{r.title}</li>)}</ul>
+                    {!readOnly && <button type="button" onClick={() => void fetchAbstracts()} disabled={abstracts.busy} className={`${btn} mt-1`}>{abstracts.busy ? "Fetching..." : "Fetch missing abstracts"}</button>}
+                    {abstracts.text && <p role="status" className="mt-1">{abstracts.text}</p>}
+                  </div>
+                )}
+                {citeCheck.neverCited.length > 0 && (
+                  <details>
+                    <summary className="cursor-pointer text-navy">{citeCheck.neverCited.length} reference{citeCheck.neverCited.length === 1 ? "" : "s"} in the project never cited</summary>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-navy/75">{citeCheck.neverCited.map((r) => <li key={r.id}>{r.title}</li>)}</ul>
+                  </details>
+                )}
+                {citeCheck.paragraphs.length > 0 && <p className="text-navy/65">{citeCheck.paragraphs.length} long paragraph{citeCheck.paragraphs.length === 1 ? "" : "s"} in literature sections cite nothing: see Outline.</p>}
+              </div>
+            )}
+          </div>
           <div>
             <p className="text-xs font-medium text-navy">Numbers in Results</p>
             <Hint label="About this tool">Finds numbers in your Results that are not in any table of this manuscript or in the protocol. A plain comparison, no AI.</Hint>
@@ -383,7 +472,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
             <>
               <div className="mt-2 rounded-md border border-line p-2.5">
                 <p className="text-xs font-medium text-navy">Next sentence from your articles</p>
-                <Hint label="How to use it" className="mt-0.5">While writing, press <kbd className="rounded border border-navy/25 px-1 font-sans">Ctrl</kbd>+<kbd className="rounded border border-navy/25 px-1 font-sans">Space</kbd>. A suggestion based on your saved references and project PDFs appears in grey: <kbd className="rounded border border-navy/25 px-1 font-sans">Tab</kbd> accepts it with its citation, <kbd className="rounded border border-navy/25 px-1 font-sans">Esc</kbd> dismisses it. Nothing is suggested unless one of your sources backs it.</Hint>
+                <Hint label="How to use it" className="mt-0.5">Put the cursor where you are writing and tap Suggest at the cursor (or press <kbd className="rounded border border-navy/25 px-1 font-sans">Ctrl</kbd>+<kbd className="rounded border border-navy/25 px-1 font-sans">Space</kbd>). A suggestion based on your saved references and project PDFs appears in grey, with Accept and Dismiss next to it (<kbd className="rounded border border-navy/25 px-1 font-sans">Tab</kbd> and <kbd className="rounded border border-navy/25 px-1 font-sans">Esc</kbd> on a keyboard). Accepting adds its citation too. Nothing is suggested unless one of your sources backs it.</Hint>
                 <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSuggest} disabled={!setting} className={`${btn} mt-1.5`}>Suggest at the cursor</button>
               </div>
               <p className="mt-3 text-xs font-medium text-navy">Draft a whole section</p>
@@ -397,16 +486,45 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
             <div className="mt-3 space-y-2 rounded-md border border-line p-2.5">
               <p className="text-xs text-navy/60">
                 Drafted from {[draft.out.material.protocol && "the protocol", draft.out.material.references && `${draft.out.material.references} reference abstract${draft.out.material.references === 1 ? "" : "s"}`, draft.out.material.passages && `${draft.out.material.passages} PDF passage${draft.out.material.passages === 1 ? "" : "s"}`, draft.out.material.notes && `${draft.out.material.notes} set${draft.out.material.notes === 1 ? "" : "s"} of reading notes`, draft.out.material.tables && "this manuscript's tables"].filter(Boolean).join(", ")}.
+                {draft.out.material.withoutAbstract > 0 && ` ${draft.out.material.withoutAbstract} saved reference${draft.out.material.withoutAbstract === 1 ? " has" : "s have"} no abstract and could not be used.`}
               </p>
-              {draft.out.draft.paragraphs.map((p, i) => (
-                <p key={i} className="text-sm text-navy">
-                  {p.map((s, k) => (
-                    <span key={k} title={s.flags.join(" ") || s.sourceLabels.join("; ")} className={s.flags.length ? "bg-amber-100 text-amber-900 line-through decoration-amber-700/60" : ""}>
-                      {s.text}{s.refIds.length > 0 && <sup className="text-cobalt"> [{s.refIds.length}]</sup>}{" "}
-                    </span>
-                  ))}
-                </p>
-              ))}
+              {(() => {
+                // Cited sentences are numbered so each can be matched with the words in its source that back it.
+                let n = 0;
+                const numbered = draft.out.draft.paragraphs.map((p) => p.map((s) => ({ s, n: s.refIds.length && !s.flags.length ? ++n : 0 })));
+                const cited = numbered.flat().filter((x) => x.n);
+                return (
+                  <>
+                    {numbered.map((p, i) => (
+                      <p key={i} className="text-sm text-navy">
+                        {p.map(({ s, n: num }, k) => (
+                          <span key={k} title={s.flags.join(" ") || s.sourceLabels.join("; ")} className={s.flags.length ? "bg-amber-100 text-amber-900 line-through decoration-amber-700/60" : ""}>
+                            {s.text}{num > 0 && <sup className="text-cobalt"> [{num}]</sup>}{" "}
+                          </span>
+                        ))}
+                      </p>
+                    ))}
+                    {cited.length > 0 && (
+                      <details className="rounded bg-paper px-2 py-1.5 text-xs text-navy/80">
+                        <summary className="cursor-pointer font-medium text-navy">Why each citation is there ({cited.length})</summary>
+                        <ol className="mt-1 space-y-1.5">
+                          {cited.map(({ s, n: num }) => (
+                            <li key={num}>
+                              <span className="font-medium text-cobalt">[{num}]</span>{" "}
+                              {(s.evidence ?? []).map((e, j) => (
+                                <span key={j} className="block">
+                                  <span className="text-navy">{e.label}{s.locators?.[e.refId] ? ` (cited as page ${s.locators[e.refId]})` : ""}:</span>{" "}
+                                  {e.quote ? <span className="italic">&ldquo;{e.quote}&rdquo;</span> : <span className="text-amber-800">no supporting words were found in this source. Check this citation before keeping it.</span>}
+                                </span>
+                              ))}
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    )}
+                  </>
+                );
+              })()}
               {draft.out.draft.paragraphs.some((p) => p.some((s) => s.flags.length)) && (
                 <div role="alert" className="rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
                   <p className="font-medium">Struck-through sentences will not be inserted:</p>
@@ -429,6 +547,85 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
       {error && <p role="alert" className="rounded bg-red-50 px-2 py-1.5 text-xs text-red-800">{error}</p>}
       {note && <p role="status" className="text-xs text-navy/60">{note}</p>}
       <p className="border-t border-line pt-2 text-xs text-navy/55">AI can be wrong. You decide what goes into your manuscript.</p>
+    </div>
+  );
+}
+
+/** Find support results: sources in the project, then (when asked) papers found in public databases, which are saved before citing. */
+export function SupportResults({ support, web, readOnly, busy, cited, savedWeb, saving, abstracts, onCite, onSaveAndCite, onSearchWeb, onFetchAbstracts }: {
+  support: { claim: string; out: SupportOutcome }; web: WebSupportOutcome | null; readOnly: boolean; busy: boolean;
+  cited: Set<string>; savedWeb: Map<number, string>; saving: number | null; abstracts: { busy: boolean; text: string | null };
+  onCite: (refId: string, locator?: string) => void; onSaveAndCite: (i: number) => void; onSearchWeb: () => void; onFetchAbstracts: () => void;
+}) {
+  return (
+    <div className="mt-3">
+      <p className="text-xs text-navy/60">For: &ldquo;{support.claim.length > 160 ? `${support.claim.slice(0, 160)}...` : support.claim}&rdquo;</p>
+      {support.out.matches.length === 0 ? (
+        <p className="mt-1 text-xs text-navy/70">{support.out.searched.references + support.out.searched.passages === 0 ? "Nothing in your saved references or project PDFs mentions this." : "None of your saved sources supports or contradicts this."}</p>
+      ) : (
+        <ul className="mt-1.5 space-y-2">
+          {support.out.matches.map((m, i) => (
+            <li key={i} className="rounded-md border border-line p-2.5 text-xs">
+              <span className={`font-medium ${m.relation === "contradicts" ? "text-red-700" : m.relation === "partly" ? "text-amber-800" : "text-teal-ink"}`}>{RELATION[m.relation]}</span>
+              <span className="block text-navy">{m.label}</span>
+              <span className="mt-1 block italic text-navy/80">&ldquo;{m.quote}&rdquo;</span>
+              {m.note && <span className="mt-1 block text-navy/70">{m.note}</span>}
+              <span className="mt-1.5 flex flex-wrap gap-2">
+                {m.refId && !readOnly && <button type="button" disabled={cited.has(m.refId)} onMouseDown={(e) => e.preventDefault()} onClick={() => onCite(m.refId!, m.locator)} className={btn}>{cited.has(m.refId) ? "Cited" : m.locator ? `Cite with page ${m.locator}` : "Cite after the passage"}</button>}
+                {!m.refId && <span className="text-navy/55">This PDF is not linked to a saved reference, so it cannot be cited yet.</span>}
+                {m.documentId && <a href={`/library/${m.documentId}${m.page ? `?page=${m.page}` : ""}`} target="_blank" rel="noopener" className="text-cobalt underline">Open the PDF</a>}
+              </span>
+              {m.refId && m.page && !m.locator && <span className="mt-1 block text-navy/55">The quote is on PDF page {m.page}. Its printed page number could not be worked out; add it in the citation if you need one.</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {support.out.withoutAbstract > 0 && (
+        <div className="mt-2 rounded bg-soft px-2 py-1.5 text-xs text-navy/80">
+          <p>{support.out.withoutAbstract} saved reference{support.out.withoutAbstract === 1 ? " has" : "s have"} no abstract, so {support.out.withoutAbstract === 1 ? "it was" : "they were"} not searched.</p>
+          {!readOnly && <button type="button" onClick={onFetchAbstracts} disabled={abstracts.busy} className={`${btn} mt-1`}>{abstracts.busy ? "Fetching..." : "Fetch missing abstracts"}</button>}
+          {abstracts.text && <p role="status" className="mt-1">{abstracts.text}</p>}
+        </div>
+      )}
+      <div className="mt-3 border-t border-line pt-2">
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSearchWeb} disabled={busy} aria-busy={busy} className={`${busy ? busyLook(btn) : btn} inline-flex items-center gap-1.5`}>{busy ? <><ButtonLogo size={14} />Searching published papers...</> : "Search published papers"}</button>
+        <Hint label="What this searches" className="mt-1">Europe PMC (which includes PubMed), OpenAlex and Semantic Scholar. Abstracts of the papers found are checked against your claim. A paper is cited only after you save it to the project; its record is fetched again from the database when saved.</Hint>
+        {busy && !web && <SearchingLoader text="Searching published papers" />}
+      </div>
+      {web && (
+        <div className="mt-2">
+          <p className="text-xs text-navy/60">Searched for: {web.terms.join(", ")}. {web.checked} paper{web.checked === 1 ? "" : "s"} checked{web.alreadySaved ? `; ${web.alreadySaved} already in your references were skipped` : ""}{web.retracted ? `; ${web.retracted} retracted left out` : ""}.{web.unavailable.length ? ` ${web.unavailable.join(" and ")} could not be searched this time.` : ""}</p>
+          {web.matches.length === 0 ? (
+            <p className="mt-1 text-xs text-navy/70">None of the papers found supports or contradicts this. Try a more specific claim, or search in Find papers.</p>
+          ) : (
+            <ul className="mt-1.5 space-y-2">
+              {web.matches.map((m, i) => (
+                <li key={i} className="rounded-md border border-dashed border-navy/25 p-2.5 text-xs">
+                  <span className={`font-medium ${m.relation === "contradicts" ? "text-red-700" : m.relation === "partly" ? "text-amber-800" : "text-teal-ink"}`}>{RELATION[m.relation]}</span>
+                  <span className="ml-1.5 rounded bg-navy/5 px-1 text-[10px] text-navy/60">Not saved yet</span>
+                  <span className="block text-navy">{m.label}</span>
+                  <span className="mt-1 block italic text-navy/80">&ldquo;{m.quote}&rdquo;</span>
+                  {m.note && <span className="mt-1 block text-navy/70">{m.note}</span>}
+                  <span className="mt-1.5 flex flex-wrap gap-2">
+                    {!readOnly && m.work && <button type="button" disabled={saving !== null || savedWeb.has(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => onSaveAndCite(i)} className={btn}>{savedWeb.has(i) ? "Saved and cited" : saving === i ? "Saving..." : "Save and cite"}</button>}
+                    {m.work?.url && <a href={m.work.url} target="_blank" rel="noopener noreferrer" className="text-cobalt underline">Open the paper</a>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The animated ToProt logo with a short caption, shown under a search button while the search runs. */
+function SearchingLoader({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 py-6">
+      <LogoLoader size={36} label={text} />
+      <p aria-hidden="true" className="type-caption">{text}</p>
     </div>
   );
 }

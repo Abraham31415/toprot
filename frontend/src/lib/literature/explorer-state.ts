@@ -1,6 +1,6 @@
 import { normTitle } from "../refs/dedupe";
 import { normalizeDoi } from "../refs/model";
-import { DEFAULT_ALL, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, type LitSource, type SearchResult, type SearchSource, type Work } from "./types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, DEFAULT_ALL, PUBMED_STUDY_TYPES, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "./types";
 
 // The Literature Explorer's search state, kept in the address bar so a reload, Back, or a phone reopening a discarded tab
 // brings the same search back, and the rules for recognising one paper across sources.
@@ -123,19 +123,79 @@ export function typeLabels(w: Pick<Work, "sourceType" | "publicationTypes">): st
 /** The note logged with a search on a database that does not report a usable count. */
 export const RANKED_NOTE = "Ranked by relevance; this database does not report how many records match. Enter the records taken from it under Records identified.";
 
+/** The note logged for a database whose search was sent to Screening. */
+export function sentNote(o: { ranked: boolean; sent: number; total: number }, collection: string): string {
+  const where = `Sent to Screening as the collection "${collection}".`;
+  if (o.ranked) return `Ranked by relevance; this database does not report how many records match. The top ${o.sent.toLocaleString("en-GB")} by relevance were sent, and that number is recorded as records identified. ${where}`;
+  if (o.sent < o.total) return `${o.sent.toLocaleString("en-GB")} of the ${o.total.toLocaleString("en-GB")} records it reported could be fetched; that number is recorded as records identified. ${where}`;
+  return where;
+}
+
 /**
  * The searches to write to a project's search log: one per database that answered, as a PRISMA flow diagram reports them.
  * A database in RANKED_ONLY is logged without a count, with a note saying so, rather than with its meaningless total.
+ * When the search is being sent to Screening (`send`), the records identified are the records taken from each database,
+ * and the note says which collection they went to.
  */
-export function logEntries(result: Pick<SearchResult, "source" | "total" | "sentQuery" | "perSource">, typed: string, citation: boolean): { source: LitSource; name: string; query: string; total: number | null; note: string }[] {
+export function logEntries(
+  result: Pick<SearchResult, "source" | "total" | "sentQuery" | "perSource">, typed: string, citation: boolean,
+  send?: { counts: Partial<Record<LitSource, number>>; collection: string },
+): { source: LitSource; name: string; query: string; total: number | null; identified: number | null; note: string }[] {
   const outcomes = result.perSource
     ? result.perSource.filter((o) => !o.error).map((o) => ({ source: o.source, total: o.total, sentQuery: o.sentQuery }))
     : result.source === "all" ? [] : [{ source: result.source, total: result.total, sentQuery: result.sentQuery }];
   return outcomes.map((o) => {
     const ranked = RANKED_ONLY.has(o.source);
+    const sent = send ? send.counts[o.source] ?? 0 : null;
     return {
       source: o.source, name: SOURCE_INFO[o.source].name, query: o.sentQuery || typed, total: ranked ? null : o.total,
-      note: [citation ? "Citation searching" : "", ranked ? RANKED_NOTE : ""].filter(Boolean).join(". "),
+      identified: sent ?? (ranked ? null : o.total),
+      note: [citation ? "Citation searching" : "", send ? sentNote({ ranked, sent: sent ?? 0, total: o.total }, send.collection) : ranked ? RANKED_NOTE : ""].filter(Boolean).join(". "),
     };
   });
 }
+
+/**
+ * The search route's query for a search, at a page and page size. With `only`, one database of a combined search, given
+ * the fields a combined search passes to each database (searchAll leaves out the ones a database cannot use).
+ */
+export function apiQuery(snap: Snapshot, page: number, pageSize: number, defaults: LitSource[], only?: LitSource): URLSearchParams {
+  const { form: f, source: src, chase: ch } = snap;
+  const filters = infoFor(src).filters;
+  const q = new URLSearchParams({ source: only ?? src, page: String(page), pageSize: String(pageSize), sort: f.sort });
+  if (src === "all" && !only) q.set("dbs", chosenDbs(f.dbs, defaults).join(","));
+  const advanced = src === "pubmed" && f.advanced;
+  if (advanced) { if (f.query.trim()) q.set("query", f.query.trim()); }
+  else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (f[k].trim()) q.set(k, f[k].trim());
+  for (const k of ["yearFrom", "yearTo"] as const) if (f[k].trim()) q.set(k, f[k].trim());
+  if (f.openAccess && filters.openAccess) q.set("openAccess", "1");
+  if (src === "all") return q;
+  if (f.articleType && filters.articleType) q.set("articleType", f.articleType);
+  if (f.studyType && filters.studyType) q.set("studyType", f.studyType);
+  if (src === "openalex") {
+    if (ch) q.set(ch.mode, ch.id);
+    const country = COUNTRY_FILTERS.find(([v]) => v === f.country);
+    if (country) q.set("countries", country[2].join(","));
+    if (f.excludeRetracted) q.set("excludeRetracted", "1");
+  }
+  return q;
+}
+
+/** The limits of a search, as written to the search log. */
+export function limitsText({ source, form, chase }: Snapshot): string {
+  const filters = infoFor(source).filters;
+  const types: readonly (readonly [string, string])[] = source === "pubmed" ? PUBMED_STUDY_TYPES : source === "openalex" ? ARTICLE_TYPES.openalex : source === "crossref" ? ARTICLE_TYPES.crossref : [];
+  const typeLabel = types.find(([v]) => v === (source === "pubmed" ? form.studyType : form.articleType))?.[1];
+  return [
+    form.yearFrom || form.yearTo ? `Years ${form.yearFrom || "any"} to ${form.yearTo || "any"}` : "",
+    form.openAccess && filters.openAccess ? "Open access only" : "",
+    typeLabel && (filters.articleType || filters.studyType) ? `Type: ${typeLabel}` : "",
+    source === "openalex" && form.country ? `Author country: ${COUNTRY_FILTERS.find(([v]) => v === form.country)?.[1]}` : "",
+    source === "openalex" && form.excludeRetracted ? "Retracted papers left out" : "",
+    chase && source === "openalex" ? `${chase.mode === "citing" ? "Papers citing" : "References of"}: ${chase.title}` : "",
+  ].filter(Boolean).join("; ");
+}
+
+/** What was typed into a search, for the log when the database does not report the query it ran. */
+export const typedText = ({ source, form }: Snapshot): string =>
+  source === "pubmed" && form.advanced ? form.query.trim() : [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");

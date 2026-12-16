@@ -5,11 +5,11 @@ import type { Calculator } from "./types";
 
 const NOTE = "These builders apply rules and templates. They do not judge whether your question or design is scientifically sound. Discuss the result with your supervisor.";
 
-export function parseRows<T extends Record<string, string>>(raw: string | undefined, columns: (keyof T)[]): T[] | string {
+export function parseRows<T extends Record<string, string>>(raw: string | undefined, columns: (keyof T)[], maxRows = 100): T[] | string {
   if (!raw) return [];
   let data: unknown;
   try { data = JSON.parse(raw); } catch { return "The table could not be read."; }
-  if (!Array.isArray(data) || data.length > 100) return "The table is not valid or has too many rows.";
+  if (!Array.isArray(data) || data.length > maxRows) return "The table is not valid or has too many rows.";
   return data.map((row) => {
     const o: Record<string, string> = {};
     for (const c of columns) o[c as string] = typeof (row as Record<string, unknown>)?.[c as string] === "string" ? ((row as Record<string, string>)[c as string]).slice(0, 2000) : "";

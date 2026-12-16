@@ -4,7 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import { friendlyAuthError } from "@/lib/auth-errors";
 import { recordSignupAttribution } from "@/lib/analytics/attribution";
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { safeNext } from "@/lib/collab/next-path";
+import { RETURN_COOKIE, RETURN_COOKIE_OPTIONS } from "@/lib/auth/return-path";
 
 export type RegisterState = { error?: string } | undefined;
 
@@ -30,6 +32,7 @@ export async function registerUser(
   }
 
   const origin = (await headers()).get("origin");
+  const next = safeNext(formData.get("next"));
 
   try {
     const supabase = await createClient();
@@ -53,5 +56,7 @@ export async function registerUser(
     return { error: "We could not reach the server. Check your connection and try again." };
   }
 
+  // Read by the callback when the confirmation link is opened in this browser.
+  if (next) (await cookies()).set(RETURN_COOKIE, next, RETURN_COOKIE_OPTIONS);
   redirect("/register/check-email");
 }

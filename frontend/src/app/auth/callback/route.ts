@@ -1,11 +1,17 @@
 import { createClient } from "@/lib/supabase/server";
 import { recordSignupAttribution } from "@/lib/analytics/attribution";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/collab/next-path";
+import { RETURN_COOKIE } from "@/lib/auth/return-path";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/";
+  // Only our own known paths: anything else (another site, "@evil.example") falls back to the home page. The path comes from the
+  // address (password reset) or from the cookie set before Google sign-in or sign-up (see lib/auth/return-path.ts).
+  const next = safeNext(searchParams.get("next")) ?? safeNext(request.cookies.get(RETURN_COOKIE)?.value);
+  // The cookie is used once, whatever happens.
+  const go = (url: string) => { const res = NextResponse.redirect(url); if (request.cookies.has(RETURN_COOKIE)) res.cookies.delete(RETURN_COOKIE); return res; };
 
   if (code) {
     const supabase = await createClient();
@@ -14,9 +20,13 @@ export async function GET(request: NextRequest) {
       // A first sign-in with Google or a first confirmed email creates the account moments earlier: credit it to its campaign.
       const { data: { user } } = await supabase.auth.getUser();
       if (user && Date.now() - new Date(user.created_at).getTime() < 15 * 60_000) await recordSignupAttribution(user.id);
-      return NextResponse.redirect(`${origin}${next}`);
+      if (!next) return go(`${origin}/`);
+      // A new Google account has no account type yet: choose it first, then carry on to where the person was going.
+      const { data: profile } = user ? await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : { data: null };
+      if (user && !profile?.role && next !== "/reset-password") return go(`${origin}/onboarding?next=${encodeURIComponent(next)}`);
+      return go(`${origin}${next}`);
     }
   }
 
-  return NextResponse.redirect(`${origin}/login?error=confirmation_failed`);
+  return go(`${origin}/login?error=confirmation_failed`);
 }

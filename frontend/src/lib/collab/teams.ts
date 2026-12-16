@@ -101,7 +101,7 @@ const MESSAGES: Record<string, string> = {
   rate_limited: "Too many uploads. Try again later.",
   not_team_owner: "Only the team owner can delete the team.",
   name_mismatch: "Type the team's name exactly as shown to confirm.",
-  team_has_projects: "This team still has projects. Their owners need to delete them before the team can be deleted.",
+  team_has_projects: "This team still has projects, including any in Trash. Their owners need to delete them permanently before the team can be deleted.",
   team_has_subscription: "This team has a Teams plan. Cancel it in Billing and AI, and delete the team once the paid period has ended.",
   team_credits_in_use: "An AI request is using the team's shared credits right now. Try again in a minute.",
 };

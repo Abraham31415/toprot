@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpenCheck, CheckSquare, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
-import { listMyStudiesForTools } from "@/app/tools/actions";
+import { BookOpenCheck, CheckSquare, Send, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
 import { send as sendEvent } from "@/components/analytics/tracker";
-import { getLiteratureContext, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
+import { countSendDuplicates, createProjectForSaving, getLiteratureContext, getSaveTargets, saveWorksToStudy, startSearchSend, type LiteratureContext } from "@/app/literature/actions";
+import { literatureReturnPath } from "@/lib/collab/next-path";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
 import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, RANKED_ONLY, defaultDbs, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
@@ -12,11 +12,15 @@ import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
-import { EMPTY, chosenDbs, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { EMPTY, apiQuery, chosenDbs, limitsText, typedText, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeForSend, saveInBatches, sendCollectionName, sendSummary, type SendTally } from "@/lib/literature/send-search";
 import { Hint } from "@/components/ds/hint";
 import { FullText } from "@/components/literature/full-text";
 import { getLibraryAccess } from "@/app/library/actions";
+import { LogoLoader } from "@/components/brand/logo-loader";
+import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
 
@@ -64,6 +68,10 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [selected, setSelected] = useState<Map<string, Work>>(new Map());
   const [abstracts, setAbstracts] = useState<Record<string, string | null | "loading">>({});
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
+  /** null until known. Signed-out visitors are sent to log in when they choose Save, and come back with the save panel open. */
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [creating, setCreating] = useState(false);
   const [studyId, setStudyId] = useState("");
   /** The user's library link prefix, for "Open via my library". */
   const [proxyPrefix, setProxyPrefix] = useState<string | null>(null);
@@ -81,9 +89,15 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   /** Which result shows its extra actions on a phone, and which panel of the selection bar is open. */
   const [moreFor, setMoreFor] = useState<string | null>(null);
   const [panel, setPanel] = useState<"export" | "save" | null>(null);
+  /** Sending the whole search to Screening: whether the panel is open, and the send under way or just finished. */
+  const [sendOpen, setSendOpen] = useState(false);
+  const [send, setSend] = useState<{ busy: boolean; ok: boolean; text: string; studyId?: string; collectionId?: string; collectionName?: string; reviewNote?: string; tally?: SendTally; remaining?: Work[] } | null>(null);
+  const router = useRouter();
   const abortRef = useRef<AbortController | null>(null);
   const studyRef = useRef("");
   const restored = useRef(false);
+  /** The search last run, which is the one on screen. */
+  const lastSnap = useRef<Snapshot>({ source: "all", form: EMPTY, chase: null });
   const info = infoFor(source);
 
   /** Runs a search and, unless told not to, records it in the address bar (a new entry for a new search, the same entry for paging). */
@@ -92,23 +106,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     const ctl = new AbortController();
     abortRef.current = ctl;
     setLoading(true); setError(null);
-    const { form: f, source: src, chase: ch } = snap;
-    const filters = infoFor(src).filters;
-    const q = new URLSearchParams({ source: src, page: String(page), pageSize: "20", sort: f.sort });
-    if (src === "all") q.set("dbs", chosenDbs(f.dbs, defaults).join(","));
-    const advanced = src === "pubmed" && f.advanced;
-    if (advanced) { if (f.query.trim()) q.set("query", f.query.trim()); }
-    else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (f[k].trim()) q.set(k, f[k].trim());
-    for (const k of ["yearFrom", "yearTo"] as const) if (f[k].trim()) q.set(k, f[k].trim());
-    if (f.openAccess && filters.openAccess) q.set("openAccess", "1");
-    if (f.articleType && filters.articleType) q.set("articleType", f.articleType);
-    if (f.studyType && filters.studyType) q.set("studyType", f.studyType);
-    if (src === "openalex") {
-      if (ch) q.set(ch.mode, ch.id);
-      const country = COUNTRY_FILTERS.find(([v]) => v === f.country);
-      if (country) q.set("countries", country[2].join(","));
-      if (f.excludeRetracted) q.set("excludeRetracted", "1");
-    }
+    const q = apiQuery(snap, page, 20, defaults);
+    lastSnap.current = snap;
     if (history !== "none") {
       const url = `${window.location.pathname}?${searchToUrl(snap, page, studyRef.current)}`;
       if (history === "push") window.history.pushState(null, "", url); else window.history.replaceState(null, "", url);
@@ -143,20 +142,31 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     // The address and the saved selection exist only in the browser, so they are read once after the page loads.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (u.study) setFromStudy(u.study);
+    let restoredCount = 0;
     try {
       const saved = JSON.parse(localStorage.getItem(SELECTION_KEY) ?? "[]") as Work[];
-      if (Array.isArray(saved) && saved.length) setSelected(new Map(saved.filter((w) => w && typeof w.id === "string" && typeof w.title === "string").map((w) => [w.id, w])));
+      const valid = Array.isArray(saved) ? saved.filter((w) => w && typeof w.id === "string" && typeof w.title === "string") : [];
+      restoredCount = valid.length;
+      if (valid.length) setSelected(new Map(valid.map((w) => [w.id, w])));
     } catch { /* storage unavailable */ }
+    // Back from logging in to save: open the save panel again, and take the marker out of the address.
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("save") === "1") {
+      q.delete("save");
+      window.history.replaceState(null, "", `${window.location.pathname}${q.size ? `?${q}` : ""}`);
+      if (restoredCount) setPanel("save");
+    }
   }, [restore]);
 
   useEffect(() => {
     let live = true;
-    listMyStudiesForTools().then((st) => {
+    getSaveTargets().then(({ signedIn: inNow, studies: st }) => {
       if (!live) return;
       const wanted = new URLSearchParams(window.location.search).get("study") ?? "";
+      setSignedIn(inNow);
       setStudies(st);
       setStudyId(st.some((x) => x.id === wanted) ? wanted : st[0]?.id ?? "");
-      if (st.length) getLibraryAccess().then((p) => { if (live) setProxyPrefix(p); }).catch(() => {});
+      if (inNow) getLibraryAccess().then((p) => { if (live) setProxyPrefix(p); }).catch(() => {});
     }).catch(() => {});
     const onPop = () => restore(window.location.search);
     window.addEventListener("popstate", onPop);
@@ -183,21 +193,14 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   /** Records this search in a project's search log: the query as the source ran it, the limits, today's date and the hit count. */
   async function logThis() {
     if (!result || !studyId) return;
-    const typeLabel = (source === "pubmed" ? PUBMED_STUDY_TYPES : typeOptions).find(([v]) => v === (source === "pubmed" ? form.studyType : form.articleType))?.[1];
-    const limits = [
-      form.yearFrom || form.yearTo ? `Years ${form.yearFrom || "any"} to ${form.yearTo || "any"}` : "",
-      form.openAccess && info.filters.openAccess ? "Open access only" : "",
-      typeLabel && (info.filters.articleType || info.filters.studyType) ? `Type: ${typeLabel}` : "",
-      source === "openalex" && form.country ? `Author country: ${COUNTRY_FILTERS.find(([v]) => v === form.country)?.[1]}` : "",
-      source === "openalex" && form.excludeRetracted ? "Retracted papers left out" : "",
-      chase && source === "openalex" ? `${chase.mode === "citing" ? "Papers citing" : "References of"}: ${chase.title}` : "",
-    ].filter(Boolean).join("; ");
-    const typed = [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");
+    const limits = limitsText(lastSnap.current);
+    const typed = typedText(lastSnap.current);
+    const chase = lastSnap.current.chase;
     setLogMsg(null);
     const entries = logEntries(result, typed, !!chase);
     let logged = 0, failure = "";
     for (const e of entries) {
-      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.total, note: e.note });
+      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note });
       if (r.ok) logged++; else { failure = r.error; break; }
     }
     const unCounted = entries.filter((e) => e.total === null).map((e) => e.name);
@@ -206,6 +209,75 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} database searches to the project's search log.${countNote}${failure ? ` ${failure}` : ""}` });
     else if (entries.length === 1 && entries[0].total !== null) setLogMsg({ ok: true, text: `Logged to the project's search log (${entries[0].total.toLocaleString("en-GB")} records found).` });
     else setLogMsg({ ok: true, text: `Logged to the project's search log.${countNote}` });
+  }
+
+  /** Saves records into the send's collection, reporting progress, and adds what it finds already in the project to the duplicates. */
+  async function sendSave(items: Work[], sid: string, collectionId: string) {
+    const out = await saveInBatches(items, (batch) => saveWorksToStudy(sid, batch.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, epmcId: w.epmcId, s2Id: w.s2Id, source: w.source, title: w.title })), { collectionId }), SAVE_BATCH,
+      (done) => setSend((x) => x && { ...x, text: `Saving ${done} of ${items.length}...` }));
+    return out;
+  }
+
+  /**
+   * Sends every record of the search on screen (up to SEND_MAX) to the chosen project: pages through each database, logs the
+   * search with the records taken from each, and saves the records, each paper once, into a new collection named after it.
+   */
+  async function sendWhole() {
+    if (!result || !studyId || send?.busy) return;
+    const sid = studyId;
+    // The search on screen, which the form may have been changed from since.
+    const snap = lastSnap.current;
+    const { source, chase } = snap;
+    const sources: LitSource[] = source === "all" ? (result.perSource ?? []).map((o) => o.source) : [source];
+    setSend({ busy: true, ok: true, text: "Fetching the search..." });
+    const got = await collectSearch(sources, async (s, page) => {
+      let res: Response;
+      try { res = await fetch(`/api/literature/search?${apiQuery(snap, page, SEND_PAGE_SIZE, defaults, source === "all" ? s : undefined)}`); }
+      catch { throw new PageError("could not reach the search service", 0); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new PageError(String(data.error ?? `error ${res.status}`), res.status, typeof data.retryAfter === "number" ? data.retryAfter : undefined);
+      return data as SearchResult;
+    }, { onProgress: (n, of) => setSend({ busy: true, ok: true, text: `Fetched ${n} of ${of ?? "?"} records...` }) });
+    if ("error" in got) { setSend({ busy: false, ok: false, text: got.error }); return; }
+
+    const { unique, identified, duplicates } = dedupeForSend(got.fetched);
+    const typed = typedText(snap);
+    const name = sendCollectionName(source === "all" ? "All databases" : SOURCE_INFO[source].name, typed || chase?.title || "", new Date().toISOString().slice(0, 10));
+    const fresh = source === "all"
+      ? { source, total: 0, perSource: got.firsts.map((r, i) => ({ source: sources[i], total: r.total, sentQuery: r.sentQuery, notes: [] })) }
+      : { source, total: got.firsts[0].total, sentQuery: got.firsts[0].sentQuery };
+    const limits = limitsText(snap);
+    const entries = logEntries(fresh, typed, !!chase, { counts: identified, collection: name });
+    setSend({ busy: true, ok: true, text: "Logging the search..." });
+    let start;
+    try {
+      start = await startSearchSend(sid, { name, entries: entries.map((e) => ({ source: e.name, query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note })) });
+    } catch { start = { error: "Could not reach the server. Try again." }; }
+    if (start.error || !start.collectionId) { setSend({ busy: false, ok: false, text: start.error ?? "Could not start the send." }); return; }
+    const collectionId = start.collectionId, collectionName = start.collectionName ?? name;
+
+    const saved = await sendSave(unique, sid, collectionId);
+    const removedNow = duplicates + saved.inProject;
+    const counted = await countSendDuplicates(sid, collectionId, removedNow).catch(() => ({ counted: false, error: "Could not update the duplicates removed." }));
+    const tally: SendTally = { identified: Object.values(identified).reduce((a, b) => a + (b ?? 0), 0), crossDuplicates: duplicates, saved: saved.saved, inProject: saved.inProject, failed: saved.failed, notReached: saved.notReached, firstFailure: saved.firstFailure };
+    const reviewNote = start.reviewSet === "other"
+      ? `Screening screens the collection "${start.reviewSetName}". To screen this search, choose "${collectionName}" there and enter its duplicates removed.`
+      : counted.counted ? "The duplicates were added to Screening's records removed before screening." : counted.error ?? "";
+    setSend({ busy: false, ok: !saved.failed && !saved.notReached && !saved.error, text: [sendSummary(tally, collectionName), saved.error ?? "", reviewNote].filter(Boolean).join(" "), studyId: sid, collectionId, collectionName, reviewNote, tally, remaining: saved.remaining });
+    if (saved.saved) getLiteratureContext(sid).then((c) => setContext(c)).catch(() => {});
+  }
+
+  /** Tries the records a send could not save again, into the same collection. */
+  async function resendRest() {
+    if (!send?.remaining?.length || !send.collectionId || !send.studyId || !send.tally || send.busy) return;
+    const { studyId: sid, collectionId, collectionName = "", tally: before, remaining } = send;
+    setSend({ ...send, busy: true, text: "Saving..." });
+    const saved = await sendSave(remaining, sid, collectionId);
+    const counted = await countSendDuplicates(sid, collectionId, saved.inProject).catch(() => ({ counted: false, error: "Could not update the duplicates removed." }));
+    const tally: SendTally = { ...before, saved: before.saved + saved.saved, inProject: before.inProject + saved.inProject, failed: saved.failed, notReached: saved.notReached, firstFailure: saved.firstFailure };
+    const reviewNote = counted.error ?? send.reviewNote ?? "";
+    setSend({ ...send, busy: false, ok: !saved.failed && !saved.notReached && !saved.error, text: [sendSummary(tally, collectionName), saved.error ?? "", reviewNote].filter(Boolean).join(" "), tally, remaining: saved.remaining });
+    if (saved.saved) getLiteratureContext(sid).then((c) => setContext(c)).catch(() => {});
   }
 
   /** Runs the current search on another database (or all of them), as a new search. */
@@ -244,6 +316,23 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
       const d = await res.json();
       setAbstracts((a) => ({ ...a, [w.id]: res.ok ? d.abstract : null }));
     } catch { setAbstracts((a) => ({ ...a, [w.id]: null })); }
+  }
+
+  /** Signed out: the selection is already kept in this browser, so log in and come back here with the save panel open. */
+  function goLogIn() {
+    router.push(`/login?next=${encodeURIComponent(literatureReturnPath(window.location.search))}`);
+  }
+
+  /** Signed in with no project yet: create one here, then save to it. */
+  async function createAndPick() {
+    if (!newTitle.trim()) return;
+    setCreating(true); setSaveMsg(null);
+    const r = await createProjectForSaving(newTitle).catch(() => ({ error: "Could not create the project. Try again." }) as { id?: string; title?: string; error?: string });
+    setCreating(false);
+    if (!r.id) { setSaveMsg({ ok: false, text: r.error ?? "Could not create the project." }); return; }
+    setStudies([{ id: r.id, title: r.title ?? newTitle.trim() }]);
+    setStudyId(r.id);
+    setNewTitle("");
   }
 
   /** Saves the selection in batches the server accepts, and reports the totals. Stops at the first error or rate limit. */
@@ -301,6 +390,10 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   ].filter(Boolean).length;
   const typeOptions = source === "openalex" ? ARTICLE_TYPES.openalex : source === "crossref" ? ARTICLE_TYPES.crossref : [];
   const pages = result ? pageCount(result) : 1;
+  const failedDbs = result?.perSource?.filter((o) => o.error).map((o) => SOURCE_INFO[o.source].name) ?? [];
+  const sendBlocked = !studyId ? "Choose a project first."
+    : failedDbs.length ? `${failedDbs.join(" and ")} could not be searched just now. Search again before sending the whole search, so the log covers every database.`
+    : !result?.works.length ? "This search found no records to send." : "";
   const links = externalSearches(form);
 
   return (
@@ -345,7 +438,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
               <input id="lit-keywords" type="search" enterKeyHint="search" className={input} value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={200} />
             </div>
           )}
-          <button type="submit" disabled={loading} className="inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-60 sm:w-40"><Search className="h-4 w-4" aria-hidden="true" />{loading ? "Searching..." : "Search"}</button>
+          <button type="submit" disabled={loading} aria-busy={loading} className={`inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark sm:w-40 ${loading ? "" : "disabled:opacity-60"}`}>{loading ? <ButtonLogo variant="dark" /> : <Search className="h-4 w-4" aria-hidden="true" />}{loading ? "Searching..." : "Search"}</button>
         </div>
         <button type="button" aria-expanded={filtersOpen} aria-controls="lit-filters" onClick={() => setFiltersOpen((o) => !o)} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-cobalt sm:hidden">
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Fields and filters{activeFilters ? ` (${activeFilters})` : ""}
@@ -409,6 +502,14 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
         </div>
       )}
 
+      {/* While a search runs, the animated logo takes the place of the results (old results would look like the answer). */}
+      {loading && (
+        <div className="flex flex-col items-center gap-2 py-12">
+          <LogoLoader size={48} label={`Searching ${source === "all" ? "all databases" : info.name}`} />
+          <p aria-hidden="true" className="type-caption">Searching {source === "all" ? "all databases" : info.name}</p>
+        </div>
+      )}
+
       <div aria-live="polite" className="mt-4">
         {error && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
@@ -423,7 +524,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
             )}
           </div>
         )}
-        {result && !error && (
+        {!loading && result && !error && (
           <>
             {result.perSource ? (
               <>
@@ -482,23 +583,44 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                 <label htmlFor="lit-log-study" className="text-navy/70">For a review, record this search in</label>
                 <select id="lit-log-study" className="rounded border border-navy/25 bg-white px-2 py-1 text-xs text-navy" value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}</select>
                 <button type="button" className={btn} onClick={() => void logThis()}>Log this search</button>
+                <button type="button" className={btn} aria-expanded={sendOpen} aria-controls="lit-send" onClick={() => setSendOpen((o) => !o)}><Send className="h-3.5 w-3.5" aria-hidden="true" /> Send whole search to Screening</button>
                 {logMsg && <span role="status" className={logMsg.ok ? "text-teal-ink" : "text-red-700"}>{logMsg.text}</span>}
+              </div>
+            )}
+            {studies.length > 0 && sendOpen && (
+              <div id="lit-send" className="mt-2 rounded-lg border border-line bg-white p-3 text-sm text-navy">
+                {sendBlocked ? <p className="text-navy/70">{sendBlocked}</p> : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 basis-64">Every record of this search, up to {SEND_MAX}, goes to {studies.find((st) => st.id === studyId)?.title ?? "the project"} as a new collection, and the search is logged.</span>
+                    <Hint label="How it counts">
+                      Each record is fetched again from its database and saved as if ticked. A paper found by several databases is added once, and one already in the project is not added again; both count as duplicates removed. Each database is logged with the records taken from it as records identified. Semantic Scholar and Crossref do not count their matches, so their top {RANKED_TOP} by relevance are taken, and the log says so. When Screening screens all of the project&apos;s references, the duplicates are added to its records removed before screening.
+                    </Hint>
+                    <button type="button" disabled={!!send?.busy} onClick={() => void sendWhole()} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><Send className="h-3.5 w-3.5" aria-hidden="true" /> {send?.busy ? "Sending..." : "Send"}</button>
+                  </div>
+                )}
+                {send && (
+                  <div role="status" className={`mt-2 ${send.busy ? "text-navy/70" : send.ok ? "text-teal-ink" : "text-red-700"}`}>
+                    {send.text}
+                    {!send.busy && send.studyId && <> <Link href={`/studies/${send.studyId}/screening`} className="text-cobalt underline">Open Screening</Link></>}
+                    {!send.busy && !!send.remaining?.length && <> <button type="button" className="text-cobalt underline" onClick={() => void resendRest()}>Try the {send.remaining.length} again</button></>}
+                  </div>
+                )}
               </div>
             )}
           </>
         )}
       </div>
 
-      {result && result.works.length === 0 && !error && <p className="mt-4 rounded-lg border border-dashed border-navy/25 p-6 text-center text-sm text-navy/65">No records matched. Try fewer or broader terms.</p>}
+      {!loading && result && result.works.length === 0 && !error && <p className="mt-4 rounded-lg border border-dashed border-navy/25 p-6 text-center text-sm text-navy/65">No records matched. Try fewer or broader terms.</p>}
 
-      {result && result.works.length > 0 && (
+      {!loading && result && result.works.length > 0 && (
         <div className="mt-3">
           <button type="button" className={btn} onClick={togglePage}><CheckSquare className="h-3.5 w-3.5" aria-hidden="true" /> {allOnPage ? "Unselect this page" : "Select all on this page"}</button>
         </div>
       )}
 
       <ul className="mt-3 space-y-3">
-        {result?.works.map((w) => {
+        {!loading && result?.works.map((w) => {
           const match = selectedAs(w);
           const have = studyId && inProject(w, context.have);
           const abs = w.abstract ?? (typeof abstracts[w.id] === "string" && abstracts[w.id] !== "loading" ? (abstracts[w.id] as string) : undefined);
@@ -530,7 +652,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                       {w.openalexId && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "citing")}>Papers citing this{w.citedBy ? ` (${w.citedBy.toLocaleString("en-GB")})` : ""}</button>}
                       {w.openalexId && w.referencesCount !== 0 && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "referencedBy")}>Its references{w.referencesCount ? ` (${w.referencesCount.toLocaleString("en-GB")})` : ""}</button>}
                       {canShowAbstract && <button type="button" className={btn} onClick={() => showAbstract(w)} disabled={abstracts[w.id] === "loading"}>{abstracts[w.id] === "loading" ? "Loading..." : "Show abstract"}</button>}
-                      {w.doi && <FullText doi={w.doi} hasFreeCopy={!!(w.openAccess?.isOa && w.openAccess.url)} proxyPrefix={proxyPrefix} canSave={studies.length > 0} studyId={studyId || null} />}
+                      {w.doi && <FullText doi={w.doi} hasFreeCopy={!!(w.openAccess?.isOa && w.openAccess.url)} proxyPrefix={proxyPrefix} canSave={signedIn === true} studyId={studyId || null} />}
                     </span>
                   </div>
                   {abstracts[w.id] === null && <p className="mt-2 text-xs text-navy/60">PubMed has no abstract for this record.</p>}
@@ -542,7 +664,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
         })}
       </ul>
 
-      {result && result.works.length > 0 && (
+      {!loading && result && result.works.length > 0 && (
         <div className="mt-4 flex items-center justify-between">
           <button type="button" className={btn} disabled={loading || result.page <= 1} onClick={() => { window.scrollTo({ top: 0 }); void run(result.page - 1, "replace"); }}><ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous</button>
           <span className="text-xs text-navy/60">Page {result.page}</span>
@@ -566,8 +688,16 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
           )}
           {panel === "save" && (
             <div className="mb-3 border-b border-line pb-3">
-              {studies.length === 0 ? (
-                <p className="text-xs text-navy/65"><a href="/login" className="font-medium text-cobalt underline">Log in</a> as a student to save these to a research project.</p>
+              {signedIn === false ? (
+                <p className="text-xs text-navy/65"><button type="button" onClick={goLogIn} className="font-medium text-cobalt underline">Log in</button> to save these to a research project. Your selection is kept.</p>
+              ) : signedIn && studies.length === 0 ? (
+                <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void createAndPick(); }}>
+                  <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-new-project" className="block text-xs font-medium text-navy/70">You have no projects yet. Name one to save these to</label>
+                    <input id="lit-new-project" className={input} value={newTitle} maxLength={500} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Cataract surgery outcomes in Kampala" /></div>
+                  <button type="submit" disabled={creating || !newTitle.trim()} className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50 sm:w-auto"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {creating ? "Creating..." : "Create project"}</button>
+                </form>
+              ) : signedIn === null ? (
+                <p className="text-xs text-navy/65">Loading your projects...</p>
               ) : (
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-study-pick" className="block text-xs font-medium text-navy/70">Project</label>
@@ -594,7 +724,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
           <div className="flex items-center gap-2">
             <p className="mr-auto text-sm font-medium text-navy">{chosen.length} selected</p>
             <button type="button" aria-expanded={panel === "export"} className={btn} onClick={() => setPanel((x) => (x === "export" ? null : "export"))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Export</button>
-            <button type="button" aria-expanded={panel === "save"} onClick={() => setPanel((x) => (x === "save" ? null : "save"))} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark"><FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Save</button>
+            <button type="button" aria-expanded={signedIn === false ? undefined : panel === "save"} onClick={() => { if (signedIn === false) goLogIn(); else setPanel((x) => (x === "save" ? null : "save")); }} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark"><FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Save</button>
             <button type="button" aria-label="Clear the selection" className="rounded-md p-1.5 text-navy/60 hover:text-navy" onClick={() => { setSelected(new Map()); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>
           </div>
         </section>
@@ -629,9 +759,6 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
         </section>
       )}
 
-      <p className="mt-10 text-xs leading-5 text-navy/60">
-        Records from PubMed (US National Library of Medicine), Europe PMC, OpenAlex, Semantic Scholar and Crossref, as they supply them. Check details before you cite. ToProt is not affiliated with or endorsed by these services.
-      </p>
     </div>
   );
 }

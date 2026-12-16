@@ -20,12 +20,31 @@ export default function TermsPage() {
         <h2>Using ToProt</h2>
         <p>
           You are responsible for the accuracy and ethics of your research. ToProt is a planning tool. It does not
-          replace your supervisor, statistician, or ethics committee.
+          replace your supervisor, statistician, or ethics committee, and it has no regulatory certification, clinical
+          validation or institutional endorsement.
+        </p>
+        <h2>Calculators and guides</h2>
+        <p>
+          Calculator results are planning estimates from fixed formulas, and the guides are general educational
+          information. Neither is a substitute for review by a qualified statistician, your supervisor or your ethics
+          committee.
+        </p>
+        <h2>Supervisor review</h2>
+        <p>
+          An approval recorded in ToProt is an internal supervision record. It is not ethics committee approval,
+          institutional approval or journal peer review.
         </p>
         <h2>Generated content</h2>
         <p>
           Documents and AI reviewer questions are drafts. Review them before use. They are provided without any
           guarantee that they are correct or suitable for a particular submission.
+        </p>
+        <h2>Literature search</h2>
+        <p>
+          The Literature Explorer shows records from PubMed (US National Library of Medicine), Europe PMC, OpenAlex,
+          Semantic Scholar and Crossref as those services supply them, and links to Global Index Medicus, African Index
+          Medicus and African Journals Online. Check the details of a record before you cite it. ToProt is not affiliated
+          with or endorsed by these services.
         </p>
         <h2>Acceptable use</h2>
         <ul>
