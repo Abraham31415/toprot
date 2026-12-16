@@ -11,7 +11,18 @@ export function embeddingsEnabled(): boolean {
   return !!process.env.VOYAGE_API_KEY;
 }
 
-export class EmbedError extends Error {}
+/** `busy`: the service is rate limiting us (429) even after backing off, so the caller can fall back to word search. */
+export class EmbedError extends Error {
+  constructor(message: string, readonly busy = false) { super(message); }
+}
+
+const ATTEMPTS = 4;
+/** Wait before a retry: Retry-After when the service sends one (capped), else 1s, 2s, 4s with jitter, as Voyage's rate-limit guide advises. */
+function backoff(attempt: number, res: Response | null): number {
+  const after = Number(res?.headers.get("retry-after"));
+  if (Number.isFinite(after) && after > 0) return Math.min(after, 10) * 1000;
+  return 1000 * 2 ** attempt * (0.75 + Math.random() * 0.5);
+}
 
 type Fetch = typeof fetch;
 
@@ -23,7 +34,7 @@ export async function embedTexts(texts: string[], inputType: "document" | "query
   for (let i = 0; i < texts.length; i += EMBED_BATCH) {
     const input = texts.slice(i, i + EMBED_BATCH).map((t) => t.slice(0, 8000) || " ");
     let res: Response | null = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
       try {
         res = await fetchImpl(ENDPOINT, {
           method: "POST",
@@ -34,9 +45,10 @@ export async function embedTexts(texts: string[], inputType: "document" | "query
       } catch { res = null; }
       // Retried: a dropped connection, rate limiting and server errors. Not retried: a bad request or key.
       if (res && res.status !== 429 && res.status < 500) break;
-      if (attempt < 2) await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+      if (attempt < ATTEMPTS - 1) await new Promise((r) => setTimeout(r, backoff(attempt, res)));
     }
     if (!res) throw new EmbedError("Could not reach the embedding service.");
+    if (res.status === 429) throw new EmbedError("Meaning search is busy right now (too many requests). Try again in a minute.", true);
     if (!res.ok) throw new EmbedError(`The embedding service refused the request (${res.status}).`);
     const body = (await res.json().catch(() => null)) as { data?: { embedding: number[]; index: number }[] } | null;
     const data = body?.data;

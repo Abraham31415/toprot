@@ -6,7 +6,7 @@ import { embeddingsEnabled, embedTexts, EmbedError, vectorLiteral } from "@/lib/
 import { embedPending, pendingEmbeddings } from "@/lib/pdf/embed-store";
 import { mergeHits, type MeaningHit, type WordHit } from "@/lib/pdf/hybrid";
 import { isUuid } from "@/lib/refs/validate";
-import type { SearchHit } from "./actions";
+import { searchLibrary, type SearchHit } from "./actions";
 
 // Meaning-based search in the PDF library: word search plus a comparison of embeddings (Voyage AI), merged into one list. The passages'
 // embeddings are computed by the server from the stored text; the user's own PDFs are prepared on upload, and older ones the first time
@@ -42,7 +42,7 @@ export async function prepareMeaningSearch(): Promise<{ remaining: number } | { 
 }
 
 /** Word and meaning search together over the user's library (or the named PDFs they can read). */
-export async function searchByMeaning(query: string, documentIds?: string[]): Promise<{ hits: SearchHit[] } | { error: string }> {
+export async function searchByMeaning(query: string, documentIds?: string[]): Promise<{ hits: SearchHit[]; note?: string } | { error: string }> {
   const m = await me();
   if (!m) return { error: "Sign in to use your PDF library." };
   if (!embeddingsEnabled()) return { error: "Meaning-based search is not available." };
@@ -51,7 +51,13 @@ export async function searchByMeaning(query: string, documentIds?: string[]): Pr
   const ids = documentIds?.length ? documentIds.filter(isUuid).slice(0, 100) : null;
   let vector: number[];
   try { [vector] = await embedTexts([q], "query"); }
-  catch (e) { return { error: e instanceof EmbedError ? e.message : "Meaning search failed. Try again." }; }
+  catch (e) {
+    // The embedding service is busy or down: still answer, with word matches only, and say so.
+    const words = await searchLibrary(q, documentIds);
+    if ("error" in words) return { error: e instanceof EmbedError ? e.message : "Meaning search failed. Try again." };
+    const why = e instanceof EmbedError && e.busy ? "Meaning search is busy right now" : "Meaning search is unavailable right now";
+    return { ...words, note: `${why}, so these results match your words only. Try again in a minute.` };
+  }
   // Both searches run as the user, so row-level security decides which passages they can see.
   const [words, meaning] = await Promise.all([
     m.db.rpc("search_pdf_chunks", { p_query: q, p_document_ids: ids, p_limit: 40 }),

@@ -42,6 +42,47 @@ describe("Voyage embeddings", () => {
     expect(bad).toHaveBeenCalledTimes(1);
     await expect(embedTexts(["a"], "query", voyage(200, () => ({ data: [{ embedding: [1, 2], index: 0 }] })) as unknown as typeof fetch)).rejects.toThrow(/unexpected/);
   });
+  it("backs off and retries rate limiting (429)", async () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const limited = vi.fn(async (_u: string, init: RequestInit) => (++n <= 2 ? new Response("{}", { status: 429 }) : voyage()(_u, init)));
+      const p = embedTexts(["a"], "query", limited as unknown as typeof fetch);
+      await vi.runAllTimersAsync();
+      expect(await p).toHaveLength(1);
+      expect(limited).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+  it("reports persistent rate limiting as busy, without the raw status", async () => {
+    vi.useFakeTimers();
+    try {
+      const limited = voyage(429);
+      const p = embedTexts(["a"], "query", limited as unknown as typeof fetch).catch((e: unknown) => e);
+      await vi.runAllTimersAsync();
+      const err = await p;
+      expect(err).toBeInstanceOf(EmbedError);
+      expect((err as EmbedError).busy).toBe(true);
+      expect((err as EmbedError).message).not.toMatch(/429/);
+      expect(limited).toHaveBeenCalledTimes(4);
+    } finally { vi.useRealTimers(); }
+  });
+  it("waits as long as Retry-After asks, up to 10 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const f = vi.fn(async (_u: string, init: RequestInit) => (++n === 1 ? new Response("{}", { status: 429, headers: { "Retry-After": "3" } }) : voyage()(_u, init)));
+      const p = embedTexts(["a"], "query", f as unknown as typeof fetch);
+      await vi.advanceTimersByTimeAsync(2900);
+      expect(f).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await p).toHaveLength(1);
+      expect(f).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+  it("is not busy for a bad key", async () => {
+    const err = await embedTexts(["a"], "query", voyage(401) as unknown as typeof fetch).catch((e: unknown) => e);
+    expect((err as EmbedError).busy).toBe(false);
+  });
   it("needs a key", async () => {
     vi.stubEnv("VOYAGE_API_KEY", "");
     await expect(embedTexts(["a"], "query", voyage() as unknown as typeof fetch)).rejects.toThrow(/not configured/);

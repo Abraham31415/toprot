@@ -109,13 +109,15 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
     if (meaningSearch && byMeaning) {
       // Older PDFs are prepared for meaning search the first time it is used, a batch of passages per request.
       const st = await meaningSearchStatus();
+      let unprepared = false;
       if (st.enabled && st.pending > 0) {
         const total = st.pending;
         let left = total;
         for (let i = 0; i < 200 && left > 0; i++) {
           setSearchNote(`Preparing your PDFs for meaning search: ${total - left} of ${total} passages done.`);
           const p = await prepareMeaningSearch();
-          if ("error" in p) { setSearchError(p.error); setSearchNote(null); return; }
+          // Preparing failed (often the embedding service rate limiting us): search anyway, and finish preparing next time.
+          if ("error" in p) { unprepared = true; break; }
           if (p.remaining >= left) break;
           left = p.remaining;
         }
@@ -123,7 +125,10 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
       }
       if (st.enabled) {
         const r = await searchByMeaning(q, chosen.length ? chosen : undefined);
-        if ("error" in r) setSearchError(r.error); else setHits(r.hits);
+        if ("error" in r) { setSearchError(r.error); return; }
+        setHits(r.hits);
+        if (r.note) setSearchNote(r.note);
+        else if (unprepared) setSearchNote("Some of your PDFs are not ready for meaning search yet, so their passages match by words only. Search again later to finish preparing them.");
         return;
       }
     }
