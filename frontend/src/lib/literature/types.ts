@@ -16,7 +16,21 @@ export const SOURCE_INFO: Record<LitSource, SourceInfo> = {
 
 /** The order sources are offered in, and the ones searched together by default. Crossref is left out of a combined search by default because its topic ranking is loose. */
 export const SOURCE_ORDER: LitSource[] = ["pubmed", "europepmc", "openalex", "semanticscholar", "crossref"];
+/**
+ * Databases whose search counts every paper that matches any of the words, most relevant first, so their result count is
+ * not the number of records the search found (a two-word search reports hundreds of thousands). Their count is left out
+ * of a combined total and of the search log.
+ */
+export const RANKED_ONLY: ReadonlySet<LitSource> = new Set<LitSource>(["semanticscholar", "crossref"]);
+
 export const DEFAULT_ALL: LitSource[] = ["pubmed", "europepmc", "openalex", "semanticscholar"];
+const WITHOUT_S2: LitSource[] = DEFAULT_ALL.filter((s) => s !== "semanticscholar");
+
+/**
+ * The databases a combined search covers when none are ticked. Without a Semantic Scholar key, requests share Semantic
+ * Scholar's pool for anonymous callers, which turns away nearly every search, so it is left out unless a key is configured.
+ */
+export const defaultDbs = (s2Key: boolean): LitSource[] => (s2Key ? DEFAULT_ALL : WITHOUT_S2);
 
 export const ALL_INFO: SourceInfo = {
   name: "All databases",

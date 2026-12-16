@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, chosenDbs, inProject, sameWork, searchFromUrl, searchToUrl, type Snapshot } from "../explorer-state";
-import type { Work } from "../types";
+import { EMPTY, RANKED_NOTE, chosenDbs, inProject, logEntries, sameWork, searchFromUrl, searchToUrl, typeLabels, type Snapshot } from "../explorer-state";
+import { defaultDbs, type Work } from "../types";
 
 const W = (over: Partial<Work> = {}): Work => ({ id: "pubmed:1", source: "pubmed", type: "article-journal", title: "Prevalence of glaucoma in Uganda", authors: [{ family: "Okello", given: "A" }], year: 2020, ...over });
 
@@ -52,5 +52,36 @@ describe("combined search in the address bar", () => {
     expect(searchFromUrl("source=all&keywords=x&dbs=bing,europepmc,europepmc").snap.form.dbs).toBe("europepmc");
     expect(chosenDbs("")).toEqual(["pubmed", "europepmc", "openalex", "semanticscholar"]);
   });
+  it("leaves Semantic Scholar out of the default set when no key is configured, unless it is ticked", () => {
+    expect(chosenDbs("", defaultDbs(false))).toEqual(["pubmed", "europepmc", "openalex"]);
+    expect(chosenDbs("", defaultDbs(true))).toEqual(["pubmed", "europepmc", "openalex", "semanticscholar"]);
+    expect(chosenDbs("semanticscholar", defaultDbs(false))).toEqual(["semanticscholar"]);
+  });
 });
 
+describe("type labels on a result", () => {
+  it("shows each type once, whatever its case", () => {
+    expect(typeLabels({ sourceType: "Journal Article", publicationTypes: ["Journal Article", "Multicenter Study", "randomized controlled trial", "Randomized Controlled Trial"] })).toEqual(["Journal Article", "Multicenter Study", "randomized controlled trial"]);
+    expect(typeLabels({ sourceType: "review" })).toEqual(["review"]);
+    expect(typeLabels({})).toEqual([]);
+  });
+});
+
+
+describe("search log entries", () => {
+  it("logs one search per database that answered, without a count for relevance-ranked databases", () => {
+    const r = { source: "all" as const, total: 240, perSource: [
+      { source: "pubmed" as const, total: 240, sentQuery: "(onchocerciasis epilepsy)", notes: [] },
+      { source: "europepmc" as const, total: 0, error: "busy", notes: [] },
+      { source: "semanticscholar" as const, total: 268432, sentQuery: "onchocerciasis epilepsy", notes: [] },
+    ] };
+    expect(logEntries(r, "onchocerciasis epilepsy", false)).toEqual([
+      { source: "pubmed", name: "PubMed", query: "(onchocerciasis epilepsy)", total: 240, note: "" },
+      { source: "semanticscholar", name: "Semantic Scholar", query: "onchocerciasis epilepsy", total: null, note: RANKED_NOTE },
+    ]);
+  });
+  it("logs a single-database search with its count, or without one for Crossref, and keeps the citation-searching note", () => {
+    expect(logEntries({ source: "openalex", total: 308, sentQuery: "filter=x" }, "x", true)).toEqual([{ source: "openalex", name: "OpenAlex", query: "filter=x", total: 308, note: "Citation searching" }]);
+    expect(logEntries({ source: "crossref", total: 123488 }, "typed words", false)).toEqual([{ source: "crossref", name: "Crossref", query: "typed words", total: null, note: RANKED_NOTE }]);
+  });
+});

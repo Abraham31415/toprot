@@ -5,7 +5,7 @@ import * as pubmed from "./pubmed";
 import * as europepmc from "./europepmc";
 import * as s2 from "./semanticscholar";
 import { sameWork } from "./explorer-state";
-import { LiteratureError, OPENALEX_ID, SOURCE_INFO, clampPage, type LitSource, type SearchParams, type SearchResult, type SourceOutcome, type Work } from "./types";
+import { LiteratureError, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, clampPage, type LitSource, type SearchParams, type SearchResult, type SourceOutcome, type Work } from "./types";
 
 export type Env = {
   fetch?: typeof fetch;
@@ -16,6 +16,8 @@ export type Env = {
   /** Semantic Scholar key. Without one, requests share Semantic Scholar's pool for anonymous callers. */
   s2Key?: string;
   timeoutMs?: number;
+  /** First wait before asking Semantic Scholar again after it limited a keyed request; each further wait is doubled. */
+  retryDelayMs?: number;
 };
 
 export const envFromProcess = (): Env => ({
@@ -27,7 +29,28 @@ export const envFromProcess = (): Env => ({
 
 const UA = "ToProt/1.0 (https://www.toprot.org; research reference tool)";
 
+/**
+ * Semantic Scholar allows one request a second for a key, so two at once (a combined search and a save) can be turned away.
+ * With a key, a refused request is asked again with exponential backoff, after 1 s and then 2 s, and then given up, so a
+ * busy Semantic Scholar adds at most about 3 s to a search. Without a key the shared pool is busy for minutes at a time, so
+ * asking again only delays the answer.
+ */
+export const S2_BACKOFF_STEPS = 2;
+
 async function get(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: "json" | "text" = "json", body?: unknown): Promise<unknown> {
+  const base = env.retryDelayMs ?? 1000;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await getOnce(url, source, env, as, body);
+    } catch (e) {
+      const retry = source === "semanticscholar" && env.s2Key && e instanceof LiteratureError && e.status === 429 && attempt < S2_BACKOFF_STEPS;
+      if (!retry) throw e;
+      await new Promise((r) => setTimeout(r, base * 2 ** attempt));
+    }
+  }
+}
+
+async function getOnce(url: string, source: keyof typeof SOURCE_INFO, env: Env, as: "json" | "text", body?: unknown): Promise<unknown> {
   const f = env.fetch ?? fetch;
   const name = SOURCE_INFO[source].name;
   const ctl = new AbortController();
@@ -92,11 +115,13 @@ export async function searchLiterature(params: SearchParams, env: Env = envFromP
     if (!query) throw new LiteratureError("Enter a keyword, title, author, journal or DOI to search.", 400);
     const page = p.page!;
     if (page > europepmc.EPMC_MAX_PAGE) throw new LiteratureError(`Europe PMC results can be paged to page ${europepmc.EPMC_MAX_PAGE} here. Narrow the search to see more.`, 400);
-    // Step the cursor to the page wanted with id-only requests, then fetch that page in full.
+    // Reach the page wanted with one id-only request covering every record before it (its cursor points past them), then
+    // fetch that page in full. Two requests for any page, where stepping page by page took one per page.
     let cursor = "*";
-    for (let i = 1; i < page; i++) {
-      const step = (await get(europepmc.buildSearchUrl(query, { pageSize: p.pageSize!, cursor, idsOnly: true }), "europepmc", env)) as europepmc.EResponse;
-      if (!step.nextCursorMark || step.nextCursorMark === cursor) return { source: "europepmc", total: step.hitCount ?? 0, page, pageSize: p.pageSize!, works: [], notes, sentQuery: query, webUrl: europepmc.epmcWebUrl(query) };
+    if (page > 1) {
+      const skip = (page - 1) * p.pageSize!;
+      const step = (await get(europepmc.buildSearchUrl(query, { pageSize: skip, cursor, idsOnly: true }), "europepmc", env)) as europepmc.EResponse;
+      if (!step.nextCursorMark || step.nextCursorMark === cursor || (step.hitCount ?? 0) <= skip) return { source: "europepmc", total: step.hitCount ?? 0, page, pageSize: p.pageSize!, works: [], notes, sentQuery: query, webUrl: europepmc.epmcWebUrl(query) };
       cursor = step.nextCursorMark;
     }
     const { total, works } = europepmc.parseSearch((await get(europepmc.buildSearchUrl(query, { pageSize: p.pageSize!, cursor }), "europepmc", env)) as europepmc.EResponse);
@@ -193,7 +218,7 @@ export async function searchAll(params: Omit<SearchParams, "source">, sources: L
   }
   const notes = perSource.some((o) => o.source === "semanticscholar" && !o.error) && (p.author?.trim() || p.journal?.trim())
     ? ["Semantic Scholar cannot limit by author or journal, so its results ignore those fields."] : [];
-  return { source: "all", total: perSource.reduce((n, o) => n + o.total, 0), page: p.page, pageSize: ALL_PAGE_SIZE, works: merged, notes, perSource };
+  return { source: "all", total: perSource.reduce((n, o) => n + (RANKED_ONLY.has(o.source) ? 0 : o.total), 0), page: p.page, pageSize: ALL_PAGE_SIZE, works: merged, notes, perSource };
 }
 
 /** The abstract for one PubMed record, fetched on demand. Returns undefined when PubMed has none. */

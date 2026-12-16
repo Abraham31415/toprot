@@ -44,9 +44,12 @@ export function buildQuery(p: SearchParams): { query: string; notes: string[] } 
   return { query: parts.join(" AND ") + sort, notes };
 }
 
+/** Europe PMC returns at most this many records a request; an id-only request is used to skip that many at once. */
+const EPMC_MAX_ROWS = 1000;
+
 export function buildSearchUrl(query: string, opts: { pageSize: number; cursor: string; idsOnly?: boolean }): string {
   const q = new URLSearchParams({
-    query, format: "json", resultType: opts.idsOnly ? "idlist" : "core", pageSize: String(clampPage(opts.pageSize, 1, 100, 20)), cursorMark: opts.cursor, synonym: "true",
+    query, format: "json", resultType: opts.idsOnly ? "idlist" : "core", pageSize: String(clampPage(opts.pageSize, 1, opts.idsOnly ? EPMC_MAX_ROWS : 100, 20)), cursorMark: opts.cursor, synonym: "true",
   });
   return `${EPMC_BASE}/search?${q.toString()}`;
 }

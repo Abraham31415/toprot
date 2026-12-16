@@ -1,6 +1,6 @@
 import { normTitle } from "../refs/dedupe";
 import { normalizeDoi } from "../refs/model";
-import { DEFAULT_ALL, OPENALEX_ID, SOURCE_INFO, type LitSource, type SearchSource, type Work } from "./types";
+import { DEFAULT_ALL, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, type LitSource, type SearchResult, type SearchSource, type Work } from "./types";
 
 // The Literature Explorer's search state, kept in the address bar so a reload, Back, or a phone reopening a discarded tab
 // brings the same search back, and the rules for recognising one paper across sources.
@@ -14,9 +14,9 @@ export type Snapshot = { source: SearchSource; form: Form; chase: Chase | null }
 const TEXT_KEYS = ["keywords", "title", "author", "journal", "doi", "query", "yearFrom", "yearTo", "articleType", "studyType", "country", "dbs"] as const;
 
 /** The databases a combined search covers: the ticked ones, or the default set. */
-export function chosenDbs(dbs: string): LitSource[] {
+export function chosenDbs(dbs: string, defaults: LitSource[] = DEFAULT_ALL): LitSource[] {
   const list = dbs.split(",").map((d) => d.trim()).filter((d): d is LitSource => d in SOURCE_INFO);
-  return list.length ? [...new Set(list)] : [...DEFAULT_ALL];
+  return list.length ? [...new Set(list)] : [...defaults];
 }
 
 export function searchToUrl(snap: Snapshot, page: number, study: string): string {
@@ -104,4 +104,38 @@ export function externalSearches(form: Form): { name: string; url: string }[] {
     { name: "African Index Medicus", url: gim("AIM") },
     { name: "AJOL", url: `https://www.ajol.info/index.php/index/search?${new URLSearchParams({ query: ajolQuery }).toString()}` },
   ];
+}
+
+/**
+ * The type labels shown on a result: the source's own type and up to three publication types, each once. PubMed and
+ * Europe PMC give their first publication type as the record's type too, so it would otherwise show twice.
+ */
+export function typeLabels(w: Pick<Work, "sourceType" | "publicationTypes">): string[] {
+  const seen = new Set<string>();
+  return [w.sourceType, ...(w.publicationTypes ?? []).slice(0, 3)].filter((t): t is string => {
+    const k = t?.trim().toLowerCase();
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** The note logged with a search on a database that does not report a usable count. */
+export const RANKED_NOTE = "Ranked by relevance; this database does not report how many records match. Enter the records taken from it under Records identified.";
+
+/**
+ * The searches to write to a project's search log: one per database that answered, as a PRISMA flow diagram reports them.
+ * A database in RANKED_ONLY is logged without a count, with a note saying so, rather than with its meaningless total.
+ */
+export function logEntries(result: Pick<SearchResult, "source" | "total" | "sentQuery" | "perSource">, typed: string, citation: boolean): { source: LitSource; name: string; query: string; total: number | null; note: string }[] {
+  const outcomes = result.perSource
+    ? result.perSource.filter((o) => !o.error).map((o) => ({ source: o.source, total: o.total, sentQuery: o.sentQuery }))
+    : result.source === "all" ? [] : [{ source: result.source, total: result.total, sentQuery: result.sentQuery }];
+  return outcomes.map((o) => {
+    const ranked = RANKED_ONLY.has(o.source);
+    return {
+      source: o.source, name: SOURCE_INFO[o.source].name, query: o.sentQuery || typed, total: ranked ? null : o.total,
+      note: [citation ? "Citation searching" : "", ranked ? RANKED_NOTE : ""].filter(Boolean).join(". "),
+    };
+  });
 }
