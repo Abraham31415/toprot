@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, RANKED_NOTE, chosenDbs, inProject, logEntries, sameWork, searchFromUrl, searchToUrl, typeLabels, type Snapshot } from "../explorer-state";
+import { EMPTY, RANKED_NOTE, apiQuery, chosenDbs, limitsText, typedText, inProject, logEntries, sameWork, searchFromUrl, searchToUrl, typeLabels, type Snapshot } from "../explorer-state";
 import { defaultDbs, type Work } from "../types";
 
 const W = (over: Partial<Work> = {}): Work => ({ id: "pubmed:1", source: "pubmed", type: "article-journal", title: "Prevalence of glaucoma in Uganda", authors: [{ family: "Okello", given: "A" }], year: 2020, ...over });
@@ -76,12 +76,44 @@ describe("search log entries", () => {
       { source: "semanticscholar" as const, total: 268432, sentQuery: "onchocerciasis epilepsy", notes: [] },
     ] };
     expect(logEntries(r, "onchocerciasis epilepsy", false)).toEqual([
-      { source: "pubmed", name: "PubMed", query: "(onchocerciasis epilepsy)", total: 240, note: "" },
-      { source: "semanticscholar", name: "Semantic Scholar", query: "onchocerciasis epilepsy", total: null, note: RANKED_NOTE },
+      { source: "pubmed", name: "PubMed", query: "(onchocerciasis epilepsy)", total: 240, identified: 240, note: "" },
+      { source: "semanticscholar", name: "Semantic Scholar", query: "onchocerciasis epilepsy", total: null, identified: null, note: RANKED_NOTE },
     ]);
   });
   it("logs a single-database search with its count, or without one for Crossref, and keeps the citation-searching note", () => {
-    expect(logEntries({ source: "openalex", total: 308, sentQuery: "filter=x" }, "x", true)).toEqual([{ source: "openalex", name: "OpenAlex", query: "filter=x", total: 308, note: "Citation searching" }]);
-    expect(logEntries({ source: "crossref", total: 123488 }, "typed words", false)).toEqual([{ source: "crossref", name: "Crossref", query: "typed words", total: null, note: RANKED_NOTE }]);
+    expect(logEntries({ source: "openalex", total: 308, sentQuery: "filter=x" }, "x", true)).toEqual([{ source: "openalex", name: "OpenAlex", query: "filter=x", total: 308, identified: 308, note: "Citation searching" }]);
+    expect(logEntries({ source: "crossref", total: 123488 }, "typed words", false)).toEqual([{ source: "crossref", name: "Crossref", query: "typed words", total: null, identified: null, note: RANKED_NOTE }]);
+  });
+});
+
+describe("search log entries for a search sent to Screening", () => {
+  it("records the records taken from each database as identified, and says where they went", () => {
+    const r = { source: "all" as const, total: 0, perSource: [
+      { source: "pubmed" as const, total: 240, sentQuery: "(a b)", notes: [] },
+      { source: "semanticscholar" as const, total: 268432, sentQuery: "a b", notes: [] },
+    ] };
+    const e = logEntries(r, "a b", false, { counts: { pubmed: 238, semanticscholar: 100 }, collection: "All databases: a b (2026-12-15)" });
+    expect(e.map((x) => [x.total, x.identified])).toEqual([[240, 238], [null, 100]]);
+    expect(e[0].note).toBe('238 of the 240 records it reported could be fetched; that number is recorded as records identified. Sent to Screening as the collection "All databases: a b (2026-12-15)".');
+    expect(e[1].note).toContain("The top 100 by relevance were sent");
+    expect(logEntries({ source: "pubmed", total: 12, sentQuery: "q" }, "q", false, { counts: { pubmed: 12 }, collection: "C" })[0].note).toBe('Sent to Screening as the collection "C".');
+  });
+});
+
+describe("the search route's query", () => {
+  const snap: Snapshot = { source: "openalex", form: { ...EMPTY, keywords: "malaria", yearFrom: "2010", articleType: "review", country: "ug", openAccess: true }, chase: { mode: "citing", id: "W1", title: "T" } };
+  it("carries every field and filter of a single-database search", () => {
+    const q = apiQuery(snap, 3, 25, []);
+    expect(Object.fromEntries(q)).toEqual({ source: "openalex", page: "3", pageSize: "25", sort: "relevance", keywords: "malaria", yearFrom: "2010", openAccess: "1", articleType: "review", countries: "ug", citing: "W1" });
+  });
+  it("asks one database of a combined search with only the fields a combined search passes it", () => {
+    const all: Snapshot = { source: "all", form: { ...EMPTY, keywords: "malaria", articleType: "review", openAccess: true, dbs: "pubmed,crossref" }, chase: null };
+    expect(Object.fromEntries(apiQuery(all, 1, 10, []))).toMatchObject({ source: "all", dbs: "pubmed,crossref" });
+    expect(Object.fromEntries(apiQuery(all, 2, 25, [], "crossref"))).toEqual({ source: "crossref", page: "2", pageSize: "25", sort: "relevance", keywords: "malaria", openAccess: "1" });
+  });
+  it("describes the limits and the words searched for the log", () => {
+    expect(limitsText(snap)).toBe("Years 2010 to any; Open access only; Type: Review article; Author country: Uganda; Papers citing: T");
+    expect(typedText({ source: "pubmed", form: { ...EMPTY, advanced: true, query: " x[tiab] " }, chase: null })).toBe("x[tiab]");
+    expect(typedText({ source: "pubmed", form: { ...EMPTY, keywords: "a", author: "B" }, chase: null })).toBe("a; B");
   });
 });

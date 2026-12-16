@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpenCheck, CheckSquare, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
+import { BookOpenCheck, CheckSquare, Send, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
 import { send as sendEvent } from "@/components/analytics/tracker";
-import { createProjectForSaving, getLiteratureContext, getSaveTargets, saveWorksToStudy, type LiteratureContext } from "@/app/literature/actions";
+import { countSendDuplicates, createProjectForSaving, getLiteratureContext, getSaveTargets, saveWorksToStudy, startSearchSend, type LiteratureContext } from "@/app/literature/actions";
 import { literatureReturnPath } from "@/lib/collab/next-path";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
 import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, RANKED_ONLY, defaultDbs, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
@@ -12,7 +12,8 @@ import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { personToString } from "@/lib/refs/model";
-import { EMPTY, chosenDbs, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { EMPTY, apiQuery, chosenDbs, limitsText, typedText, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeForSend, saveInBatches, sendCollectionName, sendSummary, type SendTally } from "@/lib/literature/send-search";
 import { Hint } from "@/components/ds/hint";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
@@ -84,10 +85,15 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   /** Which result shows its extra actions on a phone, and which panel of the selection bar is open. */
   const [moreFor, setMoreFor] = useState<string | null>(null);
   const [panel, setPanel] = useState<"export" | "save" | null>(null);
+  /** Sending the whole search to Screening: whether the panel is open, and the send under way or just finished. */
+  const [sendOpen, setSendOpen] = useState(false);
+  const [send, setSend] = useState<{ busy: boolean; ok: boolean; text: string; studyId?: string; collectionId?: string; collectionName?: string; reviewNote?: string; tally?: SendTally; remaining?: Work[] } | null>(null);
   const router = useRouter();
   const abortRef = useRef<AbortController | null>(null);
   const studyRef = useRef("");
   const restored = useRef(false);
+  /** The search last run, which is the one on screen. */
+  const lastSnap = useRef<Snapshot>({ source: "all", form: EMPTY, chase: null });
   const info = infoFor(source);
 
   /** Runs a search and, unless told not to, records it in the address bar (a new entry for a new search, the same entry for paging). */
@@ -96,23 +102,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     const ctl = new AbortController();
     abortRef.current = ctl;
     setLoading(true); setError(null);
-    const { form: f, source: src, chase: ch } = snap;
-    const filters = infoFor(src).filters;
-    const q = new URLSearchParams({ source: src, page: String(page), pageSize: "20", sort: f.sort });
-    if (src === "all") q.set("dbs", chosenDbs(f.dbs, defaults).join(","));
-    const advanced = src === "pubmed" && f.advanced;
-    if (advanced) { if (f.query.trim()) q.set("query", f.query.trim()); }
-    else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (f[k].trim()) q.set(k, f[k].trim());
-    for (const k of ["yearFrom", "yearTo"] as const) if (f[k].trim()) q.set(k, f[k].trim());
-    if (f.openAccess && filters.openAccess) q.set("openAccess", "1");
-    if (f.articleType && filters.articleType) q.set("articleType", f.articleType);
-    if (f.studyType && filters.studyType) q.set("studyType", f.studyType);
-    if (src === "openalex") {
-      if (ch) q.set(ch.mode, ch.id);
-      const country = COUNTRY_FILTERS.find(([v]) => v === f.country);
-      if (country) q.set("countries", country[2].join(","));
-      if (f.excludeRetracted) q.set("excludeRetracted", "1");
-    }
+    const q = apiQuery(snap, page, 20, defaults);
+    lastSnap.current = snap;
     if (history !== "none") {
       const url = `${window.location.pathname}?${searchToUrl(snap, page, studyRef.current)}`;
       if (history === "push") window.history.pushState(null, "", url); else window.history.replaceState(null, "", url);
@@ -197,21 +188,14 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   /** Records this search in a project's search log: the query as the source ran it, the limits, today's date and the hit count. */
   async function logThis() {
     if (!result || !studyId) return;
-    const typeLabel = (source === "pubmed" ? PUBMED_STUDY_TYPES : typeOptions).find(([v]) => v === (source === "pubmed" ? form.studyType : form.articleType))?.[1];
-    const limits = [
-      form.yearFrom || form.yearTo ? `Years ${form.yearFrom || "any"} to ${form.yearTo || "any"}` : "",
-      form.openAccess && info.filters.openAccess ? "Open access only" : "",
-      typeLabel && (info.filters.articleType || info.filters.studyType) ? `Type: ${typeLabel}` : "",
-      source === "openalex" && form.country ? `Author country: ${COUNTRY_FILTERS.find(([v]) => v === form.country)?.[1]}` : "",
-      source === "openalex" && form.excludeRetracted ? "Retracted papers left out" : "",
-      chase && source === "openalex" ? `${chase.mode === "citing" ? "Papers citing" : "References of"}: ${chase.title}` : "",
-    ].filter(Boolean).join("; ");
-    const typed = [form.keywords, form.title, form.author, form.journal, form.doi].filter((x) => x.trim()).join("; ");
+    const limits = limitsText(lastSnap.current);
+    const typed = typedText(lastSnap.current);
+    const chase = lastSnap.current.chase;
     setLogMsg(null);
     const entries = logEntries(result, typed, !!chase);
     let logged = 0, failure = "";
     for (const e of entries) {
-      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.total, note: e.note });
+      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note });
       if (r.ok) logged++; else { failure = r.error; break; }
     }
     const unCounted = entries.filter((e) => e.total === null).map((e) => e.name);
@@ -220,6 +204,75 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} database searches to the project's search log.${countNote}${failure ? ` ${failure}` : ""}` });
     else if (entries.length === 1 && entries[0].total !== null) setLogMsg({ ok: true, text: `Logged to the project's search log (${entries[0].total.toLocaleString("en-GB")} records found).` });
     else setLogMsg({ ok: true, text: `Logged to the project's search log.${countNote}` });
+  }
+
+  /** Saves records into the send's collection, reporting progress, and adds what it finds already in the project to the duplicates. */
+  async function sendSave(items: Work[], sid: string, collectionId: string) {
+    const out = await saveInBatches(items, (batch) => saveWorksToStudy(sid, batch.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, epmcId: w.epmcId, s2Id: w.s2Id, source: w.source, title: w.title })), { collectionId }), SAVE_BATCH,
+      (done) => setSend((x) => x && { ...x, text: `Saving ${done} of ${items.length}...` }));
+    return out;
+  }
+
+  /**
+   * Sends every record of the search on screen (up to SEND_MAX) to the chosen project: pages through each database, logs the
+   * search with the records taken from each, and saves the records, each paper once, into a new collection named after it.
+   */
+  async function sendWhole() {
+    if (!result || !studyId || send?.busy) return;
+    const sid = studyId;
+    // The search on screen, which the form may have been changed from since.
+    const snap = lastSnap.current;
+    const { source, chase } = snap;
+    const sources: LitSource[] = source === "all" ? (result.perSource ?? []).map((o) => o.source) : [source];
+    setSend({ busy: true, ok: true, text: "Fetching the search..." });
+    const got = await collectSearch(sources, async (s, page) => {
+      let res: Response;
+      try { res = await fetch(`/api/literature/search?${apiQuery(snap, page, SEND_PAGE_SIZE, defaults, source === "all" ? s : undefined)}`); }
+      catch { throw new PageError("could not reach the search service", 0); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new PageError(String(data.error ?? `error ${res.status}`), res.status, typeof data.retryAfter === "number" ? data.retryAfter : undefined);
+      return data as SearchResult;
+    }, { onProgress: (n, of) => setSend({ busy: true, ok: true, text: `Fetched ${n} of ${of ?? "?"} records...` }) });
+    if ("error" in got) { setSend({ busy: false, ok: false, text: got.error }); return; }
+
+    const { unique, identified, duplicates } = dedupeForSend(got.fetched);
+    const typed = typedText(snap);
+    const name = sendCollectionName(source === "all" ? "All databases" : SOURCE_INFO[source].name, typed || chase?.title || "", new Date().toISOString().slice(0, 10));
+    const fresh = source === "all"
+      ? { source, total: 0, perSource: got.firsts.map((r, i) => ({ source: sources[i], total: r.total, sentQuery: r.sentQuery, notes: [] })) }
+      : { source, total: got.firsts[0].total, sentQuery: got.firsts[0].sentQuery };
+    const limits = limitsText(snap);
+    const entries = logEntries(fresh, typed, !!chase, { counts: identified, collection: name });
+    setSend({ busy: true, ok: true, text: "Logging the search..." });
+    let start;
+    try {
+      start = await startSearchSend(sid, { name, entries: entries.map((e) => ({ source: e.name, query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note })) });
+    } catch { start = { error: "Could not reach the server. Try again." }; }
+    if (start.error || !start.collectionId) { setSend({ busy: false, ok: false, text: start.error ?? "Could not start the send." }); return; }
+    const collectionId = start.collectionId, collectionName = start.collectionName ?? name;
+
+    const saved = await sendSave(unique, sid, collectionId);
+    const removedNow = duplicates + saved.inProject;
+    const counted = await countSendDuplicates(sid, collectionId, removedNow).catch(() => ({ counted: false, error: "Could not update the duplicates removed." }));
+    const tally: SendTally = { identified: Object.values(identified).reduce((a, b) => a + (b ?? 0), 0), crossDuplicates: duplicates, saved: saved.saved, inProject: saved.inProject, failed: saved.failed, notReached: saved.notReached, firstFailure: saved.firstFailure };
+    const reviewNote = start.reviewSet === "other"
+      ? `Screening screens the collection "${start.reviewSetName}". To screen this search, choose "${collectionName}" there and enter its duplicates removed.`
+      : counted.counted ? "The duplicates were added to Screening's records removed before screening." : counted.error ?? "";
+    setSend({ busy: false, ok: !saved.failed && !saved.notReached && !saved.error, text: [sendSummary(tally, collectionName), saved.error ?? "", reviewNote].filter(Boolean).join(" "), studyId: sid, collectionId, collectionName, reviewNote, tally, remaining: saved.remaining });
+    if (saved.saved) getLiteratureContext(sid).then((c) => setContext(c)).catch(() => {});
+  }
+
+  /** Tries the records a send could not save again, into the same collection. */
+  async function resendRest() {
+    if (!send?.remaining?.length || !send.collectionId || !send.studyId || !send.tally || send.busy) return;
+    const { studyId: sid, collectionId, collectionName = "", tally: before, remaining } = send;
+    setSend({ ...send, busy: true, text: "Saving..." });
+    const saved = await sendSave(remaining, sid, collectionId);
+    const counted = await countSendDuplicates(sid, collectionId, saved.inProject).catch(() => ({ counted: false, error: "Could not update the duplicates removed." }));
+    const tally: SendTally = { ...before, saved: before.saved + saved.saved, inProject: before.inProject + saved.inProject, failed: saved.failed, notReached: saved.notReached, firstFailure: saved.firstFailure };
+    const reviewNote = counted.error ?? send.reviewNote ?? "";
+    setSend({ ...send, busy: false, ok: !saved.failed && !saved.notReached && !saved.error, text: [sendSummary(tally, collectionName), saved.error ?? "", reviewNote].filter(Boolean).join(" "), tally, remaining: saved.remaining });
+    if (saved.saved) getLiteratureContext(sid).then((c) => setContext(c)).catch(() => {});
   }
 
   /** Runs the current search on another database (or all of them), as a new search. */
@@ -332,6 +385,10 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   ].filter(Boolean).length;
   const typeOptions = source === "openalex" ? ARTICLE_TYPES.openalex : source === "crossref" ? ARTICLE_TYPES.crossref : [];
   const pages = result ? pageCount(result) : 1;
+  const failedDbs = result?.perSource?.filter((o) => o.error).map((o) => SOURCE_INFO[o.source].name) ?? [];
+  const sendBlocked = !studyId ? "Choose a project first."
+    : failedDbs.length ? `${failedDbs.join(" and ")} could not be searched just now. Search again before sending the whole search, so the log covers every database.`
+    : !result?.works.length ? "This search found no records to send." : "";
   const links = externalSearches(form);
 
   return (
@@ -521,7 +578,28 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                 <label htmlFor="lit-log-study" className="text-navy/70">For a review, record this search in</label>
                 <select id="lit-log-study" className="rounded border border-navy/25 bg-white px-2 py-1 text-xs text-navy" value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}</select>
                 <button type="button" className={btn} onClick={() => void logThis()}>Log this search</button>
+                <button type="button" className={btn} aria-expanded={sendOpen} aria-controls="lit-send" onClick={() => setSendOpen((o) => !o)}><Send className="h-3.5 w-3.5" aria-hidden="true" /> Send whole search to Screening</button>
                 {logMsg && <span role="status" className={logMsg.ok ? "text-teal-ink" : "text-red-700"}>{logMsg.text}</span>}
+              </div>
+            )}
+            {studies.length > 0 && sendOpen && (
+              <div id="lit-send" className="mt-2 rounded-lg border border-line bg-white p-3 text-sm text-navy">
+                {sendBlocked ? <p className="text-navy/70">{sendBlocked}</p> : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 basis-64">Every record of this search, up to {SEND_MAX}, goes to {studies.find((st) => st.id === studyId)?.title ?? "the project"} as a new collection, and the search is logged.</span>
+                    <Hint label="How it counts">
+                      Each record is fetched again from its database and saved as if ticked. A paper found by several databases is added once, and one already in the project is not added again; both count as duplicates removed. Each database is logged with the records taken from it as records identified. Semantic Scholar and Crossref do not count their matches, so their top {RANKED_TOP} by relevance are taken, and the log says so. When Screening screens all of the project&apos;s references, the duplicates are added to its records removed before screening.
+                    </Hint>
+                    <button type="button" disabled={!!send?.busy} onClick={() => void sendWhole()} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><Send className="h-3.5 w-3.5" aria-hidden="true" /> {send?.busy ? "Sending..." : "Send"}</button>
+                  </div>
+                )}
+                {send && (
+                  <div role="status" className={`mt-2 ${send.busy ? "text-navy/70" : send.ok ? "text-teal-ink" : "text-red-700"}`}>
+                    {send.text}
+                    {!send.busy && send.studyId && <> <Link href={`/studies/${send.studyId}/screening`} className="text-cobalt underline">Open Screening</Link></>}
+                    {!send.busy && !!send.remaining?.length && <> <button type="button" className="text-cobalt underline" onClick={() => void resendRest()}>Try the {send.remaining.length} again</button></>}
+                  </div>
+                )}
               </div>
             )}
           </>
