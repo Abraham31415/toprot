@@ -91,9 +91,6 @@ export default function HowItWorksPage() {
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <ButtonLink href="/register">Start for free</ButtonLink>
-          <ButtonLink href="/examples" variant="secondary">
-            See a sample study
-          </ButtonLink>
         </div>
       </Container>
     </PageShell>

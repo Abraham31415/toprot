@@ -8,7 +8,7 @@ const toolExists = (slug: string) => !!(getSeoPage(slug) ?? getCalculator(slug) 
 const guideExists = (slug: string) => ARTICLES.some((a) => a.slug === slug);
 
 // The pages a guide may link to inside ToProt. A guide that links anywhere else fails this test, so a typo cannot ship as a dead link.
-const STATIC_ROUTES = ["/tools", "/literature", "/citations", "/features", "/examples", "/docs", "/calculator", "/register", "/resources", "/pricing"];
+const STATIC_ROUTES = ["/tools", "/literature", "/citations", "/features", "/docs", "/calculator", "/register", "/resources", "/pricing"];
 function internalLinkOk(href: string): boolean {
   const [path] = href.split("#");
   if (!path) return true;

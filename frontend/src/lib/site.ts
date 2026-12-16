@@ -37,7 +37,7 @@ export const PRIMARY_NAV: readonly NavLink[] = [
 /** Secondary pages, kept one click away in the "More" menu (and in the footer). */
 export const MORE_NAV = [
   { href: "/how-it-works", label: "How it works", hint: "From idea to protocol" },
-  { href: "/examples", label: "Examples", hint: "A sample study" },
+  { href: "/about", label: "About", hint: "Who builds ToProt" },
 ] as const;
 
 /** Pages that belong to a primary link without sharing its address, so the right link shows as current. */
