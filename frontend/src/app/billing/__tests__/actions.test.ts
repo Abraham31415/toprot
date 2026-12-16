@@ -97,6 +97,14 @@ describe("cancelRenewal", () => {
     expect((await (await actions()).cancelRenewal()).error).toMatch(/not responding/);
     expect(rpcCalls).toHaveLength(0);
   });
+  it("says the provider has no record of a subscription it answers 404 for (a test subscription seen with live keys), without retrying", async () => {
+    dodo["PATCH /subscriptions/sub_1"] = () => [404, { message: "Subscription not found" }];
+    const r = await (await actions()).cancelRenewal();
+    expect(r.error).toMatch(/no record of this subscription/);
+    expect(r.error).not.toMatch(/try again/i);
+    expect(dodoCalls.map((c) => c.key)).toEqual(["PATCH /subscriptions/sub_1"]);
+    expect(rpcCalls).toHaveLength(0);
+  });
   it("refuses when the person has no subscription Dodo renews", async () => {
     subRow = { provider: "dodo", provider_subscription_id: null, status: "active" };
     expect((await (await actions()).cancelRenewal()).error).toMatch(/do not have a subscription that renews automatically/);
@@ -120,6 +128,12 @@ describe("resumeRenewal", () => {
     expect(dodoCalls.map((c) => c.key)).toEqual(["GET /subscriptions/sub_1"]);
     subRow = { ...subRow, current_period_end: new Date(Date.now() - 1000).toISOString() };
     expect((await (await actions()).resumeRenewal()).error).toMatch(/already ended/);
+  });
+  it("says the provider has no record of a subscription it answers 404 for", async () => {
+    subRow = { ...subRow, cancel_at_period_end: true };
+    dodo["GET /subscriptions/sub_1"] = () => [404, { message: "Subscription not found" }];
+    expect((await (await actions()).resumeRenewal()).error).toMatch(/no record of this subscription, so its renewal cannot be resumed/);
+    expect(rpcCalls).toHaveLength(0);
   });
 });
 
@@ -186,6 +200,11 @@ describe("upgradePlan", () => {
     rpcData.billing_start_plan_change = started;
     dodo["POST /subscriptions/sub_1/change-plan"] = () => [409, { message: "PlanChangePaymentInProgress" }];
     expect((await (await actions()).upgradePlan("advanced")).error).toMatch(/already being processed/);
+    expect(updates).toEqual([expect.objectContaining({ table: "payments", values: { status: "failed", failure_reason: "plan_change_refused" } })]);
+
+    updates = [];
+    dodo["POST /subscriptions/sub_1/change-plan"] = () => [404, { message: "Subscription not found" }];
+    expect((await (await actions()).upgradePlan("advanced")).error).toMatch(/no record of this subscription, so it cannot be upgraded/);
     expect(updates).toEqual([expect.objectContaining({ table: "payments", values: { status: "failed", failure_reason: "plan_change_refused" } })]);
 
     updates = [];
