@@ -1,4 +1,5 @@
 import type { Doc, DocNode } from "./doc";
+import { suggestChecklist } from "@/lib/checklists/data";
 
 // Starting structures. A template only creates headings: no sample text is inserted, so nothing
 // placeholder-like can slip into a submitted manuscript. The one-line hints are shown beside the editor.
@@ -318,17 +319,23 @@ export function hintFor(id: TemplateId, headingText: string): string | undefined
   return getTemplate(id).sections.find((s) => norm(s.title) === norm(headingText))?.hint;
 }
 
+/** The manuscript template for each reporting guideline, so writing and the reporting checklists agree. */
+const TEMPLATE_FOR_CHECKLIST: Record<string, TemplateId> = {
+  prisma: "systematic_review",
+  care: "case_report",
+  strobe: "observational_article",
+  consort: "trial_article",
+  stard: "diagnostic_accuracy_article",
+};
+
 /**
- * The template that best fits a study, from its protocol. `registered` means the protocol is no longer a draft, so the study
- * is being written up rather than proposed. Only a starting choice: the person can pick any template.
+ * The template that best fits a study, from its protocol. The guideline comes from suggestChecklist, the same rule the
+ * reporting checklists use. While the protocol is a draft the study is still being proposed, so a primary study starts on the
+ * research proposal; reviews and case reports have no separate proposal stage here. Only a starting choice.
  */
 export function templateForStudy(studyDesign: string | null | undefined, protocolStatus: string | null | undefined): TemplateId {
-  const d = (studyDesign ?? "").toLowerCase();
-  if (/systematic review|meta-analysis|scoping review/.test(d)) return "systematic_review";
-  if (/case report/.test(d)) return "case_report";
+  const checklist = suggestChecklist(studyDesign);
+  if (checklist === "prisma" || checklist === "care") return TEMPLATE_FOR_CHECKLIST[checklist];
   if (protocolStatus !== "registered") return "research_proposal";
-  if (/diagnostic|sensitivity|specificity/.test(d)) return "diagnostic_accuracy_article";
-  if (/randomi[sz]ed|\brct\b/.test(d)) return "trial_article";
-  if (/cohort|case-control|case control|cross-sectional|cross sectional|observational|prevalence|longitudinal/.test(d)) return "observational_article";
-  return "original_article";
+  return (checklist && TEMPLATE_FOR_CHECKLIST[checklist]) || "original_article";
 }
