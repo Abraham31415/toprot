@@ -25,15 +25,33 @@ const prices = (rows: Row[], kind: string, key: string): Price[] =>
 /**
  * includeInactive lists plans that are switched off for checkout too, so the pricing and billing pages can show every plan; checkout itself
  * (billing_create_payment) still refuses an inactive plan.
+ *
+ * A failed read is tried once more after a short pause, since a brief connection problem is the usual cause. If it fails again this throws:
+ * a failed read must not pass for an empty table, which once showed every paid plan with no price.
  */
 export async function loadCatalog(db: SupabaseClient, opts: { includeInactive?: boolean } = {}): Promise<Catalog> {
-  const planQuery = db.from("plans").select("*").order("sort");
-  const [{ data: plans }, { data: packs }, { data: pr }] = await Promise.all([
-    opts.includeInactive ? planQuery : planQuery.eq("active", true),
-    db.from("credit_packs").select("*").eq("active", true).order("sort"),
-    db.from("billing_prices").select("kind, product_key, currency, amount").eq("active", true),
-  ]);
-  const priceRows = (pr ?? []) as Row[];
+  const read = async () => {
+    const planQuery = db.from("plans").select("*").order("sort");
+    const [plansRes, packsRes, pricesRes] = await Promise.all([
+      opts.includeInactive ? planQuery : planQuery.eq("active", true),
+      db.from("credit_packs").select("*").eq("active", true).order("sort"),
+      db.from("billing_prices").select("kind, product_key, currency, amount").eq("active", true),
+    ]);
+    const failed = ([["plans", plansRes], ["credit_packs", packsRes], ["billing_prices", pricesRes]] as const).find(([, res]) => res.error);
+    return { plansRes, packsRes, pricesRes, failed };
+  };
+  let r = await read();
+  if (r.failed) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    r = await read();
+  }
+  if (r.failed) {
+    const [table, res] = r.failed;
+    throw new Error(`Billing catalog: reading ${table} failed twice (${res.error?.code ?? res.status}): ${res.error?.message}`, { cause: res.error });
+  }
+  const { plansRes, packsRes, pricesRes } = r;
+  const plans = plansRes.data, packs = packsRes.data;
+  const priceRows = (pricesRes.data ?? []) as Row[];
   return {
     plans: ((plans ?? []) as Row[]).map((p) => ({
       key: String(p.plan_key), name: String(p.name), tagline: String(p.tagline ?? ""), isPaid: p.is_paid === true,

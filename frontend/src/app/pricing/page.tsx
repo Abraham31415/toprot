@@ -33,9 +33,18 @@ async function load(): Promise<{ catalog: Catalog; team: TeamTerms; limits: Limi
       db.from("billing_settings").select("key, value_num").in("key", ["team_base_paid_seats", "team_seat_monthly_credits"]),
       db.from("ds_plan_limits").select(LIMIT_COLUMNS),
     ]);
+    // A paid plan on offer with no price would show "Price not set": treat that as a failed load, not as something to publish.
+    const unpriced = catalog.plans.filter((p) => p.isPaid && offeredOnPricing(p) && !p.prices.some((x) => x.currency === "USD")).map((p) => p.key);
+    if (unpriced.length) throw new Error(`no active USD price in billing_prices for: ${unpriced.join(", ")}`);
     // Without Data Studio limits the page still shows plans and prices; it only leaves out the rows and figures that need them.
     return { catalog, team: teamTerms(settings.data as { key: string; value_num: number }[] | null), limits: limitsByPlan(limits.data as Record<string, unknown>[] | null) };
-  } catch { return null; }
+  } catch (e) {
+    console.error("Pricing page: could not load plans and prices", e);
+    // At build time there is no earlier page to keep, so the page says pricing is temporarily unavailable. After that, throwing makes Next.js
+    // keep serving the last good page and try again on the next request, instead of caching a page without prices for 5 minutes.
+    if (process.env.NEXT_PHASE === "phase-production-build") return null;
+    throw e;
+  }
 }
 
 function cta(c: PlanCard, onSale: boolean): PlanOffer["cta"] {

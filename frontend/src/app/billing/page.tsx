@@ -40,7 +40,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const admin = createAdminClient();
   const [overview, catalog, settingsRows] = await Promise.all([
     loadBillingOverview(admin, profile.id),
-    loadCatalog(admin, { includeInactive: true }).catch(() => null),
+    loadCatalog(admin, { includeInactive: true }).catch((e) => { console.error("Billing page: could not load plans and prices", e); return null; }),
     admin.from("billing_settings").select("key, value_num").in("key", ["renewal_window_days", "team_base_paid_seats", "team_seat_monthly_credits"]),
   ]);
   const settings = (settingsRows.data ?? []) as { key: string; value_num: number }[];
