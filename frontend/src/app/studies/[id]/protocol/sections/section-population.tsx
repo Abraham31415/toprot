@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
+import { SITE_OPTIONS } from "@/lib/protocol/options";
 import { TextField, SaveBar } from "./form-controls";
 import { CriteriaList } from "./criteria-list";
 import { useSectionSave } from "./use-section-save";
@@ -43,10 +44,23 @@ export function SectionPopulation({
       <h2 className="text-lg font-semibold text-navy">
         Population and eligibility
       </h2>
-      <TextField label="Target population" value={targetPopulation} onChange={setTargetPopulation} disabled={readOnly} />
-      <TextField label="Setting" value={setting} onChange={setSetting} placeholder="e.g. NICU, Mulago Hospital" disabled={readOnly} />
-      <CriteriaList label="Inclusion criteria" items={inclusion} onChange={setInclusion} readOnly={readOnly} />
-      <CriteriaList label="Exclusion criteria" items={exclusion} onChange={setExclusion} readOnly={readOnly} />
+      <TextField
+        label="Target population"
+        value={targetPopulation}
+        onChange={setTargetPopulation}
+        suggest="target_population"
+        disabled={readOnly}
+      />
+      <TextField
+        label="Setting"
+        value={setting}
+        onChange={setSetting}
+        options={SITE_OPTIONS}
+        placeholder="Search or type, e.g. Eye clinic, Mulago National Referral Hospital"
+        disabled={readOnly}
+      />
+      <CriteriaList label="Inclusion criteria" items={inclusion} onChange={setInclusion} suggest="inclusion_criteria" readOnly={readOnly} />
+      <CriteriaList label="Exclusion criteria" items={exclusion} onChange={setExclusion} suggest="exclusion_criteria" readOnly={readOnly} />
       <SaveBar
         onSave={save}
         pending={pending}

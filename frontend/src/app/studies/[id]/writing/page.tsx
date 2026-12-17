@@ -4,7 +4,7 @@ import { FileText } from "lucide-react";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
-import { getTemplate, type TemplateId } from "@/lib/writing/templates";
+import { getTemplate, templateForStudy, type TemplateId } from "@/lib/writing/templates";
 import { NewManuscriptForm } from "./new-manuscript-form";
 import { DeleteManuscriptButton } from "./delete-button";
 import { roleOf } from "@/lib/collab/access";
@@ -19,8 +19,16 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
   const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single()]);
   if (!profile) redirect("/login");
   if (!study) notFound();
-  const { data: manuscripts } = await supabase
-    .from("manuscripts").select("id, title, template, word_count, updated_at").eq("study_id", studyId).order("updated_at", { ascending: false });
+  const [{ data: manuscripts }, { data: protocol }] = await Promise.all([
+    supabase
+      .from("manuscripts").select("id, title, template, word_count, updated_at").eq("study_id", studyId).order("updated_at", { ascending: false }),
+    // The latest protocol decides which template a new manuscript starts on, and supplies its title.
+    supabase
+      .from("protocol_versions").select("study_title, study_design, status").eq("study_id", studyId).in("status", ["draft", "registered"])
+      .order("version_number", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const suggestedTemplate = templateForStudy(protocol?.study_design, protocol?.status);
+  const suggestedTitle = (protocol?.study_title as string | null)?.trim() || study.title;
   const isOwner = can(await roleOf(supabase, study.id), "write"); // may edit: owner or editor
 
   return (
@@ -30,7 +38,14 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
         <h1 className="text-xl font-semibold text-navy">Writing</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
 
-        {isOwner && <div className="mt-6"><NewManuscriptForm studyId={study.id} /></div>}
+        {isOwner && <div className="mt-6"><NewManuscriptForm
+          key={`${suggestedTemplate}:${protocol?.study_design ?? ""}:${suggestedTitle}`}
+          studyId={study.id}
+          defaultTemplate={suggestedTemplate}
+          defaultTitle={suggestedTitle}
+          studyDesign={(protocol?.study_design as string | null) ?? null}
+          protocolStatus={(protocol?.status as string | null) ?? null}
+        /></div>}
 
         <h2 className="mt-8 text-sm font-semibold text-navy">Your manuscripts</h2>
         {(manuscripts ?? []).length === 0 ? (

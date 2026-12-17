@@ -5,7 +5,9 @@ import type { Doc, DocNode } from "./doc";
 // Reporting guidelines are named only where the template follows their published headings; following a
 // template is not a claim of compliance, and the guidance text says to check the full checklist.
 
-export type TemplateId = "blank" | "research_proposal" | "original_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract";
+export type TemplateId =
+  | "blank" | "research_proposal" | "original_article" | "observational_article" | "trial_article" | "diagnostic_accuracy_article"
+  | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract";
 
 export type Section = { title: string; level: 1 | 2 | 3; hint?: string; wordLimit?: number };
 export type Template = {
@@ -71,6 +73,104 @@ export const TEMPLATES: Template[] = [
     ],
   },
   { id: "original_article", name: "Original research article", description: "Introduction, methods, results and discussion (IMRaD).", sections: IMRAD },
+  {
+    id: "observational_article",
+    name: "Observational study article (STROBE)",
+    description: "Cohort, case-control and cross-sectional studies. Headings in the order of the STROBE checklist.",
+    guideline: "STROBE. Use the full checklist for your design to confirm every item is reported.",
+    sections: [
+      { title: "Abstract", level: 1, hint: "Name the design in the title or abstract, and give a balanced summary of what was done and found." },
+      { title: "Introduction", level: 1 },
+      { title: "Background and rationale", level: 2 },
+      { title: "Objectives", level: 2, hint: "Specific objectives, including any prespecified hypotheses." },
+      { title: "Methods", level: 1 },
+      { title: "Study design", level: 2 },
+      { title: "Setting", level: 2, hint: "Locations and dates of recruitment, exposure, follow-up and data collection." },
+      { title: "Participants", level: 2, hint: "Eligibility criteria, sources and methods of selection." },
+      { title: "Variables", level: 2, hint: "Define outcomes, exposures, predictors, potential confounders and effect modifiers." },
+      { title: "Data sources and measurement", level: 2 },
+      { title: "Bias", level: 2, hint: "Efforts to address potential sources of bias." },
+      { title: "Study size", level: 2, hint: "How the study size was arrived at." },
+      { title: "Quantitative variables", level: 2, hint: "How they were handled in the analyses, and any groupings chosen." },
+      { title: "Statistical methods", level: 2, hint: "Including confounding control, subgroups, missing data and sensitivity analyses." },
+      { title: "Results", level: 1 },
+      { title: "Participants", level: 2, hint: "Numbers at each stage, with reasons for non-participation. Consider a flow diagram." },
+      { title: "Descriptive data", level: 2 },
+      { title: "Outcome data", level: 2 },
+      { title: "Main results", level: 2, hint: "Unadjusted and adjusted estimates with 95% confidence intervals." },
+      { title: "Other analyses", level: 2 },
+      { title: "Discussion", level: 1 },
+      { title: "Key results", level: 2 },
+      { title: "Limitations", level: 2 },
+      { title: "Interpretation", level: 2 },
+      { title: "Generalisability", level: 2 },
+      { title: "Funding", level: 1 },
+    ],
+  },
+  {
+    id: "trial_article",
+    name: "Randomised trial article (CONSORT)",
+    description: "Randomised controlled trials. Headings in the order of the CONSORT 2025 checklist.",
+    guideline: "CONSORT 2025. Use the full checklist, and any extension for your trial design, to confirm every item is reported.",
+    sections: [
+      { title: "Abstract", level: 1, hint: "Identify the study as a randomised trial. See the CONSORT checklist for abstracts." },
+      { title: "Open science", level: 1 },
+      { title: "Trial registration", level: 2, hint: "Registry name, number and date." },
+      { title: "Protocol and statistical analysis plan", level: 2, hint: "Where they can be accessed." },
+      { title: "Data sharing", level: 2 },
+      { title: "Funding and conflicts of interest", level: 2 },
+      { title: "Introduction", level: 1 },
+      { title: "Background and rationale", level: 2 },
+      { title: "Objectives", level: 2 },
+      { title: "Methods", level: 1 },
+      { title: "Patient and public involvement", level: 2 },
+      { title: "Trial design", level: 2, hint: "Including allocation ratio, and any changes after the trial began." },
+      { title: "Trial setting", level: 2 },
+      { title: "Eligibility criteria", level: 2 },
+      { title: "Intervention and comparator", level: 2, hint: "Enough detail to allow replication." },
+      { title: "Outcomes", level: 2, hint: "Prespecified primary and secondary outcomes, how and when assessed." },
+      { title: "Harms", level: 2 },
+      { title: "Sample size", level: 2 },
+      { title: "Randomisation", level: 2, hint: "Sequence generation, allocation concealment and who implemented each step." },
+      { title: "Blinding", level: 2 },
+      { title: "Statistical methods", level: 2 },
+      { title: "Results", level: 1 },
+      { title: "Participant flow", level: 2, hint: "Include the CONSORT flow diagram." },
+      { title: "Recruitment", level: 2 },
+      { title: "Baseline data", level: 2 },
+      { title: "Numbers analysed", level: 2 },
+      { title: "Outcomes and estimation", level: 2, hint: "Effect size with 95% confidence interval for each outcome." },
+      { title: "Harms", level: 2 },
+      { title: "Ancillary analyses", level: 2 },
+      { title: "Discussion", level: 1 },
+      { title: "Interpretation", level: 2 },
+      { title: "Limitations", level: 2 },
+    ],
+  },
+  {
+    id: "diagnostic_accuracy_article",
+    name: "Diagnostic accuracy article (STARD)",
+    description: "Studies of a test's sensitivity and specificity. Headings in the order of the STARD 2015 checklist.",
+    guideline: "STARD 2015. Use the full checklist to confirm every item is reported.",
+    sections: [
+      { title: "Abstract", level: 1, hint: "Identify it as a diagnostic accuracy study using at least one measure of accuracy." },
+      { title: "Introduction", level: 1 },
+      { title: "Scientific and clinical background", level: 2, hint: "Including the intended use and clinical role of the index test." },
+      { title: "Study objectives and hypotheses", level: 2 },
+      { title: "Methods", level: 1 },
+      { title: "Study design", level: 2, hint: "Whether data collection was planned before (prospective) or after (retrospective) the tests." },
+      { title: "Participants", level: 2, hint: "Eligibility, how they were identified, setting, dates, consecutive or random sample." },
+      { title: "Test methods", level: 2, hint: "Index test and reference standard, positivity cut-offs, blinding of readers." },
+      { title: "Analysis", level: 2, hint: "Methods for estimating accuracy, handling indeterminate results and missing data, intended sample size." },
+      { title: "Results", level: 1 },
+      { title: "Participants", level: 2, hint: "Flow diagram, baseline characteristics, distribution of severity and alternative diagnoses." },
+      { title: "Test results", level: 2, hint: "Cross tabulation against the reference standard, accuracy estimates with 95% CIs, adverse events." },
+      { title: "Discussion", level: 1 },
+      { title: "Limitations", level: 2 },
+      { title: "Implications for practice", level: 2 },
+      { title: "Other information", level: 1, hint: "Registration, where the protocol can be accessed, funding." },
+    ],
+  },
   {
     id: "systematic_review",
     name: "Systematic review",
@@ -216,4 +316,19 @@ export function buildTemplateDoc(id: TemplateId): Doc {
 export function hintFor(id: TemplateId, headingText: string): string | undefined {
   const norm = (s: string) => s.trim().toLowerCase();
   return getTemplate(id).sections.find((s) => norm(s.title) === norm(headingText))?.hint;
+}
+
+/**
+ * The template that best fits a study, from its protocol. `registered` means the protocol is no longer a draft, so the study
+ * is being written up rather than proposed. Only a starting choice: the person can pick any template.
+ */
+export function templateForStudy(studyDesign: string | null | undefined, protocolStatus: string | null | undefined): TemplateId {
+  const d = (studyDesign ?? "").toLowerCase();
+  if (/systematic review|meta-analysis|scoping review/.test(d)) return "systematic_review";
+  if (/case report/.test(d)) return "case_report";
+  if (protocolStatus !== "registered") return "research_proposal";
+  if (/diagnostic|sensitivity|specificity/.test(d)) return "diagnostic_accuracy_article";
+  if (/randomi[sz]ed|\brct\b/.test(d)) return "trial_article";
+  if (/cohort|case-control|case control|cross-sectional|cross sectional|observational|prevalence|longitudinal/.test(d)) return "observational_article";
+  return "original_article";
 }

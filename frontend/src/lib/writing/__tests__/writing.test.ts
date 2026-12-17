@@ -4,7 +4,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { Packer } from "docx";
 import { describe, expect, it } from "vitest";
 import { collectCitations, countWords, countWordsIn, dropMissingCitations, DocError, outline, plainText, sectionWordCounts, validateDoc, type Doc, type DocNode } from "../doc";
-import { buildTemplateDoc, getTemplate, hintFor, TEMPLATES } from "../templates";
+import { buildTemplateDoc, getTemplate, hintFor, templateForStudy, TEMPLATES } from "../templates";
 import { formatManuscript } from "../format";
 import { renderBody, renderPrintDocument } from "../html";
 import { buildDocx, htmlToRuns } from "../docx";
@@ -128,8 +128,31 @@ describe("templates", () => {
       expect(d.content.some((n) => n.type === "paragraph" && n.content?.length), tpl.id).toBe(false);
     }
   });
-  it("has the seven requested document types plus a blank page", () => {
-    expect(TEMPLATES.map((x) => x.id).sort()).toEqual(["blank", "case_report", "conference_abstract", "dissertation", "original_article", "research_proposal", "systematic_review", "thesis"]);
+  it("has the requested document types, the reporting-guideline articles and a blank page", () => {
+    expect(TEMPLATES.map((x) => x.id).sort()).toEqual([
+      "blank", "case_report", "conference_abstract", "diagnostic_accuracy_article", "dissertation", "observational_article",
+      "original_article", "research_proposal", "systematic_review", "thesis", "trial_article",
+    ]);
+  });
+  it("names STROBE, CONSORT and STARD and follows their headings", () => {
+    expect(getTemplate("observational_article").guideline).toMatch(/STROBE/);
+    expect(getTemplate("observational_article").sections.map((s) => s.title)).toEqual(expect.arrayContaining(["Bias", "Study size", "Generalisability"]));
+    expect(getTemplate("trial_article").guideline).toMatch(/CONSORT/);
+    expect(getTemplate("trial_article").sections.map((s) => s.title)).toEqual(expect.arrayContaining(["Trial registration", "Randomisation", "Participant flow"]));
+    expect(getTemplate("diagnostic_accuracy_article").guideline).toMatch(/STARD/);
+    expect(getTemplate("diagnostic_accuracy_article").sections.map((s) => s.title)).toEqual(expect.arrayContaining(["Test methods", "Test results"]));
+  });
+  it("picks a starting template from the protocol's design and status", () => {
+    expect(templateForStudy("Descriptive cross-sectional study", "draft")).toBe("research_proposal");
+    expect(templateForStudy(null, null)).toBe("research_proposal");
+    expect(templateForStudy("Descriptive cross-sectional study", "registered")).toBe("observational_article");
+    expect(templateForStudy("Prospective cohort study", "registered")).toBe("observational_article");
+    expect(templateForStudy("Case-control study", "registered")).toBe("observational_article");
+    expect(templateForStudy("Randomised controlled trial (parallel group)", "registered")).toBe("trial_article");
+    expect(templateForStudy("Diagnostic accuracy study", "registered")).toBe("diagnostic_accuracy_article");
+    expect(templateForStudy("Systematic review and meta-analysis", "draft")).toBe("systematic_review");
+    expect(templateForStudy("Case report", "draft")).toBe("case_report");
+    expect(templateForStudy("Phenomenological study", "registered")).toBe("original_article");
   });
   it("follows published headings for guideline-based templates and says to check the checklist", () => {
     const sr = getTemplate("systematic_review");

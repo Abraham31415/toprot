@@ -5,6 +5,9 @@ import type { QualitySnapshot } from "@/lib/protocol/quality";
 
 type ProtocolLiveContextValue = {
   update: (patch: Partial<QualitySnapshot>) => void;
+  /** Everything typed so far across all sections, saved or not. AI suggestions read it for context. */
+  snapshot: QualitySnapshot;
+  studyId: string;
 };
 
 export const ProtocolLiveContext = createContext<ProtocolLiveContextValue | null>(null);

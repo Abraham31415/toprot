@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
+import { ANALYSIS_SOFTWARE_OPTIONS, SIGNIFICANCE_OPTIONS } from "@/lib/protocol/options";
 import { TextField, TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
@@ -41,25 +42,28 @@ export function SectionStatistics({
         label="Statistical methods"
         value={fields.statistical_methods}
         onChange={set("statistical_methods")}
+        suggest="statistical_methods"
         disabled={readOnly}
       />
       <TextAreaField
         label="Primary analysis"
         value={fields.primary_analysis}
         onChange={set("primary_analysis")}
+        suggest="primary_analysis"
         disabled={readOnly}
       />
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField
           label="Significance level (alpha)"
-          type="number"
           value={fields.significance_level}
+          options={SIGNIFICANCE_OPTIONS}
           onChange={set("significance_level")}
           disabled={readOnly}
         />
         <TextField
           label="Analysis software"
           value={fields.analysis_software}
+          options={ANALYSIS_SOFTWARE_OPTIONS}
           onChange={set("analysis_software")}
           disabled={readOnly}
         />

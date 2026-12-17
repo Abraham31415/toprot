@@ -18,7 +18,7 @@ import { SectionEthics } from "./sections/section-ethics";
 
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "identity", label: "1. Study identity" },
-  { key: "objectives", label: "2. Research question & objectives" },
+  { key: "objectives", label: "2. Question & objectives" },
   { key: "population", label: "3. Population & eligibility" },
   { key: "variables", label: "4. Variables" },
   { key: "statistics", label: "5. Statistical plan" },
@@ -69,21 +69,19 @@ export function ProtocolForm({
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+        <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold text-navy">{studyTitle}</h1>
           <p className="text-sm text-navy/65">
             Protocol v{version.version_number} · {version.status}
             {readOnly && " · read-only"}
           </p>
         </div>
-        <div className="w-44 shrink-0 text-right">
-          <p className="text-sm font-medium text-navy/85">
-            {completion.percent}% complete
-            <span className="ml-1 font-normal text-navy/65">
-              ({completion.completeSections}/{SECTIONS.length} sections)
-            </span>
+        <div className="w-56 shrink-0 text-right">
+          <p className="whitespace-nowrap text-sm font-medium text-navy/85">
+            {completion.completeSections} of {SECTIONS.length} sections complete
           </p>
+          <p className="text-xs text-navy/65">{completion.percent}% of fields filled</p>
           <div
             className="mt-1 h-2 overflow-hidden rounded-full bg-navy/10"
             role="progressbar"
@@ -108,15 +106,15 @@ export function ProtocolForm({
                 onClick={() => setActive(s.key)}
                 aria-current={isActive ? "step" : undefined}
                 title={c.complete ? "Complete" : `Still needed: ${c.missing.join(", ")}`}
-                className={`flex items-center justify-between gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                className={`flex shrink-0 items-center justify-between gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors lg:shrink lg:whitespace-normal ${
                   isActive
                     ? "bg-cobalt text-white"
                     : "text-navy/75 hover:bg-navy/5"
                 }`}
               >
-                <span>{s.label}</span>
+                <span className="min-w-0">{s.label}</span>
                 <span
-                  className={`text-xs ${isActive ? "text-white/80" : c.complete ? "text-teal-ink" : "text-navy/55"}`}
+                  className={`shrink-0 text-xs tabular-nums ${isActive ? "text-white/80" : c.complete ? "text-teal-ink" : "text-navy/55"}`}
                   aria-label={c.complete ? "complete" : `${c.filled} of ${c.total} filled`}
                 >
                   {c.complete ? "✓" : `${c.filled}/${c.total}`}
@@ -126,7 +124,7 @@ export function ProtocolForm({
           })}
         </nav>
 
-        <ProtocolLiveContext.Provider value={{ update: updateLive }}>
+        <ProtocolLiveContext.Provider value={{ update: updateLive, snapshot, studyId }}>
           <div className="min-w-0 rounded-xl border border-line bg-white p-6">
             {active === "identity" && (
               <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} />

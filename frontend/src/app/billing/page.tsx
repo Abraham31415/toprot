@@ -14,7 +14,7 @@ export const metadata = { title: "Billing and AI credits" };
 export const dynamic = "force-dynamic";
 
 const FEATURE_LABELS: Record<string, string> = {
-  protocol_review: "Protocol reviewer questions", assistant_light: "AI assistant (light)", assistant_standard: "AI assistant (standard)", assistant_deep: "AI assistant (deep)",
+  protocol_review: "Protocol reviewer questions", protocol_suggest: "Protocol field suggestions", assistant_light: "AI assistant (light)", assistant_standard: "AI assistant (standard)", assistant_deep: "AI assistant (deep)",
   pdf_qa: "PDF questions", pdf_compare: "PDF comparison", data_analyst: "Data Studio AI analyst",
 };
 const STATUS: Record<string, string> = { committed: "Completed", failed: "Not charged (error)", released: "Not charged", expired: "Not charged (timed out)", reserved: "In progress" };

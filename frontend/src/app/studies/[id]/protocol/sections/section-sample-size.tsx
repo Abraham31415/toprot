@@ -6,6 +6,7 @@ import type { SampleSizeInput, SampleSizeResult } from "@/lib/protocol/sample-si
 import { SampleSizeForm } from "@/components/sample-size-form";
 import { calculateSampleSize } from "../actions";
 import { useProtocolLive } from "../protocol-context";
+import { sampleSizeDesignFor } from "@/lib/protocol/options";
 
 function reconstructResult(version: ProtocolVersionRow): SampleSizeResult | null {
   if (!version.stress_test_results || version.calculated_sample_size == null) return null;
@@ -37,7 +38,14 @@ export function SectionSampleSize({
   readOnly: boolean;
 }) {
   const [result, setResult] = useState<SampleSizeResult | null>(() => reconstructResult(version));
-  const { update } = useProtocolLive();
+  const { update, snapshot } = useProtocolLive();
+  // Nothing calculated yet: start the calculator on the formula that fits the study design chosen in section 1.
+  const [initialInput] = useState<Partial<SampleSizeInput> | null>(() => {
+    const saved = version.sample_size_inputs as Partial<SampleSizeInput> | null;
+    if (saved?.design_type) return saved;
+    const design = sampleSizeDesignFor(snapshot.study_design);
+    return design ? { ...saved, design_type: design } : saved;
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -46,7 +54,7 @@ export function SectionSampleSize({
       </div>
 
       <SampleSizeForm
-        initialInput={version.sample_size_inputs as Partial<SampleSizeInput> | null}
+        initialInput={initialInput}
         initialResult={result}
         readOnly={readOnly}
         onInputChange={(input) => update({ sample_size_inputs: input })}
