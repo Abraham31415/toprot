@@ -1,8 +1,12 @@
 import type { Doc, DocNode } from "./doc";
 import { suggestChecklist } from "@/lib/checklists/data";
+import { protocolBlockNode, type ProtocolSnapshot } from "./protocol-blocks";
+import { blocksForSections } from "./protocol-template";
 
 // Starting structures. A template only creates headings: no sample text is inserted, so nothing
 // placeholder-like can slip into a submitted manuscript. The one-line hints are shown beside the editor.
+// The one exception is the person's own protocol: when they choose "Start with text from my protocol", headings that match a
+// part of the protocol receive it as a linked protocol block (lib/writing/protocol-template.ts). Empty protocol fields add nothing.
 // Reporting guidelines are named only where the template follows their published headings; following a
 // template is not a claim of compliance, and the guidance text says to check the full checklist.
 
@@ -302,14 +306,20 @@ export const TEMPLATE_IDS = TEMPLATES.map((t) => t.id) as TemplateId[];
 export const isTemplateId = (v: unknown): v is TemplateId => typeof v === "string" && (TEMPLATE_IDS as string[]).includes(v);
 export const getTemplate = (id: TemplateId): Template => TEMPLATES.find((t) => t.id === id) ?? TEMPLATES[0];
 
-export function buildTemplateDoc(id: TemplateId): Doc {
+/** The template's headings; with a protocol snapshot, matching headings also get that protocol's text as linked blocks. */
+export function buildTemplateDoc(id: TemplateId, protocol?: ProtocolSnapshot | null): Doc {
   const t = getTemplate(id);
   if (!t.sections.length) return { type: "doc", content: [{ type: "paragraph" }] };
+  const blocks = protocol ? blocksForSections(id, t.sections.map((s) => s.title), protocol) : [];
   const content: DocNode[] = [];
-  for (const s of t.sections) {
+  t.sections.forEach((s, i) => {
     content.push({ type: "heading", attrs: { level: s.level }, content: [{ type: "text", text: s.title }] });
+    for (const b of blocks[i] ?? []) {
+      const node = protocol && protocolBlockNode(b, protocol);
+      if (node) content.push(node);
+    }
     content.push({ type: "paragraph" });
-  }
+  });
   return { type: "doc", content };
 }
 

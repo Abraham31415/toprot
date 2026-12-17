@@ -4,7 +4,9 @@ import { FileText } from "lucide-react";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
-import { getTemplate, templateForStudy, type TemplateId } from "@/lib/writing/templates";
+import { TEMPLATES, getTemplate, templateForStudy, type TemplateId } from "@/lib/writing/templates";
+import { protocolFillPlan, type FillPlanItem } from "@/lib/writing/protocol-template";
+import { loadProtocolSnapshot } from "@/lib/writing/protocol-snapshot";
 import { NewManuscriptForm } from "./new-manuscript-form";
 import { DeleteManuscriptButton } from "./delete-button";
 import { roleOf } from "@/lib/collab/access";
@@ -30,6 +32,12 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
   const suggestedTemplate = templateForStudy(protocol?.study_design, protocol?.status);
   const suggestedTitle = (protocol?.study_title as string | null)?.trim() || study.title;
   const isOwner = can(await roleOf(supabase, study.id), "write"); // may edit: owner or editor
+  // Which headings of each template the protocol can fill, so the form can list them. Only the headings and block names go to
+  // the browser; createManuscript reads the protocol text again on the server.
+  const snapshot = isOwner && protocol ? await loadProtocolSnapshot(supabase, study.id) : null;
+  const protocolFill = snapshot
+    ? Object.fromEntries(TEMPLATES.map((t) => [t.id, protocolFillPlan(t.id, t.sections.map((x) => x.title), snapshot)])) as Record<TemplateId, FillPlanItem[]>
+    : null;
 
   return (
     <div className="min-h-screen bg-paper">
@@ -45,6 +53,8 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
           defaultTitle={suggestedTitle}
           studyDesign={(protocol?.study_design as string | null) ?? null}
           protocolStatus={(protocol?.status as string | null) ?? null}
+          protocolFill={protocolFill}
+          protocolVersion={snapshot?.version ?? null}
         /></div>}
 
         <h2 className="mt-8 text-sm font-semibold text-navy">Your manuscripts</h2>

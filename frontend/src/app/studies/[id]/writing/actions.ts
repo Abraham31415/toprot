@@ -9,6 +9,7 @@ import { countWords, validateDoc, DocError, type Doc } from "@/lib/writing/doc";
 import { buildTemplateDoc, isTemplateId } from "@/lib/writing/templates";
 import { isUuid } from "@/lib/refs/validate";
 import type { ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
+import { loadProtocolSnapshot } from "@/lib/writing/protocol-snapshot";
 import type { RefRow } from "@/lib/refs/convert";
 import { normalizeDoi } from "@/lib/refs/model";
 
@@ -46,7 +47,13 @@ function mapDbError(message: string): { error: string; conflict?: boolean } {
   return { error: "Could not save. Your text is still in the editor; try again in a moment." };
 }
 
-export async function createManuscript(studyId: string, template: string, title: string, styleId: string): Promise<{ id?: string; error?: string }> {
+/**
+ * With fromProtocol, headings that match a part of the study's current protocol start with that text as linked protocol blocks
+ * (lib/writing/protocol-template.ts). The protocol is read here on the server, never taken from the browser.
+ */
+export async function createManuscript(
+  studyId: string, template: string, title: string, styleId: string, opts: { fromProtocol?: boolean } = {},
+): Promise<{ id?: string; error?: string }> {
   const s = await student(studyId);
   if ("error" in s) return s;
   if (!isUuid(studyId)) return { error: "Unknown study." };
@@ -54,9 +61,15 @@ export async function createManuscript(studyId: string, template: string, title:
   const t = cleanTitle(title);
   if (!t) return { error: "Give the manuscript a title (up to 200 characters)." };
   const style = STYLE_ID.test(styleId) && styleId.length <= 120 ? styleId : "apa";
+  const protocol = opts?.fromProtocol === true ? await loadProtocolSnapshot(s.supabase, studyId) : null;
+  let content: Doc;
+  try { content = validateDoc(buildTemplateDoc(template, protocol)); } catch (e) {
+    console.error("createManuscript: template with protocol text did not validate", e);
+    content = buildTemplateDoc(template);
+  }
   const { data, error } = await s.supabase
     .from("manuscripts")
-    .insert({ study_id: studyId, title: t, template, style_id: style, content: buildTemplateDoc(template), created_by: s.userId })
+    .insert({ study_id: studyId, title: t, template, style_id: style, content, word_count: countWords(content), created_by: s.userId })
     .select("id")
     .single();
   if (error || !data) return { error: "Could not create the manuscript. Check that you own this study." };
@@ -207,19 +220,8 @@ export async function getProtocolSnapshot(studyId: string): Promise<{ snapshot?:
   if (!isUuid(studyId)) return { error: "Unknown study." };
   const a = await requireProject(studyId, "read");
   if (!a.ok) return { error: a.error };
-  const { data: v } = await a.supabase.from("protocol_versions")
-    .select(`id, version_number, research_question, study_design, site, setting, anticipated_start_date, anticipated_end_date, target_population,
-      inclusion_criteria, exclusion_criteria, calculated_sample_size, sample_size_method, data_collection_methods, data_sources, data_management_plan,
-      statistical_methods, primary_analysis, significance_level, analysis_software, ethical_approval_body, consent_process, risks_and_benefits, confidentiality_plan`)
-    .eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle();
-  if (!v) return { error: "This study has no protocol yet. Fill in the Protocol tab first." };
-  const [{ data: objectives }, { data: variables }] = await Promise.all([
-    a.supabase.from("protocol_objectives").select("objective_type, description").eq("protocol_version_id", v.id).order("display_order"),
-    a.supabase.from("protocol_variables").select("variable_name, variable_type, role, unit, measurement_timepoint, description").eq("protocol_version_id", v.id).order("display_order"),
-  ]);
-  const { id: _id, version_number, ...fields } = v as Record<string, unknown> & { id: string; version_number: number };
-  void _id;
-  return { snapshot: { ...(fields as Omit<ProtocolSnapshot, "version" | "objectives" | "variables">), version: version_number, objectives: (objectives ?? []) as ProtocolSnapshot["objectives"], variables: (variables ?? []) as ProtocolSnapshot["variables"] } };
+  const snapshot = await loadProtocolSnapshot(a.supabase, studyId);
+  return snapshot ? { snapshot } : { error: "This study has no protocol yet. Fill in the Protocol tab first." };
 }
 
 // --- Adding a reference while citing -------------------------------------------------------------------------------------------------
