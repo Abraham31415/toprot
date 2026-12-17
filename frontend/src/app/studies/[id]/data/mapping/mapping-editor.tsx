@@ -31,7 +31,7 @@ export function MappingEditor({ studyId, vars, datasets, saved, canWrite }: { st
       <p className="text-sm text-navy/75" role="status">{links.size} of {vars.length} variables linked{unconfirmed.length ? `; ${unconfirmed.length} suggested match${unconfirmed.length === 1 ? "" : "es"} waiting for you to confirm` : ""}.</p>
       {canWrite && unconfirmed.length > 0 && <button type="button" onClick={() => void acceptAll()} disabled={!!busy} className="mt-2 rounded border border-navy/25 px-3 py-1.5 text-sm text-navy hover:border-cobalt disabled:opacity-50">Confirm all {unconfirmed.length} suggested matches</button>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-      <table className="mt-4 w-full text-sm">
+      <div className="overflow-x-auto"><table className="mt-4 w-full text-sm">
         <thead><tr className="border-b border-line text-left text-xs text-navy/60"><th scope="col" className="py-2">Protocol variable</th><th scope="col" className="py-2">Type and role</th><th scope="col" className="w-80 py-2">Dataset column</th></tr></thead>
         <tbody>
           {vars.map((v) => {
@@ -55,7 +55,7 @@ export function MappingEditor({ studyId, vars, datasets, saved, canWrite }: { st
             );
           })}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }

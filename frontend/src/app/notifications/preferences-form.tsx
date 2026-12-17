@@ -18,7 +18,7 @@ export function PreferencesForm({ prefs, emailReady }: { prefs: Record<string, b
     <form className="mt-8 rounded-card border border-line bg-surface p-5" onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await savePreferences(v); setNote(r.error ?? "Saved."); }); }}>
       <h2 className="text-base font-semibold text-ink">What you are notified about</h2>
       <p className="mt-1 text-sm text-ink-soft">Invitations are always emailed. {emailReady ? "" : "Email sending is not set up on this server yet, so email choices take effect once it is."}</p>
-      <table className="mt-3 w-full text-sm">
+      <div className="overflow-x-auto"><table className="mt-3 w-full text-sm">
         <thead><tr className="text-left text-ink-soft"><th scope="col" className="py-1 font-medium">Category</th><th scope="col" className="py-1 font-medium">In the app</th><th scope="col" className="py-1 font-medium">By email</th></tr></thead>
         <tbody>
           {ROWS.map((r) => (
@@ -30,7 +30,7 @@ export function PreferencesForm({ prefs, emailReady }: { prefs: Record<string, b
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <label className="mt-4 flex items-start gap-2 border-t border-line pt-3 text-sm">
         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={v.news_email !== false} onChange={(e) => setV({ ...v, news_email: e.target.checked })} />
         <span><span className="font-medium text-ink">Product news by email</span><span className="block text-xs text-ink-soft">Occasional emails about new features and changes. Messages about your account, security and billing are always sent.</span></span>

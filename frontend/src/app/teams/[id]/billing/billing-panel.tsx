@@ -150,10 +150,10 @@ export function BillingPanel({ teamId, userId, bill, ai, paymentsReady, payments
               {ai.pool?.enabled && <Button size="sm" variant="secondary" loading={pending} onClick={() => act(() => setPool(teamId, false, num(teamLimit), num(memberLimit)))}>Turn off</Button>}
             </div>
             {ai.members.length > 0 && (
-              <table className="w-full text-sm"><thead><tr className="text-left text-ink-soft"><th scope="col" className="py-1 font-medium">Member</th><th scope="col" className="py-1 font-medium">Used</th><th scope="col" className="py-1 font-medium">Limit</th><th scope="col" className="py-1"><span className="sr-only">Change</span></th></tr></thead>
+              <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-ink-soft"><th scope="col" className="py-1 font-medium">Member</th><th scope="col" className="py-1 font-medium">Used</th><th scope="col" className="py-1 font-medium">Limit</th><th scope="col" className="py-1"><span className="sr-only">Change</span></th></tr></thead>
                 <tbody>{ai.members.map((m) => (
                   <tr key={m.user_id} className="border-t border-line"><td className="py-1.5">{m.full_name}</td><td>{cr(m.used_mcr)}</td><td>{cr(m.allowance_mcr)}{m.override_mcr !== null ? " (custom)" : ""}</td>
-                    <td className="text-right"><Button size="sm" variant="text" disabled={pending} onClick={() => { const v = prompt(`Monthly limit for ${m.full_name} in credits (leave empty to use the default)`); if (v !== null) act(() => setMemberLimit(teamId, m.user_id, v.trim() === "" ? null : Number(v))); }}>Set limit</Button></td></tr>))}</tbody></table>
+                    <td className="text-right"><Button size="sm" variant="text" disabled={pending} onClick={() => { const v = prompt(`Monthly limit for ${m.full_name} in credits (leave empty to use the default)`); if (v !== null) act(() => setMemberLimit(teamId, m.user_id, v.trim() === "" ? null : Number(v))); }}>Set limit</Button></td></tr>))}</tbody></table></div>
             )}
           </div>
         )}

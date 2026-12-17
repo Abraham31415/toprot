@@ -233,7 +233,7 @@ export function SampleSizeForm({
           </div>
 
           <div className="rounded-lg bg-paper p-3 text-xs text-navy/75">
-            <p className="font-mono">{result.formula_label}</p>
+            <p className="break-words font-mono">{result.formula_label}</p>
             <p className="mt-1">{result.citation}</p>
           </div>
 
