@@ -1,4 +1,5 @@
 import { SECTION_KEYS, type QualitySnapshot, type SectionKey } from "./quality";
+import { fieldsForDesign, needsSampleSizeCalculation } from "./design-details";
 
 // Protocol completion tracking. "Complete" means the required fields of a section are filled
 // in. It says nothing about whether the content is good; the quality checks cover consistency.
@@ -43,6 +44,12 @@ function itemsFor(key: SectionKey, s: QualitySnapshot): Item[] {
         ["setting", has(s.setting)],
         ["at least one inclusion criterion", s.inclusion_criteria.some(has)],
       ];
+    case "design": {
+      // Only the fields this design needs, and of those only the ones marked required. No design chosen yet: one item, choosing it.
+      const fields = fieldsForDesign(s.study_design);
+      if (!fields.length) return [["a study design (chosen in Study identity)", false]];
+      return fields.filter((f) => f.required).map((f): Item => [f.label.toLowerCase(), has(s.design_details?.[f.key])]);
+    }
     case "variables":
       return [["at least one variable", s.variables.some((v) => has(v.variable_name))]];
     case "statistics":
@@ -51,6 +58,8 @@ function itemsFor(key: SectionKey, s: QualitySnapshot): Item[] {
         ["primary analysis", has(s.primary_analysis)],
       ];
     case "sample_size":
+      // Qualitative studies, case reports and reviews do not calculate a sample size; the section is then optional.
+      if (!needsSampleSizeCalculation(s.study_design)) return [];
       return [["a calculated sample size", s.calculated_sample_size !== null && s.calculated_sample_size !== undefined]];
     case "data_collection":
       return [

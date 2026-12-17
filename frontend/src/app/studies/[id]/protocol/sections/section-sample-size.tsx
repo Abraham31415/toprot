@@ -7,6 +7,7 @@ import { SampleSizeForm } from "@/components/sample-size-form";
 import { calculateSampleSize } from "../actions";
 import { useProtocolLive } from "../protocol-context";
 import { sampleSizeDesignFor } from "@/lib/protocol/options";
+import { designFamily, needsSampleSizeCalculation } from "@/lib/protocol/design-details";
 
 function reconstructResult(version: ProtocolVersionRow): SampleSizeResult | null {
   if (!version.stress_test_results || version.calculated_sample_size == null) return null;
@@ -51,6 +52,12 @@ export function SectionSampleSize({
     <div className="flex flex-col gap-5">
       <div>
         <h2 className="text-lg font-semibold text-navy">Sample size</h2>
+        {!needsSampleSizeCalculation(snapshot.study_design) && (
+          <p className="mt-1 text-sm text-navy/70">
+            {({ qualitative: "A qualitative study", case_report: "A case report", systematic_review: "A review" } as Record<string, string>)[designFamily(snapshot.study_design) ?? ""] ?? "This design"} does not usually calculate a sample size, so this section is optional.
+            {designFamily(snapshot.study_design) === "qualitative" ? " Explain how the number of participants is decided under Design details." : ""}
+          </p>
+        )}
       </div>
 
       <SampleSizeForm

@@ -58,6 +58,9 @@ export type ProtocolVersionRow = {
   consent_process: string | null;
   risks_and_benefits: string | null;
   confidentiality_plan: string | null;
+
+  /** Design-specific answers, { field key: text } (lib/protocol/design-details.ts). */
+  design_details: Record<string, string> | null;
 };
 
 export type ObjectiveRow = {

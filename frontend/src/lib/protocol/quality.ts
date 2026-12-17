@@ -1,11 +1,13 @@
 import type { ObjectiveRow, ObjectiveType, ProtocolVersionRow, VariableRow, VariableType } from "./types";
 import type { SampleSizeInput } from "./sample-size";
 import { CATEGORICAL_DESIGNS, CONTINUOUS_DESIGNS } from "./sample-size";
+import { cleanDesignDetails, fieldsForDesign, needsSampleSizeCalculation } from "./design-details";
 
 export const SECTION_KEYS = [
   "identity",
   "objectives",
   "population",
+  "design",
   "variables",
   "statistics",
   "sample_size",
@@ -19,6 +21,7 @@ export const SECTION_LABELS: Record<SectionKey, string> = {
   identity: "Study identity",
   objectives: "Objectives",
   population: "Population",
+  design: "Design details",
   variables: "Variables",
   statistics: "Statistical plan",
   sample_size: "Sample size",
@@ -50,6 +53,8 @@ export type QualitySnapshot = {
   data_management_plan: string;
   ethical_approval_body: string;
   consent_process: string;
+  /** Design-specific answers (lib/protocol/design-details.ts). */
+  design_details?: Record<string, string>;
   /** Not checked by the quality rules; carried so AI suggestions know where the study runs. */
   site?: string;
 };
@@ -83,6 +88,7 @@ export function buildInitialSnapshot(
     data_management_plan: version.data_management_plan ?? "",
     ethical_approval_body: version.ethical_approval_body ?? "",
     consent_process: version.consent_process ?? "",
+    design_details: cleanDesignDetails(version.design_details),
   };
 }
 
@@ -416,8 +422,12 @@ function sectionHasContent(key: SectionKey, s: QualitySnapshot): boolean {
       return s.variables.length > 0;
     case "statistics":
       return !!(s.statistical_methods.trim() && s.primary_analysis.trim());
+    case "design": {
+      const fields = fieldsForDesign(s.study_design).filter((f) => f.required);
+      return fields.length > 0 && fields.every((f) => !!s.design_details?.[f.key]?.trim());
+    }
     case "sample_size":
-      return s.calculated_sample_size != null;
+      return s.calculated_sample_size != null || !needsSampleSizeCalculation(s.study_design);
     case "data_collection":
       return !!s.data_collection_methods.trim();
     case "ethics":

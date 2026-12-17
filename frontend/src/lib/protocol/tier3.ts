@@ -1,5 +1,6 @@
 "use server";
 
+import { designDetailLines } from "./design-details";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -65,6 +66,7 @@ function snapshotToPromptText(s: QualitySnapshot): string {
   lines.push(`Data collection methods: ${s.data_collection_methods || "(not provided)"}`);
   lines.push(`Ethical approval body: ${s.ethical_approval_body || "(not provided)"}`);
   lines.push(`Consent process: ${s.consent_process || "(not provided)"}`);
+  lines.push(...designDetailLines(s.study_design, s.design_details));
   return lines.join("\n");
 }
 

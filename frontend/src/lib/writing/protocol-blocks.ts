@@ -1,4 +1,5 @@
 import type { DocNode } from "./doc";
+import { DESIGN_TOPICS, topicAnswers, type DesignTopic } from "@/lib/protocol/design-details";
 
 // Protocol blocks: parts of the study's protocol placed in a manuscript, worded from the protocol fields and nothing else.
 // A block stays linked to the protocol ("From protocol: Eligibility, version 3"), so "Update from protocol" can bring in later
@@ -18,9 +19,13 @@ export const PROTOCOL_BLOCKS = [
   { id: "methods_paragraph", label: "Methods summary paragraph" },
 ] as const;
 
-export type ProtocolBlockId = (typeof PROTOCOL_BLOCKS)[number]["id"];
-export const isProtocolBlockId = (v: unknown): v is ProtocolBlockId => typeof v === "string" && PROTOCOL_BLOCKS.some((b) => b.id === v);
-export const blockLabel = (id: string) => PROTOCOL_BLOCKS.find((b) => b.id === id)?.label ?? "Protocol";
+/** Blocks from the design-specific fields (lib/protocol/design-details.ts), one per topic, such as randomisation or the index test. */
+export const DESIGN_BLOCKS: readonly { id: DesignTopic; label: string }[] = DESIGN_TOPICS;
+
+export type ProtocolBlockId = (typeof PROTOCOL_BLOCKS)[number]["id"] | DesignTopic;
+const isDesignTopic = (v: string): v is DesignTopic => DESIGN_BLOCKS.some((b) => b.id === v);
+export const isProtocolBlockId = (v: unknown): v is ProtocolBlockId => typeof v === "string" && (PROTOCOL_BLOCKS.some((b) => b.id === v) || isDesignTopic(v));
+export const blockLabel = (id: string) => PROTOCOL_BLOCKS.find((b) => b.id === id)?.label ?? DESIGN_BLOCKS.find((b) => b.id === id)?.label ?? "Protocol";
 
 /** The protocol fields a block can use. Everything is optional: an empty field is simply not written. */
 export type ProtocolSnapshot = {
@@ -47,6 +52,8 @@ export type ProtocolSnapshot = {
   consent_process?: string | null;
   risks_and_benefits?: string | null;
   confidentiality_plan?: string | null;
+  /** Design-specific answers; only the fields of the current study design are used. */
+  design_details?: Record<string, string> | null;
   objectives?: { objective_type: "primary" | "secondary"; description: string }[];
   variables?: { variable_name: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
 };
@@ -171,6 +178,8 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
       const s = methodsSentences(p);
       return s.length ? [para(txt(s.join(" ")))] : [];
     }
+    default:
+      return topicAnswers(id, p.study_design, p.design_details).flatMap(({ field, value }) => labelled(field.label, value));
   }
 }
 
