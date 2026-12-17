@@ -1,5 +1,6 @@
 "use server";
 
+import { designDetailLines } from "./design-details";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
@@ -71,6 +72,7 @@ function snapshotText(s: QualitySnapshot): string {
     `Data management plan: ${v(s.data_management_plan)}`,
     `Ethical approval body: ${v(s.ethical_approval_body)}`,
     `Consent process: ${v(s.consent_process)}`,
+    ...designDetailLines(s.study_design, s.design_details),
   ];
   return lines.join("\n");
 }

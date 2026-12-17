@@ -15,16 +15,18 @@ import { SectionStatistics } from "./sections/section-statistics";
 import { SectionSampleSize } from "./sections/section-sample-size";
 import { SectionDataCollection } from "./sections/section-data-collection";
 import { SectionEthics } from "./sections/section-ethics";
+import { SectionDesign } from "./sections/section-design";
 
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "identity", label: "1. Study identity" },
   { key: "objectives", label: "2. Question & objectives" },
   { key: "population", label: "3. Population & eligibility" },
-  { key: "variables", label: "4. Variables" },
-  { key: "statistics", label: "5. Statistical plan" },
-  { key: "sample_size", label: "6. Sample size" },
-  { key: "data_collection", label: "7. Data collection" },
-  { key: "ethics", label: "8. Ethical considerations" },
+  { key: "design", label: "4. Design details" },
+  { key: "variables", label: "5. Variables" },
+  { key: "statistics", label: "6. Statistical plan" },
+  { key: "sample_size", label: "7. Sample size" },
+  { key: "data_collection", label: "8. Data collection" },
+  { key: "ethics", label: "9. Ethical considerations" },
 ];
 
 export function ProtocolForm({
@@ -139,6 +141,9 @@ export function ProtocolForm({
             )}
             {active === "population" && (
               <SectionPopulation version={version} studyId={studyId} readOnly={readOnly} />
+            )}
+            {active === "design" && (
+              <SectionDesign version={version} studyId={studyId} readOnly={readOnly} />
             )}
             {active === "variables" && (
               <SectionVariables

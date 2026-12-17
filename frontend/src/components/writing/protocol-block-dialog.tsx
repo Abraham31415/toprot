@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { Editor } from "@tiptap/react";
 import type { DocNode } from "@/lib/writing/doc";
-import { PROTOCOL_BLOCKS, buildBlockContent, contentText, protocolBlockNode, textHash, type ProtocolBlockId, type ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
+import { fieldsForDesign } from "@/lib/protocol/design-details";
+import { DESIGN_BLOCKS, PROTOCOL_BLOCKS, blockLabel, buildBlockContent, contentText, protocolBlockNode, textHash, type ProtocolBlockId, type ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
 import { getProtocolSnapshot } from "@/app/studies/[id]/writing/actions";
 
 /** Picks a part of the protocol and places it, linked, at the cursor. */
@@ -20,14 +21,20 @@ export function ProtocolBlockDialog({ studyId, editor, onClose, onMessage }: { s
     return () => { live = false; };
   }, [studyId]);
 
-  const previews = useMemo(() => (snap ? PROTOCOL_BLOCKS.map((b) => ({ ...b, text: contentText(buildBlockContent(b.id, snap)) })) : []), [snap]);
+  // The common blocks, then the design-specific ones this study's design uses.
+  const previews = useMemo(() => {
+    if (!snap) return [];
+    const topics = new Set<string>(fieldsForDesign(snap.study_design).map((f) => f.topic));
+    const blocks: { id: ProtocolBlockId; label: string }[] = [...PROTOCOL_BLOCKS, ...DESIGN_BLOCKS.filter((b) => topics.has(b.id))];
+    return blocks.map((b) => ({ ...b, text: contentText(buildBlockContent(b.id, snap)) }));
+  }, [snap]);
 
   function insert(id: ProtocolBlockId) {
     if (!snap) return;
     const node = protocolBlockNode(id, snap);
     if (!node) return;
     editor.chain().focus().insertContent(node).run();
-    onMessage(`Placed "${PROTOCOL_BLOCKS.find((b) => b.id === id)?.label}" from protocol version ${snap.version}. It stays linked: use Update from protocol after you change the protocol.`);
+    onMessage(`Placed "${blockLabel(id)}" from protocol version ${snap.version}. It stays linked: use Update from protocol after you change the protocol.`);
     onClose();
   }
 

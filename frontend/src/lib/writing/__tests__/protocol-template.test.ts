@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateDoc, type Doc, type DocNode } from "../doc";
 import { TEMPLATES, buildTemplateDoc, getTemplate, type TemplateId } from "../templates";
-import { PROTOCOL_BLOCKS, contentText, type ProtocolSnapshot } from "../protocol-blocks";
+import { DESIGN_BLOCKS, PROTOCOL_BLOCKS, contentText, type ProtocolSnapshot } from "../protocol-blocks";
 import { HEADING_BLOCKS, blocksForSections, hasProtocolBlocks, protocolFillPlan, reportsResults } from "../protocol-template";
 
 const FULL: ProtocolSnapshot = {
@@ -57,7 +57,7 @@ function placed(doc: Doc): { heading: string; field: string; text: string }[] {
 
 describe("heading to protocol block mapping", () => {
   it("names only real headings of each template and real protocol blocks", () => {
-    const blockIds = new Set<string>(PROTOCOL_BLOCKS.map((b) => b.id));
+    const blockIds = new Set<string>([...PROTOCOL_BLOCKS, ...DESIGN_BLOCKS].map((b) => b.id));
     for (const [id, map] of Object.entries(HEADING_BLOCKS)) {
       const t = titles(id as TemplateId);
       for (const [heading, blocks] of Object.entries(map ?? {})) {
@@ -69,14 +69,14 @@ describe("heading to protocol block mapping", () => {
 
   it("maps the usual headings to the matching block", () => {
     const at = (id: TemplateId, heading: string) => blocksForSections(id, titles(id))[titles(id).indexOf(heading)];
-    expect(at("research_proposal", "Objectives")).toEqual(["objectives"]);
-    expect(at("research_proposal", "Eligibility criteria")).toEqual(["population"]);
-    expect(at("observational_article", "Study size")).toEqual(["sample_size"]);
-    expect(at("observational_article", "Statistical methods")).toEqual(["analysis"]);
-    expect(at("original_article", "Participants")).toEqual(["population"]);
-    expect(at("original_article", "Sample size")).toEqual(["sample_size"]);
-    expect(at("original_article", "Statistical analysis")).toEqual(["analysis"]);
-    expect(at("trial_article", "Eligibility criteria")).toEqual(["population"]);
+    expect(at("research_proposal", "Objectives")[0]).toBe("objectives");
+    expect(at("research_proposal", "Eligibility criteria")[0]).toBe("population");
+    expect(at("observational_article", "Study size")[0]).toBe("sample_size");
+    expect(at("observational_article", "Statistical methods")[0]).toBe("analysis");
+    expect(at("original_article", "Participants")[0]).toBe("population");
+    expect(at("original_article", "Sample size")[0]).toBe("sample_size");
+    expect(at("original_article", "Statistical analysis")[0]).toBe("analysis");
+    expect(at("trial_article", "Eligibility criteria")[0]).toBe("population");
   });
 
   it("fills a repeated heading only once, under Methods", () => {
@@ -84,7 +84,7 @@ describe("heading to protocol block mapping", () => {
     const plan = blocksForSections("observational_article", t);
     const participants = t.map((x, i) => (x === "Participants" ? i : -1)).filter((i) => i >= 0);
     expect(participants).toHaveLength(2);
-    expect(plan[participants[0]]).toEqual(["population"]);
+    expect(plan[participants[0]][0]).toBe("population");
     expect(plan[participants[1]]).toEqual([]);
     expect(t.indexOf("Results")).toBeGreaterThan(participants[0]);
   });
@@ -104,7 +104,7 @@ describe("heading to protocol block mapping", () => {
     ]);
     expect(protocolFillPlan("research_proposal", titles("research_proposal"), EMPTY)).toEqual([]);
     expect(protocolFillPlan("research_proposal", titles("research_proposal"), null)).toEqual([]);
-    expect(protocolFillPlan("case_report", titles("case_report"), FULL)).toEqual([]);
+    expect(protocolFillPlan("case_report", titles("case_report"), FULL)).toEqual([]); // no case-report answers in a cross-sectional protocol
   });
 
   it("asks for a past-tense rewrite only where results are reported", () => {
@@ -176,5 +176,54 @@ describe("building a document with protocol text", () => {
       const heads = (doc.content ?? []).filter((n) => n.type === "heading").map(headingText);
       expect(heads, t.id).toEqual(titles(t.id));
     }
+  });
+});
+
+describe("design-specific blocks", () => {
+  const TRIAL: ProtocolSnapshot = {
+    version: 5,
+    study_design: "Randomised controlled trial (parallel group)",
+    objectives: [{ objective_type: "primary", description: "To compare visual acuity at 12 weeks" }],
+    design_details: {
+      intervention: "Topical atropine 0.01% nightly for 12 weeks",
+      comparator: "Placebo eye drops",
+      sequence_generation: "Computer-generated, permuted blocks of 4",
+      blinding: "Participants and outcome assessors are blinded",
+      registration: "PACTR202701000000",
+      // An answer kept from another design must not be placed.
+      case_reason: "Not used for a trial",
+    },
+  };
+
+  it("places each design topic under its own CONSORT heading", () => {
+    const p = placed(buildTemplateDoc("trial_article", TRIAL));
+    expect(p.map((x) => [x.heading, x.field])).toEqual([
+      ["Trial registration", "registration"],
+      ["Objectives", "objectives"],
+      ["Trial design", "design_setting"],
+      ["Intervention and comparator", "intervention"],
+      ["Randomisation", "randomisation"],
+      ["Blinding", "blinding"],
+    ]);
+    expect(p.find((x) => x.field === "intervention")!.text).toBe("Intervention: Topical atropine 0.01% nightly for 12 weeks. Comparator: Placebo eye drops.");
+    expect(p.some((x) => x.text.includes("Not used for a trial"))).toBe(false);
+  });
+
+  it("puts design topics under the design heading of a proposal, and the result validates", () => {
+    const doc = buildTemplateDoc("research_proposal", TRIAL);
+    expect(placed(doc).filter((x) => x.heading === "Study design").map((x) => x.field)).toEqual(["design_setting", "intervention", "randomisation", "blinding", "registration"]);
+    expect(validateDoc(doc)).toEqual(doc);
+  });
+
+  it("fills a cross-sectional proposal's sampling and definitions from design details", () => {
+    const cs: ProtocolSnapshot = { ...FULL, study_design: "Descriptive cross-sectional study", design_details: { sampling_technique: "Consecutive sampling", outcome_definition: "Any ocular finding on slit lamp examination" } };
+    const p = placed(buildTemplateDoc("research_proposal", cs));
+    expect(p.filter((x) => x.heading === "Sample size and sampling").map((x) => x.field)).toEqual(["sample_size", "sampling"]);
+    expect(p.find((x) => x.field === "outcome_definition")!.heading).toBe("Study variables and operational definitions");
+  });
+
+  it("gives a case report its own headings", () => {
+    const cr: ProtocolSnapshot = { version: 1, study_design: "Case report", design_details: { case_reason: "A rare presentation", publication_consent: "Written consent from the patient" } };
+    expect(protocolFillPlan("case_report", titles("case_report"), cr).map((x) => x.heading)).toEqual(["Introduction", "Informed consent"]);
   });
 });

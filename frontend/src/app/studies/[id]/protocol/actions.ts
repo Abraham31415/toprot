@@ -24,6 +24,7 @@ export async function saveProtocolSection(
   if (error) {
     if (error.message.includes("version_locked")) return { error: "This version is locked, so it can no longer be edited." };
     if (error.message.includes("not_allowed") || error.message.includes("version_not_found")) return { error: "You do not have permission to edit this protocol." };
+    if (error.message.includes("invalid_field")) return { error: "This section cannot be saved yet: the database update for it has not been applied. Your text is kept here." };
     return { error: error.message };
   }
   const r = data as { ok: boolean; updated_by?: string | null; conflicts?: Record<string, unknown> };
