@@ -12,7 +12,7 @@ import { loadStyle, type LoadedStyle } from "@/lib/csl/client";
 import { StylePicker } from "@/components/citations/style-picker";
 import { rowToRef, toCslItem, type CslItem, type RefRow } from "@/lib/refs/convert";
 import { shortCitation } from "@/lib/literature/convert";
-import { countWords, dropMissingCitations, outline, sectionWordCounts, safeHref, type CitationRef, type Doc } from "@/lib/writing/doc";
+import { collectCitations, countWords, dropMissingCitations, outline, sectionWordCounts, safeHref, type CitationRef, type Doc } from "@/lib/writing/doc";
 import { formatManuscript, type FormattedManuscript } from "@/lib/writing/format";
 import { getTemplate, hintFor, type TemplateId } from "@/lib/writing/templates";
 import { addReferenceForCitation, loadLatest, overwriteManuscript, saveManuscript, setManuscriptStyle } from "@/app/studies/[id]/writing/actions";
@@ -29,10 +29,11 @@ import { completionNodes, MAX_COMPLETE_BEFORE } from "@/lib/writing/ai";
 import { anchorFor, buildTextIndex, charRange } from "@/lib/writing/anchors";
 import { MIN_WORDS, citationCheck, citationIssueCount, uncitedParagraphs, type CheckRef } from "@/lib/writing/checks";
 import { downloadDocx, printAsPdf } from "./export";
-import { LayoutPanel, loadLayout } from "./layout-panel";
+import { LayoutPanel, loadLayout, saveLayout } from "./layout-panel";
+import { JournalPanel } from "./journal-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 
-type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; revision: number; content: Doc };
+type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; targetJournal: string | null; revision: number; content: Doc };
 type SavedRef = RefRow & { id: string };
 type Status = "saved" | "dirty" | "saving" | "error" | "conflict";
 
@@ -424,6 +425,10 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     editor.chain().focus().setTextSelection(pos + 1).scrollIntoView().run();
   };
   const sections = useMemo(() => sectionWordCounts(docSnap), [docSnap]);
+  const citedCount = useMemo(() => {
+    const known = new Set(references.map((r) => r.id));
+    return new Set(collectCitations(docSnap).flat().map((c) => c.id).filter((rid) => known.has(rid))).size;
+  }, [docSnap, references]);
   const tpl = getTemplate(manuscript.template);
 
   const statusText = status === "saving" ? "Saving..." : status === "dirty" ? "Unsaved changes" : status === "error" ? "Could not save. Retrying" : status === "conflict" ? "Not saved: changed elsewhere" : savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "All changes saved";
@@ -555,7 +560,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         {!focus && (
           <aside ref={panelRef} aria-label="Manuscript tools" className="min-w-0 scroll-mt-3">
             <div role="tablist" aria-label="Side panel" className="flex rounded-md border border-line bg-white p-0.5 text-sm">
-              {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Style"], ["ai", "AI"]] as const).map(([k, l]) => (
+              {([["outline", "Outline"], ["refs", "References"], ["comments", "Comments"], ["style", "Journal"], ["ai", "AI"]] as const).map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex-1 rounded px-2 py-1.5 ${tab === k ? "bg-soft font-medium text-cobalt" : "text-navy hover:bg-soft/50"}`}>{l}</button>
               ))}
             </div>
@@ -654,6 +659,11 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
               )}
               {tab === "style" && (
                 <>
+                  <JournalPanel manuscriptId={id} initial={manuscript.targetJournal} readOnly={readOnly} doc={docSnap} citedCount={citedCount}
+                    layout={layout} onLayout={(l) => { setLayout(l); saveLayout(id, l); }} onStyle={styleState.setStyleId}
+                    onInsert={(nodes) => { if (editor) editor.chain().focus().insertContentAt(editor.state.doc.content.size, nodes).scrollIntoView().run(); }}
+                    onMessage={setMessage} />
+                  <p className="mt-4 border-t border-line pt-3 text-xs font-medium text-navy">Citation style</p>
                   <StylePicker styleId={styleState.styleId} setStyleId={styleState.setStyleId} style={styleState.style} busy={styleState.busy} error={styleState.error ?? formatError} idPrefix="ms" />
                 </>
               )}

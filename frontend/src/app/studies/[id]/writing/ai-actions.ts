@@ -18,14 +18,16 @@ import { rankByWordsAndMeaning } from "@/lib/writing/rank";
 import { claimTerms, haveFrom, webCandidates, webSources } from "@/lib/writing/support-web";
 import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import {
-  buildCompleteUser, buildDraftUser, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
+  buildCompleteUser, buildDraftUser, cleanOutline, IDEAS_SYSTEM, IdeasSchema, verifyIdeas, type IdeasResult, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
   type CompletionOutcome,
    CONSISTENCY_SYSTEM, ConsistencySchema, DRAFT_SYSTEM, DraftSchema, isRewriteMode, MAX_CLAIM_CHARS,
-  MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, REVIEW_SYSTEM, ReviewSchema, REWRITE_MODES, REWRITE_SYSTEM,
+  MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, REVIEW_SYSTEM, ReviewSchema, REWRITE_SYSTEM, rewriteTask,
   printedPage, RewriteSchema, SUPPORT_SYSTEM, SUPPORT_WEB_SYSTEM, SupportSchema, tablesText, verifyConsistency, verifyDraft, verifyReview, verifyRewrite, verifySupport,
   type ConsistencyItem, type DraftResult, type DraftSource, type ReviewComment, type RewriteResult, type SupportMatch, type SupportSource,
 } from "@/lib/writing/ai";
 import type { Doc } from "@/lib/writing/doc";
+import { checklistsFor, getChecklist, isItemStatus, suggestChecklist, type ChecklistId, type ItemStatus } from "@/lib/checklists/data";
+import { buildReportingUser, REPORTING_SYSTEM, ReportingSchema, reportingText, verifyReporting, type ReportingResult } from "@/lib/writing/reporting";
 
 // AI help in the manuscript editor. Each action: checks the caller's role on the project (through their own session), reads only what
 // row-level security lets them read, sends the user's text wrapped as untrusted data, is metered by the AI credit system (feature keys
@@ -71,8 +73,10 @@ async function metered<S extends z.ZodType, T>(o: {
 
 // ---- 1. Rewrite a passage ----
 
-export async function rewritePassage(studyId: string, manuscriptId: string, mode: string, text: string, key: string): Promise<Ok<RewriteResult> | Fail> {
+export async function rewritePassage(studyId: string, manuscriptId: string, mode: string, text: string, key: string, option?: string | null): Promise<Ok<RewriteResult> | Fail> {
   if (!isRewriteMode(mode)) return { error: "Choose how to rewrite the passage." };
+  const task = rewriteTask(mode, option);
+  if (!task) return { error: mode === "translate" ? "Choose the language to translate into." : "Choose active or passive voice." };
   const passage = String(text ?? "").trim();
   if (passage.length < 20) return { error: "Select a longer passage (a full sentence or more) to rewrite." };
   if (passage.length > MAX_REWRITE_CHARS) return { error: `Select a shorter passage (up to ${MAX_REWRITE_CHARS.toLocaleString("en-GB")} characters) to rewrite.` };
@@ -80,7 +84,7 @@ export async function rewritePassage(studyId: string, manuscriptId: string, mode
   if ("error" in g) return g;
   return metered({
     userId: g.a.userId, studyId, feature: "writing_rewrite", key, system: REWRITE_SYSTEM, effort: "low", schema: RewriteSchema, untrusted: passage,
-    user: `TASK: ${REWRITE_MODES[mode].task}\n\nPASSAGE:\n${wrapUntrusted(passage)}`,
+    user: `TASK: ${task}\n\nPASSAGE:\n${wrapUntrusted(passage)}`,
     verify: (out) => verifyRewrite(passage, out, g.known),
   });
 }
@@ -272,20 +276,19 @@ export async function setDraftingAllowed(studyId: string, allowed: boolean): Pro
   return error ? { error: "Could not save the setting." } : {};
 }
 
-export type DraftOutcome = { draft: DraftResult; material: { protocol: boolean; references: number; passages: number; notes: number; tables: boolean; withoutAbstract: number } };
+export type DraftMaterial = { protocol: boolean; references: number; passages: number; notes: number; tables: boolean; withoutAbstract: number };
+export type DraftOutcome = { draft: DraftResult; material: DraftMaterial };
+export type IdeasOutcome = { ideas: IdeasResult; material: DraftMaterial };
 
 const MAX_MATERIAL_CHARS = 60_000;
 
-export async function draftSection(studyId: string, manuscriptId: string, sectionTitle: string, instructions: string, key: string): Promise<Ok<DraftOutcome> | Fail> {
-  const title = oneLine(sectionTitle, 200);
-  if (title.length < 3) return { error: "Choose the section to draft." };
-  const brief = String(instructions ?? "").trim().slice(0, MAX_DRAFT_INSTRUCTIONS);
-  const g = await gate(studyId, manuscriptId, "write", key);
-  if ("error" in g) return g;
-  const setting = await getDraftingSetting(studyId);
-  if (!setting.allowed) return { error: "AI drafting is switched off for this project by its owner or supervisor." };
+type Gate = Exclude<Awaited<ReturnType<typeof gate>>, Fail>;
 
-  const query = `${title}. ${brief}. ${oneLine(g.ms.title, 200)}`;
+/**
+ * The project's own material for a section, numbered for the model: the protocol, this manuscript's tables, reading notes, the saved
+ * references that best match `query`, and the PDF passages that match it. Also the references that may be cited.
+ */
+async function sectionMaterial(g: Gate, studyId: string, query: string): Promise<Fail | { sources: DraftSource[]; material: DraftMaterial; citable: KnownRef[] }> {
   const [protocol, refs, pdfs, { data: ev }] = await Promise.all([
     supabaseProjectData(g.a.supabase).protocolText(studyId),
     projectReferences(g.a, studyId),
@@ -322,15 +325,49 @@ export async function draftSection(studyId: string, manuscriptId: string, sectio
     add({ kind: "pdf", refId, label: `${ref?.label ?? pdf?.title ?? "PDF"}, PDF page ${p.page}`, text: p.text, page: p.page, ...(locator ? { locator } : {}) });
   }
   const material = { protocol: !!protocol, references: ranked.length, passages: passages.length, notes: Math.min(notes.length, 15), tables: !!tables, withoutAbstract: refs.filter((r) => !r.abstract).length };
-  if (!sources.length) return { error: "There is nothing in this project to draft from yet: add a protocol, saved references with abstracts, PDFs or reading notes first." };
+  if (!sources.length) return { error: "There is nothing in this project to write from yet: add a protocol, saved references with abstracts, PDFs or reading notes first." };
   // Citations may be any reference saved in the project, including those linked from a team library.
   const citable: KnownRef[] = [...g.known, ...refs.filter((r) => !g.known.some((k) => k.id === r.id)).map((r) => ({ id: r.id, families: [] }))];
+  return { sources, material, citable };
+}
 
+/** Points a section could make, each resting on the project's own material, for the author to pick and order before drafting. */
+export async function sectionIdeas(studyId: string, manuscriptId: string, sectionTitle: string, instructions: string, key: string): Promise<Ok<IdeasOutcome> | Fail> {
+  const title = oneLine(sectionTitle, 200);
+  if (title.length < 3) return { error: "Choose the section to plan." };
+  const brief = String(instructions ?? "").trim().slice(0, MAX_DRAFT_INSTRUCTIONS);
+  const g = await gate(studyId, manuscriptId, "write", key);
+  if ("error" in g) return g;
+  const setting = await getDraftingSetting(studyId);
+  if (!setting.allowed) return { error: "AI drafting is switched off for this project by its owner or supervisor." };
+  const m = await sectionMaterial(g, studyId, `${title}. ${brief}. ${oneLine(g.ms.title, 200)}`);
+  if ("error" in m) return m;
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_ideas", key, system: IDEAS_SYSTEM, effort: "medium", schema: IdeasSchema,
+    untrusted: `${brief}\n${m.sources.map((s) => s.text).join("\n")}`,
+    user: wrapUntrusted(buildDraftUser(title, brief, m.sources).replace("SECTION TO DRAFT:", "SECTION TO PLAN:")),
+    verify: (out) => ({ ideas: verifyIdeas(out, m.sources, m.citable), material: m.material }),
+  });
+}
+
+/** A first draft of one section from the project's own material. With an outline (the author's chosen points), it follows that outline. */
+export async function draftSection(studyId: string, manuscriptId: string, sectionTitle: string, instructions: string, key: string, outline?: string[]): Promise<Ok<DraftOutcome> | Fail> {
+  const title = oneLine(sectionTitle, 200);
+  if (title.length < 3) return { error: "Choose the section to draft." };
+  const brief = String(instructions ?? "").trim().slice(0, MAX_DRAFT_INSTRUCTIONS);
+  const points = cleanOutline(outline);
+  const g = await gate(studyId, manuscriptId, "write", key);
+  if ("error" in g) return g;
+  const setting = await getDraftingSetting(studyId);
+  if (!setting.allowed) return { error: "AI drafting is switched off for this project by its owner or supervisor." };
+  // The outline's points steer which references and passages are found, so each point has its material.
+  const m = await sectionMaterial(g, studyId, `${title}. ${brief}. ${points.join(" ")} ${oneLine(g.ms.title, 200)}`.slice(0, 4000));
+  if ("error" in m) return m;
   return metered({
     userId: g.a.userId, studyId, feature: "writing_draft", key, system: DRAFT_SYSTEM, effort: "medium", schema: DraftSchema,
-    untrusted: `${brief}\n${sources.map((s) => s.text).join("\n")}`,
-    user: wrapUntrusted(buildDraftUser(title, brief, sources)),
-    verify: (out) => ({ draft: verifyDraft(out, sources, citable), material }),
+    untrusted: `${brief}\n${points.join("\n")}\n${m.sources.map((s) => s.text).join("\n")}`,
+    user: wrapUntrusted(buildDraftUser(title, brief, m.sources, points)),
+    verify: (out) => ({ draft: verifyDraft(out, m.sources, m.citable), material: m.material }),
   });
 }
 
@@ -373,5 +410,48 @@ export async function suggestContinuation(studyId: string, manuscriptId: string,
     untrusted: `${before}\n${sources.map((s) => s.text).join("\n")}`,
     user: wrapUntrusted(buildCompleteUser(section, before, sources)),
     verify: (out) => ({ ...verifyCompletion(out, sources, citable, before), searched: sources.length }),
+  });
+}
+
+// ---- 8. Reporting guideline check ----
+
+export type ReportingSetup = {
+  suggested: ChecklistId | null; design: string | null;
+  checklists: { id: ChecklistId; name: string; forDesigns: string }[];
+  /** The researcher's own marks on the project's checklists, so a check never overwrites one unasked. */
+  marks: Record<string, Record<string, ItemStatus>>;
+};
+
+/** Which guidelines to offer for this project, the one its protocol's design suggests, and the marks already on its checklists. No AI. */
+export async function getReportingSetup(studyId: string): Promise<{ value?: ReportingSetup; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Invalid project." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const [{ data: version }, { data: rows }] = await Promise.all([
+    a.supabase.from("protocol_versions").select("study_design").eq("study_id", studyId).order("version_number", { ascending: false }).limit(1).maybeSingle(),
+    a.supabase.from("reporting_checklist_items").select("checklist, item_key, status").eq("study_id", studyId),
+  ]);
+  const marks: Record<string, Record<string, ItemStatus>> = {};
+  for (const r of rows ?? []) if (isItemStatus(r.status)) (marks[r.checklist as string] ??= {})[r.item_key as string] = r.status;
+  const design = (version?.study_design as string | null) ?? null;
+  return { value: {
+    suggested: suggestChecklist(design), design,
+    checklists: checklistsFor(new Set(Object.keys(marks))).map((c) => ({ id: c.id, name: c.name, forDesigns: c.forDesigns })),
+    marks,
+  } };
+}
+
+/** Checks the saved manuscript against one reporting guideline, item by item, with a quote from the manuscript for each item it finds. */
+export async function checkReporting(studyId: string, manuscriptId: string, checklistId: string, key: string): Promise<Ok<ReportingResult> | Fail> {
+  const checklist = getChecklist(String(checklistId ?? ""));
+  if (!checklist) return { error: "Choose a reporting guideline." };
+  const g = await gate(studyId, manuscriptId, "comment", key);
+  if ("error" in g) return g;
+  const text = reportingText(g.ms.content);
+  if (text.length < 500) return { error: "The manuscript is too short to check yet. Write its main sections first." };
+  return metered({
+    userId: g.a.userId, studyId, feature: "writing_reporting", key, system: REPORTING_SYSTEM, effort: "medium", schema: ReportingSchema, untrusted: text,
+    user: wrapUntrusted(buildReportingUser(checklist, oneLine(g.ms.title, 200), text)),
+    verify: (out) => verifyReporting(out, checklist, g.ms.content),
   });
 }
