@@ -3,22 +3,14 @@ import { ButtonLink as DsButtonLink } from "@/components/ds/button";
 import { Container as DsContainer, PageHeader } from "@/components/ds/layout";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
+import { PublicChrome } from "@/components/app/in-app-shell";
 
 // The public pages' building blocks. These are thin wrappers over the shared design system (src/components/ds), kept so the
 // existing pages keep working: there is one implementation of each part, in the design system, and none here.
 
-/** Page chrome for every public page: skip link, header, main landmark, footer. */
+/** Page chrome for every public page: skip link, header, main landmark, footer. Inside the signed-in shell it is the main area only. */
 export function PageShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex min-h-screen flex-col bg-canvas text-ink [color-scheme:light]">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:shadow-raised">
-        Skip to content
-      </a>
-      <SiteHeader />
-      <main id="main" className="flex-1">{children}</main>
-      <SiteFooter />
-    </div>
-  );
+  return <PublicChrome header={<SiteHeader />} footer={<SiteFooter />}>{children}</PublicChrome>;
 }
 
 export function Container({ children, className = "" }: { children: ReactNode; className?: string }) {

@@ -5,6 +5,7 @@ import { ToolDirectory } from "@/components/tools/tool-directory";
 import { CALCULATORS } from "@/lib/tools/registry";
 import { DIRECTORY } from "@/lib/tools/directory";
 import { publicSlugFor } from "@/lib/tools/aliases";
+import { SignedInFrame } from "@/components/app/signed-in-frame";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ export const metadata: Metadata = {
 
 export default function ToolsPage() {
   return (
+    <SignedInFrame>
     <PageShell>
       <JsonLd
         data={{
@@ -40,5 +42,6 @@ export default function ToolsPage() {
         </p>
       </Container>
     </PageShell>
+    </SignedInFrame>
   );
 }

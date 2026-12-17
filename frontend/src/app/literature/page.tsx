@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Container, JsonLd, PageHeading, PageShell } from "@/components/marketing/ui";
 import { LiteratureExplorer } from "@/components/literature/explorer";
+import { SignedInFrame } from "@/components/app/signed-in-frame";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -15,6 +16,7 @@ export const maxDuration = 60;
 
 export default function LiteraturePage() {
   return (
+    <SignedInFrame>
     <PageShell>
       <JsonLd
         data={{
@@ -32,5 +34,6 @@ export default function LiteraturePage() {
         <LiteratureExplorer s2Key={!!process.env.SEMANTIC_SCHOLAR_API_KEY} />
       </Container>
     </PageShell>
+    </SignedInFrame>
   );
 }

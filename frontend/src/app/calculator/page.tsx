@@ -3,6 +3,7 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { CalculatorClient } from "./calculator-client";
 import { listMyStudies } from "./actions";
 import { PageShell } from "@/components/marketing/ui";
+import { SignedInFrame } from "@/components/app/signed-in-frame";
 
 // The search landing page for "sample size calculator" is /tools/sample-size-calculator. This page offers the same calculations
 // tied to a study protocol, so it stays out of the index to keep the two pages from competing; links on it are still followed.
@@ -19,6 +20,7 @@ export default async function CalculatorPage() {
   const studies = profile ? await listMyStudies() : [];
 
   return (
+    <SignedInFrame>
     <PageShell>
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
         <div className="mb-6 flex items-center justify-between">
@@ -35,5 +37,6 @@ export default async function CalculatorPage() {
         </div>
       </div>
     </PageShell>
+    </SignedInFrame>
   );
 }
