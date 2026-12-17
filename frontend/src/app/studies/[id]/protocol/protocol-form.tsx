@@ -68,16 +68,16 @@ export function ProtocolForm({
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-10">
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-x-8">
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold text-navy">{studyTitle}</h1>
+          <h1 className="break-words text-xl font-semibold text-navy">{studyTitle}</h1>
           <p className="text-sm text-navy/65">
             Protocol v{version.version_number} · {version.status}
             {readOnly && " · read-only"}
           </p>
         </div>
-        <div className="w-56 shrink-0 text-right">
+        <div className="w-full shrink-0 sm:w-56 sm:text-right">
           <p className="whitespace-nowrap text-sm font-medium text-navy/85">
             {completion.completeSections} of {SECTIONS.length} sections complete
           </p>
@@ -125,7 +125,7 @@ export function ProtocolForm({
         </nav>
 
         <ProtocolLiveContext.Provider value={{ update: updateLive, snapshot, studyId }}>
-          <div className="min-w-0 rounded-xl border border-line bg-white p-6">
+          <div className="min-w-0 rounded-xl border border-line bg-white p-4 sm:p-6">
             {active === "identity" && (
               <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} />
             )}
