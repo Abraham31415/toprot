@@ -188,6 +188,8 @@ export function ComboInput({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [filtering, setFiltering] = useState(false);
+  // Enter picks an option only once the person has moved to one (arrow keys or mouse). Typing and pressing Enter keeps their text.
+  const [navigated, setNavigated] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = `${id}-list`;
 
@@ -213,6 +215,7 @@ export function ComboInput({
     if (!flat.length) return;
     const next = (active + delta + flat.length) % flat.length;
     setActive(next);
+    setNavigated(true);
     listRef.current?.querySelector(`[data-index="${next}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
@@ -224,34 +227,34 @@ export function ComboInput({
         aria-expanded={open}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={open && flat.length ? `${listId}-${active}` : undefined}
+        aria-activedescendant={open && navigated && flat.length ? `${listId}-${active}` : undefined}
         autoComplete="off"
         value={value}
         placeholder={placeholder}
         disabled={disabled}
-        onFocus={() => {
-          setOpen(true);
-          setFiltering(false);
-          setActive(0);
-        }}
+        // The list does not open on focus: an open list covers the fields below it, and a click meant for one of those fields
+        // would pick an option instead. It opens on typing, the down arrow or the arrow button.
         onBlur={() => setOpen(false)}
         onChange={(e) => {
           onChange(e.target.value);
           setOpen(true);
           setFiltering(true);
           setActive(0);
+          setNavigated(false);
         }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            if (!open) setOpen(true);
+            if (!open) { setOpen(true); setFiltering(false); setActive(0); setNavigated(false); }
             else move(1);
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
             move(-1);
-          } else if (e.key === "Enter" && open && flat[active]) {
+          } else if (e.key === "Enter" && open && navigated && flat[active]) {
             e.preventDefault();
             choose(flat[active]);
+          } else if (e.key === "Enter" && open) {
+            setOpen(false);
           } else if (e.key === "Escape") {
             setOpen(false);
           }
@@ -267,6 +270,7 @@ export function ComboInput({
           e.preventDefault();
           (e.currentTarget.previousElementSibling as HTMLInputElement | null)?.focus();
           setFiltering(false);
+          setNavigated(false);
           setOpen((o) => !o);
         }}
         className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-navy/55 hover:text-navy disabled:opacity-60"
@@ -302,8 +306,8 @@ export function ComboInput({
                         e.preventDefault();
                         choose(o);
                       }}
-                      onMouseEnter={() => setActive(i)}
-                      className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-navy/5" : ""} ${o === value ? "font-medium text-cobalt" : "text-navy"}`}
+                      onMouseEnter={() => { setActive(i); setNavigated(true); }}
+                      className={`cursor-pointer px-3 py-1.5 ${navigated && i === active ? "bg-navy/5" : ""} ${o === value ? "font-medium text-cobalt" : "text-navy"}`}
                     >
                       {o}
                     </li>

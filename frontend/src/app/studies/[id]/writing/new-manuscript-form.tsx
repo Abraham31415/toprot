@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { TEMPLATES, templateForStudy, type TemplateId } from "@/lib/writing/templates";
-import { TENSE_NOTE, reportsResults, type FillPlanItem } from "@/lib/writing/protocol-template";
+import { HEADING_BLOCKS, TENSE_NOTE, reportsResults, type FillPlanItem } from "@/lib/writing/protocol-template";
 import { createManuscript } from "./actions";
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
@@ -36,6 +36,8 @@ export function NewManuscriptForm({
   const [fromProtocol, setFromProtocol] = useState(!!protocolFill);
   const fill = protocolFill?.[template] ?? [];
   const useProtocol = fromProtocol && fill.length > 0;
+  // Whether this template has any heading that can take protocol text at all (a case report or a blank page has none).
+  const takesProtocol = Object.keys(HEADING_BLOCKS[template] ?? {}).length > 0;
   const chosen = TEMPLATES.find((t) => t.id === template)!;
   // The template for writing up results with this design, shown even while the protocol is a draft.
   const writeUpTemplate = studyDesign ? templateForStudy(studyDesign, "registered") : null;
@@ -78,12 +80,17 @@ export function NewManuscriptForm({
       {protocolFill && (
         <div className="mt-3 rounded-md border border-line bg-soft/30 p-3">
           <label className="flex items-start gap-2 text-sm text-navy">
-            <input type="checkbox" className="mt-0.5" checked={fromProtocol} disabled={!fill.length} onChange={(e) => setFromProtocol(e.target.checked)} aria-describedby="ms-protocol-help" />
+            <input type="checkbox" className="mt-0.5" checked={useProtocol} disabled={!fill.length} onChange={(e) => setFromProtocol(e.target.checked)} aria-describedby="ms-protocol-help" />
             <span>Start with text from my protocol{protocolVersion ? ` (version ${protocolVersion})` : ""}</span>
           </label>
           <div id="ms-protocol-help" className="mt-1 pl-6 text-xs text-navy/65">
             {!fill.length ? (
-              <p>Your protocol has nothing yet for the headings of this template, so it starts with headings only.</p>
+              <p>
+                {takesProtocol
+                  ? "Your protocol has nothing yet for the headings of this template, so it starts with headings only."
+                  : `The ${chosen.name.toLowerCase()} template has no headings that take protocol text, so it starts with headings only.`}
+                {template === defaultTemplate && studyDesign ? ` It was suggested because your protocol's study design is "${studyDesign}". If that is not your design, change it on the Protocol tab.` : ""}
+              </p>
             ) : (
               <>
                 <p>{fromProtocol ? "These headings will start with your protocol text" : "If ticked, these headings would start with your protocol text"}, linked so it can be updated from the protocol or unlinked. Other headings stay empty.</p>
