@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Container, JsonLd, PageHeading, PageShell } from "@/components/marketing/ui";
 import { CitationEditor } from "@/components/citations/citation-editor";
+import { SignedInFrame } from "@/components/app/signed-in-frame";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 
 export default function CitationsPage() {
   return (
+    <SignedInFrame>
     <PageShell>
       <JsonLd
         data={{
@@ -33,5 +35,6 @@ export default function CitationsPage() {
         </p>
       </Container>
     </PageShell>
+    </SignedInFrame>
   );
 }
