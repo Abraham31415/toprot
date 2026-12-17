@@ -25,6 +25,22 @@ describe("editor schema matches the stored document model", () => {
     }
   });
 
+  it("loads every template started with protocol text and keeps the linked blocks", () => {
+    const p = {
+      version: 4, research_question: "Is COPD associated with cataract?", study_design: "cross-sectional", target_population: "adults with COPD",
+      inclusion_criteria: ["Aged 40 or more"], calculated_sample_size: 196, statistical_methods: "logistic regression", ethical_approval_body: "SOMREC",
+      objectives: [{ objective_type: "primary" as const, description: "To estimate prevalence" }],
+    };
+    for (const t of TEMPLATES) {
+      const doc = buildTemplateDoc(t.id, p);
+      const e = make(doc);
+      const out = validateDoc(e.getJSON(), MS);
+      const fields = (d: Doc) => (d.content ?? []).filter((n) => n.type === "protocolBlock").map((n) => n.attrs?.field);
+      expect(fields(out), t.id).toEqual(fields(doc));
+      e.destroy();
+    }
+  });
+
   it("round-trips formatting, lists, tables, a citation and a figure through the editor", () => {
     const e = make();
     e.commands.setContent({

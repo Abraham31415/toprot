@@ -15,6 +15,7 @@ import { shortCitation } from "@/lib/literature/convert";
 import { countWords, dropMissingCitations, outline, sectionWordCounts, safeHref, type CitationRef, type Doc } from "@/lib/writing/doc";
 import { formatManuscript, type FormattedManuscript } from "@/lib/writing/format";
 import { getTemplate, hintFor, type TemplateId } from "@/lib/writing/templates";
+import { TENSE_NOTE, hasProtocolBlocks, reportsResults } from "@/lib/writing/protocol-template";
 import { addReferenceForCitation, loadLatest, overwriteManuscript, saveManuscript, setManuscriptStyle } from "@/app/studies/[id]/writing/actions";
 import { buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
 import { CitationDialog, type PickRef } from "./citation-dialog";
@@ -577,6 +578,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                     </ol>
                   )}
                   {tpl.guideline && <p className="mt-3 text-xs text-navy/65">This template follows the headings of {tpl.guideline}</p>}
+                  {reportsResults(manuscript.template) && hasProtocolBlocks(docSnap) && <p role="note" className="mt-3 rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900">{TENSE_NOTE}</p>}
                   {uncited.length > 0 && (
                     <details className="mt-3 border-t border-line pt-2">
                       <summary className="cursor-pointer text-xs font-medium text-navy">{uncited.length} paragraph{uncited.length === 1 ? "" : "s"} with no citation</summary>
