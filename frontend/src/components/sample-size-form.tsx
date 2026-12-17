@@ -43,7 +43,7 @@ function Field({
   disabled?: boolean;
 }) {
   return (
-    <label className="flex flex-col gap-1.5 text-sm">
+    <label className="flex min-w-0 flex-col justify-end gap-1.5 text-sm">
       <span className="font-medium text-navy/85">{label}</span>
       <input
         type="number"
@@ -197,7 +197,7 @@ export function SampleSizeForm({
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isPrecisionDesign ? "" : "lg:grid-cols-3"}`}>
         <Field label="Confidence level" value={String(input.confidence_level)} onChange={num("confidence_level")} disabled={readOnly} />
         {!isPrecisionDesign && (
           <Field label="Power" value={String(input.power)} onChange={num("power")} disabled={readOnly} />

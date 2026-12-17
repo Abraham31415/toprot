@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { storedValues } from "@/lib/protocol/save-base";
 import type { ObjectiveRow, ObjectiveType, ProtocolVersionRow } from "@/lib/protocol/types";
+import { objectiveLabels } from "@/lib/protocol/options";
 import { TextAreaField, SaveBar } from "./form-controls";
+import { PickSuggestions, SuggestButton, useSuggest } from "./ai-suggest";
 import { saveObjectives, saveProtocolSection } from "../actions";
 import { useProtocolLive } from "../protocol-context";
 import { useSaveController } from "./use-section-save";
@@ -45,7 +47,16 @@ export function SectionObjectives({
     readOnly ? null : { researchQuestion, items },
     true,
   );
-  const { update: updateLive } = useProtocolLive();
+  const { update: updateLive, snapshot } = useProtocolLive();
+  const labels = objectiveLabels(snapshot.study_design);
+  const suggest = useSuggest("objectives");
+  const suggested =
+    suggest.result?.kind === "objectives"
+      ? [
+          { objective_type: "primary" as const, description: suggest.result.general },
+          ...suggest.result.specific.map((d) => ({ objective_type: "secondary" as const, description: d })),
+        ]
+      : [];
 
   useEffect(() => {
     updateLive({ research_question: researchQuestion, objectives: items });
@@ -64,34 +75,67 @@ export function SectionObjectives({
         label="Research question"
         value={researchQuestion}
         onChange={setResearchQuestion}
+        suggest="research_question"
+        rows={3}
         disabled={readOnly}
       />
 
       <div className="flex flex-col gap-3">
-        <span className="text-sm font-medium text-navy/85">Objectives</span>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm font-medium text-navy/85">Objectives</span>
+          {!readOnly && (
+            <SuggestButton onClick={suggest.run} pending={suggest.pending} again={!!suggest.result} label="objectives" />
+          )}
+        </div>
+        {suggest.result && (
+          <PickSuggestions
+            key={suggest.runId}
+            result={suggest.result}
+            items={suggested.map((o) => ({
+              label: o.description,
+              detail: o.objective_type === "primary" ? labels.primary : labels.secondary,
+            }))}
+            onClose={suggest.clear}
+            onAdd={(idx) => {
+              const picked = idx.map((i) => suggested[i]);
+              setItems((prev) => {
+                const kept = prev.filter((o) => o.description.trim());
+                // Only one general/primary objective: a picked one replaces an empty or existing one.
+                const pickedPrimary = picked.find((o) => o.objective_type === "primary");
+                const rest = kept.filter((o) => !(pickedPrimary && o.objective_type === "primary"));
+                return [...(pickedPrimary ? [pickedPrimary] : []), ...rest, ...picked.filter((o) => o !== pickedPrimary)];
+              });
+              suggest.clear();
+            }}
+          />
+        )}
         {items.map((o, i) => (
-          <div key={i} className="flex gap-2">
+          <div key={i} className="flex items-start gap-2">
             <select
               value={o.objective_type}
               disabled={readOnly}
               onChange={(e) => update(i, { objective_type: e.target.value as ObjectiveType })}
-              className="rounded-lg border border-line bg-white px-2 py-2 text-sm text-navy outline-none focus:border-navy/35 disabled:opacity-60"
+              aria-label={`Objective ${i + 1} type`}
+              className="w-28 shrink-0 rounded-lg border border-line bg-white px-2 py-2 text-sm text-navy outline-none focus:border-navy/35 disabled:opacity-60"
             >
-              <option value="primary">Primary</option>
-              <option value="secondary">Secondary</option>
+              <option value="primary">{labels.primary}</option>
+              <option value="secondary">{labels.secondary}</option>
             </select>
-            <input
+            <textarea
               value={o.description}
               disabled={readOnly}
+              rows={2}
+              aria-label={`Objective ${i + 1}`}
               onChange={(e) => update(i, { description: e.target.value })}
-              placeholder="Describe the objective"
-              className="flex-1 rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none focus:border-navy/35 disabled:opacity-60"
+              placeholder={o.objective_type === "primary" ? "To determine ..." : "To describe / assess / compare ..."}
+              className="min-w-0 flex-1 resize-y rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none focus:border-navy/35 disabled:opacity-60"
             />
             {!readOnly && (
               <button
                 type="button"
+                aria-label={`Remove objective ${i + 1}`}
                 onClick={() => setItems((prev) => prev.filter((_, idx) => idx !== i))}
-                className="rounded-lg border border-line px-2.5 text-navy/65 hover:bg-navy/5"
+                className="shrink-0 self-stretch rounded-lg border border-line px-2.5 text-navy/65 hover:bg-navy/5"
               >
                 ×
               </button>
@@ -109,7 +153,7 @@ export function SectionObjectives({
         )}
       </div>
 
-      <SaveBar onSave={save} pending={pending} savedAt={savedAt} error={error} dirty={dirty} disabled={readOnly} />
+      <SaveBar onSave={save} pending={pending} savedAt={savedAt} error={error} dirty={dirty} auto disabled={readOnly} />
     </div>
   );
 }

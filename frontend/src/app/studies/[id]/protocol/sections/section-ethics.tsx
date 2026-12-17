@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
+import { ETHICS_BODY_OPTIONS } from "@/lib/protocol/options";
 import { TextField, TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
@@ -42,20 +43,29 @@ export function SectionEthics({
         label="Ethical approval body"
         value={fields.ethical_approval_body}
         onChange={set("ethical_approval_body")}
-        placeholder="e.g. Makerere University SOM REC"
+        options={ETHICS_BODY_OPTIONS}
+        placeholder="Search or type, e.g. Makerere University SOMREC"
         disabled={readOnly}
       />
-      <TextAreaField label="Consent process" value={fields.consent_process} onChange={set("consent_process")} disabled={readOnly} />
+      <TextAreaField
+        label="Consent process"
+        value={fields.consent_process}
+        onChange={set("consent_process")}
+        suggest="consent_process"
+        disabled={readOnly}
+      />
       <TextAreaField
         label="Risks and benefits"
         value={fields.risks_and_benefits}
         onChange={set("risks_and_benefits")}
+        suggest="risks_and_benefits"
         disabled={readOnly}
       />
       <TextAreaField
         label="Confidentiality plan"
         value={fields.confidentiality_plan}
         onChange={set("confidentiality_plan")}
+        suggest="confidentiality_plan"
         disabled={readOnly}
       />
       <SaveBar

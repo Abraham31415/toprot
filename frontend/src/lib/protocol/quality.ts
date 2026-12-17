@@ -50,6 +50,8 @@ export type QualitySnapshot = {
   data_management_plan: string;
   ethical_approval_body: string;
   consent_process: string;
+  /** Not checked by the quality rules; carried so AI suggestions know where the study runs. */
+  site?: string;
 };
 
 export function buildInitialSnapshot(
@@ -62,6 +64,7 @@ export function buildInitialSnapshot(
   return {
     study_title: version.study_title ?? "",
     study_design: version.study_design ?? "",
+    site: version.site ?? "",
     research_question: version.research_question ?? "",
     objectives: objectives.map((o) => ({ objective_type: o.objective_type, description: o.description })),
     target_population: version.target_population ?? "",

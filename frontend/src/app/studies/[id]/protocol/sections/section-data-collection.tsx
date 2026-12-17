@@ -40,12 +40,14 @@ export function SectionDataCollection({
         label="Data collection methods"
         value={fields.data_collection_methods}
         onChange={set("data_collection_methods")}
+        suggest="data_collection_methods"
         disabled={readOnly}
       />
       <TextAreaField
         label="Data sources"
         value={fields.data_sources}
         onChange={set("data_sources")}
+        suggest="data_sources"
         placeholder="e.g. patient charts, ROP screening register, caregiver interview"
         disabled={readOnly}
       />
@@ -53,6 +55,7 @@ export function SectionDataCollection({
         label="Data management plan"
         value={fields.data_management_plan}
         onChange={set("data_management_plan")}
+        suggest="data_management_plan"
         placeholder="Storage, access control, backup, retention"
         disabled={readOnly}
       />

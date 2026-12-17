@@ -5,6 +5,7 @@ import type { VariableRole, VariableRow, VariableType } from "@/lib/protocol/typ
 import { VARIABLE_ROLES, VARIABLE_TYPES } from "@/lib/protocol/types";
 import { slugify, uniqueSlug } from "@/lib/protocol/slug";
 import { SaveBar } from "./form-controls";
+import { PickSuggestions, SuggestButton, useSuggest } from "./ai-suggest";
 import { useSaveController } from "./use-section-save";
 import { saveVariables } from "../actions";
 
@@ -27,6 +28,23 @@ function toDraft(v: VariableRow): DraftVariable {
     description: v.description ?? "",
   };
 }
+
+const TYPE_LABELS: Record<VariableType, string> = {
+  continuous: "Continuous",
+  categorical: "Categorical (nominal)",
+  binary: "Binary (yes/no)",
+  ordinal: "Ordinal",
+  date: "Date / time",
+  text: "Free text",
+};
+
+const ROLE_LABELS: Record<VariableRole, string> = {
+  outcome: "Outcome",
+  exposure: "Exposure",
+  covariate: "Covariate / confounder",
+  identifier: "Identifier",
+  other: "Other",
+};
 
 const emptyDraft = (): DraftVariable => ({
   variable_name: "",
@@ -81,6 +99,11 @@ export function SectionVariables({
     true,
   );
 
+  const suggest = useSuggest("variables");
+  const existingNames = new Set(drafts.map((d) => d.variable_name.trim().toLowerCase()).filter(Boolean));
+  const suggestedNew =
+    suggest.result?.kind === "variables" ? suggest.result.items.filter((v) => !existingNames.has(v.name.trim().toLowerCase())) : [];
+
   function recompute(next: DraftVariable[]) {
     setDrafts(next);
     const taken = new Set<string>();
@@ -113,59 +136,94 @@ export function SectionVariables({
         <h2 className="text-lg font-semibold text-navy">Variables</h2>
       </div>
 
+      {!readOnly && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm font-medium text-navy/85">Variable list</span>
+          <SuggestButton onClick={suggest.run} pending={suggest.pending} again={!!suggest.result} label="variables" />
+        </div>
+      )}
+      {suggest.result && (
+        <PickSuggestions
+          key={suggest.runId}
+          result={suggest.result}
+          items={suggestedNew.map((v) => ({
+            label: `${v.name}${v.unit ? ` (${v.unit})` : ""}`,
+            detail: `${ROLE_LABELS[v.role]} · ${TYPE_LABELS[v.type]}`,
+          }))}
+          onClose={suggest.clear}
+          onAdd={(idx) => {
+            const added = idx.map((i) => suggestedNew[i]).map((v) => ({
+              ...emptyDraft(),
+              variable_name: v.name,
+              variable_type: v.type,
+              role: v.role,
+              unit: v.unit,
+            }));
+            recompute([...drafts.filter((d) => d.variable_name.trim()), ...added]);
+            suggest.clear();
+          }}
+        />
+      )}
+
       <div className="flex flex-col gap-3">
         {drafts.map((d, i) => (
-          <div
-            key={i}
-            className="grid grid-cols-1 gap-2 rounded-lg border border-line p-3 sm:grid-cols-[1.5fr_1fr_1fr_1fr_auto] sm:items-center"
-          >
-            <input
-              value={d.variable_name}
-              disabled={readOnly}
-              onChange={(e) => update(i, { variable_name: e.target.value })}
-              placeholder="Variable name, e.g. Birth weight"
-              className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none focus:border-navy/35 disabled:opacity-60"
-            />
-            <select
-              value={d.variable_type}
-              disabled={readOnly}
-              onChange={(e) => update(i, { variable_type: e.target.value as VariableType })}
-              className="rounded-lg border border-line bg-white px-2 py-2 text-sm text-navy outline-none disabled:opacity-60"
-            >
-              {VARIABLE_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <select
-              value={d.role}
-              disabled={readOnly}
-              onChange={(e) => update(i, { role: e.target.value as VariableRole })}
-              className="rounded-lg border border-line bg-white px-2 py-2 text-sm text-navy outline-none disabled:opacity-60"
-            >
-              {VARIABLE_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-            <input
-              value={d.unit}
-              disabled={readOnly}
-              onChange={(e) => update(i, { unit: e.target.value })}
-              placeholder="Unit"
-              className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none disabled:opacity-60"
-            />
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => recompute(drafts.filter((_, idx) => idx !== i))}
-                className="rounded-lg border border-line px-2.5 py-2 text-navy/65 hover:bg-navy/5"
+          <div key={i} className="flex flex-col gap-2 rounded-lg border border-line p-3">
+            <div className="flex gap-2">
+              <input
+                value={d.variable_name}
+                disabled={readOnly}
+                aria-label={`Variable ${i + 1} name`}
+                onChange={(e) => update(i, { variable_name: e.target.value })}
+                placeholder="Variable name, e.g. Birth weight"
+                className="min-w-0 flex-1 rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none focus:border-navy/35 disabled:opacity-60"
+              />
+              {!readOnly && (
+                <button
+                  type="button"
+                  aria-label={`Remove variable ${i + 1}`}
+                  onClick={() => recompute(drafts.filter((_, idx) => idx !== i))}
+                  className="shrink-0 rounded-lg border border-line px-2.5 py-2 text-navy/65 hover:bg-navy/5"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <select
+                value={d.variable_type}
+                disabled={readOnly}
+                aria-label={`Variable ${i + 1} type`}
+                onChange={(e) => update(i, { variable_type: e.target.value as VariableType })}
+                className="min-w-0 rounded-lg border border-line bg-white px-2 py-2 text-sm text-navy outline-none disabled:opacity-60"
               >
-                ×
-              </button>
-            )}
+                {VARIABLE_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={d.role}
+                disabled={readOnly}
+                aria-label={`Variable ${i + 1} role`}
+                onChange={(e) => update(i, { role: e.target.value as VariableRole })}
+                className="min-w-0 rounded-lg border border-line bg-white px-2 py-2 text-sm text-navy outline-none disabled:opacity-60"
+              >
+                {VARIABLE_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
+              </select>
+              <input
+                value={d.unit}
+                disabled={readOnly}
+                aria-label={`Variable ${i + 1} unit`}
+                onChange={(e) => update(i, { unit: e.target.value })}
+                placeholder="Unit, e.g. mmHg, years"
+                className="min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none disabled:opacity-60"
+              />
+            </div>
           </div>
         ))}
         {!readOnly && (
@@ -179,7 +237,7 @@ export function SectionVariables({
         )}
       </div>
 
-      <SaveBar onSave={save} pending={pending} savedAt={savedAt} error={error} dirty={dirty} disabled={readOnly} />
+      <SaveBar onSave={save} pending={pending} savedAt={savedAt} error={error} dirty={dirty} auto disabled={readOnly} />
     </div>
   );
 }

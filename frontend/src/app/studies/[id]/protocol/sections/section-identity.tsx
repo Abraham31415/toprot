@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
-import { TextField, SaveBar } from "./form-controls";
+import { STUDY_DESIGN_OPTIONS, SITE_OPTIONS } from "@/lib/protocol/options";
+import { TextField, TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
 
@@ -35,29 +36,43 @@ export function SectionIdentity({
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
 
   useEffect(() => {
-    update({ study_title: fields.study_title, study_design: fields.study_design });
+    update({ study_title: fields.study_title, study_design: fields.study_design, site: fields.site });
   }, [fields, update]);
 
   return (
     <div className="flex flex-col gap-4">
       <h2 className="text-lg font-semibold text-navy">Study identity</h2>
-      <TextField label="Full study title" value={fields.study_title} onChange={set("study_title")} disabled={readOnly} />
-      <TextField label="Short title" value={fields.short_title} onChange={set("short_title")} disabled={readOnly} />
+      <TextAreaField label="Full study title" rows={2} value={fields.study_title} onChange={set("study_title")} disabled={readOnly} />
+      <TextField
+        label="Short title"
+        value={fields.short_title}
+        onChange={set("short_title")}
+        suggest="short_title"
+        disabled={readOnly}
+      />
       <TextField
         label="Study design"
         value={fields.study_design}
         onChange={set("study_design")}
-        placeholder="e.g. prospective cohort, cross-sectional"
+        options={STUDY_DESIGN_OPTIONS}
+        placeholder="Search or type, e.g. cross-sectional"
         disabled={readOnly}
       />
-      <TextField label="Site" value={fields.site} onChange={set("site")} placeholder="e.g. Mulago National Referral Hospital" disabled={readOnly} />
+      <TextField
+        label="Site"
+        value={fields.site}
+        onChange={set("site")}
+        options={SITE_OPTIONS}
+        placeholder="Search or type, e.g. Mulago National Referral Hospital"
+        disabled={readOnly}
+      />
       <TextField
         label="Principal investigator"
         value={fields.principal_investigator_name}
         onChange={set("principal_investigator_name")}
         disabled={readOnly}
       />
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField
           label="Anticipated start date"
           type="date"
