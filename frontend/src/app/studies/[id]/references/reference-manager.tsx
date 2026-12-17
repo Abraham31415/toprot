@@ -38,7 +38,7 @@ const authorLine = (r: StudyRefRow) => {
 const firstAuthor = (r: StudyRefRow) => ((Array.isArray(r.author_details) && r.author_details[0] ? personToString(r.author_details[0]) : r.authors?.[0]) ?? "").toLowerCase();
 const SOURCE_LABEL: Record<string, string> = { crossref: "Crossref", pubmed: "PubMed", openalex: "OpenAlex", import: "Imported file", zotero: "Zotero", manual: "Typed in" };
 
-export function ReferenceManager({ studyId, references, collections, readOnly, proxyPrefix = null }: { studyId: string; references: StudyRefRow[]; collections: Collection[]; readOnly: boolean; /** The user's library link prefix, for "Open via my library". */ proxyPrefix?: string | null }) {
+export function ReferenceManager({ studyId, references, collections, readOnly, proxyPrefix = null, pdfIds = {} }: { studyId: string; references: StudyRefRow[]; collections: Collection[]; readOnly: boolean; /** The user's library link prefix, for "Open via my library". */ proxyPrefix?: string | null; /** Reference id to the id of a PDF already in the user's library. */ pdfIds?: Record<string, string> }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -249,7 +249,7 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
                   {r.doi && (
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       {/* Only the project's owner can link a PDF to its references; anyone can save a copy to their own library. */}
-                      <FullText doi={r.doi} hasFreeCopy={!!(r.is_open_access && r.open_access_url)} proxyPrefix={proxyPrefix} canSave studyId={readOnly ? null : studyId} referenceId={readOnly ? null : r.id} compact />
+                      <FullText doi={r.doi} hasFreeCopy={!!(r.is_open_access && r.open_access_url)} proxyPrefix={proxyPrefix} canSave studyId={readOnly ? null : studyId} referenceId={readOnly ? null : r.id} savedPdfId={pdfIds[r.id] ?? null} compact />
                     </div>
                   )}
                   {r.notes && <p className="mt-1.5 rounded bg-paper p-2 text-xs text-navy/75">{r.notes}</p>}

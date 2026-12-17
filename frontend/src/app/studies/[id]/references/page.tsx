@@ -6,6 +6,7 @@ import { ReferenceManager, type StudyRefRow } from "./reference-manager";
 import { LinkedReferences, type LinkedRef } from "./linked-references";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
+import { pdfsForReferences } from "@/lib/refs/pdf-in-library";
 
 // "Save PDF to library" downloads a free copy and extracts its text on the server; give it the PDF library's time.
 export const maxDuration = 60;
@@ -33,6 +34,11 @@ export default async function ReferencesPage({ params }: { params: Promise<{ id:
   const { data: linked } = await supabase.rpc("study_linked_references", { p_study: study.id });
   // The user's own library link, for "Open via my library". Missing until the library-access migration has run.
   const { data: access } = await supabase.from("user_library_access").select("proxy_prefix").eq("user_id", profile.id).maybeSingle();
+  // PDFs already in the user's own library for these references (linked to one, or with the same DOI), so the list shows
+  // "PDF in your library" instead of offering to save it again.
+  const { data: myPdfs } = await supabase.from("pdf_documents").select("id, reference_id, doi")
+    .eq("owner_id", profile.id).or(`study_id.eq.${study.id},doi.not.is.null`).order("created_at", { ascending: false }).limit(5000);
+  const pdfIds = pdfsForReferences((references ?? []) as { id: string; doi: string | null }[], (myPdfs ?? []) as { id: string; reference_id: string | null; doi: string | null }[]);
 
   return (
     <div className="min-h-screen bg-paper">
@@ -49,7 +55,7 @@ export default async function ReferencesPage({ params }: { params: Promise<{ id:
         )}
 
         <div className="mt-6">
-          <ReferenceManager studyId={study.id} references={(references ?? []) as StudyRefRow[]} collections={(collections ?? []) as { id: string; name: string }[]} readOnly={!isOwner} proxyPrefix={(access?.proxy_prefix as string | undefined) ?? null} />
+          <ReferenceManager studyId={study.id} references={(references ?? []) as StudyRefRow[]} collections={(collections ?? []) as { id: string; name: string }[]} readOnly={!isOwner} proxyPrefix={(access?.proxy_prefix as string | undefined) ?? null} pdfIds={pdfIds} />
         </div>
         <LinkedReferences studyId={study.id} refs={(linked ?? []) as LinkedRef[]} canEdit={isOwner} />
       </main>
