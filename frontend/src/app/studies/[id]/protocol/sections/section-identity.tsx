@@ -29,7 +29,7 @@ export function SectionIdentity({
     anticipated_start_date: fields.anticipated_start_date || null,
     anticipated_end_date: fields.anticipated_end_date || null,
   };
-  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch);
+  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
   const { update } = useProtocolLive();
 
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AutosaveController, type SaveOutcome } from "@/lib/protocol/autosave";
+import { storedValues } from "@/lib/protocol/save-base";
 import { saveProtocolSection } from "../actions";
 
 /**
@@ -44,10 +45,11 @@ export function useSaveController<T>(
 }
 
 /** Autosaving hook for the single-row text sections of the protocol. */
-export function useSectionSave(versionId: string, studyId: string, patch: Record<string, unknown> | null) {
-  // The values this section had when the page loaded, advanced after each successful save. The server refuses a save if someone else
-  // changed these fields in between, so two people editing the same field never overwrite each other silently.
-  const base = useRef<Record<string, unknown>>(patch ?? {});
+export function useSectionSave(versionId: string, studyId: string, patch: Record<string, unknown> | null, stored: object) {
+  // The values the database held for this section when the page loaded, advanced after each successful save. The server refuses a save
+  // if someone else changed these fields in between, so two people editing the same field never overwrite each other silently.
+  // It is read from the stored row, not from the form: the form shows "" where the database holds NULL, which would look like a conflict.
+  const base = useRef<Record<string, unknown>>(storedValues(stored, Object.keys(patch ?? {})));
   return useSaveController<Record<string, unknown>>(
     async (p) => {
       const r = await saveProtocolSection(versionId, studyId, p, base.current);
