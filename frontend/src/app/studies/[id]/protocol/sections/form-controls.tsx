@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { OptionGroup } from "@/lib/protocol/options";
 import { SUGGEST_FIELDS, type SuggestField } from "@/lib/protocol/suggest-fields";
 import { SuggestButton, TextSuggestions, useSuggest } from "./ai-suggest";
@@ -142,10 +142,19 @@ export function TextAreaField({
   suggest?: SuggestField;
 }) {
   const id = useId();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  // Grow with the content so wrapped text is never clipped on narrow screens.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
   return (
     <FieldShell label={label} htmlFor={id} value={value} onChange={onChange} suggest={suggest} disabled={disabled}>
       <textarea
         id={id}
+        ref={ref}
         value={value}
         placeholder={placeholder}
         disabled={disabled}
@@ -323,13 +332,13 @@ export function SelectField<T extends string>({
   disabled?: boolean;
 }) {
   return (
-    <label className="flex flex-col gap-1.5 text-sm">
+    <label className="flex min-w-0 flex-col gap-1.5 text-sm">
       <span className="font-medium text-navy/85">{label}</span>
       <select
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value as T)}
-        className="rounded-lg border border-line bg-white px-3 py-2 text-navy outline-none focus:border-navy/35 disabled:opacity-60"
+        className="w-full min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-navy outline-none focus:border-navy/35 disabled:opacity-60"
       >
         {options.map((o) => (
           <option key={o} value={o} className="capitalize">
