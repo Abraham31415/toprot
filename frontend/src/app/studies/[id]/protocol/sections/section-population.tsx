@@ -26,7 +26,7 @@ export function SectionPopulation({
     inclusion_criteria: inclusion.filter((c) => c.trim()),
     exclusion_criteria: exclusion.filter((c) => c.trim()),
   };
-  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch);
+  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
   const { update } = useProtocolLive();
 
   useEffect(() => {

@@ -22,7 +22,7 @@ export function SectionEthics({
     confidentiality_plan: version.confidentiality_plan ?? "",
   });
   const patch = { ...fields };
-  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch);
+  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
   const { update } = useProtocolLive();
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
 

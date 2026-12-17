@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { storedValues } from "@/lib/protocol/save-base";
 import type { ObjectiveRow, ObjectiveType, ProtocolVersionRow } from "@/lib/protocol/types";
 import { TextAreaField, SaveBar } from "./form-controls";
 import { saveObjectives, saveProtocolSection } from "../actions";
@@ -28,12 +29,16 @@ export function SectionObjectives({
   );
   // Objectives are saved with a replace-all write, which is atomic in the database (one transaction), so it
   // is safe to autosave; a failed save leaves the previous rows intact.
+  // The research question is saved with compare-and-set like the other text sections, so it needs the stored value as its baseline;
+  // without one the server sees any existing text as a colleague's change and refuses the save.
+  const base = useRef<Record<string, unknown>>(storedValues(version, ["research_question"]));
   const { save, pending, savedAt, error, dirty } = useSaveController(
     async (p: { researchQuestion: string; items: DraftObjective[] }) => {
       const [sectionResult, objectivesResult] = await Promise.all([
-        saveProtocolSection(version.id, studyId, { research_question: p.researchQuestion }),
+        saveProtocolSection(version.id, studyId, { research_question: p.researchQuestion }, base.current),
         saveObjectives(version.id, studyId, p.items),
       ]);
+      if (!sectionResult.error) base.current = { research_question: p.researchQuestion };
       const err = sectionResult.error ?? objectivesResult.error;
       return err ? { error: err } : { savedAt: Date.now() };
     },

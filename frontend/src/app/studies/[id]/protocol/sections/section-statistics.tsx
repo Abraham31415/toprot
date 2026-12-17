@@ -22,7 +22,7 @@ export function SectionStatistics({
     analysis_software: version.analysis_software ?? "Stata",
   });
   const patch = { ...fields, significance_level: parseFloat(fields.significance_level) || null };
-  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch);
+  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
   const { update } = useProtocolLive();
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
 

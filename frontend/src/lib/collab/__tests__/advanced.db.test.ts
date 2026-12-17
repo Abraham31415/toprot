@@ -42,6 +42,24 @@ describe("conflict-aware protocol saves", () => {
     expect((await save(owner.id, version, { research_question: "stale" }, { research_question: "Merged" })).ok).toBe(true);
   });
 
+  it("lets the only editor save a fresh study's identity section, where unfilled fields are NULL in the database", async () => {
+    const { owner, version } = await setup();
+    const stored = (await db.pool.query("select short_title, site, anticipated_start_date from public.protocol_versions where id = $1", [version])).rows[0];
+    expect(stored).toEqual({ short_title: null, site: null, anticipated_start_date: null });
+    // What the browser sends: the baseline is the stored row (NULLs), the patch is the form (empty text, empty dates as null).
+    const patch = { short_title: "Ocular COPD", site: "", anticipated_start_date: null };
+    expect(await save(owner.id, version, stored, patch)).toEqual({ ok: true });
+    // The next autosave starts from what was just saved.
+    expect(await save(owner.id, version, patch, { ...patch, site: "Makerere Lung Institute" })).toEqual({ ok: true });
+  });
+
+  it("refuses a baseline taken from the form instead of the stored row (the cause of false conflicts)", async () => {
+    const { owner, version } = await setup();
+    const r = await save(owner.id, version, { short_title: "" }, { short_title: "" });
+    expect(r.ok).toBe(false);
+    expect(r.conflicts).toEqual({ short_title: null });
+  });
+
   it("is limited to content fields, draft versions, and people who may write", async () => {
     const { rev, view, owner, version } = await setup();
     await expect(save(owner.id, version, {}, { status: "registered" })).rejects.toThrow(/invalid_field/);
