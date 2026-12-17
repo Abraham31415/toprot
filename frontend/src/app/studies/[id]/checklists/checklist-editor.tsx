@@ -56,7 +56,7 @@ export function ChecklistEditor({ studyId, checklistId, saved, canWrite, heading
       {!canWrite && <p className="mt-2 text-sm text-navy/60">You can read this checklist. Only the project owner and editors can change it.</p>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
 
-      <table className="mt-4 w-full text-sm">
+      <div className="overflow-x-auto"><table className="mt-4 w-full text-sm">
         <thead>
           <tr className="border-b border-line text-left text-xs text-navy/60">
             <th scope="col" className="w-12 py-2">Item</th><th scope="col" className="py-2">Topic</th><th scope="col" className="w-44 py-2">Status</th><th scope="col" className="w-56 py-2">Where reported</th>
@@ -94,7 +94,7 @@ export function ChecklistEditor({ studyId, checklistId, saved, canWrite, heading
             ];
           })}
         </tbody>
-      </table>
+      </table></div>
     {headings.length > 0 && <datalist id="ck-headings">{headings.map((h) => <option key={h} value={h} />)}</datalist>}
       </section>
   );

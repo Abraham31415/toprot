@@ -65,7 +65,7 @@ export function StylePicker({ styleId, setStyleId, style, busy, error, idPrefix 
       <div className="relative mt-3">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-navy/45" aria-hidden="true" />
         <label htmlFor={`${idPrefix}-search`} className="sr-only">Search all official CSL styles</label>
-        <input id={`${idPrefix}-search`} className={`${field} pl-9`} placeholder="Search all official CSL styles, e.g. a journal name" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input id={`${idPrefix}-search`} className={`${field} pl-9`} placeholder="Search all CSL styles or a journal" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {shownHits.length > 0 && (
         <ul className="mt-2 max-h-52 overflow-auto rounded-md border border-line text-sm">

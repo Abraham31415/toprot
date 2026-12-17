@@ -25,7 +25,7 @@ const sampleText = () => {
 };
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
-const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
+const btn = "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 
 function save(name: string, content: string, type: string) {
   const a = document.createElement("a");
@@ -140,8 +140,8 @@ export function CitationEditor() {
         <section className="rounded-xl border border-line bg-white p-4" aria-label="References">
           <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-navy">References ({refs.length})</h2>{refs.length > 0 && <button type="button" className="text-xs text-navy/60 hover:text-red-700" onClick={() => { setRefs([]); setMsg("Cleared."); }}>Clear all</button>}</div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <div className="flex min-w-0 flex-1 gap-2"><label htmlFor="cs-lookup" className="sr-only">DOI or PubMed ID</label><input id="cs-lookup" className={field} placeholder="Add by DOI or PubMed ID" value={lookup} onChange={(e) => setLookup(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onLookup()} /><button type="button" className={btn} onClick={onLookup}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add</button></div>
-            <label className={`${btn} cursor-pointer`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Import RIS, BibTeX or EndNote XML<input type="file" accept=".ris,.txt,.bib,.xml" className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
+            <div className="flex w-full min-w-0 gap-2 sm:w-auto sm:flex-1"><label htmlFor="cs-lookup" className="sr-only">DOI or PubMed ID</label><input id="cs-lookup" className={field} placeholder="Add by DOI or PubMed ID" value={lookup} onChange={(e) => setLookup(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onLookup()} /><button type="button" className={btn} onClick={onLookup}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add</button></div>
+            <label className={`${btn} w-full cursor-pointer justify-center whitespace-normal sm:w-auto`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Import RIS, BibTeX or EndNote XML<input type="file" accept=".ris,.txt,.bib,.xml" className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
           </div>
           {projects.length > 0 && (
             <div className="mt-3"><label htmlFor="cs-project" className="block text-xs font-medium text-navy/70">Or use the references in one of your projects</label><select id="cs-project" className={field} defaultValue="" onChange={(e) => void loadProject(e.target.value)}><option value="">Choose a project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></div>
@@ -151,7 +151,7 @@ export function CitationEditor() {
           <ul className="mt-3 max-h-64 space-y-1.5 overflow-auto">
             {keyed.map((k, i) => (
               <li key={`${k.key}-${i}`} className="flex items-start justify-between gap-2 rounded-md border border-line p-2 text-xs">
-                <div className="min-w-0"><p className="truncate font-medium text-navy">{k.ref.title}</p><p className="truncate text-navy/60">{k.ref.authors.slice(0, 2).map(personToString).join("; ") || "No authors"} {k.ref.year ?? ""}</p><code className="text-navy/50">@{k.key}</code></div>
+                <div className="min-w-0"><p className="truncate font-medium text-navy">{k.ref.title}</p><p className="truncate text-navy/60">{k.ref.authors.slice(0, 2).map(personToString).join("; ") || "No authors"} {k.ref.year ?? ""}</p><code className="break-all text-navy/50">@{k.key}</code></div>
                 <div className="flex shrink-0 gap-1"><button type="button" className={btn} onClick={() => insert(k.key)}>Cite</button><button type="button" aria-label={`Remove ${k.ref.title}`} className="rounded-md p-1.5 text-navy/50 hover:text-red-700" onClick={() => setRefs((r) => r.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></button></div>
               </li>
             ))}
