@@ -12,7 +12,7 @@ import { newEvidence, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer }
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
 import { buildSystem } from "@/lib/assistant/prompts";
-import { routeRequest } from "@/lib/assistant/router";
+import { FEATURE_FOR_TIER, routeRequest } from "@/lib/assistant/router";
 import { contextForPrompt } from "@/lib/assistant/project-context";
 import { getTask, type Tier } from "@/lib/assistant/tasks";
 import type { Effort } from "@/lib/ai/structured";
@@ -126,15 +126,24 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
   // The plan (a row in the plans table, resolved in Postgres) decides whether the deep tier is allowed.
   let deepByPlan = !limits.deepRequiresPro;
   try { const r = await admin.rpc("ai_plan_allows", { p_user: user.id, p_feature: "assistant_deep" }); if (!r.error) deepByPlan = r.data === true; } catch { /* keep the setting-based default */ }
-  const route = routeRequest(
+  let route = routeRequest(
     { task: task.id, messageChars: message.length, contextChars, documentCount: scope.length + (manuscriptId ? 1 : 0), thorough: !!input.thorough, deepAllowed: deepByPlan },
     !!studyId, scope.length > 0, !!manuscriptId,
   );
 
-  const cfg = await loadConfig(admin, route.featureKey);
+  let cfg = await loadConfig(admin, route.featureKey);
   if (!cfg) return { error: USER_MESSAGES.unavailable };
   const system = buildSystem(task, route.tools);
   const perPassChars = system.length + contextChars + (route.tools.length ? limits.maxTotalToolOutputChars : 0);
+  // The light tier's input cap (30,000) is no bigger than the tool-output reserve alone, so a light request that reads the
+  // project can never fit. Move it up one tier rather than refusing a short question.
+  if (perPassChars > cfg.feature.max_input_chars && route.tier === "light") {
+    const standard = await loadConfig(admin, FEATURE_FOR_TIER.standard);
+    if (standard) {
+      cfg = standard;
+      route = { ...route, tier: "standard", featureKey: FEATURE_FOR_TIER.standard, reasons: [...route.reasons, "Reading your project needs more room than the light tier has, so the standard tier is used."] };
+    }
+  }
   const reserveChars = Math.min(cfg.feature.max_input_chars, perPassChars * Math.min(cfg.feature.max_iterations, 4));
   if (perPassChars > cfg.feature.max_input_chars) return { error: USER_MESSAGES.input_too_large };
 
