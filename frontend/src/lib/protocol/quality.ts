@@ -1,7 +1,7 @@
 import type { ObjectiveRow, ObjectiveType, ProtocolVersionRow, VariableRow, VariableType } from "./types";
 import type { SampleSizeInput } from "./sample-size";
 import { CATEGORICAL_DESIGNS, CONTINUOUS_DESIGNS } from "./sample-size";
-import { cleanDesignDetails, fieldsForDesign, needsSampleSizeCalculation } from "./design-details";
+import { cleanDesignDetails, designFamily, fieldsForDesign, needsSampleSizeCalculation, type DesignFamily } from "./design-details";
 
 export const SECTION_KEYS = [
   "identity",
@@ -28,6 +28,42 @@ export const SECTION_LABELS: Record<SectionKey, string> = {
   data_collection: "Data collection",
   ethics: "Ethics",
 };
+
+/**
+ * Sections a design does not use. A case report has no eligibility criteria, variables, statistical plan or sample size; a
+ * qualitative study has no variables list, statistical plan or sample size calculation; a review has no variables list, sample size
+ * or primary data collection. Hidden sections keep their answers and are left out of completion and the quality checks.
+ */
+const HIDDEN_SECTIONS: Partial<Record<DesignFamily, SectionKey[]>> = {
+  case_report: ["objectives", "population", "variables", "statistics", "sample_size", "data_collection"],
+  qualitative: ["variables", "statistics", "sample_size"],
+  systematic_review: ["variables", "sample_size", "data_collection"],
+};
+
+/** Section names that read better for a design, such as "Case details" for a case report. */
+const LABEL_FOR_DESIGN: Partial<Record<DesignFamily, Partial<Record<SectionKey, string>>>> = {
+  case_report: { design: "Case details", ethics: "Ethics and consent" },
+  systematic_review: { population: "Eligibility criteria", design: "Review methods", statistics: "Synthesis and statistics" },
+  qualitative: { population: "Participants" },
+};
+
+/** The sections shown for a study design, in order. With no design chosen yet, every section shows. */
+export function visibleSections(studyDesign: string | null | undefined): SectionKey[] {
+  const fam = designFamily(studyDesign);
+  const hidden = new Set(fam ? HIDDEN_SECTIONS[fam] ?? [] : []);
+  return SECTION_KEYS.filter((k) => !hidden.has(k));
+}
+
+/** Sections the current design hides. */
+export function hiddenSections(studyDesign: string | null | undefined): SectionKey[] {
+  const shown = new Set(visibleSections(studyDesign));
+  return SECTION_KEYS.filter((k) => !shown.has(k));
+}
+
+export function sectionLabelFor(key: SectionKey, studyDesign: string | null | undefined): string {
+  const fam = designFamily(studyDesign);
+  return (fam && LABEL_FOR_DESIGN[fam]?.[key]) || SECTION_LABELS[key];
+}
 
 export type SectionStatus = "consistent" | "warnings" | "incomplete";
 

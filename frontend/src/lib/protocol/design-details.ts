@@ -45,7 +45,8 @@ export type DesignTopic =
   | "intervention" | "randomisation" | "blinding" | "monitoring" | "registration" | "test_methods"
   | "review_question" | "review_sources" | "review_search" | "review_selection" | "review_bias" | "review_synthesis"
   | "qualitative_approach" | "qualitative_collection" | "qualitative_analysis"
-  | "case_reason" | "case_timeline" | "case_consent";
+  | "case_reason" | "case_patient" | "case_findings" | "case_timeline" | "case_diagnosis" | "case_intervention" | "case_outcomes"
+  | "case_perspective" | "case_consent";
 
 /** The heading each topic is placed under when inserted on its own, in the order topics are shown. */
 export const DESIGN_TOPICS: { id: DesignTopic; label: string }[] = [
@@ -70,7 +71,13 @@ export const DESIGN_TOPICS: { id: DesignTopic; label: string }[] = [
   { id: "qualitative_analysis", label: "Qualitative analysis" },
   { id: "quality_control", label: "Quality control" },
   { id: "case_reason", label: "Why this case is reported" },
+  { id: "case_patient", label: "Patient information" },
+  { id: "case_findings", label: "Clinical findings" },
   { id: "case_timeline", label: "Timeline" },
+  { id: "case_diagnosis", label: "Diagnostic assessment" },
+  { id: "case_intervention", label: "Therapeutic intervention" },
+  { id: "case_outcomes", label: "Follow-up and outcomes" },
+  { id: "case_perspective", label: "Patient perspective" },
   { id: "case_consent", label: "Consent for publication" },
 ];
 
@@ -147,9 +154,15 @@ export const DESIGN_FIELDS: Record<string, DesignField> = Object.fromEntries(([
   { key: "interview_guide", label: "Interviews, discussions and guides", topic: "qualitative_collection", hint: "In-depth interviews, focus group discussions or key informant interviews; the guide, language, recording and transcription.", required: true },
   { key: "qualitative_analysis", label: "Analysis method", topic: "qualitative_analysis", hint: "For example thematic analysis: how data are coded, by whom, and with what software.", required: true },
   { key: "trustworthiness", label: "Trustworthiness", topic: "qualitative_analysis", hint: "Credibility, dependability, confirmability and transferability, for example member checking or an audit trail." },
-  // Case report
-  { key: "case_reason", label: "Why this case is worth reporting", topic: "case_reason", required: true },
+  // Case report, following the CARE checklist
+  { key: "case_reason", label: "Why this case is worth reporting", topic: "case_reason", hint: "What is new or unusual, and what others can learn from it.", required: true },
+  { key: "patient_information", label: "Patient information", topic: "case_patient", hint: "De-identified age, sex and other relevant details; main concerns and symptoms; relevant medical, family and psychosocial history.", required: true },
+  { key: "clinical_findings", label: "Clinical findings", topic: "case_findings", hint: "The relevant examination findings.", required: true },
   { key: "case_timeline", label: "Timeline", topic: "case_timeline", hint: "Key dates of presentation, investigations, treatment and follow-up." },
+  { key: "diagnostic_assessment", label: "Diagnostic assessment", topic: "case_diagnosis", hint: "Investigations, diagnostic challenges, the differential diagnosis and the final diagnosis.", required: true },
+  { key: "therapeutic_intervention", label: "Therapeutic intervention", topic: "case_intervention", hint: "Treatment given (dose, route, duration) and any changes, with the reasons." },
+  { key: "follow_up_outcomes", label: "Follow-up and outcomes", topic: "case_outcomes", hint: "Clinician- and patient-assessed outcomes, adherence, and any adverse or unexpected events." },
+  { key: "patient_perspective", label: "Patient perspective", topic: "case_perspective", hint: "The patient's or family's own account, where they agree to share it." },
   { key: "publication_consent", label: "Consent for publication", topic: "case_consent", hint: "How the patient's (or guardian's) written consent to publish is obtained.", required: true },
 ] as DesignField[]).map((f) => [f.key, f]));
 
@@ -164,7 +177,7 @@ export const FAMILY_FIELDS: Record<DesignFamily, string[]> = {
   systematic_review: ["review_question", "registration", "databases", "search_strategy", "screening_process", "data_extraction", "risk_of_bias_tool", "synthesis_method"],
   qualitative: ["qualitative_approach", "sampling_technique", "sample_size_rationale", "recruitment_procedure", "interview_guide", "qualitative_analysis", "trustworthiness", "reflexivity"],
   mixed_methods: [...OBSERVATIONAL_SHARED, "outcome_definition", "tools_and_training", "qualitative_approach", "sample_size_rationale", "interview_guide", "qualitative_analysis", "trustworthiness"],
-  case_report: ["case_reason", "case_timeline", "publication_consent"],
+  case_report: ["case_reason", "patient_information", "clinical_findings", "case_timeline", "diagnostic_assessment", "therapeutic_intervention", "follow_up_outcomes", "patient_perspective", "publication_consent"],
   general: [...OBSERVATIONAL_SHARED, "tools_and_training"],
 };
 

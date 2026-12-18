@@ -21,7 +21,7 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { currentStage, MILESTONE_LABELS } from "@/lib/protocol/milestones";
 import { computeCompletion } from "@/lib/protocol/completion";
-import { buildInitialSnapshot, SECTION_LABELS } from "@/lib/protocol/quality";
+import { buildInitialSnapshot, sectionLabelFor } from "@/lib/protocol/quality";
 import type { MilestoneRow } from "@/lib/protocol/milestones";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
 import { Card, MetricCard, Panel, ProjectCard, ResearchModuleCard } from "@/components/ds/card";
@@ -213,7 +213,7 @@ export default async function DashboardPage() {
                   const nextStep = version?.status === "registered"
                     ? "This protocol version is locked."
                     : open
-                      ? `${SECTION_LABELS[open.key]}: add ${open.missing[0]}.`
+                      ? `${sectionLabelFor(open.key, (version as { study_design?: string | null } | undefined)?.study_design)}: add ${open.missing[0]}.`
                       : completion
                         ? "All required protocol items are filled in."
                         : undefined;

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
-import { buildInitialSnapshot, type QualitySnapshot, type SectionKey } from "@/lib/protocol/quality";
+import { SECTION_LABELS, buildInitialSnapshot, hiddenSections, sectionLabelFor, visibleSections, type QualitySnapshot, type SectionKey } from "@/lib/protocol/quality";
 import { computeCompletion } from "@/lib/protocol/completion";
 import { ProtocolLiveContext } from "./protocol-context";
 import { DataDictionaryPreview } from "./data-dictionary-preview";
@@ -17,17 +17,6 @@ import { SectionDataCollection } from "./sections/section-data-collection";
 import { SectionEthics } from "./sections/section-ethics";
 import { SectionDesign } from "./sections/section-design";
 
-const SECTIONS: { key: SectionKey; label: string }[] = [
-  { key: "identity", label: "1. Study identity" },
-  { key: "objectives", label: "2. Question & objectives" },
-  { key: "population", label: "3. Population & eligibility" },
-  { key: "design", label: "4. Design details" },
-  { key: "variables", label: "5. Variables" },
-  { key: "statistics", label: "6. Statistical plan" },
-  { key: "sample_size", label: "7. Sample size" },
-  { key: "data_collection", label: "8. Data collection" },
-  { key: "ethics", label: "9. Ethical considerations" },
-];
 
 export function ProtocolForm({
   studyId,
@@ -54,6 +43,9 @@ export function ProtocolForm({
 
   const completion = useMemo(() => computeCompletion(snapshot), [snapshot]);
   const byKey = new Map(completion.sections.map((s) => [s.key, s]));
+  // The sections this design uses, numbered in order. Hidden ones keep their answers and come back if the design changes.
+  const SECTIONS = visibleSections(snapshot.study_design).map((key, i) => ({ key, label: `${i + 1}. ${sectionLabelFor(key, snapshot.study_design)}` }));
+  const hidden = hiddenSections(snapshot.study_design);
   const activeIndex = SECTIONS.findIndex((s) => s.key === active);
 
   const updateLive = useCallback(
@@ -124,6 +116,11 @@ export function ProtocolForm({
               </button>
             );
           })}
+          {hidden.length > 0 && (
+            <p className="hidden px-3 pt-2 text-xs text-navy/60 lg:block">
+              Not used for {snapshot.study_design.trim() || "this design"}: {hidden.map((k) => SECTION_LABELS[k].toLowerCase()).join(", ")}. Anything already written there is kept.
+            </p>
+          )}
         </nav>
 
         <ProtocolLiveContext.Provider value={{ update: updateLive, snapshot, studyId }}>

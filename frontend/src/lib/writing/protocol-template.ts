@@ -73,7 +73,13 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
   },
   case_report: {
     "Introduction": ["case_reason"],
+    "Patient information": ["case_patient"],
+    "Clinical findings": ["case_findings"],
     "Timeline": ["case_timeline"],
+    "Diagnostic assessment": ["case_diagnosis"],
+    "Therapeutic intervention": ["case_intervention"],
+    "Follow-up and outcomes": ["case_outcomes"],
+    "Patient perspective": ["case_perspective"],
     "Informed consent": ["case_consent"],
   },
   thesis: {

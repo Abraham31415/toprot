@@ -5,6 +5,7 @@ import {
 } from "../design-details";
 import { STUDY_DESIGN_OPTIONS } from "../options";
 import { computeCompletion } from "../completion";
+import { hiddenSections, sectionLabelFor, visibleSections } from "../quality";
 import { buildInitialSnapshot } from "../quality";
 import type { ProtocolVersionRow } from "../types";
 
@@ -97,7 +98,34 @@ describe("completion follows the design", () => {
   });
 
   it("does not require a calculated sample size for a qualitative study", () => {
-    expect(section(row({ study_design: "Phenomenological study" }), "sample_size").complete).toBe(true);
+    // A qualitative study has no Sample size section at all.
+    expect(computeCompletion(buildInitialSnapshot(row({ study_design: "Phenomenological study" }), [], [])).sections.some((s) => s.key === "sample_size")).toBe(false);
     expect(section(row({ study_design: "Prospective cohort study" }), "sample_size").complete).toBe(false);
+  });
+});
+
+describe("sections follow the design", () => {
+  it("shows a case report only the sections it uses, with case names", () => {
+    expect(visibleSections("Case report")).toEqual(["identity", "design", "ethics"]);
+    expect(hiddenSections("Case report")).toEqual(["objectives", "population", "variables", "statistics", "sample_size", "data_collection"]);
+    expect(sectionLabelFor("design", "Case report")).toBe("Case details");
+    expect(sectionLabelFor("design", "Descriptive cross-sectional study")).toBe("Design details");
+  });
+
+  it("shows every section for a cross-sectional study, and all of them before a design is chosen", () => {
+    expect(visibleSections("Descriptive cross-sectional study")).toHaveLength(9);
+    expect(visibleSections("")).toHaveLength(9);
+    expect(visibleSections("Phenomenological study")).not.toContain("statistics");
+    expect(visibleSections("Scoping review")).not.toContain("sample_size");
+  });
+
+  it("counts only a case report's own sections towards completion", () => {
+    const r = { study_title: "1 year old with aggressive ROP in Mulago", study_design: "Case report", inclusion_criteria: [], exclusion_criteria: [], design_details: {} } as unknown as ProtocolVersionRow;
+    const c = computeCompletion(buildInitialSnapshot(r, [], []));
+    expect(c.sections.map((s) => s.key)).toEqual(["identity", "design", "ethics"]);
+    expect(c.sections.find((s) => s.key === "design")!.missing).toEqual([
+      "why this case is worth reporting", "patient information", "clinical findings", "diagnostic assessment", "consent for publication",
+    ]);
+    expect(c.completeSections).toBe(1);
   });
 });

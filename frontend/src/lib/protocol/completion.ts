@@ -1,4 +1,4 @@
-import { SECTION_KEYS, type QualitySnapshot, type SectionKey } from "./quality";
+import { visibleSections, type QualitySnapshot, type SectionKey } from "./quality";
 import { fieldsForDesign, needsSampleSizeCalculation } from "./design-details";
 
 // Protocol completion tracking. "Complete" means the required fields of a section are filled
@@ -76,7 +76,8 @@ function itemsFor(key: SectionKey, s: QualitySnapshot): Item[] {
 }
 
 export function computeCompletion(snapshot: QualitySnapshot): ProtocolCompletion {
-  const sections = SECTION_KEYS.map((key): SectionCompletion => {
+  // Only the sections this design uses count; a case report is not marked incomplete for having no statistical plan.
+  const sections = visibleSections(snapshot.study_design).map((key): SectionCompletion => {
     const items = itemsFor(key, snapshot);
     const filled = items.filter(([, done]) => done).length;
     return {
