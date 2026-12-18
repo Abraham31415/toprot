@@ -1,5 +1,6 @@
 import type { Doc, DocNode } from "./doc";
 import { suggestChecklist } from "@/lib/checklists/data";
+import { designFamily } from "@/lib/protocol/design-details";
 import { protocolBlockNode, type ProtocolSnapshot } from "./protocol-blocks";
 import { blocksForSections } from "./protocol-template";
 
@@ -12,7 +13,7 @@ import { blocksForSections } from "./protocol-template";
 
 export type TemplateId =
   | "blank" | "research_proposal" | "original_article" | "observational_article" | "trial_article" | "diagnostic_accuracy_article"
-  | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract";
+  | "qualitative_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract";
 
 export type Section = { title: string; level: 1 | 2 | 3; hint?: string; wordLimit?: number };
 export type Template = {
@@ -28,10 +29,13 @@ export type Template = {
 const LIT_REVIEW_HINT = "What published studies show about your question, organised by theme, ending with the gap your study fills.";
 const FRAMEWORK_HINT = "A diagram and a short explanation of how the exposures, outcomes and other variables are expected to relate.";
 const DEFINITIONS_HINT = "How each key term and variable is defined and measured in this study.";
+// Not an item of STROBE, CONSORT or STARD, but most journals ask for the ethics statement in the Methods.
+const ETHICS_SECTION: Section = { title: "Ethics approval and consent", level: 2, hint: "Approval body and reference number, and how consent was obtained." };
 
 const IMRAD: Section[] = [
   { title: "Abstract", level: 1, hint: "Structured: background, methods, results, conclusions. Check the journal's word limit." },
   { title: "Introduction", level: 1, hint: "What is known, the gap, and your objective." },
+  { title: "Aim and objectives", level: 2 },
   { title: "Methods", level: 1 },
   { title: "Study design and setting", level: 2, hint: "Design, site, dates." },
   { title: "Participants", level: 2, hint: "Eligibility criteria and how people were selected." },
@@ -98,6 +102,7 @@ export const TEMPLATES: Template[] = [
       { title: "Study size", level: 2, hint: "How the study size was arrived at." },
       { title: "Quantitative variables", level: 2, hint: "How they were handled in the analyses, and any groupings chosen." },
       { title: "Statistical methods", level: 2, hint: "Including confounding control, subgroups, missing data and sensitivity analyses." },
+      ETHICS_SECTION,
       { title: "Results", level: 1 },
       { title: "Participants", level: 2, hint: "Numbers at each stage, with reasons for non-participation. Consider a flow diagram." },
       { title: "Descriptive data", level: 2 },
@@ -139,6 +144,7 @@ export const TEMPLATES: Template[] = [
       { title: "Randomisation", level: 2, hint: "Sequence generation, allocation concealment and who implemented each step." },
       { title: "Blinding", level: 2 },
       { title: "Statistical methods", level: 2 },
+      ETHICS_SECTION,
       { title: "Results", level: 1 },
       { title: "Participant flow", level: 2, hint: "Include the CONSORT flow diagram." },
       { title: "Recruitment", level: 2 },
@@ -167,6 +173,7 @@ export const TEMPLATES: Template[] = [
       { title: "Participants", level: 2, hint: "Eligibility, how they were identified, setting, dates, consecutive or random sample." },
       { title: "Test methods", level: 2, hint: "Index test and reference standard, positivity cut-offs, blinding of readers." },
       { title: "Analysis", level: 2, hint: "Methods for estimating accuracy, handling indeterminate results and missing data, intended sample size." },
+      ETHICS_SECTION,
       { title: "Results", level: 1 },
       { title: "Participants", level: 2, hint: "Flow diagram, baseline characteristics, distribution of severity and alternative diagnoses." },
       { title: "Test results", level: 2, hint: "Cross tabulation against the reference standard, accuracy estimates with 95% CIs, adverse events." },
@@ -174,6 +181,39 @@ export const TEMPLATES: Template[] = [
       { title: "Limitations", level: 2 },
       { title: "Implications for practice", level: 2 },
       { title: "Other information", level: 1, hint: "Registration, where the protocol can be accessed, funding." },
+    ],
+  },
+  {
+    id: "qualitative_article",
+    name: "Qualitative study article (SRQR)",
+    description: "Interview, focus group and other qualitative studies. Headings in the order of the SRQR checklist.",
+    guideline: "SRQR. Use the full checklist to confirm every item is reported.",
+    sections: [
+      { title: "Abstract", level: 1, hint: "Identify the study as qualitative in the title or abstract, and summarise its purpose, methods, findings and conclusions." },
+      { title: "Introduction", level: 1 },
+      { title: "Problem formulation", level: 2, hint: "The problem studied, what is known about it, and why it matters." },
+      { title: "Purpose or research question", level: 2 },
+      { title: "Methods", level: 1 },
+      { title: "Qualitative approach and research paradigm", level: 2, hint: "For example phenomenology or grounded theory, the paradigm, and why they suit the question." },
+      { title: "Researcher characteristics and reflexivity", level: 2, hint: "Who collected and analysed the data, their relationship to participants, and how that may have shaped the work." },
+      { title: "Context", level: 2, hint: "The setting and site, and what about them matters for the findings." },
+      { title: "Sampling strategy", level: 2, hint: "How participants or documents were chosen, and how you decided when to stop, for example data saturation." },
+      { title: "Ethical issues pertaining to human subjects", level: 2, hint: "Approval body, consent, and how confidentiality was protected." },
+      { title: "Data collection methods", level: 2 },
+      { title: "Data collection instruments and technologies", level: 2, hint: "Interview or discussion guides, recording devices, and whether the guide changed during the study." },
+      { title: "Units of study", level: 2, hint: "The number and relevant characteristics of participants, documents or events included." },
+      { title: "Data processing", level: 2, hint: "Transcription, translation, data management and de-identification." },
+      { title: "Data analysis", level: 2, hint: "How themes or categories were developed, by whom, and with what software." },
+      { title: "Techniques to enhance trustworthiness", level: 2, hint: "For example member checking, an audit trail or triangulation." },
+      { title: "Results", level: 1 },
+      { title: "Synthesis and interpretation", level: 2, hint: "The main findings, such as themes, and how they relate to each other and to theory." },
+      { title: "Links to empirical data", level: 2, hint: "Quotations, field notes or other evidence for each finding." },
+      { title: "Discussion", level: 1 },
+      { title: "Integration with prior work, implications and transferability", level: 2 },
+      { title: "Limitations", level: 2 },
+      { title: "Other information", level: 1 },
+      { title: "Conflicts of interest", level: 2 },
+      { title: "Funding", level: 2 },
     ],
   },
   {
@@ -341,11 +381,13 @@ const TEMPLATE_FOR_CHECKLIST: Record<string, TemplateId> = {
 /**
  * The template that best fits a study, from its protocol. The guideline comes from suggestChecklist, the same rule the
  * reporting checklists use. While the protocol is a draft the study is still being proposed, so a primary study starts on the
- * research proposal; reviews and case reports have no separate proposal stage here. Only a starting choice.
+ * research proposal; reviews and case reports have no separate proposal stage here. A registered qualitative study is written up
+ * with the SRQR headings; mixed-methods studies stay on the general article. Only a starting choice.
  */
 export function templateForStudy(studyDesign: string | null | undefined, protocolStatus: string | null | undefined): TemplateId {
   const checklist = suggestChecklist(studyDesign);
   if (checklist === "prisma" || checklist === "care") return TEMPLATE_FOR_CHECKLIST[checklist];
   if (protocolStatus !== "registered") return "research_proposal";
+  if (designFamily(studyDesign) === "qualitative") return "qualitative_article";
   return (checklist && TEMPLATE_FOR_CHECKLIST[checklist]) || "original_article";
 }

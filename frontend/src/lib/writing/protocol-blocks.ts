@@ -9,7 +9,8 @@ import { DESIGN_TOPICS, topicAnswers, type DesignTopic } from "@/lib/protocol/de
 export const PROTOCOL_BLOCKS = [
   { id: "research_question", label: "Research question" },
   { id: "objectives", label: "Objectives" },
-  { id: "design_setting", label: "Study design and setting" },
+  { id: "study_design", label: "Study design" },
+  { id: "setting", label: "Setting and study period" },
   { id: "population", label: "Population and eligibility" },
   { id: "sample_size", label: "Sample size" },
   { id: "variables", label: "Variables" },
@@ -19,13 +20,21 @@ export const PROTOCOL_BLOCKS = [
   { id: "methods_paragraph", label: "Methods summary paragraph" },
 ] as const;
 
+/**
+ * Blocks no longer offered for new text but still valid in saved manuscripts: "design_setting" held the design, site, setting and
+ * period together until it was split into "study_design" and "setting". A manuscript that has one keeps it, it still validates,
+ * and "Update from protocol" still rewords it.
+ */
+export const LEGACY_BLOCKS = [{ id: "design_setting", label: "Study design and setting" }] as const;
+
 /** Blocks from the design-specific fields (lib/protocol/design-details.ts), one per topic, such as randomisation or the index test. */
 export const DESIGN_BLOCKS: readonly { id: DesignTopic; label: string }[] = DESIGN_TOPICS;
 
-export type ProtocolBlockId = (typeof PROTOCOL_BLOCKS)[number]["id"] | DesignTopic;
+export type ProtocolBlockId = (typeof PROTOCOL_BLOCKS)[number]["id"] | (typeof LEGACY_BLOCKS)[number]["id"] | DesignTopic;
 const isDesignTopic = (v: string): v is DesignTopic => DESIGN_BLOCKS.some((b) => b.id === v);
-export const isProtocolBlockId = (v: unknown): v is ProtocolBlockId => typeof v === "string" && (PROTOCOL_BLOCKS.some((b) => b.id === v) || isDesignTopic(v));
-export const blockLabel = (id: string) => PROTOCOL_BLOCKS.find((b) => b.id === id)?.label ?? DESIGN_BLOCKS.find((b) => b.id === id)?.label ?? "Protocol";
+export const isProtocolBlockId = (v: unknown): v is ProtocolBlockId => typeof v === "string" && (PROTOCOL_BLOCKS.some((b) => b.id === v) || LEGACY_BLOCKS.some((b) => b.id === v) || isDesignTopic(v));
+export const blockLabel = (id: string) =>
+  PROTOCOL_BLOCKS.find((b) => b.id === id)?.label ?? LEGACY_BLOCKS.find((b) => b.id === id)?.label ?? DESIGN_BLOCKS.find((b) => b.id === id)?.label ?? "Protocol";
 
 /** The protocol fields a block can use. Everything is optional: an empty field is simply not written. */
 export type ProtocolSnapshot = {
@@ -87,6 +96,13 @@ function dateText(iso: string | null | undefined): string {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
+/** Site, setting and study period. */
+function settingContent(p: ProtocolSnapshot): DocNode[] {
+  const start = dateText(p.anticipated_start_date), end = dateText(p.anticipated_end_date);
+  const period = start && end ? `${start} to ${end}` : start ? `from ${start}` : end ? `until ${end}` : "";
+  return [...labelled("Study site", p.site), ...labelled("Setting", p.setting), ...labelled("Study period", period)];
+}
+
 const ROLE_ORDER: [string, string][] = [["outcome", "Outcome variables"], ["exposure", "Exposure variables"], ["covariate", "Covariates"], ["other", "Other variables"]];
 
 function variableLine(v: NonNullable<ProtocolSnapshot["variables"]>[number]): string {
@@ -137,11 +153,12 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
       if (sec.length) out.push(para(txt(sec.length === 1 ? "Secondary objective" : "Secondary objectives", true)), list(sec, true));
       return out;
     }
-    case "design_setting": {
-      const start = dateText(p.anticipated_start_date), end = dateText(p.anticipated_end_date);
-      const period = start && end ? `${start} to ${end}` : start ? `from ${start}` : end ? `until ${end}` : "";
-      return [...labelled("Study design", p.study_design), ...labelled("Study site", p.site), ...labelled("Setting", p.setting), ...labelled("Study period", period)];
-    }
+    case "study_design":
+      return labelled("Study design", p.study_design);
+    case "setting":
+      return settingContent(p);
+    case "design_setting":
+      return [...labelled("Study design", p.study_design), ...settingContent(p)];
     case "population": {
       const inc = items(p.inclusion_criteria), exc = items(p.exclusion_criteria);
       return [

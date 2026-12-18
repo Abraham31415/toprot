@@ -131,7 +131,7 @@ describe("templates", () => {
   it("has the requested document types, the reporting-guideline articles and a blank page", () => {
     expect(TEMPLATES.map((x) => x.id).sort()).toEqual([
       "blank", "case_report", "conference_abstract", "diagnostic_accuracy_article", "dissertation", "observational_article",
-      "original_article", "research_proposal", "systematic_review", "thesis", "trial_article",
+      "original_article", "qualitative_article", "research_proposal", "systematic_review", "thesis", "trial_article",
     ]);
   });
   it("names STROBE, CONSORT and STARD and follows their headings", () => {
@@ -141,6 +141,8 @@ describe("templates", () => {
     expect(getTemplate("trial_article").sections.map((s) => s.title)).toEqual(expect.arrayContaining(["Trial registration", "Randomisation", "Participant flow"]));
     expect(getTemplate("diagnostic_accuracy_article").guideline).toMatch(/STARD/);
     expect(getTemplate("diagnostic_accuracy_article").sections.map((s) => s.title)).toEqual(expect.arrayContaining(["Test methods", "Test results"]));
+    expect(getTemplate("qualitative_article").guideline).toMatch(/SRQR/);
+    expect(getTemplate("qualitative_article").sections.map((s) => s.title)).toEqual(expect.arrayContaining(["Researcher characteristics and reflexivity", "Techniques to enhance trustworthiness", "Links to empirical data"]));
   });
   it("picks a starting template from the protocol's design and status", () => {
     expect(templateForStudy("Descriptive cross-sectional study", "draft")).toBe("research_proposal");
@@ -152,7 +154,10 @@ describe("templates", () => {
     expect(templateForStudy("Diagnostic accuracy study", "registered")).toBe("diagnostic_accuracy_article");
     expect(templateForStudy("Systematic review and meta-analysis", "draft")).toBe("systematic_review");
     expect(templateForStudy("Case report", "draft")).toBe("case_report");
-    expect(templateForStudy("Phenomenological study", "registered")).toBe("original_article");
+    expect(templateForStudy("Phenomenological study", "registered")).toBe("qualitative_article");
+    expect(templateForStudy("Qualitative study using focus group discussions", "registered")).toBe("qualitative_article");
+    expect(templateForStudy("Phenomenological study", "draft")).toBe("research_proposal");
+    expect(templateForStudy("Mixed-methods study", "registered")).toBe("original_article");
   });
   it("follows published headings for guideline-based templates and says to check the checklist", () => {
     const sr = getTemplate("systematic_review");
