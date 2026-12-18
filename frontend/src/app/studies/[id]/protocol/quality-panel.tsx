@@ -2,8 +2,8 @@
 
 import { useMemo, useState, useTransition } from "react";
 import {
-  SECTION_KEYS,
-  SECTION_LABELS,
+  sectionLabelFor,
+  visibleSections,
   runTier1Checks,
   runTier2Checks,
   sectionStatus,
@@ -21,9 +21,11 @@ export function QualityPanel({
   snapshot: QualitySnapshot;
   onNavigate: (section: SectionKey) => void;
 }) {
+  // Only the sections this design uses: a case report is not warned about a missing statistical plan.
+  const shown = useMemo(() => visibleSections(snapshot.study_design), [snapshot.study_design]);
   const issues = useMemo(
-    () => [...runTier1Checks(snapshot), ...runTier2Checks(snapshot)],
-    [snapshot],
+    () => [...runTier1Checks(snapshot), ...runTier2Checks(snapshot)].filter((i) => shown.includes(i.section)),
+    [snapshot, shown],
   );
   const warningCount = issues.length;
 
@@ -52,7 +54,7 @@ export function QualityPanel({
       </div>
 
       <div className="mt-4 flex flex-col gap-1">
-        {SECTION_KEYS.map((key) => {
+        {shown.map((key) => {
           const status = sectionStatus(key, snapshot, issues);
           const sectionIssues = issues.filter((i) => i.section === key);
           return (
@@ -62,7 +64,7 @@ export function QualityPanel({
                 onClick={() => onNavigate(key)}
                 className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm hover:bg-paper"
               >
-                <span className="font-medium text-navy/85">{SECTION_LABELS[key]}</span>
+                <span className="font-medium text-navy/85">{sectionLabelFor(key, snapshot.study_design)}</span>
                 <StatusBadge status={status} />
               </button>
               {sectionIssues.length > 0 && (
@@ -120,7 +122,7 @@ export function QualityPanel({
                   onClick={() => onNavigate(c.section)}
                   className="text-left text-xs text-purple-900 hover:underline"
                 >
-                  <span className="mr-1 font-medium">{SECTION_LABELS[c.section]}:</span>
+                  <span className="mr-1 font-medium">{sectionLabelFor(c.section, snapshot.study_design)}:</span>
                   {c.message}
                 </button>
               </li>
