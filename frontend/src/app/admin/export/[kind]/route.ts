@@ -27,7 +27,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
   const { kind } = await params;
   const url = new URL(req.url);
   const sp = Object.fromEntries(url.searchParams);
-  if (!["users", "subscriptions", "payments", "audit"].includes(kind)) return new NextResponse("not found", { status: 404, headers: NO_STORE });
+  if (!["users", "subscriptions", "payments", "audit", "leads"].includes(kind)) return new NextResponse("not found", { status: 404, headers: NO_STORE });
   try {
     await adminRpc(s, "admin_rate_check", { p_prefix: "export.", p_max: 10, p_window: "1 hour" });
   } catch {
@@ -49,6 +49,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
     const data = await allPages<Record<string, any>>((o) => adminRpc(s, "admin_payments_page", { p_from: iso(range.from), p_to: iso(range.to), p_status: sp.status || null, p_limit: 500, p_offset: o }), 500);
     head = ["id", "created_at", "fulfilled_at", "refunded_at", "email", "provider", "provider_transaction_id", "kind", "product_key", "amount", "currency", "status", "failure_reason"];
     rows = data.map((p) => [p.id, p.created_at, p.fulfilled_at, p.refunded_at, p.email, p.provider, p.provider_transaction_id, p.kind, p.product_key, p.amount, p.currency, p.status, p.failure_reason]);
+  } else if (kind === "leads") {
+    // Only leads that may be contacted now: lawful basis allowed, not suppressed or excluded, verified and scoring 40 or more.
+    const data = await allPages<Record<string, any>>((o) => adminRpc(s, "admin_leads_page", { p_view: "eligible", p_limit: 500, p_offset: o }), 500);
+    head = ["id", "email", "full_name", "institution", "country", "position", "discipline", "score", "priority", "lawful_basis", "verification_status", "source", "created_at"];
+    rows = data.map((l) => [l.id, l.email, l.full_name, l.institution, l.country, l.position, l.discipline, l.score, l.priority, l.lawful_basis, l.verification_status, l.source, l.created_at]);
   } else {
     const data = await allPages<Record<string, any>>((o) => adminRpc(s, "admin_audit_page", { p_action: null, p_limit: 200, p_offset: o }), 200);
     head = ["id", "created_at", "administrator", "action", "target_type", "target_id", "reason", "details", "hash"];
