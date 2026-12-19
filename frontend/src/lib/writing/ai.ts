@@ -41,6 +41,9 @@ export function docSections(doc: Doc): Section[] {
   });
 }
 
+/** The whole document as text, one line per paragraph, tables included. */
+export const docText = (doc: Doc): string => blocksText(doc.content, true);
+
 /** The text of every table in the document, row by row. */
 export function tablesText(doc: Doc): string {
   return blocksText(doc.content.filter((b) => b.type === "table"), true);
@@ -103,19 +106,48 @@ export const REWRITE_MODES = {
   shorten: { label: "Shorten", task: "Make the passage noticeably shorter (about a third shorter) without losing any point it makes." },
   formal: { label: "Academic tone", task: "Rewrite the passage in a formal academic register suitable for a journal article or thesis." },
   grammar: { label: "Fix grammar", task: "Correct grammar, spelling and punctuation only. Change as little as possible." },
+  expand: { label: "Expand", task: "Make the passage fuller: state each point completely, spell out reasoning the reader would otherwise have to infer, and link the sentences. Use only what the passage says or plainly implies: add no new fact, example, number, claim or source. At most about half as long again." },
+  simplify: { label: "Simplify", task: "Rewrite the passage in plain language a non-specialist can follow, as in a lay summary: short sentences, everyday words, and a brief explanation of each technical term the first time it appears. Keep every finding and how certain it is." },
+  paraphrase: { label: "Paraphrase", task: "Reword the passage substantially, with different sentence structures and wording, so that it does not follow the original phrasing, while saying exactly the same thing." },
+  voice: { label: "Change voice", task: "" },
+  flow: { label: "Fix flow", task: "Improve how the sentences connect: their order, transitions, linking words and references back to the previous sentence, so the passage reads as one line of argument. Change the wording only as much as that needs." },
+  translate: { label: "Translate", task: "" },
 } as const;
 export type RewriteMode = keyof typeof REWRITE_MODES;
 export const isRewriteMode = (v: unknown): v is RewriteMode => typeof v === "string" && v in REWRITE_MODES;
 export const MAX_REWRITE_CHARS = 3000;
+
+/** "Change voice" rewrites towards one voice; Methods are often passive, Introductions and Discussions active. */
+export const VOICES = {
+  active: { label: "Active", task: "Rewrite sentences in the active voice (\"we enrolled\", \"the study found\") wherever the actor is known or obvious. Change nothing else." },
+  passive: { label: "Passive", task: "Rewrite sentences in the passive voice (\"participants were enrolled\"), as is usual in Methods, wherever that reads naturally. Change nothing else." },
+} as const;
+export type Voice = keyof typeof VOICES;
+
+/** Languages a passage can be translated into. The passage may be in any language. */
+export const LANGUAGES = [
+  "English", "French", "Spanish", "Portuguese", "Swahili", "Arabic", "Amharic", "German", "Italian", "Dutch", "Russian", "Turkish",
+  "Chinese (Simplified)", "Japanese", "Korean", "Hindi", "Indonesian", "Vietnamese",
+] as const;
+
+/** The task line for a mode and its option (a voice or a language). Null when the mode needs an option that is missing or unknown. */
+export function rewriteTask(mode: RewriteMode, option?: string | null): string | null {
+  if (mode === "voice") return option && option in VOICES ? VOICES[option as Voice].task : null;
+  if (mode === "translate") {
+    const lang = LANGUAGES.find((l) => l === option);
+    return lang ? `Translate the passage into ${lang}, as a researcher writing in ${lang} would put it in a journal article or thesis. Use the standard ${lang} term for each technical term and give the original term in brackets the first time when the field usually writes it in English. Keep variable names, and keep every number exactly as written (same digits, same decimal point). If the passage is already in ${lang}, return it unchanged.` : null;
+  }
+  return REWRITE_MODES[mode].task;
+}
 
 export const REWRITE_SYSTEM = `You are an editor helping a student or researcher improve one passage of their own manuscript. You return one rewritten version of the passage.
 
 Rules:
 - Preserve the meaning exactly. Do not add, remove or change any fact, number, unit, result, claim or hedge ("may", "suggests").
 - Never add citations, author names with years, DOIs, or references of any kind.
-- Keep technical terms, variable names and abbreviations as the author wrote them.
-- Write in the same language and spelling variety (for example British or American English) as the passage.
-- "changes" lists up to 5 short notes on what you changed and why, for the author to learn from.`;
+- Keep technical terms, variable names and abbreviations as the author wrote them, unless the task is a translation.
+- Unless the task is a translation, write in the same language and spelling variety (for example British or American English) as the passage.
+- "changes" lists up to 5 short notes on what you changed and why, for the author to learn from. Write them in English unless the passage is in another language.`;
 
 export const RewriteSchema = z.object({
   rewrite: z.string().describe("The rewritten passage, as plain text"),
@@ -300,6 +332,7 @@ Rules:
 - Use only facts, numbers and results that are in the numbered material. Copy numbers exactly as they appear. Never estimate, round differently or invent data, results, sample sizes or p-values.
 - Never write author names with years, DOIs, reference lists or citations in the text. Citations are added from the source numbers you list.
 - If the material is not enough for part of the section, say so in "gaps" instead of writing it. Do not pad.
+- When an OUTLINE is given, the author chose those points and their order: cover each point once, in that order, grouping closely related points into one paragraph and opening each paragraph with its main point. Add nothing beyond the outline except sentences that link one point to the next. A point the material cannot support goes in "gaps", not in the draft.
 - At most 8 paragraphs.`;
 
 export const DraftSchema = z.object({
@@ -324,9 +357,19 @@ export type DraftSentence = {
 };
 export type DraftResult = { paragraphs: DraftSentence[][]; gaps: string[] };
 
-export function buildDraftUser(section: string, instructions: string, sources: DraftSource[]): string {
+export const MAX_OUTLINE_POINTS = 14;
+export const MAX_POINT_CHARS = 300;
+
+/** The author's outline as sent to the server: trimmed, non-empty points, each cut to length, at most MAX_OUTLINE_POINTS. */
+export function cleanOutline(points: unknown): string[] {
+  if (!Array.isArray(points)) return [];
+  return points.map((p) => String(p ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_POINT_CHARS)).filter(Boolean).slice(0, MAX_OUTLINE_POINTS);
+}
+
+export function buildDraftUser(section: string, instructions: string, sources: DraftSource[], outline: string[] = []): string {
   const list = sources.map((s) => `[${s.n}] (${s.kind}) ${s.label}\n${s.text}`).join("\n\n");
-  return `SECTION TO DRAFT: ${section}\n${instructions ? `AUTHOR'S INSTRUCTIONS: ${instructions}\n` : ""}\nMATERIAL:\n${list}`;
+  const plan = outline.length ? `OUTLINE (in this order):\n${outline.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n` : "";
+  return `SECTION TO DRAFT: ${section}\n${instructions ? `AUTHOR'S INSTRUCTIONS: ${instructions}\n` : ""}${plan}\nMATERIAL:\n${list}`;
 }
 
 /**
@@ -334,35 +377,85 @@ export function buildDraftUser(section: string, instructions: string, sources: D
  * each number must appear in the sentence's own sources. A sentence that fails is flagged; flagged sentences are not inserted.
  */
 export function verifyDraft(out: z.infer<typeof DraftSchema>, sources: DraftSource[], known: KnownRef[]): DraftResult {
-  const knownIds = new Set(known.map((k) => k.id));
   const paragraphs = out.paragraphs.map((p) => p.sentences.flatMap((s): DraftSentence[] => {
-    const red = redactUnverifiedCitations(s.text.trim(), known);
-    if (!red.text) return [];
-    const flags: string[] = [];
-    const used = [...new Set(s.sources)].map((n) => sources.find((x) => x.n === n)).filter((x): x is DraftSource => !!x);
-    if (used.length < new Set(s.sources).size) flags.push("It names material that does not exist.");
-    if (red.removed.length) flags.push(`A citation that is not in your library was removed (${red.removed.join("; ")}).`);
-    const nums = numbersIn(red.text, true).filter((n) => !isYear(n));
-    const missing = nums.filter((n) => !traced(n, pool(used.map((u) => u.text))));
-    if (missing.length) flags.push(`${missing.join(", ")} could not be found in the material this sentence relies on.`);
-    const refIds = [...new Set(used.map((u) => u.refId).filter((id): id is string => !!id && knownIds.has(id)))];
-    // Quotes are checked against the source they name; one that is not found word for word is shown as missing, never as evidence.
-    const cited = used.filter((u) => u.refId && refIds.includes(u.refId) && (u.kind === "reference" || u.kind === "pdf"));
-    const evidence: DraftEvidence[] = cited.map((u) => {
-      const asked = (s.quotes ?? []).filter((q) => q.source === u.n).map((q) => q.quote);
-      const quote = asked.map((q) => locateQuote(u.text, q)).find((q): q is string => !!q && !q.includes(" ... ")) ?? null;
-      return { refId: u.refId!, label: u.label, quote, ...(u.page ? { page: u.page } : {}) };
-    });
-    // A page goes into the citation only when every source the sentence uses for that reference is the same page of its PDF.
-    const locators: Record<string, string> = {};
-    for (const id of refIds) {
-      const forRef = used.filter((u) => u.refId === id);
-      const locs = new Set(forRef.map((u) => u.locator ?? ""));
-      if (locs.size === 1 && forRef[0].locator) locators[id] = forRef[0].locator;
-    }
-    return [{ text: red.text, refIds, sourceLabels: used.map((u) => u.label), flags, evidence, ...(Object.keys(locators).length ? { locators } : {}) }];
+    const checked = checkGrounded(s.text, s.sources, s.quotes ?? [], sources, known);
+    return checked ? [checked] : [];
   })).filter((p) => p.length > 0);
   return { paragraphs, gaps: out.gaps.map((g) => redactUnverifiedCitations(g.trim(), known).text).filter(Boolean) };
+}
+
+/**
+ * One sentence (of a draft) or one point (of a plan) checked against the material it says it relies on. Null when nothing is left
+ * after citation-shaped text is removed.
+ */
+function checkGrounded(raw: string, sourceNums: number[], quotes: { source: number; quote: string }[], sources: DraftSource[], known: KnownRef[]): DraftSentence | null {
+  const knownIds = new Set(known.map((k) => k.id));
+  const red = redactUnverifiedCitations(raw.trim(), known);
+  if (!red.text) return null;
+  const flags: string[] = [];
+  const used = [...new Set(sourceNums)].map((n) => sources.find((x) => x.n === n)).filter((x): x is DraftSource => !!x);
+  if (used.length < new Set(sourceNums).size) flags.push("It names material that does not exist.");
+  if (red.removed.length) flags.push(`A citation that is not in your library was removed (${red.removed.join("; ")}).`);
+  const nums = numbersIn(red.text, true).filter((n) => !isYear(n));
+  const missing = nums.filter((n) => !traced(n, pool(used.map((u) => u.text))));
+  if (missing.length) flags.push(`${missing.join(", ")} could not be found in the material this sentence relies on.`);
+  const refIds = [...new Set(used.map((u) => u.refId).filter((id): id is string => !!id && knownIds.has(id)))];
+  // Quotes are checked against the source they name; one that is not found word for word is shown as missing, never as evidence.
+  const cited = used.filter((u) => u.refId && refIds.includes(u.refId) && (u.kind === "reference" || u.kind === "pdf"));
+  const evidence: DraftEvidence[] = cited.map((u) => {
+    const asked = quotes.filter((q) => q.source === u.n).map((q) => q.quote);
+    const quote = asked.map((q) => locateQuote(u.text, q)).find((q): q is string => !!q && !q.includes(" ... ")) ?? null;
+    return { refId: u.refId!, label: u.label, quote, ...(u.page ? { page: u.page } : {}) };
+  });
+  // A page goes into the citation only when every source the sentence uses for that reference is the same page of its PDF.
+  const locators: Record<string, string> = {};
+  for (const id of refIds) {
+    const forRef = used.filter((u) => u.refId === id);
+    const locs = new Set(forRef.map((u) => u.locator ?? ""));
+    if (locs.size === 1 && forRef[0].locator) locators[id] = forRef[0].locator;
+  }
+  return { text: red.text, refIds, sourceLabels: used.map((u) => u.label), flags, evidence, ...(Object.keys(locators).length ? { locators } : {}) };
+}
+
+// ---- 5a. Ideas for a section, before it is drafted ----
+
+export const IDEA_ROLES = ["context", "evidence", "disagreement", "gap", "aim", "method", "finding", "comparison", "limitation", "implication"] as const;
+export type IdeaRole = (typeof IDEA_ROLES)[number];
+
+export const IDEAS_SYSTEM = `You help a student or researcher plan one section of their manuscript before anything is written. From ONLY the numbered material from their own project (their protocol, abstracts of references they saved, passages of PDFs in their project, their reading notes, and the tables in their manuscript), you list the points the section could make, in the order a careful author would make them. The author picks, edits and reorders your points, and the section is then drafted from their choice.
+
+Rules:
+- Each idea is one plain sentence stating a point the section would make, at most 35 words. It is a note for planning, not polished prose.
+- For each idea list the numbers of the sources it rests on, and for each reference or PDF source give a short quote copied exactly from it (a phrase or sentence, at most 200 characters) that backs the point.
+- Every idea must rest on the material. Use only facts and numbers that are in it, copied exactly. Never invent data or results.
+- Give each idea one role: context, evidence, disagreement (sources that do not agree), gap (what is not yet known), aim, method, finding, comparison, limitation or implication.
+- Give 6 to 12 distinct ideas, ordered as the section named should run (for an Introduction, typically from the wider problem to the gap and the aim). Merge near-duplicates. Where sources disagree, make that an idea of its own.
+- In "missing", list up to 6 points a section of this kind usually needs that the material does not cover, so the author can find sources or write them from what they know.
+- Never write author names with years, DOIs, reference lists or citations.
+- Follow the author's instructions where they fit these rules.`;
+
+export const IdeasSchema = z.object({
+  ideas: z.array(z.object({
+    point: z.string(),
+    role: z.enum(IDEA_ROLES),
+    sources: z.array(z.number().int()).max(6),
+    quotes: z.array(z.object({ source: z.number().int(), quote: z.string() })).max(6).optional().describe("For each reference or PDF source used: words copied exactly from it that back the point"),
+  })).max(MAX_OUTLINE_POINTS),
+  missing: z.array(z.string()).max(6).describe("Points the section usually needs that the material does not cover"),
+});
+
+/** A planning point: checked like a draft sentence (its numbers, citations and quotes), with its role in the section. */
+export type SectionIdea = DraftSentence & { role: IdeaRole };
+export type IdeasResult = { ideas: SectionIdea[]; missing: string[] };
+
+export function verifyIdeas(out: z.infer<typeof IdeasSchema>, sources: DraftSource[], known: KnownRef[]): IdeasResult {
+  const ideas = out.ideas.flatMap((i): SectionIdea[] => {
+    const checked = checkGrounded(i.point, i.sources, i.quotes ?? [], sources, known);
+    if (!checked) return [];
+    if (!i.sources.length) checked.flags.push("It names no material from your project.");
+    return [{ ...checked, role: i.role }];
+  });
+  return { ideas, missing: out.missing.map((m) => redactUnverifiedCitations(m.trim(), known).text).filter(Boolean) };
 }
 
 /** Editor paragraphs for the draft's unflagged sentences, each followed by a citation to its saved references. */
