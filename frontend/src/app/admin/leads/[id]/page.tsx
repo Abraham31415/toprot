@@ -1,0 +1,100 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge, Notice, PageTitle, Section } from "@/components/admin/ui";
+import { AddFactForm, DeleteFactButton, LeadEditForm, StatusForm, SuppressForm, type LeadEdit } from "@/components/admin/lead-forms";
+import { ContactBadge, PriorityBadge } from "@/components/admin/lead-ui";
+import { Hint } from "@/components/ds/hint";
+import { requireAdmin } from "@/lib/admin/auth";
+import { dateTime } from "@/lib/admin/format";
+import { loadReport } from "@/lib/admin/load";
+import { adminTimeZone } from "@/lib/admin/range";
+import { BASES, FACT_CATEGORIES, FACT_KINDS, POSITIONS, SOURCE_KINDS, VERIFICATION, type FactCategory, type FactKind, type Priority, type SourceKind, type Verification } from "@/lib/leads/types";
+
+export const metadata = { title: "Lead" };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PARTS = [["activity", "Research activity", 25], ["role", "Role relevance", 20], ["need", "Need for ToProt", 25], ["institution", "Institution", 15], ["contact", "Contact and source", 15]] as const;
+
+type Detail = {
+  lead: LeadEdit & { email: string; score: number; score_breakdown: Record<string, number>; priority: Priority; status: "active" | "excluded"; exclude_reason: string | null;
+    block_reason: string | null; basis_allowed: boolean; verification_status: Verification; verified_at: string | null; source_ref: string | null;
+    created_at: string; created_by_email: string | null };
+  source: { name: string; kind: SourceKind; terms_note: string } | null;
+  facts: { id: string; kind: FactKind; category: FactCategory; text: string; source_url: string | null; created_at: string }[];
+  suppression: { reason: string; created_at: string } | null;
+};
+
+export default async function LeadPage({ params }: { params: Promise<{ id: string }> }) {
+  const s = await requireAdmin();
+  const { id } = await params;
+  if (!UUID.test(id)) notFound();
+  const r = await loadReport<Detail | null>(s, "admin_lead", { p_id: id });
+  if (r.error) return <><PageTitle title="Lead" /><Notice tone="danger">{r.error}</Notice></>;
+  if (!r.data) notFound();
+  const { lead, source, facts, suppression } = r.data;
+  const tz = adminTimeZone();
+  const write = s.role !== "viewer";
+
+  return (
+    <>
+      <p className="mb-2 text-sm"><Link href="/admin/leads" className="text-primary hover:underline">Leads</Link></p>
+      <PageTitle title={lead.full_name || lead.email} lead={<span className="break-all">{lead.email}</span>}
+        actions={<span className="flex flex-wrap gap-2"><PriorityBadge priority={lead.priority} score={lead.score} /><ContactBadge reason={lead.block_reason} /></span>} />
+
+      <Section title="Profile">
+        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <div><dt className="type-caption">Position</dt><dd>{POSITIONS[lead.position]}</dd></div>
+          <div><dt className="type-caption">Institution</dt><dd>{lead.institution ?? "-"}{lead.country ? `, ${lead.country}` : ""}</dd></div>
+          <div><dt className="type-caption">Discipline</dt><dd>{lead.discipline ?? "-"}</dd></div>
+          <div><dt className="type-caption">Email verification</dt><dd>{VERIFICATION[lead.verification_status]}{lead.verified_at ? `, ${dateTime(lead.verified_at, tz)}` : ""}</dd></div>
+          <div><dt className="type-caption">Legal basis</dt><dd>{BASES[lead.lawful_basis]}{!lead.basis_allowed && <span className="text-warning-ink"> (not allowed in {lead.country ?? "an unknown country"})</span>}{lead.consent_at ? `, consent ${dateTime(lead.consent_at, tz)}` : ""}</dd></div>
+          <div><dt className="type-caption">Basis evidence</dt><dd>{lead.basis_evidence ?? "-"}</dd></div>
+          <div><dt className="type-caption">Source</dt><dd>{source ? `${source.name} (${SOURCE_KINDS[source.kind]})` : "-"}{source?.terms_note && <span className="block text-xs text-ink-muted">{source.terms_note}</span>}</dd></div>
+          <div><dt className="type-caption">Source record</dt><dd className="break-all">{lead.source_ref ? (/^https?:\/\//.test(lead.source_ref) ? <a href={lead.source_ref} rel="noopener noreferrer nofollow" target="_blank" className="text-primary hover:underline">{lead.source_ref}</a> : lead.source_ref) : "-"}</dd></div>
+          <div><dt className="type-caption">Profile</dt><dd className="break-all">{lead.profile_url ? <a href={lead.profile_url} rel="noopener noreferrer nofollow" target="_blank" className="text-primary hover:underline">{lead.profile_url}</a> : "-"}</dd></div>
+          <div><dt className="type-caption">Discovered</dt><dd>{dateTime(lead.created_at, tz)}{lead.created_by_email ? `, by ${lead.created_by_email}` : ""}</dd></div>
+        </dl>
+        {lead.research_interests && <p className="mt-3 text-sm"><span className="type-caption block">Research interests (reported by the source)</span>{lead.research_interests}</p>}
+        {lead.status === "excluded" && <Notice tone="warning">Excluded: {lead.exclude_reason}</Notice>}
+        {suppression && <Notice tone="danger">This address is on the suppression list and will never get outreach.</Notice>}
+      </Section>
+
+      <Section title={`Score ${lead.score} of 100`}>
+        <ul className="grid gap-2 text-sm sm:grid-cols-5">
+          {PARTS.map(([k, label, max]) => <li key={k} className="rounded-control border border-line bg-surface px-3 py-2"><span className="type-caption block">{label}</span>{lead.score_breakdown?.[k] ?? 0} of {max}</li>)}
+        </ul>
+      </Section>
+
+      <Section title="Facts">
+        <Hint className="mb-3"><p>Verified facts have a link you checked. Reported facts came with the source and count half. Inferred facts come from software, count nothing and are never stated as fact in an email.</p></Hint>
+        {facts.length === 0 ? <p className="text-sm text-ink-muted">No facts recorded.</p> : (
+          <ul className="divide-y divide-line rounded-card border border-line bg-surface">
+            {facts.map((f) => (
+              <li key={f.id} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="mr-2"><Badge tone={f.kind === "verified" ? "success" : f.kind === "reported" ? "neutral" : "warning"}>{FACT_KINDS[f.kind]}</Badge></span>
+                  <span className="text-xs text-ink-muted">{FACT_CATEGORIES[f.category]}</span>
+                  <span className="block">{f.text}</span>
+                  {f.source_url && <a href={f.source_url} rel="noopener noreferrer nofollow" target="_blank" className="block break-all text-xs text-primary hover:underline">{f.source_url}</a>}
+                </span>
+                {write && <DeleteFactButton factId={f.id} />}
+              </li>
+            ))}
+          </ul>
+        )}
+        {write && <details className="mt-3 rounded-card border border-line bg-surface p-3"><summary className="cursor-pointer text-sm font-medium">Add a fact</summary><div className="mt-3"><AddFactForm leadId={lead.id} /></div></details>}
+      </Section>
+
+      {write && (
+        <>
+          <Section title="Edit"><details className="rounded-card border border-line bg-surface p-3"><summary className="cursor-pointer text-sm font-medium">Edit profile</summary><div className="mt-3"><LeadEditForm lead={lead} /></div></details></Section>
+          <Section title="Exclude or suppress">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-card border border-line bg-surface p-3"><p className="mb-2 text-sm font-medium">{lead.status === "excluded" ? "Include again" : "Exclude from outreach"}</p><StatusForm leadId={lead.id} excluded={lead.status === "excluded"} /></div>
+              {!suppression && <div className="rounded-card border border-line bg-surface p-3"><p className="mb-2 text-sm font-medium">Suppress this address for good</p><SuppressForm email={lead.email} leadId={lead.id} /></div>}
+            </div>
+          </Section>
+        </>
+      )}
+    </>
+  );
+}
