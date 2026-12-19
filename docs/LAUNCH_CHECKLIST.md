@@ -90,6 +90,7 @@ and start time.
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on the site, for example `support@toprot.org`. |
 | `SUPPORT_FROM_EMAIL`, `SUPPORT_INBOUND_SECRET` | The admin support inbox: sender of replies, and the secret shared with the Cloudflare Email Worker. See `docs/ADMIN.md`, Support inbox. |
 | `SUPPORT_MAILBOXES`, `BROADCAST_FROM_EMAIL` | Optional: addresses replies may come from (default `support,hello,billing`), and the sender of group email (default `SUPPORT_FROM_EMAIL`). See `docs/ADMIN.md`. |
+| `MCP_CONNECTOR_SECRET`, `MCP_CONNECTOR_ADMIN_EMAIL` | Optional: the admin inbox connector for Claude. Off while unset. See `docs/ADMIN.md`, Admin inbox connector. |
 | `LITERATURE_MAILTO`, `NCBI_API_KEY`, `OPENALEX_API_KEY` | Polite-pool identification and higher rate limits for literature search. |
 | `ANTHROPIC_ADMIN_API_KEY` | Lets the admin console read provider-side usage for reconciliation. |
 | `ADMIN_TIMEZONE` | Time zone for admin reports. |

@@ -29,6 +29,7 @@ The admin console is at `/admin`. It answers: how many people use ToProt, who pa
 | `SUPPORT_FROM_EMAIL`, `SUPPORT_INBOUND_SECRET` | The support inbox (see Support inbox below) | Optional |
 | `SUPPORT_MAILBOXES` | Addresses replies may come from, as local parts (default `support,hello,billing`) | No |
 | `BROADCAST_FROM_EMAIL` | Sender of group email, for example `ToProt <hello@toprot.org>` (default: `SUPPORT_FROM_EMAIL`) | No |
+| `MCP_CONNECTOR_SECRET`, `MCP_CONNECTOR_ADMIN_EMAIL` | The admin inbox connector for Claude (see Admin inbox connector below). Off while either is unset | Optional |
 
 5. **Enter your own cost figures** in `/admin/settings`: monthly hosting cost, the payment fee percentage, and your storage limit. Until you do, the console shows them as not available instead of using zero.
 
@@ -191,3 +192,32 @@ Enforced in the application before a request starts: the daily platform budget (
 - Scheduled reports by email are not built. Exports are on demand.
 - Page-tracking and job-run records start empty; the System Health and Traffic pages say so until data arrives.
 - The support inbox sends one email at a time to one person. There is no bulk or newsletter sending, and attachments cannot be sent or kept.
+
+## Admin inbox connector (MCP)
+
+The support inbox can also be worked from Claude (or any other MCP client) through a small MCP server built into the site. It has five
+tools: `list_conversations`, `read_conversation`, `preview_email` (shows exactly what would go out and sends nothing), `send_email` and
+`set_conversation_status`. Sending goes through the same path as the console (`sendSupportEmail`), so the same sender rules, the 40 an hour
+limit, the Resend quota and the `support.email` audit entry apply. Audit entries made through the connector show `mcp <ip>` in the IP column.
+
+### Turning it on
+
+1. In Vercel, set `MCP_CONNECTOR_SECRET` to 32 or more random characters (for example the output of `openssl rand -hex 32`) and
+   `MCP_CONNECTOR_ADMIN_EMAIL` to the email of the administrator the connector acts as (a row in `app_admins`), then redeploy.
+2. In Claude, add a custom connector with the address `https://www.toprot.org/api/mcp/<MCP_CONNECTOR_SECRET>` and no OAuth details.
+
+Other MCP clients that can send a header may use `https://www.toprot.org/api/mcp` with `Authorization: Bearer <MCP_CONNECTOR_SECRET>`.
+
+### Security
+
+- Claude's custom connectors offer OAuth or no authentication, and cannot send a fixed header, so the secret is part of the address.
+  Treat the whole address as a password. Anyone who has it can read the inbox and send as ToProt support.
+- The connector does not ask for the administrator's two-step code; the secret stands in for the sign-in. It can only use the inbox
+  functions above, never accounts, credits, settings or exports, and the database still checks the administrator on every call
+  (a read-only administrator can read but not send).
+- While either variable is unset, the secret is shorter than 32 characters, or the email is not an administrator, every request gets a
+  plain 404. A wrong secret gets the same 404.
+- To turn it off, remove `MCP_CONNECTOR_SECRET` and redeploy. To replace a leaked address, set a new secret, redeploy, and update the
+  connector in Claude.
+- The address appears in request logs (Vercel). Keep log access to the people who may read the inbox.
+
