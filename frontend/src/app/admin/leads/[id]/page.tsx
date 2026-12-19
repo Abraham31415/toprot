@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Notice, PageTitle, Section } from "@/components/admin/ui";
+import { OpenAlexPanel } from "@/components/admin/lead-check-forms";
 import { AddFactForm, DeleteFactButton, LeadEditForm, StatusForm, SuppressForm, type LeadEdit } from "@/components/admin/lead-forms";
 import { ContactBadge, PriorityBadge } from "@/components/admin/lead-ui";
 import { Hint } from "@/components/ds/hint";
@@ -17,6 +18,7 @@ const PARTS = [["activity", "Research activity", 25], ["role", "Role relevance",
 type Detail = {
   lead: LeadEdit & { email: string; score: number; score_breakdown: Record<string, number>; priority: Priority; status: "active" | "excluded"; exclude_reason: string | null;
     block_reason: string | null; basis_allowed: boolean; verification_status: Verification; verified_at: string | null; source_ref: string | null;
+    verification_detail: string | null; domain_ok: boolean | null; domain_checked_at: string | null; openalex_id: string | null; openalex_works: number | null; openalex_checked_at: string | null;
     created_at: string; created_by_email: string | null };
   source: { name: string; kind: SourceKind; terms_note: string } | null;
   facts: { id: string; kind: FactKind; category: FactCategory; text: string; source_url: string | null; created_at: string }[];
@@ -45,7 +47,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           <div><dt className="type-caption">Position</dt><dd>{POSITIONS[lead.position]}</dd></div>
           <div><dt className="type-caption">Institution</dt><dd>{lead.institution ?? "-"}{lead.country ? `, ${lead.country}` : ""}</dd></div>
           <div><dt className="type-caption">Discipline</dt><dd>{lead.discipline ?? "-"}</dd></div>
-          <div><dt className="type-caption">Email verification</dt><dd>{VERIFICATION[lead.verification_status]}{lead.verified_at ? `, ${dateTime(lead.verified_at, tz)}` : ""}</dd></div>
+          <div><dt className="type-caption">Email verification</dt><dd>{VERIFICATION[lead.verification_status]}{lead.verified_at ? `, ${dateTime(lead.verified_at, tz)}` : ""}{lead.verification_detail && <span className="block text-xs text-ink-muted">{lead.verification_detail}</span>}{lead.domain_checked_at && lead.domain_ok && <span className="block text-xs text-ink-muted">Domain accepts email (checked {dateTime(lead.domain_checked_at, tz)})</span>}</dd></div>
           <div><dt className="type-caption">Legal basis</dt><dd>{BASES[lead.lawful_basis]}{!lead.basis_allowed && <span className="text-warning-ink"> (not allowed in {lead.country ?? "an unknown country"})</span>}{lead.consent_at ? `, consent ${dateTime(lead.consent_at, tz)}` : ""}</dd></div>
           <div><dt className="type-caption">Basis evidence</dt><dd>{lead.basis_evidence ?? "-"}</dd></div>
           <div><dt className="type-caption">Source</dt><dd>{source ? `${source.name} (${SOURCE_KINDS[source.kind]})` : "-"}{source?.terms_note && <span className="block text-xs text-ink-muted">{source.terms_note}</span>}</dd></div>
@@ -82,6 +84,15 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </ul>
         )}
         {write && <details className="mt-3 rounded-card border border-line bg-surface p-3"><summary className="cursor-pointer text-sm font-medium">Add a fact</summary><div className="mt-3"><AddFactForm leadId={lead.id} /></div></details>}
+      </Section>
+
+      <Section title="OpenAlex">
+        {lead.openalex_id
+          ? <p className="text-sm">Linked to <a href={`https://openalex.org/${lead.openalex_id}`} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">OpenAlex record {lead.openalex_id}</a>{lead.openalex_works !== null ? `, ${lead.openalex_works.toLocaleString("en-GB")} works` : ""}.</p>
+          : <>
+              {lead.openalex_checked_at && <p className="mb-2 text-sm text-ink-muted">Looked up {dateTime(lead.openalex_checked_at, tz)}; nothing was linked.</p>}
+              {write ? <OpenAlexPanel leadId={lead.id} /> : <p className="text-sm text-ink-muted">Not linked.</p>}
+            </>}
       </Section>
 
       {write && (
