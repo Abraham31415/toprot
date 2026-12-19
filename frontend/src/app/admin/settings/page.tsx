@@ -2,7 +2,7 @@ import { FeatureLimitsForm, SettingForm } from "@/components/admin/setting-forms
 import { Badge, Notice, PageTitle, Section, Table } from "@/components/admin/ui";
 import { requireAdmin, mfaRequired } from "@/lib/admin/auth";
 import { date } from "@/lib/admin/format";
-import { EDITABLE } from "@/lib/admin/editable";
+import { EDITABLE, decimalsOf } from "@/lib/admin/editable";
 
 export const metadata = { title: "Settings" };
 
@@ -27,7 +27,7 @@ export default async function SettingsPage() {
     const row = (scope === "ai" ? ai.data : billing.data)?.find((r) => r.key === key);
     return row ? Number(row.value_num) : null;
   };
-  const shown = (id: keyof typeof EDITABLE) => { const v = value(id); return v === null ? "Not set" : (v / EDITABLE[id].scale).toLocaleString("en-GB", { maximumFractionDigits: 3 }); };
+  const shown = (id: keyof typeof EDITABLE) => { const v = value(id); return v === null ? "Not set" : (v / EDITABLE[id].scale).toLocaleString("en-GB", { maximumFractionDigits: decimalsOf(id) }); };
   const readOnly = s.role === "viewer";
   const emails = new Map<string, string>();
   for (const a of admins.data ?? []) { const { data } = await s.db.auth.admin.getUserById(a.user_id); emails.set(a.user_id, data.user?.email ?? "(unknown)"); }
@@ -66,6 +66,14 @@ export default async function SettingsPage() {
       <Section title="Email" lead="Support replies, group email, invitations and notifications share one allowance. Set it to what your Resend plan allows: sending pauses when it is reached rather than failing at Resend.">
         <div className="space-y-2">
           {(["billing.collab_resend_daily_limit", "billing.collab_resend_monthly_limit", "billing.broadcast_max_recipients", "billing.lifecycle_daily_max"] as const).map((id) => (
+            <SettingForm key={id} id={id} label={EDITABLE[id].label} hint={EDITABLE[id].hint} current={shown(id)} disabled={readOnly} />
+          ))}
+        </div>
+      </Section>
+      <Section title="Lead engine" lead="Outreach limits and the two prices used in the lead results.">
+        <div className="space-y-2">
+          {(["billing.lead_target", "billing.lead_outreach_daily_max", "billing.lead_outreach_reserve", "billing.lead_follow_up_days", "billing.lead_drafts_per_run", "billing.lead_zerobounce_monthly_max",
+             "billing.lead_cost_per_email_usd", "billing.lead_cost_per_mailbox_check_usd"] as const).map((id) => (
             <SettingForm key={id} id={id} label={EDITABLE[id].label} hint={EDITABLE[id].hint} current={shown(id)} disabled={readOnly} />
           ))}
         </div>

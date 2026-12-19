@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { AdminActionError, adminRpc, requestIp, requireAdminWrite, runAdminAction, type ActionResult } from "@/lib/admin/auth";
 import { hasReason } from "@/lib/admin/format";
-import { EDITABLE, type EditableKey } from "@/lib/admin/editable";
+import { EDITABLE, decimalsOf, type EditableKey } from "@/lib/admin/editable";
 
 // Only the settings listed in lib/admin/editable.ts can be changed, in the units shown, with a reason. The database checks the key and the range
 // again and writes old and new values to the audit log.
@@ -19,7 +19,7 @@ export async function settingAction(_prev: ActionResult | undefined, f: FormData
     if (!Number.isFinite(raw) || raw < def.min) throw new AdminActionError(`Enter a number of ${def.min} or more.`);
     if (!hasReason(reason)) throw new AdminActionError("Give a reason of at least 10 characters. It is saved in the audit log.");
     const [scope, key] = id.split(".") as [string, string];
-    await adminRpc(s, "admin_set_setting", { p_scope: scope, p_key: key, p_value: Math.round(raw * def.scale * 1000) / 1000, p_reason: reason, p_ip: await requestIp() });
+    await adminRpc(s, "admin_set_setting", { p_scope: scope, p_key: key, p_value: Math.round(raw * def.scale * 10 ** decimalsOf(id)) / 10 ** decimalsOf(id), p_reason: reason, p_ip: await requestIp() });
     revalidatePath("/admin/settings");
     return "Saved.";
   });

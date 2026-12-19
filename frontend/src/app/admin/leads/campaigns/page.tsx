@@ -29,7 +29,7 @@ export default async function CampaignsPage() {
       <Hint className="mt-3">
         <p>A campaign sends each person&rsquo;s approved draft once, to leads that can be contacted and have never been emailed before. Each lead is checked again just before sending. The follow-up goes a week later unless they replied, unsubscribed, bounced or marked it as spam.</p>
         <p>Every email names the sender, gives ToProt&rsquo;s postal address and has an unsubscribe link (also one click in Gmail and Apple Mail). Unsubscribes, permanent bounces and spam complaints go on the suppression list for good.</p>
-        <p>Outreach shares Resend&rsquo;s daily allowance with sign-in and support mail, so it stops at its own daily limit and always leaves a reserve for that mail. Both are in Settings as lead_outreach_daily_max and lead_outreach_reserve.</p>
+        <p>Outreach shares Resend&rsquo;s daily allowance with sign-in and support mail, so it stops at its own daily limit and always leaves a reserve for that mail. You can change both in Settings under Lead engine.</p>
       </Hint>
       {!cfg.ok && <Notice tone="setup" title="Sending is not set up">Add {cfg.missing.join(", ")} in Vercel and redeploy. Campaigns can be prepared meanwhile.</Notice>}
       {r.error && <Notice tone={r.setup ? "setup" : "danger"}>{r.setup ? "The campaign functions are not installed. Apply the migration 20270105090000_lead_campaigns.sql, then reload." : r.error}</Notice>}
