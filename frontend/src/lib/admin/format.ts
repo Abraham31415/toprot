@@ -81,6 +81,10 @@ export function adminErrorMessage(raw: string): string {
     ["draft_cites_unknown_fact", "The draft cites a fact that is not a verified fact of this lead, so it was not saved."],
     ["invalid_draft", "Each subject needs 1 to 200 characters and each email 1 to 5,000."],
     ["unknown_draft", "That draft does not exist or was rejected."],
+    ["invalid_campaign_name", "Give the campaign a name of up to 120 characters."],
+    ["unknown_campaign", "That campaign does not exist."],
+    ["campaign_not_draft", "That campaign has already started, so it cannot be started again."],
+    ["campaign_state", "That campaign cannot be changed that way now."],
     ["email_quota_reached", "Today's or this month's email quota is used up, so nothing was sent. Raise the Resend limits in Settings if your plan allows more."],
   ];
   for (const [k, v] of table) if (m.includes(k)) return v;
