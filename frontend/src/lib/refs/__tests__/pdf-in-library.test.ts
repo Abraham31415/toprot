@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pdfsForReferences } from "../pdf-in-library";
+import { pdfsForDois, pdfsForReferences } from "../pdf-in-library";
 
 describe("PDFs already in the user's library", () => {
   const refs = [
@@ -22,5 +22,15 @@ describe("PDFs already in the user's library", () => {
   it("offers nothing when the library is empty or has no match", () => {
     expect(pdfsForReferences(refs, [])).toEqual({});
     expect(pdfsForReferences(refs, [{ id: "d9", reference_id: "other", doi: "not a doi" }])).toEqual({});
+  });
+
+  it("finds a saved PDF for a search result by its DOI, however the DOI is written", () => {
+    const docs = [
+      { id: "d1", doi: "10.1000/ABC" },
+      { id: "d2", doi: "10.1000/abc" },
+      { id: "d3", doi: null },
+    ];
+    expect(pdfsForDois(["https://doi.org/10.1000/abc", "10.1000/none", null, "not a doi"], docs)).toEqual({ "10.1000/abc": "d1" });
+    expect(pdfsForDois([], docs)).toEqual({});
   });
 });

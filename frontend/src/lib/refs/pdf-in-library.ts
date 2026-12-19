@@ -21,3 +21,12 @@ export function pdfsForReferences(
   }
   return out;
 }
+
+/**
+ * For each DOI (keyed by its normalised form), the id of a PDF in the user's own library with the same DOI. The same match as the
+ * references list makes for a reference with no linked PDF, so Literature Explorer says "PDF in your library" for a paper already saved.
+ */
+export function pdfsForDois(dois: (string | null | undefined)[], docs: { id: string; doi?: string | null }[]): Record<string, string> {
+  const refs = [...new Set(dois.map((d) => normalizeDoi(d)).filter((d): d is string => !!d))].map((d) => ({ id: d, doi: d }));
+  return pdfsForReferences(refs, docs.map((d) => ({ id: d.id, doi: d.doi })));
+}
