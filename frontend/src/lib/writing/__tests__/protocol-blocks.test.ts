@@ -4,7 +4,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { validateDoc, countWords, type Doc } from "../doc";
 import { renderBody } from "../html";
 import { buildDocx } from "../docx";
-import { PROTOCOL_BLOCKS, buildBlockContent, contentText, methodsSentences, protocolBlockNode, textHash, type ProtocolSnapshot } from "../protocol-blocks";
+import { PROTOCOL_BLOCKS, blockLabel, buildBlockContent, contentText, methodsSentences, protocolBlockNode, textHash, type ProtocolSnapshot } from "../protocol-blocks";
 
 const P: ProtocolSnapshot = {
   version: 3,
@@ -41,6 +41,12 @@ describe("protocol blocks are worded only from the protocol", () => {
     const design = contentText(buildBlockContent("design_setting", P));
     expect(design).toContain("Study period: 15 January 2027 to 30 June 2027.");
     expect(buildBlockContent("design_setting", P).filter((n) => contentText([n]).startsWith("Outreach"))).toHaveLength(1); // a second paragraph keeps its break
+    // The design statement and the setting are separate blocks; the old combined block still builds for saved manuscripts.
+    expect(contentText(buildBlockContent("study_design", P))).toBe("Study design: cross-sectional.");
+    const setting = contentText(buildBlockContent("setting", P));
+    expect(setting).toContain("Study site: Mulago National Referral Hospital.");
+    expect(setting).not.toContain("Study design");
+    expect(design).toBe(`Study design: cross-sectional. ${setting}`);
     const vars = contentText(buildBlockContent("variables", P));
     expect(vars).toContain("Cataract (binary): Lens opacity on slit lamp");
     expect(vars).toContain("Age (continuous; unit: years)");
@@ -74,6 +80,13 @@ describe("protocol blocks in stored manuscripts", () => {
     const d = validateDoc(doc());
     expect(d.content.every((n) => n.type === "protocolBlock")).toBe(true);
     expect(countWords(d)).toBeGreaterThan(80);
+  });
+  it("still accept and reword the old combined design and setting block", () => {
+    const old = protocolBlockNode("design_setting", P)!;
+    const d = validateDoc({ type: "doc", content: [old] });
+    expect(d.content[0].attrs).toMatchObject({ field: "design_setting", version: 3 });
+    expect(blockLabel("design_setting")).toBe("Study design and setting");
+    expect(PROTOCOL_BLOCKS.some((b) => (b.id as string) === "design_setting")).toBe(false); // not offered for new text
   });
   it("are refused with an unknown field or with content other than paragraphs and lists", () => {
     expect(() => validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "budget" }, content: [{ type: "paragraph" }] }] })).toThrow(/unknown part/);

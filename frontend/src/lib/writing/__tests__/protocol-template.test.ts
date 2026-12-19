@@ -104,12 +104,13 @@ describe("heading to protocol block mapping", () => {
     ]);
     expect(protocolFillPlan("research_proposal", titles("research_proposal"), EMPTY)).toEqual([]);
     expect(protocolFillPlan("research_proposal", titles("research_proposal"), null)).toEqual([]);
-    expect(protocolFillPlan("case_report", titles("case_report"), FULL)).toEqual([]); // no case-report answers in a cross-sectional protocol
+    // No case-report answers in a cross-sectional protocol: only its ethics section, which every design has, is placed.
+    expect(protocolFillPlan("case_report", titles("case_report"), FULL)).toEqual([{ heading: "Informed consent", blocks: ["Ethical considerations"] }]);
   });
 
   it("asks for a past-tense rewrite only where results are reported", () => {
     expect(reportsResults("research_proposal")).toBe(false);
-    for (const id of ["original_article", "observational_article", "trial_article", "diagnostic_accuracy_article", "thesis", "dissertation"] as TemplateId[]) {
+    for (const id of ["original_article", "qualitative_article", "observational_article", "trial_article", "diagnostic_accuracy_article", "thesis", "dissertation"] as TemplateId[]) {
       expect(reportsResults(id), id).toBe(true);
     }
   });
@@ -144,7 +145,8 @@ describe("building a document with protocol text", () => {
     expect(p.map((x) => [x.heading, x.field])).toEqual([
       ["Research question", "research_question"],
       ["Objectives", "objectives"],
-      ["Study design", "design_setting"],
+      ["Study design", "study_design"],
+      ["Setting and population", "setting"],
       ["Eligibility criteria", "population"],
       ["Sample size and sampling", "sample_size"],
       ["Study variables and operational definitions", "variables"],
@@ -163,7 +165,20 @@ describe("building a document with protocol text", () => {
   it("with a full protocol, fills STROBE methods and leaves results and discussion empty", () => {
     const doc = buildTemplateDoc("observational_article", FULL);
     const p = placed(doc);
-    expect(p.map((x) => x.heading)).toEqual(["Objectives", "Study design", "Participants", "Variables", "Data sources and measurement", "Study size", "Statistical methods"]);
+    expect(p.map((x) => [x.heading, x.field])).toEqual([
+      ["Objectives", "research_question"],
+      ["Objectives", "objectives"],
+      ["Study design", "study_design"],
+      ["Setting", "setting"],
+      ["Participants", "population"],
+      ["Variables", "variables"],
+      ["Data sources and measurement", "data_collection"],
+      ["Study size", "sample_size"],
+      ["Statistical methods", "analysis"],
+      ["Ethics approval and consent", "ethics"],
+    ]);
+    expect(p.find((x) => x.field === "study_design")!.text).toBe("Study design: cross-sectional.");
+    expect(p.find((x) => x.field === "setting")!.text).toContain("Study period: 1 February 2027 to 31 July 2027.");
     const nodes = doc.content ?? [];
     const results = nodes.findIndex((n) => n.type === "heading" && headingText(n) === "Results");
     expect(nodes.slice(results).some((n) => n.type === "protocolBlock")).toBe(false);
@@ -200,7 +215,7 @@ describe("design-specific blocks", () => {
     expect(p.map((x) => [x.heading, x.field])).toEqual([
       ["Trial registration", "registration"],
       ["Objectives", "objectives"],
-      ["Trial design", "design_setting"],
+      ["Trial design", "study_design"],
       ["Intervention and comparator", "intervention"],
       ["Randomisation", "randomisation"],
       ["Blinding", "blinding"],
@@ -211,7 +226,7 @@ describe("design-specific blocks", () => {
 
   it("puts design topics under the design heading of a proposal, and the result validates", () => {
     const doc = buildTemplateDoc("research_proposal", TRIAL);
-    expect(placed(doc).filter((x) => x.heading === "Study design").map((x) => x.field)).toEqual(["design_setting", "intervention", "randomisation", "blinding", "registration"]);
+    expect(placed(doc).filter((x) => x.heading === "Study design").map((x) => x.field)).toEqual(["study_design", "intervention", "randomisation", "blinding", "registration"]);
     expect(validateDoc(doc)).toEqual(doc);
   });
 
@@ -225,5 +240,39 @@ describe("design-specific blocks", () => {
   it("gives a case report its own headings", () => {
     const cr: ProtocolSnapshot = { version: 1, study_design: "Case report", design_details: { case_reason: "A rare presentation", publication_consent: "Written consent from the patient" } };
     expect(protocolFillPlan("case_report", titles("case_report"), cr).map((x) => x.heading)).toEqual(["Introduction", "Informed consent"]);
+    const withEthics = { ...cr, ethical_approval_body: "Makerere University SOMREC" };
+    expect(protocolFillPlan("case_report", titles("case_report"), withEthics).find((x) => x.heading === "Informed consent")!.blocks)
+      .toEqual(["Consent for publication", "Ethical considerations"]);
+  });
+
+  it("places the research question and objectives under Aim and objectives of an IMRaD article", () => {
+    const p = placed(buildTemplateDoc("original_article", FULL));
+    expect(p.filter((x) => x.heading === "Aim and objectives").map((x) => x.field)).toEqual(["research_question", "objectives"]);
+    expect(p.find((x) => x.field === "ethics")!.heading).toBe("Ethical considerations");
+  });
+
+  it("places data collection and variables under STARD's test methods, and the setting under participants", () => {
+    const dx: ProtocolSnapshot = { ...FULL, study_design: "Diagnostic accuracy study", design_details: { index_test: "Rapid antigen test" } };
+    const p = placed(buildTemplateDoc("diagnostic_accuracy_article", dx));
+    expect(p.filter((x) => x.heading === "Test methods").map((x) => x.field)).toEqual(["test_methods", "data_collection", "variables"]);
+    expect(p.filter((x) => x.heading === "Participants").map((x) => x.field)).toEqual(["population", "setting"]);
+    expect(p.find((x) => x.field === "ethics")!.heading).toBe("Ethics approval and consent");
+  });
+
+  it("gives a qualitative study the SRQR headings", () => {
+    const q: ProtocolSnapshot = {
+      ...FULL, study_design: "Phenomenological study",
+      design_details: { qualitative_approach: "Phenomenology", sampling_technique: "Purposive sampling", interview_guide: "In-depth interviews in Luganda", qualitative_analysis: "Thematic analysis" },
+    };
+    const p = placed(buildTemplateDoc("qualitative_article", q));
+    const at = (h: string) => p.filter((x) => x.heading === h).map((x) => x.field);
+    expect(at("Purpose or research question")).toEqual(["research_question", "objectives"]);
+    expect(at("Qualitative approach and research paradigm")).toEqual(["study_design", "qualitative_approach"]);
+    expect(at("Context")).toEqual(["setting"]);
+    expect(at("Sampling strategy")).toEqual(["population", "sampling"]);
+    expect(at("Ethical issues pertaining to human subjects")).toEqual(["ethics"]);
+    expect(at("Data collection methods")).toEqual(["qualitative_collection", "data_collection"]);
+    expect(at("Data analysis")).toEqual(["qualitative_analysis", "analysis"]);
+    expect(p.some((x) => x.heading === "Statistical analysis")).toBe(false);
   });
 });

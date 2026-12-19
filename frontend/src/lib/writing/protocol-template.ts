@@ -11,11 +11,15 @@ import { buildBlockContent, blockLabel, type ProtocolBlockId, type ProtocolSnaps
 const DESIGN_SPECIFIC: ProtocolBlockId[] = ["qualitative_approach", "intervention", "randomisation", "blinding", "test_methods", "exposure_followup", "registration"];
 const REVIEW_METHODS: ProtocolBlockId[] = ["review_sources", "review_search", "review_selection", "review_bias"];
 
+// The design statement ("study_design") and the site, setting and study period ("setting") are separate blocks, so a template with
+// its own "Setting" heading gets the setting there. Every protocol block a design can fill is placed somewhere in its usual templates;
+// __tests__/protocol-coverage.test.ts checks this and lists the deliberate exceptions.
 export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolBlockId[]>>> = {
   research_proposal: {
     "Research question": ["research_question", "review_question"],
     "Objectives": ["objectives"],
-    "Study design": ["design_setting", ...DESIGN_SPECIFIC],
+    "Study design": ["study_design", ...DESIGN_SPECIFIC],
+    "Setting and population": ["setting"],
     "Eligibility criteria": ["population", "cases_controls"],
     "Sample size and sampling": ["sample_size", "sampling"],
     "Study variables and operational definitions": ["variables", "outcome_definition"],
@@ -24,8 +28,10 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Data management and analysis": ["analysis", "qualitative_analysis", "review_synthesis"],
     "Ethical considerations": ["ethics", "monitoring", "case_consent"],
   },
+  // Also used for mixed-methods studies, so the qualitative parts have a place here too.
   original_article: {
-    "Study design and setting": ["design_setting", ...DESIGN_SPECIFIC],
+    "Aim and objectives": ["research_question", "objectives"],
+    "Study design and setting": ["study_design", "setting", ...DESIGN_SPECIFIC],
     "Participants": ["population", "sampling", "cases_controls"],
     "Variables and measurement": ["variables", "outcome_definition", "data_collection", "qualitative_collection", "quality_control"],
     "Sample size": ["sample_size"],
@@ -33,36 +39,53 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Ethical considerations": ["ethics", "monitoring"],
   },
   observational_article: {
-    "Objectives": ["objectives"],
-    "Study design": ["design_setting"],
+    "Objectives": ["research_question", "objectives"],
+    "Study design": ["study_design"],
+    "Setting": ["setting"],
     "Participants": ["population", "sampling", "cases_controls", "exposure_followup"],
     "Variables": ["variables", "outcome_definition"],
     "Data sources and measurement": ["data_collection", "quality_control"],
     "Study size": ["sample_size"],
     "Statistical methods": ["analysis"],
+    "Ethics approval and consent": ["ethics"],
   },
   trial_article: {
     "Trial registration": ["registration"],
-    "Objectives": ["objectives"],
-    "Trial design": ["design_setting"],
+    "Objectives": ["research_question", "objectives"],
+    "Trial design": ["study_design"],
+    "Trial setting": ["setting"],
     "Eligibility criteria": ["population", "sampling"],
     "Intervention and comparator": ["intervention"],
-    "Outcomes": ["variables", "outcome_definition"],
+    "Outcomes": ["variables", "outcome_definition", "data_collection"],
     "Harms": ["monitoring"],
     "Sample size": ["sample_size"],
     "Randomisation": ["randomisation"],
     "Blinding": ["blinding"],
     "Statistical methods": ["analysis"],
+    "Ethics approval and consent": ["ethics"],
   },
   diagnostic_accuracy_article: {
-    "Study objectives and hypotheses": ["objectives"],
-    "Study design": ["design_setting"],
-    "Participants": ["population", "sampling"],
-    "Test methods": ["test_methods"],
+    "Study objectives and hypotheses": ["research_question", "objectives"],
+    "Study design": ["study_design"],
+    // STARD asks for the setting, locations and dates under Participants.
+    "Participants": ["population", "setting", "sampling"],
+    "Test methods": ["test_methods", "data_collection", "variables"],
     "Analysis": ["analysis", "sample_size"],
+    "Ethics approval and consent": ["ethics"],
+  },
+  qualitative_article: {
+    "Purpose or research question": ["research_question", "objectives"],
+    "Qualitative approach and research paradigm": ["study_design", "qualitative_approach"],
+    "Context": ["setting"],
+    "Sampling strategy": ["population", "sampling"],
+    "Ethical issues pertaining to human subjects": ["ethics"],
+    "Data collection methods": ["qualitative_collection", "data_collection"],
+    "Data analysis": ["qualitative_analysis", "analysis"],
   },
   systematic_review: {
-    "Objectives": ["objectives", "review_question"],
+    "Objectives": ["research_question", "objectives", "review_question"],
+    // PRISMA has no design item; the design statement ("a systematic review and meta-analysis") opens the Methods.
+    "Methods": ["study_design"],
     "Protocol and registration": ["registration"],
     "Eligibility criteria": ["population"],
     "Information sources": ["review_sources"],
@@ -70,6 +93,7 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Selection process": ["review_selection"],
     "Risk of bias assessment": ["review_bias"],
     "Synthesis methods": ["analysis", "review_synthesis"],
+    "Other information": ["ethics"],
   },
   case_report: {
     "Introduction": ["case_reason"],
@@ -80,12 +104,12 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Therapeutic intervention": ["case_intervention"],
     "Follow-up and outcomes": ["case_outcomes"],
     "Patient perspective": ["case_perspective"],
-    "Informed consent": ["case_consent"],
+    "Informed consent": ["case_consent", "ethics"],
   },
   thesis: {
     "Objectives": ["research_question", "objectives", "review_question"],
     "Operational definitions": ["variables", "outcome_definition"],
-    "Study design and setting": ["design_setting", ...DESIGN_SPECIFIC],
+    "Study design and setting": ["study_design", "setting", ...DESIGN_SPECIFIC],
     "Population and sampling": ["population", "sample_size", "sampling", "cases_controls"],
     "Data collection": ["data_collection", "qualitative_collection", ...REVIEW_METHODS],
     "Quality control": ["quality_control"],
@@ -94,7 +118,7 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
   },
   dissertation: {
     "Research questions and hypotheses": ["research_question", "objectives", "review_question"],
-    "Research design": ["design_setting", ...DESIGN_SPECIFIC],
+    "Research design": ["study_design", "setting", ...DESIGN_SPECIFIC],
     "Study population and sampling": ["population", "sample_size", "sampling", "cases_controls"],
     "Instruments and data collection": ["variables", "outcome_definition", "data_collection", "qualitative_collection", ...REVIEW_METHODS],
     "Validity, reliability and rigour": ["quality_control"],
@@ -108,7 +132,7 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
  * copied into one of these the person is told to rewrite it in the past tense and add the results.
  */
 const REPORTS_RESULTS = new Set<TemplateId>([
-  "original_article", "observational_article", "trial_article", "diagnostic_accuracy_article", "systematic_review", "thesis", "dissertation",
+  "original_article", "observational_article", "trial_article", "diagnostic_accuracy_article", "qualitative_article", "systematic_review", "thesis", "dissertation",
 ]);
 export const reportsResults = (id: TemplateId) => REPORTS_RESULTS.has(id);
 
