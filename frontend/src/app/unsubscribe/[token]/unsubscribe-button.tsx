@@ -3,9 +3,9 @@
 import { useActionState } from "react";
 import { unsubscribeAction } from "./actions";
 
-export function UnsubscribeButton({ token }: { token: string }) {
+export function UnsubscribeButton({ token, outreach = false }: { token: string; outreach?: boolean }) {
   const [state, action, pending] = useActionState(unsubscribeAction, undefined);
-  if (state?.ok) return <p role="status" className="type-body mt-6 !text-base font-medium text-success-ink">Done. You will not get product news emails any more.</p>;
+  if (state?.ok) return <p role="status" className="type-body mt-6 !text-base font-medium text-success-ink">{outreach ? "Done. You will not get any more emails from ToProt." : "Done. You will not get product news emails any more."}</p>;
   return (
     <form action={action} className="mt-6">
       <input type="hidden" name="token" value={token} />
