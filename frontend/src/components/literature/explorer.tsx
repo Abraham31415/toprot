@@ -11,12 +11,12 @@ import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, 
 import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
-import { personToString } from "@/lib/refs/model";
+import { normalizeDoi, personToString } from "@/lib/refs/model";
 import { EMPTY, apiQuery, chosenDbs, limitsText, typedText, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeForSend, saveInBatches, sendCollectionName, sendSummary, type SendTally } from "@/lib/literature/send-search";
 import { Hint } from "@/components/ds/hint";
 import { FullText } from "@/components/literature/full-text";
-import { getLibraryAccess } from "@/app/library/actions";
+import { getLibraryAccess, pdfsInLibraryForDois } from "@/app/library/actions";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
@@ -75,6 +75,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [studyId, setStudyId] = useState("");
   /** The user's library link prefix, for "Open via my library". */
   const [proxyPrefix, setProxyPrefix] = useState<string | null>(null);
+  /** PDFs already in the user's library, by normalised DOI, so a saved paper shows "PDF in your library" after a reload too. */
+  const [libraryPdfs, setLibraryPdfs] = useState<Record<string, string>>({});
   /** The project named in the address, when the explorer was opened from one. */
   const [fromStudy, setFromStudy] = useState("");
   const [context, setContext] = useState<LiteratureContext>({ collections: [], reviewCollectionIds: [], have: [] });
@@ -172,6 +174,24 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     window.addEventListener("popstate", onPop);
     return () => { live = false; window.removeEventListener("popstate", onPop); };
   }, [restore]);
+
+  // Which papers on screen already have a PDF in the user's library (saved here, in References, or uploaded).
+  useEffect(() => {
+    if (signedIn !== true || !result) return;
+    const dois = result.works.map((w) => w.doi).filter((d): d is string => !!d);
+    if (!dois.length) return;
+    let live = true;
+    pdfsInLibraryForDois(dois).then((found) => {
+      if (!live) return;
+      // The answer replaces what was known for these papers, so a PDF deleted since stops showing.
+      setLibraryPdfs((m) => {
+        const next = { ...m };
+        for (const d of dois) { const n = normalizeDoi(d); if (n) delete next[n]; }
+        return { ...next, ...found };
+      });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [signedIn, result]);
 
   // The chosen project: keep it in the address, and load its collections and what it already holds.
   useEffect(() => {
@@ -653,7 +673,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                       {w.openalexId && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "citing")}>Papers citing this{w.citedBy ? ` (${w.citedBy.toLocaleString("en-GB")})` : ""}</button>}
                       {w.openalexId && w.referencesCount !== 0 && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "referencedBy")}>Its references{w.referencesCount ? ` (${w.referencesCount.toLocaleString("en-GB")})` : ""}</button>}
                       {canShowAbstract && <button type="button" className={btn} onClick={() => showAbstract(w)} disabled={abstracts[w.id] === "loading"}>{abstracts[w.id] === "loading" ? "Loading..." : "Show abstract"}</button>}
-                      {w.doi && <FullText doi={w.doi} hasFreeCopy={!!(w.openAccess?.isOa && w.openAccess.url)} proxyPrefix={proxyPrefix} canSave={signedIn === true} studyId={studyId || null} />}
+                      {w.doi && <FullText doi={w.doi} hasFreeCopy={!!(w.openAccess?.isOa && w.openAccess.url)} proxyPrefix={proxyPrefix} canSave={signedIn === true} studyId={studyId || null}
+                        savedPdfId={libraryPdfs[normalizeDoi(w.doi) ?? ""] ?? null} onSaved={(id) => { const d = normalizeDoi(w.doi); if (d) setLibraryPdfs((m) => ({ ...m, [d]: id })); }} />}
                     </span>
                   </div>
                   {abstracts[w.id] === null && <p className="mt-2 text-xs text-navy/60">PubMed has no abstract for this record.</p>}

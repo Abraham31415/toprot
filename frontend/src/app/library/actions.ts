@@ -9,6 +9,7 @@ import { ocrEnabled, pagesNeedingOcr } from "@/lib/pdf/ocr";
 import { adminDb, cleanupAbandonedUploads, insertChunks, PDF_BUCKET, removeStoredFiles } from "@/lib/pdf/store";
 import { cleanTags, isUuid } from "@/lib/refs/validate";
 import { normalizeDoi } from "@/lib/refs/model";
+import { pdfsForDois } from "@/lib/refs/pdf-in-library";
 import { samePaperAs, type SamePaper } from "@/lib/pdf/duplicates";
 import { chooseReference, escapeLike, linkNote, type AutoLink, type RefMatch } from "@/lib/pdf/link";
 import { FullTextError, cleanProxyPrefix, findFreeCopies } from "@/lib/literature/fulltext";
@@ -374,6 +375,24 @@ export async function savePdfFromDoi(doiInput: string, opts: { studyId?: string 
   } else if (reg.linked) note = linkNote(reg.linked) ?? "";
   revalidatePath("/library");
   return { ok: true, id, ...(note ? { note } : {}) };
+}
+
+/** Most DOIs looked up at once: a page of search results is 20. */
+const MAX_DOI_LOOKUP = 100;
+
+/**
+ * Which of these papers already have a PDF in the user's own library, matched by DOI as the references list does: normalised DOI
+ * to PDF id. Lets Literature Explorer say "PDF in your library" after a reload, or for a PDF saved or uploaded elsewhere.
+ */
+export async function pdfsInLibraryForDois(dois: string[]): Promise<Record<string, string>> {
+  const m = await me();
+  if ("error" in m || !Array.isArray(dois)) return {};
+  const wanted = dois.filter((d): d is string => typeof d === "string").slice(0, MAX_DOI_LOOKUP);
+  if (!wanted.some((d) => normalizeDoi(d))) return {};
+  // DOIs read from a PDF's text keep their own case, so the match is made here on the normalised form, not in the query.
+  const { data } = await m.db.from("pdf_documents").select("id, doi").eq("owner_id", m.userId).not("doi", "is", null)
+    .order("created_at", { ascending: false }).limit(5000);
+  return pdfsForDois(wanted, (data ?? []) as { id: string; doi: string | null }[]);
 }
 
 /** The user's library link prefix, or null when none is set. */
