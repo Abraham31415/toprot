@@ -76,6 +76,11 @@ export function adminErrorMessage(raw: string): string {
     ["verified_needs_link", "A verified fact needs the link to the page that shows it."],
     ["invalid_fact_text", "Write the fact in up to 500 characters."],
     ["exclude_reason_required", "Say briefly why this lead is excluded."],
+    ["draft_not_allowed", "This lead cannot have or approve a draft now: it is not contactable, scores too low, lacks verified facts or already has a draft."],
+    ["draft_without_facts", "The draft cites no verified fact, so it was not saved."],
+    ["draft_cites_unknown_fact", "The draft cites a fact that is not a verified fact of this lead, so it was not saved."],
+    ["invalid_draft", "Each subject needs 1 to 200 characters and each email 1 to 5,000."],
+    ["unknown_draft", "That draft does not exist or was rejected."],
     ["email_quota_reached", "Today's or this month's email quota is used up, so nothing was sent. Raise the Resend limits in Settings if your plan allows more."],
   ];
   for (const [k, v] of table) if (m.includes(k)) return v;

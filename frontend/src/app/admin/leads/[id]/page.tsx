@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Notice, PageTitle, Section } from "@/components/admin/ui";
 import { OpenAlexPanel } from "@/components/admin/lead-check-forms";
+import { DecideDraftForm, EditDraftForm, WriteDraftForm } from "@/components/admin/lead-draft-forms";
 import { AddFactForm, DeleteFactButton, LeadEditForm, StatusForm, SuppressForm, type LeadEdit } from "@/components/admin/lead-forms";
 import { ContactBadge, PriorityBadge } from "@/components/admin/lead-ui";
 import { Hint } from "@/components/ds/hint";
@@ -14,6 +15,14 @@ import { BASES, FACT_CATEGORIES, FACT_KINDS, POSITIONS, SOURCE_KINDS, VERIFICATI
 export const metadata = { title: "Lead" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PARTS = [["activity", "Research activity", 25], ["role", "Role relevance", 20], ["need", "Need for ToProt", 25], ["institution", "Institution", 15], ["contact", "Contact and source", 15]] as const;
+
+type DraftRow = { id: string; subject: string; body: string; follow_up_subject: string; follow_up_body: string; status: "draft" | "approved"; edited: boolean;
+  facts_used: { id: string; text: string; source_url: string }[]; warnings: string[]; model: string | null; created_at: string; decided_at: string | null; decided_by_email: string | null };
+const DRAFT_BLOCKS: Record<string, string> = {
+  not_contactable: "Claude writes drafts only for leads that can be contacted now.",
+  score_too_low: "The score is below the minimum for a draft.",
+  too_few_facts: "Add a verified fact (or link OpenAlex) first, so the draft can be personal without guessing.",
+};
 
 type Detail = {
   lead: LeadEdit & { email: string; score: number; score_breakdown: Record<string, number>; priority: Priority; status: "active" | "excluded"; exclude_reason: string | null;
@@ -29,7 +38,11 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const s = await requireAdmin();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const r = await loadReport<Detail | null>(s, "admin_lead", { p_id: id });
+  const [r, dr, dc] = await Promise.all([
+    loadReport<Detail | null>(s, "admin_lead", { p_id: id }),
+    loadReport<DraftRow | null>(s, "admin_lead_draft", { p_lead: id }),
+    loadReport<{ block: string | null } | null>(s, "admin_lead_draft_context", { p_lead: id }),
+  ]);
   if (r.error) return <><PageTitle title="Lead" /><Notice tone="danger">{r.error}</Notice></>;
   if (!r.data) notFound();
   const { lead, source, facts, suppression } = r.data;
@@ -93,6 +106,38 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               {lead.openalex_checked_at && <p className="mb-2 text-sm text-ink-muted">Looked up {dateTime(lead.openalex_checked_at, tz)}; nothing was linked.</p>}
               {write ? <OpenAlexPanel leadId={lead.id} /> : <p className="text-sm text-ink-muted">Not linked.</p>}
             </>}
+      </Section>
+
+      <Section title="Outreach draft" id="draft">
+        {dr.data ? (
+          <div className="space-y-3">
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              {dr.data.status === "approved" ? <Badge tone="success">Approved</Badge> : <Badge tone="warning">Waiting for review</Badge>}
+              {dr.data.edited && <Badge>Edited</Badge>}
+              <span className="text-ink-muted">Written {dateTime(dr.data.created_at, tz)}{dr.data.model ? ` by ${dr.data.model}` : ""}{dr.data.decided_at && dr.data.status === "approved" ? `, approved ${dateTime(dr.data.decided_at, tz)}${dr.data.decided_by_email ? ` by ${dr.data.decided_by_email}` : ""}` : ""}</span>
+            </p>
+            {dr.data.warnings.length > 0 && <Notice tone="warning">{dr.data.warnings.join(" ")}</Notice>}
+            <div className="rounded-card border border-line bg-surface p-3 text-sm">
+              <p className="font-medium">{dr.data.subject}</p>
+              <p className="mt-2 whitespace-pre-line">{dr.data.body}</p>
+              <p className="mt-4 type-caption">Follow-up about a week later</p>
+              <p className="font-medium">{dr.data.follow_up_subject}</p>
+              <p className="mt-2 whitespace-pre-line">{dr.data.follow_up_body}</p>
+            </div>
+            <div className="text-sm">
+              <p className="type-caption">Facts the draft relies on</p>
+              <ul className="mt-1 list-disc pl-5">{dr.data.facts_used.map((f) => <li key={f.id}>{f.text} <a href={f.source_url} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-xs text-primary hover:underline">{f.source_url}</a></li>)}</ul>
+            </div>
+            <Hint><p>{"{link}"} becomes the person&rsquo;s own ToProt link when the email is sent; the sender&rsquo;s name, ToProt&rsquo;s details and an unsubscribe link are added then too.</p></Hint>
+            {write && (
+              <>
+                <details className="rounded-card border border-line bg-surface p-3"><summary className="cursor-pointer text-sm font-medium">Edit the draft</summary><div className="mt-3"><EditDraftForm leadId={lead.id} draft={dr.data} /></div></details>
+                <DecideDraftForm leadId={lead.id} draftId={dr.data.id} approved={dr.data.status === "approved"} />
+              </>
+            )}
+          </div>
+        ) : dc.data?.block && DRAFT_BLOCKS[dc.data.block] ? <p className="text-sm text-ink-muted">{DRAFT_BLOCKS[dc.data.block]}</p>
+          : write ? <WriteDraftForm leadId={lead.id} /> : <p className="text-sm text-ink-muted">No draft yet.</p>}
       </Section>
 
       {write && (
