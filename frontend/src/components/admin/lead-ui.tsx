@@ -4,7 +4,7 @@ import { BLOCK_REASONS, type Priority } from "@/lib/leads/types";
 
 // Small pieces shared by the lead pages.
 
-const TABS = [["/admin/leads", "Leads"], ["/admin/leads/import", "Import"], ["/admin/leads/settings", "Sources and rules"]] as const;
+const TABS = [["/admin/leads", "Leads"], ["/admin/leads/import", "Import"], ["/admin/leads/checks", "Checks"], ["/admin/leads/settings", "Sources and rules"]] as const;
 
 export function LeadTabs({ current }: { current: string }) {
   return (

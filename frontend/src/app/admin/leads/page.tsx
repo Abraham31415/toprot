@@ -50,7 +50,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       <LeadTabs current="/admin/leads" />
       <Hint className="mt-3">
         <p>Qualified means a score of 60 or more and nothing in the way of lawful contact except address verification: active, not suppressed, not already a ToProt user, and a legal basis that is allowed in the country and recorded. Only qualified leads count toward the target.</p>
-        <p>A lead can be contacted only when its legal basis is allowed in its country, consent has a date when consent is the basis, the score is at least 40 and the address has been verified. Address verification is added in the next stage, so for now no lead can be contacted.</p>
+        <p>A lead can be contacted only when its legal basis is allowed in its country, consent has a date when consent is the basis, the score is at least 40 and the address has been checked and found valid (see Checks).</p>
         <p>Scores use verified facts fully, facts reported by the source at half weight, and never facts inferred by software.</p>
       </Hint>
 
