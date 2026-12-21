@@ -16,6 +16,8 @@ import { checkRetractions, addTagsToReferences, assignCollection, createCollecti
 import { RefEditor, authorsFromText, emptyValue, patchFromValue, valueFromRow, type EditorValue } from "./ref-editor";
 import { ImportPanel } from "./import-panel";
 import { IdentifierPanel } from "./identifier-panel";
+import { ZoteroSyncPanel } from "./zotero-sync-panel";
+import type { ZoteroStatus } from "./zotero-actions";
 import { FullText } from "@/components/literature/full-text";
 
 export type StudyRefRow = RefRow & { id: string; display_order: number; created_at?: string };
@@ -39,7 +41,7 @@ const authorLine = (r: StudyRefRow) => {
 const firstAuthor = (r: StudyRefRow) => ((Array.isArray(r.author_details) && r.author_details[0] ? personToString(r.author_details[0]) : r.authors?.[0]) ?? "").toLowerCase();
 const SOURCE_LABEL: Record<string, string> = { crossref: "Crossref", pubmed: "PubMed", openalex: "OpenAlex", import: "Imported file", zotero: "Zotero", manual: "Typed in" };
 
-export function ReferenceManager({ studyId, references, collections, readOnly, proxyPrefix = null, pdfIds = {} }: { studyId: string; references: StudyRefRow[]; collections: Collection[]; readOnly: boolean; /** The user's library link prefix, for "Open via my library". */ proxyPrefix?: string | null; /** Reference id to the id of a PDF already in the user's library. */ pdfIds?: Record<string, string> }) {
+export function ReferenceManager({ studyId, references, collections, readOnly, proxyPrefix = null, pdfIds = {}, zotero = null }: { studyId: string; references: StudyRefRow[]; collections: Collection[]; readOnly: boolean; /** Zotero sync state (plan PR 34). */ zotero?: ZoteroStatus | null; /** The user's library link prefix, for "Open via my library". */ proxyPrefix?: string | null; /** Reference id to the id of a PDF already in the user's library. */ pdfIds?: Record<string, string> }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -171,6 +173,8 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
           </div>
         )}
       </section>
+
+      {zotero && <ZoteroSyncPanel studyId={studyId} status={zotero} collections={collections} readOnly={readOnly} />}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-navy/70">{visible.length} of {references.length} reference{references.length === 1 ? "" : "s"}{selected.size > 0 && ` · ${selected.size} selected`}</p>
