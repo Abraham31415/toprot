@@ -64,7 +64,11 @@ export default async function ProtocolPage({ params }: { params: Promise<{ id: s
         .maybeSingle(),
     ]);
 
-  const role = await roleOf(supabase, studyId);
+  const [role, { data: refRows }] = await Promise.all([
+    roleOf(supabase, studyId),
+    supabase.from("study_references").select("id, authors, title, year").eq("study_id", studyId).order("display_order"),
+  ]);
+  const references = (refRows ?? []).map((r) => ({ id: r.id as string, label: referenceLabel(r) }));
   const isOwner = role === "owner";
   const supervisorProfile = studySupervisor?.profiles as unknown as { id: string; full_name: string } | null;
   const isAttachedSupervisor = role === "reviewer";
@@ -99,7 +103,16 @@ export default async function ProtocolPage({ params }: { params: Promise<{ id: s
         variables={variables ?? []}
         currentEnrollment={study.current_enrollment}
         readOnly={readOnly}
+        references={references}
       />
     </div>
   );
+}
+
+/** "Mwangi et al. (2021) Prevalence of ..." for the cite picker. */
+function referenceLabel(r: { authors?: string[] | null; title?: string | null; year?: number | null }): string {
+  const first = r.authors?.[0]?.split(",")[0]?.trim();
+  const who = first ? `${first}${(r.authors?.length ?? 0) > 1 ? " et al." : ""}` : "";
+  const when = r.year ? ` (${r.year})` : "";
+  return `${who}${when}${who || when ? " " : ""}${r.title ?? "Untitled"}`.slice(0, 240);
 }

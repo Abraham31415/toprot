@@ -107,14 +107,14 @@ describe("completion follows the design", () => {
 describe("sections follow the design", () => {
   it("shows a case report only the sections it uses, with case names", () => {
     expect(visibleSections("Case report")).toEqual(["identity", "design", "ethics"]);
-    expect(hiddenSections("Case report")).toEqual(["objectives", "population", "variables", "statistics", "sample_size", "data_collection"]);
+    expect(hiddenSections("Case report")).toEqual(["background", "objectives", "population", "variables", "statistics", "sample_size", "data_collection"]);
     expect(sectionLabelFor("design", "Case report")).toBe("Case details");
     expect(sectionLabelFor("design", "Descriptive cross-sectional study")).toBe("Design details");
   });
 
   it("shows every section for a cross-sectional study, and all of them before a design is chosen", () => {
-    expect(visibleSections("Descriptive cross-sectional study")).toHaveLength(9);
-    expect(visibleSections("")).toHaveLength(9);
+    expect(visibleSections("Descriptive cross-sectional study")).toHaveLength(10);
+    expect(visibleSections("")).toHaveLength(10);
     expect(visibleSections("Phenomenological study")).not.toContain("statistics");
     expect(visibleSections("Scoping review")).not.toContain("sample_size");
   });

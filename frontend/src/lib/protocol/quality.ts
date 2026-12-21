@@ -2,9 +2,11 @@ import type { ObjectiveRow, ObjectiveType, ProtocolVersionRow, VariableRow, Vari
 import type { SampleSizeInput } from "./sample-size";
 import { CATEGORICAL_DESIGNS, CONTINUOUS_DESIGNS } from "./sample-size";
 import { cleanDesignDetails, designFamily, fieldsForDesign, needsSampleSizeCalculation, type DesignFamily } from "./design-details";
+import { cleanBackground, missingBackground, type Background } from "./background";
 
 export const SECTION_KEYS = [
   "identity",
+  "background",
   "objectives",
   "population",
   "design",
@@ -19,6 +21,7 @@ export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const SECTION_LABELS: Record<SectionKey, string> = {
   identity: "Study identity",
+  background: "Background and scope",
   objectives: "Objectives",
   population: "Population",
   design: "Design details",
@@ -35,7 +38,8 @@ export const SECTION_LABELS: Record<SectionKey, string> = {
  * or primary data collection. Hidden sections keep their answers and are left out of completion and the quality checks.
  */
 const HIDDEN_SECTIONS: Partial<Record<DesignFamily, SectionKey[]>> = {
-  case_report: ["objectives", "population", "variables", "statistics", "sample_size", "data_collection"],
+  // A case report's introduction is its "reason for reporting" design field, so it has no background section either.
+  case_report: ["background", "objectives", "population", "variables", "statistics", "sample_size", "data_collection"],
   qualitative: ["variables", "statistics", "sample_size"],
   systematic_review: ["variables", "sample_size", "data_collection"],
   narrative_review: ["variables", "statistics", "sample_size", "data_collection"],
@@ -95,6 +99,9 @@ export type QualitySnapshot = {
   design_details?: Record<string, string>;
   /** Not checked by the quality rules; carried so AI suggestions know where the study runs. */
   site?: string;
+  /** Background, problem and justification fields (lib/protocol/background.ts), and the scope of the study. */
+  background?: Background;
+  scope?: string;
 };
 
 export function buildInitialSnapshot(
@@ -127,6 +134,8 @@ export function buildInitialSnapshot(
     ethical_approval_body: version.ethical_approval_body ?? "",
     consent_process: version.consent_process ?? "",
     design_details: cleanDesignDetails(version.design_details),
+    background: cleanBackground(version.background),
+    scope: version.scope ?? "",
   };
 }
 
@@ -449,6 +458,8 @@ function sectionHasContent(key: SectionKey, s: QualitySnapshot): boolean {
   switch (key) {
     case "identity":
       return !!(s.study_title.trim() && s.study_design.trim());
+    case "background":
+      return missingBackground(s.background).length === 0;
     case "objectives":
       return !!(s.research_question.trim() && s.objectives.some((o) => o.description.trim()));
     case "population":

@@ -1,5 +1,6 @@
 import { visibleSections, type QualitySnapshot, type SectionKey } from "./quality";
 import { fieldsForDesign, needsSampleSizeCalculation } from "./design-details";
+import { BACKGROUND_FIELDS } from "./background";
 
 // Protocol completion tracking. "Complete" means the required fields of a section are filled
 // in. It says nothing about whether the content is good; the quality checks cover consistency.
@@ -33,6 +34,9 @@ function itemsFor(key: SectionKey, s: QualitySnapshot): Item[] {
         ["study title", has(s.study_title)],
         ["study design", has(s.study_design)],
       ];
+    case "background":
+      // The four parts every protocol states; the burden figures and the scope are optional.
+      return BACKGROUND_FIELDS.filter((f) => f.required).map((f): Item => [f.label.toLowerCase(), has(s.background?.[f.key])]);
     case "objectives":
       return [
         ["research question", has(s.research_question)],

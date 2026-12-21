@@ -52,7 +52,7 @@ export function NewProjectPanel({ startOpen = false, first = false }: { startOpe
             placeholder="e.g. Incidence of ROP among preterm infants at Mulago"
             className="mt-1.5 h-11 w-full rounded-control border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-muted outline-none focus:border-primary focus:ring-2 focus:ring-primary/25 sm:text-sm"
           />
-          <p id="new-project-hint" className="type-caption mt-1.5">A protocol with eight sections is created for you to fill in.</p>
+          <p id="new-project-hint" className="type-caption mt-1.5">A protocol is created for you to fill in, section by section.</p>
           <DesignPicker />
           {state?.error && <div className="mt-3"><FormError>{state.error}</FormError></div>}
           <div className="mt-4 flex flex-wrap items-center gap-2">

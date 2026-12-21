@@ -35,6 +35,8 @@ const CONTENT_COLUMNS = [
   "risks_and_benefits",
   "confidentiality_plan",
   "design_details",
+  "background",
+  "scope",
 ] as const;
 
 async function supersedeCurrentlyRegistered(
