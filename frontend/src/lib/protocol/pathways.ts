@@ -184,6 +184,7 @@ const FAMILY_PATHWAY: Record<DesignFamily, PathwayId> = {
   mixed_methods: "full_study",
   general: "full_study",
   systematic_review: "evidence_synthesis",
+  narrative_review: "direct_manuscript",
   case_report: "direct_manuscript",
 };
 

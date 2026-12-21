@@ -36,6 +36,7 @@ const SAMPLE_DESIGN: Record<DesignFamily, string> = {
   trial: "Randomised controlled trial (parallel group)",
   diagnostic: "Diagnostic accuracy study",
   systematic_review: "Systematic review and meta-analysis",
+  narrative_review: "Narrative review",
   qualitative: "Phenomenological study",
   mixed_methods: "Mixed-methods study",
   case_report: "Case report",

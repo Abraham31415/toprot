@@ -51,6 +51,7 @@ export function SectionDesign({ version, studyId, readOnly }: { version: Protoco
           Fields for {FAMILY_LABEL[family]}, from your study design{design.trim() ? ` (${design.trim()})` : ""}. Fields marked * count towards completion.
         </p>
       </div>
+      {fields.length === 0 && <p className="text-sm text-navy/70">This design needs no extra fields.</p>}
       {groups.map((g) => (
         <fieldset key={g.topic.id} className="flex flex-col gap-3 rounded-lg border border-line p-3 sm:p-4">
           <legend className="px-1 text-sm font-semibold text-navy">{g.topic.label}</legend>

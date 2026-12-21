@@ -16,7 +16,8 @@ describe("new project setup", () => {
   });
 
   it("keeps only the switches the design's path has", () => {
-    expect(newProjectSetup({ studyDesign: "Secondary data analysis", stageSettings: {} })).toMatchObject({ error: expect.any(String) });
+    expect(newProjectSetup({ studyDesign: "Secondary data analysis", stageSettings: { recWarning: false } }))
+      .toMatchObject({ stageSettings: { recWarning: false }, stage: "protocol" });
     expect(newProjectSetup({ studyDesign: "Case series", stageSettings: { protocol: false, recWarning: false } }))
       .toMatchObject({ stageSettings: { protocol: false, recWarning: false }, stage: "execution" });
     expect(newProjectSetup({ studyDesign: "Analytical cross-sectional study", stageSettings: { protocol: false, recWarning: false } }))
