@@ -15,6 +15,7 @@ import { AnswerView, CompareView, Headline } from "./grounded-views";
 import { runOcr } from "./run-ocr";
 import { DownloadCsvButton, SaveNoteButton } from "./ai-note-buttons";
 import { formatBytes, limitsLine, uploadVerdict, type LibraryLimits } from "@/lib/pdf/limits";
+import { CloudPickButtons } from "@/components/cloud/cloud-pick";
 
 export type LibraryDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number;
@@ -169,6 +170,7 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false, studi
         <Upload className="mx-auto h-5 w-5 text-cobalt" aria-hidden="true" />
         <p className="mt-1 text-sm text-navy">Drop PDFs here, or <button type="button" onClick={() => input.current?.click()} className="font-medium text-cobalt underline">choose files</button></p>
         <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="sr-only" aria-label="Choose PDF files" onChange={(e) => { if (e.target.files?.length) void addFiles(e.target.files); e.target.value = ""; }} />
+        <CloudPickButtons className="mt-2 flex justify-center" accept=".pdf" multiple onFiles={(files) => addFiles(files)} />
         {studies.length > 0 && (
           <label className="mx-auto mt-2 flex max-w-sm items-center gap-2 text-left text-xs text-navy">
             <span className="shrink-0">File under</span>

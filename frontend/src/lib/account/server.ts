@@ -112,7 +112,7 @@ export async function filesToRemove(db: Admin, userId: string, ownedProjectIds: 
     { bucket: "research-pdfs", prefix: userId },
     { bucket: "manuscript-figures", prefix: userId },
   ];
-  for (const id of ownedProjectIds) for (const bucket of ["protocol-outputs", "ds-data", "ds-uploads"]) folders.push({ bucket, prefix: id });
+  for (const id of ownedProjectIds) for (const bucket of ["protocol-outputs", "ds-data", "ds-uploads", "project-documents"]) folders.push({ bucket, prefix: id });
   // Figures that collaborators uploaded to this person's manuscripts are kept under the collaborator's folder.
   if (ownedProjectIds.length > 0) {
     const [{ data: manuscripts }, { data: members }] = await Promise.all([
