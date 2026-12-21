@@ -140,6 +140,26 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Data analysis": ["analysis", "qualitative_analysis", "review_synthesis"],
     "Ethical considerations": ["ethics", "monitoring", "case_consent"],
   },
+  review_report: {
+    "Objectives": ["research_question", "objectives", "review_question"],
+    "Chapter 2: Methods": ["study_design"],
+    "Protocol and registration": ["registration"],
+    "Eligibility criteria": ["population"],
+    "Information sources": ["review_sources"],
+    "Search strategy": ["review_search"],
+    "Selection process": ["review_selection"],
+    "Risk of bias assessment": ["review_bias"],
+    "Synthesis methods": ["analysis", "review_synthesis"],
+  },
+  study_report: {
+    "Background": ["background_section"],
+    "Objectives": ["research_question", "objectives"],
+    "Data source": ["setting", "data_collection"],
+    "Study population": ["population", "sample_size", "sampling"],
+    "Variables": ["variables", "outcome_definition"],
+    "Data analysis": ["analysis"],
+    "Ethical considerations": ["ethics"],
+  },
   dissertation: {
     "Research questions and hypotheses": ["research_question", "objectives", "review_question"],
     "Research design": ["study_design", "setting", ...DESIGN_SPECIFIC],
@@ -157,6 +177,7 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
  */
 const REPORTS_RESULTS = new Set<TemplateId>([
   "original_article", "observational_article", "trial_article", "diagnostic_accuracy_article", "qualitative_article", "systematic_review", "thesis", "dissertation",
+  "review_report", "study_report",
 ]);
 export const reportsResults = (id: TemplateId) => REPORTS_RESULTS.has(id);
 

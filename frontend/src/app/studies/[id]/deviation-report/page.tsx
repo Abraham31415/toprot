@@ -39,6 +39,7 @@ export default async function DeviationReportPage({ params }: { params: Promise<
           End-of-study deviation report
         </h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
+        <p className="mt-2 text-xs text-navy/60">The same amendments and deviations can be placed in your dissertation or report: in Writing, use Amendments and deviations in the toolbar.</p>
 
         <div className="mt-6">
           <ReportPanel

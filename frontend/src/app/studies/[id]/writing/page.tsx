@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
 import { TEMPLATES, getTemplate, templateForStudy, type TemplateId } from "@/lib/writing/templates";
 import { protocolFillPlan, type FillPlanItem } from "@/lib/writing/protocol-template";
-import { loadProtocolSnapshot } from "@/lib/writing/protocol-snapshot";
+import { loadProtocolSnapshot, loadReportProtocol } from "@/lib/writing/protocol-snapshot";
+import { effectiveStage, resolvePathway } from "@/lib/protocol/pathways";
 import { NewManuscriptForm } from "./new-manuscript-form";
 import { DeleteManuscriptButton } from "./delete-button";
 import { roleOf } from "@/lib/collab/access";
@@ -18,7 +19,7 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
   const { id: studyId } = await params;
   const supabase = await createClient();
   // The profile and the project row do not depend on each other, so they load together.
-  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single()]);
+  const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("*").eq("id", studyId).single()]);
   if (!profile) redirect("/login");
   if (!study) notFound();
   const [{ data: manuscripts }, { data: protocol }] = await Promise.all([
@@ -29,12 +30,18 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
       .from("protocol_versions").select("study_title, study_design, status").eq("study_id", studyId).in("status", ["draft", "registered"])
       .order("version_number", { ascending: false }).limit(1).maybeSingle(),
   ]);
-  const suggestedTemplate = templateForStudy(protocol?.study_design, protocol?.status);
+  // In the Dissertation builder (or later) the suggestion is the pathway's report: dissertation, review report or study report.
+  const st = study as { stage?: string | null; pathway?: string | null; stage_settings?: unknown };
+  const resolved = st.stage ? resolvePathway({ studyDesign: protocol?.study_design ?? null, pathway: st.pathway, stageSettings: st.stage_settings }) : null;
+  const stageNow = resolved ? effectiveStage(st.stage!, resolved.stages) : null;
+  const reportTemplate = resolved?.report ?? null;
+  const suggestedTemplate: TemplateId = reportTemplate && stageNow === "dissertation" ? reportTemplate : templateForStudy(protocol?.study_design, protocol?.status);
   const suggestedTitle = (protocol?.study_title as string | null)?.trim() || study.title;
   const isOwner = can(await roleOf(supabase, study.id), "write"); // may edit: owner or editor
   // Which headings of each template the protocol can fill, so the form can list them. Only the headings and block names go to
   // the browser; createManuscript reads the protocol text again on the server.
   const snapshot = isOwner && protocol ? await loadProtocolSnapshot(supabase, study.id) : null;
+  const reportBasis = isOwner && protocol ? await loadReportProtocol(supabase, study.id).then((r) => r && { version: r.snapshot.version, basis: r.basis }).catch(() => null) : null;
   const protocolFill = snapshot
     ? Object.fromEntries(TEMPLATES.map((t) => [t.id, protocolFillPlan(t.id, t.sections.map((x) => x.title), snapshot)])) as Record<TemplateId, FillPlanItem[]>
     : null;
@@ -55,6 +62,7 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
           protocolStatus={(protocol?.status as string | null) ?? null}
           protocolFill={protocolFill}
           protocolVersion={snapshot?.version ?? null}
+          reportBasis={reportBasis}
         /></div>}
 
         <h2 className="mt-8 text-sm font-semibold text-navy">Your manuscripts</h2>

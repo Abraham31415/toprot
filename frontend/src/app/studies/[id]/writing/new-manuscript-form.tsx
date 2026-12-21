@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { TEMPLATES, templateForStudy, type TemplateId } from "@/lib/writing/templates";
+import { isReportTemplate, TEMPLATES, templateForStudy, type TemplateId } from "@/lib/writing/templates";
 import { HEADING_BLOCKS, TENSE_NOTE, reportsResults, type FillPlanItem } from "@/lib/writing/protocol-template";
 import { createManuscript } from "./actions";
 import { WordImport } from "./word-import";
@@ -17,6 +17,7 @@ export function NewManuscriptForm({
   protocolStatus = null,
   protocolFill = null,
   protocolVersion = null,
+  reportBasis = null,
 }: {
   studyId: string;
   /** Chosen from the study's protocol (design and status); the person can pick any other. */
@@ -27,6 +28,8 @@ export function NewManuscriptForm({
   /** For each template, the headings the study's protocol can fill. Null when the study has no protocol. */
   protocolFill?: Record<TemplateId, FillPlanItem[]> | null;
   protocolVersion?: number | null;
+  /** The protocol a dissertation or report is written from, and whether it is marked REC-approved. */
+  reportBasis?: { version: number; basis: "approved" | "registered" | "draft" } | null;
 }) {
   const router = useRouter();
   const [template, setTemplate] = useState<TemplateId>(defaultTemplate);
@@ -77,12 +80,21 @@ export function NewManuscriptForm({
               : `${TEMPLATES.find((t) => t.id === defaultTemplate)!.name}.`}
         </p>
       )}
+      {isReportTemplate(template) && reportBasis && (
+        <p className={`mt-2 text-xs ${reportBasis.basis === "approved" ? "text-teal-ink" : "text-amber-800"}`}>
+          {reportBasis.basis === "approved"
+            ? `Written from protocol version ${reportBasis.version}, the version marked REC-approved.`
+            : reportBasis.basis === "registered"
+              ? `Written from protocol version ${reportBasis.version}, the newest locked version. No version is marked REC-approved yet; mark it on the Protocol tab when approval comes.`
+              : `Written from the protocol draft (version ${reportBasis.version}): no version is locked or marked REC-approved yet.`}
+        </p>
+      )}
       <p className="mt-2 text-xs text-navy/65">{chosen.description}{chosen.guideline ? ` ${chosen.guideline}` : ""} Templates add headings only, never sample text.</p>
       {protocolFill && (
         <div className="mt-3 rounded-md border border-line bg-soft/30 p-3">
           <label className="flex items-start gap-2 text-sm text-navy">
             <input type="checkbox" className="mt-0.5" checked={useProtocol} disabled={!fill.length} onChange={(e) => setFromProtocol(e.target.checked)} aria-describedby="ms-protocol-help" />
-            <span>Start with text from my protocol{protocolVersion ? ` (version ${protocolVersion})` : ""}</span>
+            <span>Start with text from my protocol{(isReportTemplate(template) && reportBasis ? reportBasis.version : protocolVersion) ? ` (version ${isReportTemplate(template) && reportBasis ? reportBasis.version : protocolVersion})` : ""}</span>
           </label>
           <div id="ms-protocol-help" className="mt-1 pl-6 text-xs text-navy/65">
             {!fill.length ? (
