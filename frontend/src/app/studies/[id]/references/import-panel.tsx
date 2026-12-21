@@ -5,6 +5,7 @@ import { FileUp, Library } from "lucide-react";
 import { parseBibtex } from "@/lib/refs/bibtex";
 import { parseEndnoteXml } from "@/lib/refs/endnote";
 import { parseRis } from "@/lib/refs/ris";
+import { parseEnw } from "@/lib/refs/enw";
 import { findDuplicates } from "@/lib/refs/dedupe";
 import { fetchZoteroItems, ZoteroError, type ZoteroImport } from "@/lib/refs/zotero";
 import type { Ref } from "@/lib/refs/model";
@@ -37,8 +38,9 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
     if (file.size > 20_000_000) { setError("That file is over 20 MB. Split it and import in parts."); return; }
     const content = await file.text();
     const name = file.name.toLowerCase();
-    const parsed = name.endsWith(".bib") ? parseBibtex(content) : name.endsWith(".xml") ? parseEndnoteXml(content) : parseRis(content);
-    if (!parsed.refs.length) { setStaged(null); setError(parsed.warnings[0] ?? "No references were found in that file. Supported files: RIS, BibTeX and EndNote XML."); return; }
+    const isEnw = name.endsWith(".enw") || (/^%0 /m.test(content) && !/^TY {2}-/m.test(content));
+    const parsed = name.endsWith(".bib") ? parseBibtex(content) : name.endsWith(".xml") ? parseEndnoteXml(content) : isEnw ? parseEnw(content) : parseRis(content);
+    if (!parsed.refs.length) { setStaged(null); setError(parsed.warnings[0] ?? "No references were found in that file. Supported files: RIS, BibTeX, EndNote XML and EndNote .enw."); return; }
     setStaged({ items: parsed.refs.slice(0, 500).map((ref) => ({ ref, tags: [] })), source: "import", label: file.name, warnings: [...(parsed.refs.length > 500 ? ["Only the first 500 references will be imported. Import the rest in a second file."] : []), ...parsed.warnings.slice(0, 3)] });
   }
 
@@ -67,7 +69,7 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
     <div className="space-y-4">
       <div>
         <p className="text-sm font-medium text-navy">Import a file</p>
-        <p className="mt-1 text-xs text-navy/65">RIS, BibTeX or EndNote XML.</p>
+        <p className="mt-1 text-xs text-navy/65">RIS, BibTeX or EndNote (XML or .enw).</p>
         <label className={`${btn} mt-2 cursor-pointer`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Choose file<input type="file" accept=".ris,.txt,.bib,.xml,.enw" className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
       </div>
 

@@ -10,6 +10,7 @@ import { toCslItem } from "@/lib/refs/convert";
 import { citationKey, parseBibtex } from "@/lib/refs/bibtex";
 import { parseEndnoteXml } from "@/lib/refs/endnote";
 import { parseRis } from "@/lib/refs/ris";
+import { parseEnw } from "@/lib/refs/enw";
 import { findDuplicates } from "@/lib/refs/dedupe";
 import { normalizeDoi, parsePersonName, personToString, sanitizeRef, type Ref } from "@/lib/refs/model";
 import { Hint } from "@/components/ds/hint";
@@ -101,7 +102,8 @@ export function CitationEditor() {
     if (!file) return;
     const content = await file.text();
     const name = file.name.toLowerCase();
-    const parsed = name.endsWith(".bib") ? parseBibtex(content) : name.endsWith(".xml") ? parseEndnoteXml(content) : parseRis(content);
+    const isEnw = name.endsWith(".enw") || (/^%0 /m.test(content) && !/^TY {2}-/m.test(content));
+    const parsed = name.endsWith(".bib") ? parseBibtex(content) : name.endsWith(".xml") ? parseEndnoteXml(content) : isEnw ? parseEnw(content) : parseRis(content);
     addRefs(parsed.refs, `Read ${parsed.refs.length} reference${parsed.refs.length === 1 ? "" : "s"} from ${file.name}.${parsed.warnings.length ? " " + parsed.warnings[0] : ""}`);
   }
 
@@ -141,7 +143,7 @@ export function CitationEditor() {
           <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-navy">References ({refs.length})</h2>{refs.length > 0 && <button type="button" className="text-xs text-navy/60 hover:text-red-700" onClick={() => { setRefs([]); setMsg("Cleared."); }}>Clear all</button>}</div>
           <div className="mt-3 flex flex-wrap gap-2">
             <div className="flex w-full min-w-0 gap-2 sm:w-auto sm:flex-1"><label htmlFor="cs-lookup" className="sr-only">DOI or PubMed ID</label><input id="cs-lookup" className={field} placeholder="Add by DOI or PubMed ID" value={lookup} onChange={(e) => setLookup(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onLookup()} /><button type="button" className={btn} onClick={onLookup}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add</button></div>
-            <label className={`${btn} w-full cursor-pointer justify-center whitespace-normal sm:w-auto`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Import RIS, BibTeX or EndNote XML<input type="file" accept=".ris,.txt,.bib,.xml" className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
+            <label className={`${btn} w-full cursor-pointer justify-center whitespace-normal sm:w-auto`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Import RIS, BibTeX or EndNote<input type="file" accept=".ris,.txt,.bib,.xml,.enw" className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
           </div>
           {projects.length > 0 && (
             <div className="mt-3"><label htmlFor="cs-project" className="block text-xs font-medium text-navy/70">Or use the references in one of your projects</label><select id="cs-project" className={field} defaultValue="" onChange={(e) => void loadProject(e.target.value)}><option value="">Choose a project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></div>

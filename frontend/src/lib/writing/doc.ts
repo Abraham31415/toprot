@@ -231,6 +231,29 @@ export function dropMissingCitations(doc: Doc, known: Set<string>): { doc: Doc; 
   return { doc: { type: "doc", content: walk(doc.content) }, removed };
 }
 
+/**
+ * Points every citation of the merged-away references at the reference that was kept. A citation that then names the kept reference
+ * twice keeps it once (with the first locator). Returns how many citation items changed; 0 means the document can be left alone.
+ */
+export function repointCitations(doc: Doc, from: Set<string>, to: string): { doc: Doc; changed: number } {
+  let changed = 0;
+  const walk = (nodes: DocNode[]): DocNode[] => nodes.map((n) => {
+    if (n.type === "citation") {
+      const items = (n.attrs?.items as CitationRef[]) ?? [];
+      if (!items.some((i) => from.has(i.id))) return n;
+      const out: CitationRef[] = [];
+      for (const i of items) {
+        const id = from.has(i.id) ? (changed++, to) : i.id;
+        if (!out.some((o) => o.id === id)) out.push({ ...i, id });
+      }
+      return { ...n, attrs: { ...n.attrs, items: out } };
+    }
+    return n.content ? { ...n, content: walk(n.content) } : n;
+  });
+  const next = { type: "doc" as const, content: walk(doc.content) };
+  return { doc: changed ? next : doc, changed };
+}
+
 export function plainText(doc: Doc): string {
   const lines: string[] = [];
   const walk = (n: DocNode) => {

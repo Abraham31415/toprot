@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
-type Op = { table: string; kind: "insert" | "update" | "delete"; payload?: unknown; filters: [string, string, unknown][] };
+type Op = { table: string; kind: "insert" | "update" | "delete" | "rpc"; payload?: unknown; filters: [string, string, unknown][] };
 const S: { profile: { id: string; role: string | null } | null; tables: Record<string, Row[]>; ops: Op[]; error: string | null } = { profile: null, tables: {}, ops: [], error: null };
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -24,6 +24,7 @@ vi.mock("@/lib/supabase/server", () => ({
       };
       return { select: () => chain("select"), insert: (p: unknown) => chain("insert", p), update: (p: unknown) => chain("update", p), delete: () => chain("delete") };
     },
+    rpc: async (fn: string, args: unknown) => { S.ops.push({ table: fn, kind: "rpc", payload: args, filters: [] }); return { data: null, error: S.error ? { message: S.error } : null }; },
   }),
 }));
 
@@ -166,12 +167,19 @@ describe("mergeReferences", () => {
   });
   it("fills blanks of the kept reference, combines tags, then removes the duplicates", async () => {
     expect((await mergeReferences("s1", U1, [U2])).error).toBeUndefined();
-    const [upd, del] = S.ops;
+    const [upd, merge] = S.ops;
     expect(upd.kind).toBe("update");
     expect(upd.payload).toMatchObject({ title: "Kept title", volume: "1", doi: "10.1000/x", pmid: "7", tags: ["a", "b"], source: "import" });
     expect(upd.filters).toContainEqual(["eq", "id", U1]);
-    expect(del.kind).toBe("delete");
-    expect(del.filters).toContainEqual(["in", "id", [U2]]);
+    // The duplicates are removed by study_references_merge, which first moves what pointed at them.
+    expect(merge).toMatchObject({ kind: "rpc", table: "study_references_merge", payload: { p_study: "s1", p_keep: U1, p_remove: [U2], p_documents: [] } });
+  });
+  it("re-points citations in documents that cite a duplicate, with the revision they were read at", async () => {
+    const cite = (id: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "citation", attrs: { items: [{ id }] } }] }] });
+    S.tables.manuscripts = [{ id: "m1", study_id: "s1", content: cite(U2), revision: 4 }, { id: "m2", study_id: "s1", content: cite(U1), revision: 2 }];
+    expect((await mergeReferences("s1", U1, [U2])).error).toBeUndefined();
+    const merge = S.ops.find((o) => o.kind === "rpc")!;
+    expect((merge.payload as { p_documents: unknown[] }).p_documents).toEqual([{ id: "m1", revision: 4, content: cite(U1) }]);
   });
   it("rejects bad selections and references from other studies without changing anything", async () => {
     expect((await mergeReferences("s1", U1, [U1])).error).toMatch(/Choose one/);
