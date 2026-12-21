@@ -130,7 +130,7 @@ describe("templates", () => {
   });
   it("has the requested document types, the reporting-guideline articles and a blank page", () => {
     expect(TEMPLATES.map((x) => x.id).sort()).toEqual([
-      "blank", "case_report", "conference_abstract", "diagnostic_accuracy_article", "dissertation", "literature_review", "observational_article",
+      "blank", "case_report", "conference_abstract", "diagnostic_accuracy_article", "dissertation", "literature_review", "narrative_review", "observational_article",
       "original_article", "protocol", "qualitative_article", "research_proposal", "review_report", "study_report", "systematic_review", "thesis", "trial_article",
     ]);
   });

@@ -55,6 +55,10 @@ const EXCEPTIONS: Partial<Record<DesignFamily, Partial<Record<ProtocolBlockId, s
     study_design: "CARE has no design heading: the title and introduction already say it is a case report.",
     setting: "CARE has no setting heading, and where the patient was seen is written by hand into the patient information.",
   },
+  narrative_review: {
+    setting: "A narrative review has no study site.",
+    ethics: "A narrative review of published work needs no ethics section; journals ask only for competing interests.",
+  },
   systematic_review: {
     setting: "A review has no study site; PRISMA asks for the dates each source was searched under Information sources instead.",
   },

@@ -140,6 +140,10 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Data analysis": ["analysis", "qualitative_analysis", "review_synthesis"],
     "Ethical considerations": ["ethics", "monitoring", "case_consent"],
   },
+  narrative_review: {
+    "Introduction": ["research_question", "objectives"],
+    "Methods": ["study_design", "population", "data_collection"],
+  },
   review_report: {
     "Objectives": ["research_question", "objectives", "review_question"],
     "Chapter 2: Methods": ["study_design"],

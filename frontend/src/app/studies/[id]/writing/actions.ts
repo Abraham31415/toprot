@@ -7,7 +7,9 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { countWords, validateDoc, DocError, type Doc } from "@/lib/writing/doc";
 import { isJournalId } from "@/lib/writing/journals";
-import { buildTemplateDoc, isReportTemplate, isTemplateId } from "@/lib/writing/templates";
+import { buildTemplateDoc, getTemplate, isReportTemplate, isTemplateId } from "@/lib/writing/templates";
+import { cutArticle, moveFigures, partWords } from "@/lib/writing/cut-article";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { isUuid } from "@/lib/refs/validate";
 import type { ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
 import { loadProtocolSnapshot, loadReportProtocol } from "@/lib/writing/protocol-snapshot";
@@ -434,4 +436,54 @@ export async function amendmentsAndDeviations(studyId: string): Promise<{ nodes?
       deviations: (deviations ?? []) as { category: string; description: string; occurred_at: string; impact_assessment: string | null }[],
     }),
   };
+}
+
+export type CutResult = { id?: string; error?: string; parts?: { title: string; words: number }[]; total?: number; target?: number | null; leftOut?: string[] };
+
+/**
+ * Manuscript from the report (plan PR 44): a new article in a journal template, each main heading filled with the matching chapter
+ * of the dissertation or report. Linked tables and figures stay linked; figures are copied so the article has its own.
+ */
+export async function createManuscriptFromReport(studyId: string, sourceId: string, template: string, title: string): Promise<CutResult> {
+  const s = await student(studyId);
+  if ("error" in s) return s;
+  if (!isUuid(studyId) || !isUuid(sourceId)) return { error: "Unknown document." };
+  if (!isTemplateId(template) || isReportTemplate(template) || ["blank", "protocol", "literature_review"].includes(template)) return { error: "Choose a journal article template." };
+  const t = cleanTitle(title);
+  if (!t) return { error: "Give the manuscript a title (up to 200 characters)." };
+  const { data: src } = await s.supabase.from("manuscripts").select("id, content, style_id").eq("id", sourceId).eq("study_id", studyId).maybeSingle();
+  if (!src) return { error: "That dissertation or report no longer exists." };
+  let source: Doc;
+  try { source = validateDoc(src.content); } catch { return { error: "That document could not be read." }; }
+  const cut = cutArticle(source, getTemplate(template).sections);
+
+  const start = buildTemplateDoc(template);
+  const row: Record<string, unknown> = { study_id: studyId, title: t, template, style_id: (src.style_id as string) || "apa", content: start, word_count: 0, created_by: s.userId };
+  let { data: made, error } = await s.supabase.from("manuscripts").insert({ ...row, source_manuscript_id: sourceId }).select("id, revision").single();
+  if (error && /source_manuscript_id/.test(error.message)) ({ data: made, error } = await s.supabase.from("manuscripts").insert(row).select("id, revision").single());
+  if (error || !made) return { error: "Could not create the manuscript. Check that you can edit this project." };
+  const newId = made.id as string;
+
+  const moved = moveFigures(cut.doc, sourceId, newId);
+  if (moved.copies.length) {
+    const store = createAdminClient().storage.from("manuscript-figures");
+    for (const c of moved.copies) await store.copy(c.from, c.to).catch(() => undefined);
+  }
+  const saved = await saveManuscript(studyId, newId, Number(made.revision) || 1, t, moved.doc);
+  if (!saved.ok) return { id: newId, error: `The manuscript was created, but the chapters could not be copied in: ${saved.error}` };
+  revalidatePath(`/studies/${studyId}/writing`);
+  const parts = partWords(moved.doc);
+  return { id: newId, parts, total: parts.reduce((n, p) => n + p.words, 0), target: getTemplate(template).wordTarget ?? null, leftOut: cut.leftOut };
+}
+
+/** The case report consent checkbox (plan PR 44): the author's record that the patient gave written consent for publication. */
+export async function setCaseConsent(studyId: string, confirmed: boolean): Promise<{ error?: string; at?: string | null }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { error: a.error };
+  const at = confirmed ? new Date().toISOString() : null;
+  const { error } = await createAdminClient().from("studies").update({ case_consent_confirmed_at: at, case_consent_confirmed_by: confirmed ? a.userId : null }).eq("id", studyId);
+  if (error) return { error: /case_consent/.test(error.message) ? "This needs a database update that is not in place yet." : "Could not save. Try again." };
+  revalidatePath(`/studies/${studyId}/writing`);
+  return { at };
 }
