@@ -11,7 +11,17 @@ import { buttonClass } from "./button";
 // Navigation parts shared by the public header and the signed-in shell: a link that knows when it is the current page,
 // a dropdown for secondary links, and the phone menu.
 
-export type NavItem = { href: string; label: string; hint?: string };
+export type NavItem = {
+  href: string;
+  label: string;
+  hint?: string;
+  /** Marks the item as the current one when the address alone cannot tell (several pages under one item). */
+  current?: boolean;
+  /** Shown in a lighter colour, for an item that is still openable but not reached yet. */
+  muted?: boolean;
+};
+
+const isCurrent = (l: NavItem, pathname: string | null) => l.current ?? isNavActive(l.href, pathname);
 
 const linkBase = "type-nav rounded-control px-3 py-1.5";
 export const navLinkClass = (active: boolean) => `${linkBase} ${active ? "bg-surface-soft text-ink" : "text-ink-soft hover:bg-surface hover:text-primary"}`;
@@ -32,7 +42,7 @@ export function NavigationDropdown({ label, items, align = "right" }: { label: s
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const id = `menu-${label.toLowerCase().replace(/\W+/g, "-")}`;
-  const active = items.some((l) => isNavActive(l.href, pathname));
+  const active = items.some((l) => isCurrent(l, pathname));
 
   // Close when the page changes. Done while rendering (the documented way to reset state on a prop change), not in an effect.
   const [seenPath, setSeenPath] = useState(pathname);
@@ -55,11 +65,11 @@ export function NavigationDropdown({ label, items, align = "right" }: { label: s
       {open && (
         <ul id={id} className={`absolute top-full z-50 mt-2 w-64 rounded-card border border-line bg-surface p-1.5 shadow-raised ${align === "right" ? "right-0" : "left-0"}`}>
           {items.map((l) => {
-            const cur = isNavActive(l.href, pathname);
+            const cur = isCurrent(l, pathname);
             return (
               <li key={l.href}>
                 <Link href={l.href} aria-current={cur ? "page" : undefined} className={`block rounded-control px-3 py-2 ${cur ? "bg-surface-soft" : "hover:bg-hover"}`}>
-                  <span className="block text-sm font-medium text-ink">{l.label}</span>
+                  <span className={`block text-sm font-medium ${l.muted && !cur ? "text-ink-muted" : "text-ink"}`}>{l.label}</span>
                   {l.hint && <span className="type-caption block">{l.hint}</span>}
                 </Link>
               </li>
