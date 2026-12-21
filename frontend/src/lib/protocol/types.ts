@@ -40,6 +40,8 @@ export type ProtocolVersionRow = {
   scope?: string | null;
   /** Planned analyses, each tied to an objective (lib/protocol/objective-links.ts). Absent before the migration. */
   analysis_plan?: unknown;
+  /** Study sites, each with its country, city and planned sample size (lib/protocol/sites.ts). Absent before the migration. */
+  sites?: unknown;
 
   target_population: string | null;
   setting: string | null;

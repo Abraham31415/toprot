@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
-import { SITE_OPTIONS } from "@/lib/protocol/options";
+import { SETTING_UNIT_OPTIONS } from "@/lib/protocol/options";
 import { TextField, SaveBar } from "./form-controls";
 import { CriteriaList } from "./criteria-list";
 import { useSectionSave } from "./use-section-save";
@@ -28,7 +28,10 @@ export function SectionPopulation({
     exclusion_criteria: exclusion.filter((c) => c.trim()),
   };
   const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
-  const { update } = useProtocolLive();
+  const { update, snapshot } = useProtocolLive();
+  // The general units, plus the study's own sites (reorganisation plan, PR 9).
+  const siteNames = [...new Set((snapshot.sites ?? []).map((x) => x.name).filter(Boolean))];
+  const settingOptions = [...SETTING_UNIT_OPTIONS, ...(siteNames.length ? [{ group: "Your study sites", options: siteNames }] : [])];
 
   useEffect(() => {
     update({
@@ -55,8 +58,8 @@ export function SectionPopulation({
         label="Setting"
         value={setting}
         onChange={setSetting}
-        options={SITE_OPTIONS}
-        placeholder="Search or type, e.g. Eye clinic, Mulago National Referral Hospital"
+        options={settingOptions}
+        placeholder="Search or type, e.g. Eye clinic, outpatient department"
         disabled={readOnly}
       />
       <CriteriaList label="Inclusion criteria" items={inclusion} onChange={setInclusion} suggest="inclusion_criteria" readOnly={readOnly} />

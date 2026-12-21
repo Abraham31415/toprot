@@ -22,7 +22,7 @@ import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (Uganda[tiab] OR "Africa, Eastern"[MeSH])';
+const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (prevalence[tiab] OR "Prevalence"[MeSH])';
 
 const SELECTION_KEY = "toprot.literature.selection.v1";
 
@@ -715,7 +715,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
               ) : signedIn && studies.length === 0 ? (
                 <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void createAndPick(); }}>
                   <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-new-project" className="block text-xs font-medium text-navy/70">You have no projects yet. Name one to save these to</label>
-                    <input id="lit-new-project" className={input} value={newTitle} maxLength={500} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Cataract surgery outcomes in Kampala" /></div>
+                    <input id="lit-new-project" className={input} value={newTitle} maxLength={500} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Cataract surgery outcomes at a district hospital" /></div>
                   <button type="submit" disabled={creating || !newTitle.trim()} className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50 sm:w-auto"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {creating ? "Creating..." : "Create project"}</button>
                 </form>
               ) : signedIn === null ? (

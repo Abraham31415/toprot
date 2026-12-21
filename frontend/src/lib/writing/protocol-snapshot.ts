@@ -15,9 +15,10 @@ const FIELDS = `id, version_number, research_question, study_design, site, setti
 export async function loadProtocolSnapshot(supabase: Client, studyId: string): Promise<ProtocolSnapshot | null> {
   const latest = (fields: string) => supabase.from("protocol_versions").select(fields)
     .eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle();
-  const first = await latest(`${FIELDS}, design_details`);
-  // Until the design_details migration (20270101090000) is applied the column does not exist; read the protocol without it.
-  const { data: v } = first.error ? await latest(FIELDS) : first;
+  // Columns added by later migrations (design_details in 20270101090000, sites in 20270112090000) are read only once they exist.
+  const first = await latest(`${FIELDS}, design_details, sites`);
+  const second = first.error ? await latest(`${FIELDS}, design_details`) : first;
+  const { data: v } = second.error ? await latest(FIELDS) : second;
   if (!v) return null;
   const [{ data: objectives }, { data: variables }] = await Promise.all([
     // Every column, so each objective's research question comes along once its migration is applied, and nothing breaks before.

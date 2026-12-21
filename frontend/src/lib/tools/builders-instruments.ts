@@ -32,7 +32,7 @@ export const INSTRUMENT_BUILDERS: Calculator[] = [
     description: "Enter your questions, choose how each is answered, and group them into sections. Add skip logic by choosing an earlier question and answer, an allowed range for numbers, Don't know, Refused and Other options, rating scales, notes, times and GPS locations, or insert ready-made blocks. Preview it one question at a time as a respondent would see it. Add a second language, import an existing XLSForm, download a Word questionnaire for printing, and save versions to a project, where they go into the ethics and publication packages. The builder numbers the questions, gives each a variable name and answer codes, checks for double-barrelled or leading wording, and produces a printable questionnaire, a codebook (CSV), an XLSForm (.xlsx) to upload to KoBoToolbox or ODK, and variables for your protocol. Your questions are kept in this browser until you start again.",
     fields: [
       { id: "title", label: "Form title", kind: "text", default: "Diarrhoea and clinic care survey" },
-      { id: "lang2", label: "Second language (optional)", kind: "text", default: "", placeholder: "e.g. Luganda (lg)" },
+      { id: "lang2", label: "Second language (optional)", kind: "text", default: "", placeholder: "e.g. Swahili (sw)" },
       {
         id: "rows", label: "Questions", kind: "rows", editor: "questionnaire", default: JSON.stringify([
           { id: "age", section: "About you", text: "What is your age", type: "integer", options: "", required: "yes", unit: "years", min: "0", max: "120" },

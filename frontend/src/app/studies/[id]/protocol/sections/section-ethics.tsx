@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
-import { ETHICS_BODY_OPTIONS } from "@/lib/protocol/options";
+import { UGANDA_ETHICS_OPTIONS, type OptionGroup } from "@/lib/protocol/options";
+import { hasCountry } from "@/lib/protocol/sites";
 import { TextField, TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
@@ -11,10 +12,13 @@ export function SectionEthics({
   version,
   studyId,
   readOnly,
+  rememberedEthics = [],
 }: {
   version: ProtocolVersionRow;
   studyId: string;
   readOnly: boolean;
+  /** Ethics committees named in the person's own earlier protocols. */
+  rememberedEthics?: string[];
 }) {
   const [fields, setFields] = useState({
     ethical_approval_body: version.ethical_approval_body ?? "",
@@ -24,7 +28,12 @@ export function SectionEthics({
   });
   const patch = { ...fields };
   const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
-  const { update } = useProtocolLive();
+  const { update, snapshot } = useProtocolLive();
+  // Committees typed before come back as suggestions; the Ugandan committees and UNCST only when a site is in Uganda.
+  const ethicsOptions: OptionGroup[] = [
+    ...(rememberedEthics.length ? [{ group: "Your earlier committees", options: rememberedEthics }] : []),
+    ...(hasCountry(snapshot.sites ?? [], "UG") ? UGANDA_ETHICS_OPTIONS : []),
+  ];
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
 
   useEffect(() => {
@@ -43,8 +52,8 @@ export function SectionEthics({
         label="Ethical approval body"
         value={fields.ethical_approval_body}
         onChange={set("ethical_approval_body")}
-        options={ETHICS_BODY_OPTIONS}
-        placeholder="Search or type, e.g. Makerere University SOMREC"
+        options={ethicsOptions.length ? ethicsOptions : undefined}
+        placeholder="The research ethics committee that will review the study"
         disabled={readOnly}
       />
       <TextAreaField

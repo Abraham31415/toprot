@@ -1,4 +1,5 @@
 import { redirect, notFound } from "next/navigation";
+import { rememberedChoices } from "@/lib/protocol/sites";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { roleOf } from "@/lib/collab/access";
@@ -69,6 +70,14 @@ export default async function ProtocolPage({ params }: { params: Promise<{ id: s
     supabase.from("study_references").select("id, authors, title, year").eq("study_id", studyId).order("display_order"),
   ]);
   const references = (refRows ?? []).map((r) => ({ id: r.id as string, label: referenceLabel(r) }));
+  // Sites and ethics committees from the person's own other projects, suggested again (reorganisation plan, PR 9).
+  const { data: ownStudies } = await supabase.from("studies").select("id").eq("owner_id", profile.id).neq("id", studyId).order("updated_at", { ascending: false }).limit(100);
+  const ownIds = (ownStudies ?? []).map((s) => s.id as string);
+  const earlier = (fields: string) => supabase.from("protocol_versions").select(fields).in("study_id", ownIds).order("created_at", { ascending: false }).limit(300);
+  const withSites = ownIds.length ? await earlier("site, sites, ethical_approval_body") : { data: [], error: null };
+  // Before the study sites migration the sites column is missing; read the single site field instead.
+  const { data: earlierRows } = withSites.error ? await earlier("site, ethical_approval_body") : withSites;
+  const remembered = rememberedChoices((earlierRows ?? []) as { site?: string | null; sites?: unknown; ethical_approval_body?: string | null }[]);
   const isOwner = role === "owner";
   const supervisorProfile = studySupervisor?.profiles as unknown as { id: string; full_name: string } | null;
   const isAttachedSupervisor = role === "reviewer";
@@ -104,6 +113,8 @@ export default async function ProtocolPage({ params }: { params: Promise<{ id: s
         currentEnrollment={study.current_enrollment}
         readOnly={readOnly}
         references={references}
+        rememberedSites={remembered.sites}
+        rememberedEthics={remembered.ethics}
       />
     </div>
   );
