@@ -35,3 +35,11 @@ describe("web data entry", () => {
     expect(fromRecord(qs, rec)).toEqual({ answers: { smoke: "1", packs: "3", sym: ["1"] }, others: {} });
   });
 });
+
+describe("checking stored responses", () => {
+  it("lists every problem, with its question number", async () => {
+    const { recordProblems } = await import("../entry");
+    expect(recordProblems(qs, {})).toEqual(["Question 1: This question needs an answer."]);
+    expect(recordProblems(qs, { [smoke.variable]: "1", [packs.variable]: "99" })).toEqual(["Question 2: Enter a value from 1 to 10."]);
+  });
+});
