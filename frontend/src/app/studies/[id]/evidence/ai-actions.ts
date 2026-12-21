@@ -1,5 +1,6 @@
 "use server";
 
+import { filingsForReference } from "@/lib/pdf/filing";
 import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireProject } from "@/lib/collab/access";
@@ -34,8 +35,11 @@ export async function proposeEvidenceRow(studyId: string, rowId: string, idempot
   if (!refRow) return { ok: false, error: "That reference is no longer in this project." };
   const ref = evidenceRefFor(refRow as RefRow & { id: string });
 
-  const { data: pdf } = await a.supabase.from("pdf_documents").select("id, title, text_source").eq("reference_id", ref.id).eq("status", "ready")
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  // A PDF filed against this reference (lib/pdf/filing.ts), the newest first.
+  const filedIds = (await filingsForReference(a.supabase, ref.id)).map((f) => f.documentId);
+  const { data: pdf } = filedIds.length
+    ? await a.supabase.from("pdf_documents").select("id, title, text_source").in("id", filedIds).eq("status", "ready").order("created_at", { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
   if (!pdf) return { ok: false, error: "No PDF with searchable text is linked to this reference. Upload the paper in the Library and link it to this reference first." };
 
   const { data: chunkRows } = await a.supabase.from("pdf_chunks").select("id, document_id, page, idx, text").eq("document_id", pdf.id)

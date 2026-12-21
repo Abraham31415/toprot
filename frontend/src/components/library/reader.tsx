@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, Highlighter, Search, Trash2 } from "lucide-react";
 import {
-  addAnnotation, addReferenceFromPdf, deleteAnnotation, deletePdf, getOriginalUrl, getPageText, linkPdf, searchLibrary, setPdfSharing, updateAnnotation, updatePdf, type SearchHit,
+  addAnnotation, deleteAnnotation, deletePdf, getOriginalUrl, getPageText, searchLibrary, updateAnnotation, updatePdf, type SearchHit,
 } from "@/app/library/actions";
 import { locateQuote } from "@/lib/pdf/qa";
 import type { SamePaper } from "@/lib/pdf/duplicates";
@@ -14,6 +14,7 @@ import { Headline, OCR_CAUTION } from "./grounded-views";
 import { PdfPageView, type PageHighlight } from "./pdf-page-view";
 import { runOcr } from "./run-ocr";
 import { SendToEvidence } from "./send-to-evidence";
+import { PdfProjects, type FilingReference, type ReaderFiling } from "./pdf-projects";
 import { Hint } from "@/components/ds/hint";
 
 export type ReaderDoc = {
@@ -53,7 +54,11 @@ function segments(text: string, ann: Annotation[]): { text: string; color?: Anno
   return out;
 }
 
-export function Reader({ doc, annotations, studies, references, initialPage, samePaper = [], shared = null }: { doc: ReaderDoc; annotations: Annotation[]; studies: StudyOption[]; references: { id: string; title: string; year: number | null }[]; initialPage: number; samePaper?: SamePaper[]; shared?: SharedView | null }) {
+export function Reader({ doc, annotations, studies, references, filings = [], initialPage, samePaper = [], shared = null }: {
+  doc: ReaderDoc; annotations: Annotation[]; studies: StudyOption[]; references: FilingReference[];
+  /** The projects this PDF is filed under that the reader can see (all of them for its owner). */
+  filings?: ReaderFiling[]; initialPage: number; samePaper?: SamePaper[]; shared?: SharedView | null;
+}) {
   const owner = !shared;
   const router = useRouter();
   const total = Math.max(doc.page_count ?? 1, 1);
@@ -133,7 +138,8 @@ export function Reader({ doc, annotations, studies, references, initialPage, sam
   const doSearch = () => start(async () => { const r = await searchLibrary(q, [doc.id]); setHits("hits" in r ? r.hits : []); if ("error" in r) setMessage(r.error); });
 
   const info = doc.metadata?.info ?? {};
-  const linkedStudy = studies.find((s) => s.id === doc.study_id);
+  // Passages go to the evidence table of a project the PDF is filed under with a reference.
+  const hasReference = filings.some((f) => f.referenceId);
 
   return (
     <div className="mx-auto max-w-6xl px-3 py-5 sm:px-6">
@@ -224,7 +230,7 @@ export function Reader({ doc, annotations, studies, references, initialPage, sam
                       {owner && <button type="button" aria-label="Delete annotation" onClick={() => run(() => deleteAnnotation(a.id))} className="text-navy/50 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button>}</div>
                     {a.quote && <p className={`mt-1 rounded px-1 ${COLOR[a.color]} text-navy`}>{a.quote}</p>}
                     {owner ? <AnnNote ann={a} onSave={(n) => run(() => updateAnnotation(a.id, { note: n }))} /> : a.note ? <p className="mt-1 text-navy/85">{a.note}</p> : null}
-                    {a.quote && doc.reference_id && (owner || shared?.canWrite) && <SendToEvidence documentId={doc.id} page={a.page} quote={a.quote} note={a.note} />}
+                    {a.quote && hasReference && (owner || shared?.canWrite) && <SendToEvidence documentId={doc.id} page={a.page} quote={a.quote} note={a.note} />}
                   </li>
                 ))}
               </ul>
@@ -250,29 +256,7 @@ export function Reader({ doc, annotations, studies, references, initialPage, sam
             </div>
           </div>
 
-          <div className="rounded-md border border-line bg-white p-3">
-            <h2 className="text-sm font-semibold text-navy">Link to a reference</h2>
-            {studies.length === 0 ? <p className="mt-1 text-xs text-navy/60">Create a study first to link this PDF to one of its references.</p> : (
-              <div className="mt-2 space-y-2">
-                <label className="block text-xs font-medium text-navy">Study
-                  <select className={`${field} mt-1`} value={doc.study_id ?? ""} onChange={(e) => run(() => linkPdf(doc.id, e.target.value || null, null))}><option value="">Not linked</option>{studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</select>
-                </label>
-                {linkedStudy && (
-                  <>
-                    <label className="block text-xs font-medium text-navy">Reference in this study
-                      <select className={`${field} mt-1`} value={doc.reference_id ?? ""} onChange={(e) => run(() => linkPdf(doc.id, doc.study_id, e.target.value || null))}><option value="">None</option>{references.map((r) => <option key={r.id} value={r.id}>{r.title}{r.year ? ` (${r.year})` : ""}</option>)}</select>
-                    </label>
-                    <button type="button" disabled={pending || !doc.doi} onClick={() => run(async () => { const r = await addReferenceFromPdf(doc.id, linkedStudy.id); if (!r.error) setMessage(r.existed ? "This study already has that paper, so nothing was added; the PDF is now linked to it." : "Reference added from the DOI (checked at Crossref or OpenAlex) and linked."); return r; })} className={btn} title={doc.doi ? "Looks the DOI up at Crossref or OpenAlex" : "Save a DOI first"}>Add reference from this PDF&apos;s DOI</button>
-                    <label className="flex items-start gap-2 border-t border-line pt-2 text-xs text-navy">
-                      <input type="checkbox" className="mt-0.5" checked={doc.shared_with_project} disabled={pending}
-                        onChange={(e) => { const on = e.target.checked; run(() => setPdfSharing(doc.id, on), on ? "Shared with the project team." : "No longer shared."); }} />
-                      <span>Share with this study&apos;s team. Everyone on the project can read the PDF and your highlights and notes; editors can quote it in the evidence table. Only you can change or delete it. Share only papers you are allowed to share.</span>
-                    </label>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          <PdfProjects documentId={doc.id} filings={filings} studies={studies} references={references} />
 
           <button type="button" disabled={pending} onClick={() => { if (window.confirm("Delete this PDF, its text and its annotations? This cannot be undone.")) start(async () => { const r = await deletePdf(doc.id); if (r.error) setMessage(r.error); else router.push("/library"); }); }} className="inline-flex items-center gap-1.5 rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete this PDF</button>
           </>}

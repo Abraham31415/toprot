@@ -6,6 +6,7 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/refs/validate";
 import { EVIDENCE_COLUMNS, MAX_ROWS, cleanCells, isColumn, type EvidenceColumn } from "@/lib/evidence/model";
 import { appendEntry, evidenceEntry, quoteOnPage } from "@/lib/pdf/evidence-quote";
+import { evidenceFiling, filingsForDocuments } from "@/lib/pdf/filing";
 
 // From the PDF library to the evidence table: a highlight, or a verified quote from an AI answer or comparison, is added to the reading
 // notes of the study reference the PDF is linked to. The quote is checked against the PDF page's stored text first, so the evidence table
@@ -13,7 +14,8 @@ import { appendEntry, evidenceEntry, quoteOnPage } from "@/lib/pdf/evidence-quot
 
 export type SendResult = { ok: true; column: string; studyId: string } | { ok: false; error: string };
 
-export async function sendToEvidence(documentId: string, input: { page: number; quote: string; note?: string | null; column: string }): Promise<SendResult> {
+export async function sendToEvidence(documentId: string, input: { page: number; quote: string; note?: string | null; column: string; studyId?: string | null }): Promise<SendResult> {
+  if (input?.studyId != null && !isUuid(input.studyId)) return { ok: false, error: "Invalid request." };
   if (!isUuid(documentId) || !Number.isInteger(input?.page) || input.page < 1 || typeof input.quote !== "string" || !isColumn(input.column)) return { ok: false, error: "Invalid request." };
   const column: EvidenceColumn = input.column;
   if (input.quote.length > 2000 || (input.note ?? "").length > 5000) return { ok: false, error: "That passage is too long for the evidence table." };
@@ -21,11 +23,13 @@ export async function sendToEvidence(documentId: string, input: { page: number; 
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return { ok: false, error: "Sign in to continue." };
-  // The user's own PDF (row-level security), and the reference it is linked to.
-  const { data: doc } = await db.from("pdf_documents").select("id, study_id, reference_id").eq("id", documentId).maybeSingle();
+  // The PDF (row-level security: the user's own, or one shared with their project), and the project reference it is filed against. A PDF
+  // filed under several projects goes to the named one, or else the first it was filed under with a reference.
+  const { data: doc } = await db.from("pdf_documents").select("id").eq("id", documentId).maybeSingle();
   if (!doc) return { ok: false, error: "That PDF no longer exists." };
-  if (!doc.study_id || !doc.reference_id) return { ok: false, error: "Link this PDF to a study reference first (Link to a reference, on the PDF's page)." };
-  const studyId = doc.study_id as string, referenceId = doc.reference_id as string;
+  const filing = evidenceFiling((await filingsForDocuments(db, [documentId])).get(documentId) ?? [], input.studyId);
+  if (!filing?.referenceId) return { ok: false, error: "File this PDF under a project and pick its reference first (Projects, on the PDF's page)." };
+  const studyId = filing.studyId, referenceId = filing.referenceId;
   const access = await requireProject(studyId, "write");
   if (!access.ok) return { ok: false, error: access.error };
 

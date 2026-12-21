@@ -27,7 +27,11 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: state.user } }) },
-    from: (table: string) => ({ select: () => query(() => (table === "pdf_documents" ? { data: state.doc, error: null } : { data: state.chunks, error: null })) }),
+    from: (table: string) => ({ select: () => query(() => (
+      table === "pdf_documents" ? { data: state.doc, error: null }
+      // The PDF's filings (lib/pdf/filing.ts): here, the one project in state.doc.
+      : table === "pdf_document_projects" ? { data: state.doc?.study_id ? [{ document_id: state.doc.id, study_id: state.doc.study_id, reference_id: state.doc.reference_id, shared_with_project: false }] : [], error: null }
+      : { data: state.chunks, error: null })) }),
   }),
 }));
 vi.mock("@/lib/collab/access", () => ({
@@ -75,7 +79,7 @@ describe("sendToEvidence", () => {
   });
   it("needs a PDF linked to a reference, write access, a signed-in user and a real column", async () => {
     state.doc = { ...state.doc, reference_id: null };
-    expect(await sendToEvidence(DOC, { page: 1, quote: "Among 300 infants screened", column: "findings" })).toMatchObject({ ok: false, error: expect.stringMatching(/Link this PDF/) });
+    expect(await sendToEvidence(DOC, { page: 1, quote: "Among 300 infants screened", column: "findings" })).toMatchObject({ ok: false, error: expect.stringMatching(/File this PDF under a project/) });
     state.doc = { ...state.doc, reference_id: "33333333-3333-4333-8333-333333333333" };
     state.access = { ok: false, error: "You have read-only access to this project." };
     expect(await sendToEvidence(DOC, { page: 1, quote: "Among 300 infants screened", column: "findings" })).toEqual({ ok: false, error: "You have read-only access to this project." });

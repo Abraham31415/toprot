@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { postComment } from "@/app/studies/[id]/review/actions";
 import { fillMissingAbstracts, getProtocolSnapshot, saveFoundWork } from "@/app/studies/[id]/writing/actions";
+import { filePdf, pdfsInLibraryForDois, savePdfFromDoi } from "@/app/library/actions";
 import {
   checkMethodsAgainstProtocol, draftSection, findSupport, findSupportOutside, getDraftingSetting, reviewSection, rewritePassage, sectionIdeas, setDraftingAllowed,
   type ConsistencyOutcome, type DraftMaterial, type DraftOutcome, type SupportOutcome, type WebSupportOutcome,
@@ -181,7 +182,22 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
       onReferenceAdded(r.row);
       setSavedWeb((x) => new Map(x).set(i, r.row!.id));
       citeAt(r.row.id);
-      onMessage(`${r.existed ? "This paper was already saved, so it was cited." : "Saved to the project's references and cited after the passage."} Check it says what you mean before keeping it.`);
+      const said = `${r.existed ? "This paper was already saved, so it was cited." : "Saved to the project's references and cited after the passage."} Check it says what you mean before keeping it.`;
+      onMessage(said);
+      // A free PDF of the paper goes into the user's library too, filed under this project (reorganisation plan, PR 8). Best effort:
+      // most papers have no free PDF, and nothing is said then.
+      const doi = m.work.doi;
+      if (doi) {
+        const refId = r.row.id;
+        void (async () => {
+          // A paper already in the library is filed, not downloaded again, so it is stored and counted once.
+          const existing = Object.values(await pdfsInLibraryForDois([doi]))[0];
+          if (existing) { if (!(await filePdf(existing, studyId)).error) onMessage(`${said} Its PDF, already in your library, is now filed under this project.`); return; }
+          const pdf = await savePdfFromDoi(doi, { studyId, referenceId: refId });
+          if (pdf.ok) onMessage(`${said} Its free PDF was saved to your library, filed under this project.`);
+          else if (pdf.duplicateOf && !(await filePdf(pdf.duplicateOf, studyId)).error) onMessage(`${said} Its PDF, already in your library, is now filed under this project.`);
+        })().catch(() => undefined);
+      }
     } catch {
       setError("Could not reach the server. Try again.");
     } finally { setSaving(null); }
