@@ -8,6 +8,9 @@ import { SaveBar } from "./form-controls";
 import { PickSuggestions, SuggestButton, useSuggest } from "./ai-suggest";
 import { useSaveController } from "./use-section-save";
 import { saveVariables } from "../actions";
+import { useProtocolLive } from "../protocol-context";
+import { objectiveLabels } from "@/lib/protocol/options";
+import { cleanRefs, objectiveOptions } from "@/lib/protocol/objective-links";
 
 type DraftVariable = {
   variable_name: string;
@@ -16,6 +19,8 @@ type DraftVariable = {
   unit: string;
   measurement_timepoint: string;
   description: string;
+  /** Refs of the objectives this variable serves. */
+  objective_refs: string[];
 };
 
 function toDraft(v: VariableRow): DraftVariable {
@@ -26,6 +31,7 @@ function toDraft(v: VariableRow): DraftVariable {
     unit: v.unit ?? "",
     measurement_timepoint: v.measurement_timepoint ?? "",
     description: v.description ?? "",
+    objective_refs: cleanRefs(v.objective_refs),
   };
 }
 
@@ -53,6 +59,7 @@ const emptyDraft = (): DraftVariable => ({
   unit: "",
   measurement_timepoint: "",
   description: "",
+  objective_refs: [],
 });
 
 export function SectionVariables({
@@ -71,6 +78,9 @@ export function SectionVariables({
   const [drafts, setDrafts] = useState<DraftVariable[]>(
     variables.length ? variables.map(toDraft) : [emptyDraft()],
   );
+  const { snapshot } = useProtocolLive();
+  const options = objectiveOptions(snapshot.objectives, objectiveLabels(snapshot.study_design));
+  const validRefs = new Set(options.map((o) => o.ref));
   // Variables are saved with a replace-all write, which is atomic in the database (one transaction), so it
   // is safe to autosave; a failed save leaves the previous rows intact.
   const { save, pending, savedAt, error, dirty } = useSaveController(
@@ -90,12 +100,14 @@ export function SectionVariables({
             value_labels: null,
             measurement_timepoint: d.measurement_timepoint || null,
             description: d.description || null,
+            objective_refs: d.objective_refs,
           };
         });
       const result = await saveVariables(versionId, studyId, payload);
       return result.error ? { error: result.error } : { savedAt: Date.now() };
     },
-    readOnly ? null : drafts,
+    // Links to objectives that were since removed are dropped. (Done here, not in the save function, which keeps the first render's values.)
+    readOnly ? null : drafts.map((d) => ({ ...d, objective_refs: d.objective_refs.filter((r) => validRefs.has(r)) })),
     true,
   );
 
@@ -121,6 +133,7 @@ export function SectionVariables({
         measurement_timepoint: d.measurement_timepoint || null,
         description: d.description || null,
         display_order: i,
+        objective_refs: d.objective_refs,
       };
     });
     onChange(rows);
@@ -224,6 +237,31 @@ export function SectionVariables({
                 className="min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none disabled:opacity-60"
               />
             </div>
+            {options.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Objectives variable ${i + 1} serves`}>
+                <span className="text-xs text-navy/60">Serves</span>
+                {options.map((opt) => {
+                  const on = d.objective_refs.includes(opt.ref);
+                  return (
+                    <button
+                      key={opt.ref}
+                      type="button"
+                      disabled={readOnly}
+                      aria-pressed={on}
+                      title={`${opt.label}: ${opt.description}`}
+                      onClick={() =>
+                        update(i, { objective_refs: on ? d.objective_refs.filter((r) => r !== opt.ref) : [...d.objective_refs, opt.ref] })
+                      }
+                      className={`rounded-full border px-2.5 py-0.5 text-xs disabled:opacity-60 ${
+                        on ? "border-cobalt bg-cobalt text-white" : "border-line text-navy/70 hover:bg-navy/5"
+                      }`}
+                    >
+                      {opt.short}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         ))}
         {!readOnly && (

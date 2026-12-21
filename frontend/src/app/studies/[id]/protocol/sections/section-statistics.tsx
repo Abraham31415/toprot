@@ -6,6 +6,7 @@ import { ANALYSIS_SOFTWARE_OPTIONS, SIGNIFICANCE_OPTIONS } from "@/lib/protocol/
 import { TextField, TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
+import { PlannedAnalyses } from "./planned-analyses";
 
 export function SectionStatistics({
   version,
@@ -77,6 +78,7 @@ export function SectionStatistics({
         auto
         disabled={readOnly}
       />
+      <PlannedAnalyses version={version} studyId={studyId} readOnly={readOnly} />
     </div>
   );
 }

@@ -37,6 +37,7 @@ const CONTENT_COLUMNS = [
   "design_details",
   "background",
   "scope",
+  "analysis_plan",
 ] as const;
 
 async function supersedeCurrentlyRegistered(
@@ -184,11 +185,15 @@ export async function createAmendment(
 
   if (objectives?.length) {
     await supabase.from("protocol_objectives").insert(
-      objectives.map(({ objective_type, description, display_order }) => ({
+      // ref and research_question are copied when present (after the research questions migration), so links keep pointing to
+      // the same objectives in the new version.
+      objectives.map(({ objective_type, description, display_order, ref, research_question }) => ({
         protocol_version_id: newVersion.id,
         objective_type,
         description,
         display_order,
+        ...(ref ? { ref } : {}),
+        ...(research_question !== undefined ? { research_question } : {}),
       })),
     );
   }
@@ -206,6 +211,7 @@ export async function createAmendment(
           measurement_timepoint,
           description,
           display_order,
+          objective_refs,
         }) => ({
           protocol_version_id: newVersion.id,
           variable_name,
@@ -217,6 +223,7 @@ export async function createAmendment(
           measurement_timepoint,
           description,
           display_order,
+          ...(objective_refs ? { objective_refs } : {}),
         }),
       ),
     );

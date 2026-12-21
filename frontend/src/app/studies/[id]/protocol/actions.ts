@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { ObjectiveType, VariableRole, VariableType } from "@/lib/protocol/types";
 import type { SampleSizeInput, SampleSizeResult } from "@/lib/protocol/sample-size";
 import { runSampleSizeCalculation } from "@/lib/protocol/sample-size-engine";
+import { cleanAnalysisPlan, cleanRefs, isRef } from "@/lib/protocol/objective-links";
 
 export type SaveResult = { error?: string; savedAt?: number };
 
@@ -19,6 +20,8 @@ export async function saveProtocolSection(
   base: Record<string, unknown> = {},
 ): Promise<SaveResult & { conflict?: boolean }> {
   const supabase = await createClient();
+  // Planned analyses are stored as a JSON list; only known keys go in, whatever the browser sent.
+  if ("analysis_plan" in patch) patch = { ...patch, analysis_plan: cleanAnalysisPlan(patch.analysis_plan) };
   const { data, error } = await supabase.rpc("save_protocol_section", { p_version: versionId, p_base: base, p_patch: patch });
 
   if (error) {
@@ -40,16 +43,24 @@ export async function saveProtocolSection(
 export async function saveObjectives(
   versionId: string,
   studyId: string,
-  objectives: { objective_type: ObjectiveType; description: string }[],
+  objectives: { objective_type: ObjectiveType; description: string; ref?: string | null; research_question?: string | null }[],
 ): Promise<SaveResult> {
   const supabase = await createClient();
 
+  // ref keeps each objective's links across saves; a missing or repeated one is given a new ref by the database.
+  const seen = new Set<string>();
   const rows = objectives
     .filter((o) => o.description.trim())
-    .map((o) => ({
-      objective_type: o.objective_type,
-      description: o.description.trim(),
-    }));
+    .map((o) => {
+      const ref = isRef(o.ref) && !seen.has(o.ref) ? o.ref : null;
+      if (ref) seen.add(ref);
+      return {
+        objective_type: o.objective_type,
+        description: o.description.trim(),
+        ref,
+        research_question: o.objective_type === "secondary" ? (o.research_question ?? "").trim().slice(0, 4000) || null : null,
+      };
+    });
 
   // Delete + insert happen in one transaction inside the function, so a failure leaves the
   // existing objectives untouched. display_order is taken from array position.
@@ -72,6 +83,8 @@ export type VariableInput = {
   value_labels: Record<string, string> | null;
   measurement_timepoint: string | null;
   description: string | null;
+  /** Refs of the objectives this variable serves. */
+  objective_refs?: string[];
 };
 
 export async function saveVariables(
@@ -92,6 +105,7 @@ export async function saveVariables(
       value_labels: v.value_labels,
       measurement_timepoint: v.measurement_timepoint,
       description: v.description,
+      objective_refs: cleanRefs(v.objective_refs),
     }));
 
   // Atomic replace: a duplicate slug or other failure rolls back the delete too.

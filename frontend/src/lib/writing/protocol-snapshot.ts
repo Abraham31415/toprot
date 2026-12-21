@@ -20,7 +20,8 @@ export async function loadProtocolSnapshot(supabase: Client, studyId: string): P
   const { data: v } = first.error ? await latest(FIELDS) : first;
   if (!v) return null;
   const [{ data: objectives }, { data: variables }] = await Promise.all([
-    supabase.from("protocol_objectives").select("objective_type, description").eq("protocol_version_id", (v as unknown as { id: string }).id).order("display_order"),
+    // Every column, so each objective's research question comes along once its migration is applied, and nothing breaks before.
+    supabase.from("protocol_objectives").select("*").eq("protocol_version_id", (v as unknown as { id: string }).id).order("display_order"),
     supabase.from("protocol_variables").select("variable_name, variable_type, role, unit, measurement_timepoint, description").eq("protocol_version_id", (v as unknown as { id: string }).id).order("display_order"),
   ]);
   const { id: _id, version_number, ...fields } = v as unknown as Record<string, unknown> & { id: string; version_number: number };
@@ -28,7 +29,9 @@ export async function loadProtocolSnapshot(supabase: Client, studyId: string): P
   return {
     ...(fields as Omit<ProtocolSnapshot, "version" | "objectives" | "variables">),
     version: version_number,
-    objectives: (objectives ?? []) as ProtocolSnapshot["objectives"],
+    objectives: ((objectives ?? []) as NonNullable<ProtocolSnapshot["objectives"]>).map((o) => ({
+      objective_type: o.objective_type, description: o.description, research_question: o.research_question ?? null,
+    })),
     variables: (variables ?? []) as ProtocolSnapshot["variables"],
   };
 }

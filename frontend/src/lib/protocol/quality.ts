@@ -3,6 +3,7 @@ import type { SampleSizeInput } from "./sample-size";
 import { CATEGORICAL_DESIGNS, CONTINUOUS_DESIGNS } from "./sample-size";
 import { cleanDesignDetails, designFamily, fieldsForDesign, needsSampleSizeCalculation, type DesignFamily } from "./design-details";
 import { cleanBackground, missingBackground, type Background } from "./background";
+import { cleanAnalysisPlan, type PlannedAnalysis } from "./objective-links";
 
 export const SECTION_KEYS = [
   "identity",
@@ -78,7 +79,7 @@ export type QualitySnapshot = {
   study_title: string;
   study_design: string;
   research_question: string;
-  objectives: { objective_type: ObjectiveType; description: string }[];
+  objectives: { objective_type: ObjectiveType; description: string; ref?: string | null; research_question?: string | null }[];
   target_population: string;
   setting: string;
   inclusion_criteria: string[];
@@ -102,6 +103,8 @@ export type QualitySnapshot = {
   /** Background, problem and justification fields (lib/protocol/background.ts), and the scope of the study. */
   background?: Background;
   scope?: string;
+  /** Planned analyses, each tied to an objective (lib/protocol/objective-links.ts). */
+  analysis_plan?: PlannedAnalysis[];
 };
 
 export function buildInitialSnapshot(
@@ -116,7 +119,7 @@ export function buildInitialSnapshot(
     study_design: version.study_design ?? "",
     site: version.site ?? "",
     research_question: version.research_question ?? "",
-    objectives: objectives.map((o) => ({ objective_type: o.objective_type, description: o.description })),
+    objectives: objectives.map((o) => ({ objective_type: o.objective_type, description: o.description, ref: o.ref ?? null, research_question: o.research_question ?? null })),
     target_population: version.target_population ?? "",
     setting: version.setting ?? "",
     inclusion_criteria: version.inclusion_criteria ?? [],
@@ -136,6 +139,7 @@ export function buildInitialSnapshot(
     design_details: cleanDesignDetails(version.design_details),
     background: cleanBackground(version.background),
     scope: version.scope ?? "",
+    analysis_plan: cleanAnalysisPlan(version.analysis_plan),
   };
 }
 

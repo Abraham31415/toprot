@@ -237,7 +237,9 @@ export async function deleteDataset(studyId: string, datasetId: string, confirmN
 
 // --- Analyses --------------------------------------------------------------------------------------------------------------------------
 
-export type SavedAnalysis = { id: string; method: string; title: string; config: Record<string, unknown>; result: AnalysisResult | null; status: string; error: string | null; version_id: string; created_at: string; pinned: boolean; duration_ms: number; engine_version: string };
+export type SavedAnalysis = { id: string; method: string; title: string; config: Record<string, unknown>; result: AnalysisResult | null; status: string; error: string | null; version_id: string; created_at: string; pinned: boolean; duration_ms: number; engine_version: string;
+  /** The protocol objective this result answers (lib/protocol/objective-links.ts); absent before the research questions migration. */
+  objective_ref?: string | null };
 
 export async function runAnalysisAction(studyId: string, datasetId: string, versionId: string, method: string, params: Record<string, unknown>): Promise<Result<SavedAnalysis>> {
   try {
@@ -279,18 +281,23 @@ export async function runAnalysisAction(studyId: string, datasetId: string, vers
 export async function listAnalyses(studyId: string, datasetId: string): Promise<Result<SavedAnalysis[]>> {
   try {
     const a = await reader(studyId);
-    const { data } = await a.supabase.from("ds_analyses").select("id, method, title, config, result, status, error, version_id, created_at, pinned, duration_ms, engine_version").eq("dataset_id", datasetId).order("created_at", { ascending: false }).limit(100);
+    // Every column, so objective_ref comes along once its migration is applied, and nothing breaks before.
+    const { data } = await a.supabase.from("ds_analyses").select("*").eq("dataset_id", datasetId).order("created_at", { ascending: false }).limit(100);
     return { ok: true, data: (data ?? []) as SavedAnalysis[] };
   } catch (e) { return fail(e); }
 }
 
-export async function updateAnalysis(studyId: string, analysisId: string, patch: { pinned?: boolean; title?: string }): Promise<Result<null>> {
+export async function updateAnalysis(studyId: string, analysisId: string, patch: { pinned?: boolean; title?: string; objective_ref?: string | null }): Promise<Result<null>> {
   try {
     await writer(studyId);
     const upd: Record<string, unknown> = {};
     if (typeof patch.pinned === "boolean") upd.pinned = patch.pinned;
     if (typeof patch.title === "string" && patch.title.trim()) upd.title = patch.title.trim().slice(0, 200);
-    await admin().from("ds_analyses").update(upd).eq("id", analysisId).eq("study_id", studyId);
+    if (patch.objective_ref === null || isUuid(patch.objective_ref)) upd.objective_ref = patch.objective_ref;
+    const { error } = await admin().from("ds_analyses").update(upd).eq("id", analysisId).eq("study_id", studyId);
+    if (error && "objective_ref" in upd) {
+      return { ok: false, error: error.message.includes("objective_ref") ? "Linking results to objectives needs a database update that has not been applied yet." : "Could not link this result. Try again." };
+    }
     return { ok: true, data: null };
   } catch (e) { return fail(e); }
 }

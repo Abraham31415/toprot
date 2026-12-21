@@ -10,6 +10,7 @@ import { METHOD_BY_ID } from "@/lib/datastudio/engine/registry";
 import { normalizeTier } from "@/lib/datastudio/entitlements";
 import { nRows, type Dataset } from "@/lib/datastudio/types";
 import type { Limits } from "@/lib/datastudio/server";
+import type { ObjectiveOption } from "@/lib/protocol/objective-links";
 import {
   authorizeExport, combineDatasets, deleteAnalysis, deleteDataset, listAnalyses, loadDataset, restoreVersion, runAnalysisAction, saveChart, saveVersion, updateAnalysis,
   type SavedAnalysis, type VersionMeta,
@@ -35,6 +36,8 @@ const SECTIONS: { id: Section; label: string; icon: typeof Database }[] = [
 export function DataStudio(props: {
   studyId: string; datasetId: string; datasetName: string; datasets: { id: string; name: string }[]; versions: VersionListItem[];
   canWrite: boolean; isOwner: boolean; initialAnalyses: SavedAnalysis[];
+  /** The protocol's objectives a saved result can be linked to (lib/protocol/objective-links.ts). */
+  objectives?: ObjectiveOption[];
 }) {
   const { studyId, datasetId } = props;
   const router = useRouter();
@@ -231,6 +234,8 @@ export function DataStudio(props: {
             <Results analyses={analyses} current={current} setCurrent={setCurrent} report={report} setReport={setReport} canWrite={props.canWrite} isOwner={props.isOwner}
               versionOf={versionOf} latestId={latest?.id} canExport={canExport} datasetName={props.datasetName}
               onPin={async (a) => { await updateAnalysis(studyId, a.id, { pinned: !a.pinned }); await refreshAnalyses(); }}
+              objectives={props.objectives ?? []}
+              onLink={async (a, ref) => { const r = await updateAnalysis(studyId, a.id, { objective_ref: ref }); if (!r.ok) setMsg({ kind: "error", text: r.error }); await refreshAnalyses(); }}
               onDelete={async (a) => { if (!confirm("Delete this saved result? This cannot be undone.")) return; const r = await deleteAnalysis(studyId, a.id); if (!r.ok) setMsg({ kind: "error", text: r.error }); else { setCurrent(null); await refreshAnalyses(); } }}
               onRerun={async (a) => { if (!meta) return; setSection("results"); await run(a.method, a.config); }} />
           )}
@@ -244,10 +249,12 @@ function Results(p: {
   analyses: SavedAnalysis[]; current: SavedAnalysis | null; setCurrent: (a: SavedAnalysis) => void; report: ReportStyle; setReport: (r: ReportStyle) => void;
   canWrite: boolean; isOwner: boolean; versionOf: (id: string) => VersionListItem | undefined; latestId?: string; datasetName: string;
   canExport: (f: "csv" | "svg" | "png" | "python", what?: string) => Promise<boolean>; onPin: (a: SavedAnalysis) => void; onDelete: (a: SavedAnalysis) => void; onRerun: (a: SavedAnalysis) => void;
+  objectives: ObjectiveOption[]; onLink: (a: SavedAnalysis, ref: string | null) => void;
 }) {
   const sorted = [...p.analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at));
   if (!sorted.length) return <p className="type-support">No results yet. Run an analysis in the Statistical Laboratory.</p>;
-  const cur = p.current ?? sorted[0];
+  // Look the chosen result up in the fresh list, so a pin or an objective link shows as soon as the list reloads.
+  const cur = (p.current && sorted.find((a) => a.id === p.current?.id)) ?? p.current ?? sorted[0];
   const v = cur ? p.versionOf(cur.version_id) : undefined;
   return (
     <div className="grid gap-5 xl:grid-cols-[280px_1fr]">
@@ -276,6 +283,17 @@ function Results(p: {
               {p.isOwner && <button type="button" aria-label="Delete result" className="text-danger-ink" onClick={() => p.onDelete(cur)}><Trash2 className="h-4 w-4" /></button>}
             </div>
           </div>
+          {(p.objectives.length > 0 || cur.objective_ref) && (
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-ink-soft">Answers</span>
+              <select value={cur.objective_ref ?? ""} disabled={!p.canWrite} onChange={(e) => p.onLink(cur, e.target.value || null)}
+                className="min-w-0 max-w-full flex-1 rounded border border-line-strong px-2 py-1 sm:flex-none">
+                <option value="">No objective</option>
+                {p.objectives.map((o) => <option key={o.ref} value={o.ref}>{o.short}: {o.description.length > 70 ? `${o.description.slice(0, 70)}…` : o.description}</option>)}
+                {cur.objective_ref && !p.objectives.some((o) => o.ref === cur.objective_ref) && <option value={cur.objective_ref}>An objective no longer in the protocol</option>}
+              </select>
+            </label>
+          )}
           {cur.version_id !== p.latestId && <p className="rounded-control border border-warning-line bg-warning-bg p-2 text-sm text-warning-ink">This result was computed on version {v?.version_no ?? "?"}; the dataset has changed since. Re-run it if the result should reflect the current data.</p>}
           <ResultView result={cur.result} style={p.report} canExport={(f) => p.canExport(f, cur.title)} />
           <details className="rounded-control border border-line p-3 text-xs text-ink-soft">

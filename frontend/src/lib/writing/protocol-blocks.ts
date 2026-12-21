@@ -63,7 +63,7 @@ export type ProtocolSnapshot = {
   confidentiality_plan?: string | null;
   /** Design-specific answers; only the fields of the current study design are used. */
   design_details?: Record<string, string> | null;
-  objectives?: { objective_type: "primary" | "secondary"; description: string }[];
+  objectives?: { objective_type: "primary" | "secondary"; description: string; research_question?: string | null }[];
   variables?: { variable_name: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
 };
 
@@ -142,7 +142,17 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
   switch (id) {
     case "research_question": {
       const q = clean(p.research_question);
-      return q ? [para(txt(q.replace(/\s*\n\s*/g, " ")))] : [];
+      // Each specific objective's own research question follows the main one (reorganisation plan, PR 7).
+      const own = (p.objectives ?? [])
+        .filter((o) => o.objective_type === "secondary" && clean(o.description))
+        .map((o) => clean(o.research_question).replace(/\s*\n\s*/g, " "))
+        .filter(Boolean);
+      if (!own.length) return q ? [para(txt(q.replace(/\s*\n\s*/g, " ")))] : [];
+      return [
+        ...(q ? [para(txt("Main research question: ", true), txt(q.replace(/\s*\n\s*/g, " ")))] : []),
+        para(txt(own.length === 1 ? "Specific research question" : "Specific research questions", true)),
+        list(own, true),
+      ];
     }
     case "objectives": {
       const prim = (p.objectives ?? []).filter((o) => o.objective_type === "primary").map((o) => clean(o.description)).filter(Boolean);
