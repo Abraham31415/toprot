@@ -6,6 +6,8 @@ import { Hint } from "@/components/ds/hint";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
 import { tieState, type LinkVersion } from "@/lib/protocol/questionnaire-link";
+import { formAllowance, formState, type DcForm, type DcUsage } from "@/lib/data-collection/forms";
+import { FormControls } from "./form-controls";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 
@@ -20,7 +22,7 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
     supabase.from("protocol_versions").select("*").eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }),
     supabase
       .from("study_questionnaires")
-      .select("id, title, updated_at, study_questionnaire_versions(version_number, question_count, protocol_version_id)")
+      .select("id, title, updated_at, study_questionnaire_versions(id, version_number, question_count, protocol_version_id)")
       .eq("study_id", studyId)
       .order("updated_at", { ascending: false })
       .limit(50),
@@ -28,11 +30,23 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
   if (!profile) redirect("/login");
   if (!study) notFound();
   const canWrite = can(await roleOf(supabase, studyId), "write");
+  // Published forms and the plan's allowance (PR 19). Errors (the tables not in the database yet) leave both empty.
+  const [{ data: formRows }, usageRes] = await Promise.all([
+    supabase.from("dc_forms").select("id, questionnaire_id, questionnaire_version_id, status, opened_at, closed_at").eq("study_id", studyId),
+    supabase.rpc("dc_usage", { p_study: studyId }),
+  ]);
+  const forms = new Map(((formRows ?? []) as DcForm[]).map((f) => [f.questionnaire_id, f]));
+  const allowance = formAllowance(usageRes.error ? null : (usageRes.data as DcUsage));
   const versions = ((versionsRes.data ?? []) as LinkVersion[]).map(({ id, version_number, status, rec_approved_on }) => ({ id, version_number, status, rec_approved_on }));
   const questionnaires = (qs ?? []).map((q) => {
-    const vs = (q.study_questionnaire_versions as { version_number: number; question_count: number; protocol_version_id: string | null }[] | null) ?? [];
+    const vs = (q.study_questionnaire_versions as { id: string; version_number: number; question_count: number; protocol_version_id: string | null }[] | null) ?? [];
     const latest = vs.reduce<(typeof vs)[number] | null>((a, v) => (!a || v.version_number > a.version_number ? v : a), null);
-    return { id: q.id as string, title: q.title as string, updatedAt: q.updated_at as string, version: latest?.version_number ?? 0, count: latest?.question_count ?? 0, tie: tieState(latest?.protocol_version_id ?? null, versions) };
+    const form = forms.get(q.id as string) ?? null;
+    const formVersion = form ? vs.find((v) => v.id === form.questionnaire_version_id)?.version_number ?? null : null;
+    return {
+      id: q.id as string, title: q.title as string, updatedAt: q.updated_at as string, version: latest?.version_number ?? 0, count: latest?.question_count ?? 0,
+      tie: tieState(latest?.protocol_version_id ?? null, versions), form, state: formState(form, latest?.id ?? null, latest?.version_number ?? 0, formVersion),
+    };
   });
   const builder = `/tools/questionnaire-builder?study=${studyId}`;
 
@@ -49,7 +63,9 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
         <Hint className="mt-1">
           <p>Build a questionnaire in the Questionnaire Builder and save it to this project. Every save is a new version, tied to the protocol in force: the locked version once there is one.</p>
           <p>A questionnaire saved against an older protocol version is flagged; open it and save again to tie it to the current one.</p>
+          <p>Publish for entry opens a form for data entry on the questionnaire&apos;s latest saved version. Close it to stop new responses; the ones you have stay. Your plan sets how many forms can be open at once and how many responses a month you can collect.</p>
         </Hint>
+        {allowance && <p className={`mt-2 text-xs ${allowance.full ? "text-amber-800" : "text-navy/60"}`}>{allowance.text}</p>}
         {questionnaires.length === 0 ? (
           <div className="mt-6 flex flex-col items-center gap-2 rounded-lg border border-dashed border-line p-6 text-center text-sm text-navy/70">
             <ClipboardList className="h-6 w-6 text-navy/40" aria-hidden="true" />
@@ -64,10 +80,16 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                   <span className="block font-medium">{q.title}</span>
                   <span className="block text-xs text-navy/60">Version {q.version} · {q.count} question{q.count === 1 ? "" : "s"} · {new Date(q.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                   <span className={`block text-xs ${q.tie.kind === "approved" ? "text-green-800" : q.tie.kind === "locked" ? "text-navy/60" : "text-amber-800"}`}>{q.tie.text}</span>
+                  {allowance && <span className={`block text-xs ${q.form?.status === "open" ? "font-medium text-cobalt" : "text-navy/60"}`}>{q.state.label}{q.state.newer ? "; a newer version is saved" : ""}</span>}
                 </span>
-                <Link href={`${builder}&questionnaire=${q.id}`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                  {canWrite ? "Open and edit" : "Open"}
-                </Link>
+                <span className="flex flex-col items-end gap-2">
+                  <Link href={`${builder}&questionnaire=${q.id}`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                    {canWrite ? "Open and edit" : "Open"}
+                  </Link>
+                  {canWrite && allowance && (
+                    <FormControls studyId={studyId} questionnaireId={q.id} formId={q.form?.id ?? null} status={q.form?.status ?? null} newer={q.state.newer} full={!!allowance.full} />
+                  )}
+                </span>
               </li>
             ))}
           </ul>
