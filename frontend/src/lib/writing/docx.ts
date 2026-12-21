@@ -6,6 +6,7 @@ import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
 import { orcidUrl } from "@/lib/orcid/orcid";
 import { referencesHeadingIndex, safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
+import { numberTables } from "./numbering";
 
 export type FigureImage = { data: Uint8Array; type: "png" | "jpg" | "gif" };
 export type DocxOptions = {
@@ -56,7 +57,8 @@ export function htmlToRuns(html: string, base: Fmt = {}, font: string = FONT): T
   return runs;
 }
 
-export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts: DocxOptions): Promise<Document> {
+export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, opts: DocxOptions): Promise<Document> {
+  const doc = numberTables(source);
   const layout = opts.layout ?? DEFAULT_LAYOUT;
   const FONT = layout.font;
   const SIZE = layout.size * 2; // half-points

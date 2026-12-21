@@ -80,7 +80,7 @@ export const Citation = Node.create({
 });
 
 function FigureView(props: ReactNodeViewProps) {
-  const { path, alt, caption, width, height } = props.node.attrs as { path: string; alt: string; caption: string; width: number; height: number };
+  const { path, alt, caption, width, height, linkedChart, chartVersion, linkLost } = props.node.attrs as { path: string; alt: string; caption: string; width: number; height: number; linkedChart?: string | null; chartVersion?: number; linkLost?: boolean };
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -92,6 +92,11 @@ function FigureView(props: ReactNodeViewProps) {
   return (
     <NodeViewWrapper className={`my-4 rounded-md border p-3 ${props.selected ? "border-cobalt" : "border-line"}`} data-figure="">
       <div contentEditable={false} className="flex flex-col items-center gap-2">
+        {linkedChart && (
+          <p className={`self-start font-sans text-xs ${linkLost ? "text-amber-800" : "text-navy/60"}`}>
+            {linkLost ? "Was linked to a Data Studio chart that no longer exists" : `Linked to a Data Studio chart${chartVersion ? `, dataset version ${chartVersion}` : ""}`}
+          </p>
+        )}
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={url} alt={alt} width={width} height={height} className="max-h-96 w-auto max-w-full object-contain" onError={() => setFailed(true)} />
@@ -119,7 +124,7 @@ export const Figure = Node.create({
   atom: true,
   draggable: true,
   addAttributes() {
-    return { path: { default: "" }, alt: { default: "" }, caption: { default: "" }, width: { default: 600 }, height: { default: 400 } };
+    return { path: { default: "" }, alt: { default: "" }, caption: { default: "" }, width: { default: 600 }, height: { default: 400 }, linkedChart: { default: null }, chartVersion: { default: 0 }, linkLost: { default: false } };
   },
   parseHTML() { return [{ tag: "figure[data-figure-node]" }]; },
   renderHTML({ HTMLAttributes }) { return ["figure", mergeAttributes({ "data-figure-node": "" }, HTMLAttributes)]; },

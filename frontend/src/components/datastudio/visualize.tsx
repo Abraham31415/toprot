@@ -7,13 +7,15 @@ import { buildChart, CHART_KINDS, type ChartSpec } from "@/lib/datastudio/chart-
 import { DEFAULT_STYLE, PALETTES, type ChartStyle, type Palette } from "@/lib/datastudio/chart-style";
 import type { Dataset } from "@/lib/datastudio/types";
 import { Chart, download, pngBlob, svgString } from "./chart";
+import type { ObjectiveOption } from "@/lib/protocol/objective-links";
 
 const TEMPLATE_KEY = "toprot-ds-chart-templates";
 type Template = { name: string; style: Partial<ChartStyle> };
 const loadTemplates = (): Template[] => { try { return JSON.parse(localStorage.getItem(TEMPLATE_KEY) ?? "[]"); } catch { return []; } };
 
 /** Chart builder and graphical editor. Charts are drawn from the loaded dataset version with deterministic code. */
-export function Visualize({ dataset, canExport, onSave, canSave }: { dataset: Dataset; canExport: (f: "svg" | "png") => Promise<boolean>; onSave: (spec: { chart: ChartSpec; style: Partial<ChartStyle> }, title: string) => Promise<void>; canSave: boolean }) {
+export function Visualize({ dataset, canExport, onSave, canSave, objectives = [] }: { dataset: Dataset; canExport: (f: "svg" | "png") => Promise<boolean>; onSave: (spec: { chart: ChartSpec; style: Partial<ChartStyle> }, title: string, objectiveRef: string | null) => Promise<void>; canSave: boolean; objectives?: ObjectiveOption[] }) {
+  const [objectiveRef, setObjectiveRef] = useState("");
   const [spec, setSpec] = useState<ChartSpec>({ kind: "histogram" });
   const [style, setStyle] = useState<Partial<ChartStyle>>({});
   const [dpi, setDpi] = useState(300);
@@ -74,7 +76,15 @@ export function Visualize({ dataset, canExport, onSave, canSave }: { dataset: Da
             <Button variant="secondary" size="sm" onClick={async () => { if (ref.current && (await canExport("svg"))) download(`${s.title ?? chart.title}.svg`, svgString(ref.current, s.width, s.height), "image/svg+xml"); }}><Download className="h-4 w-4" aria-hidden="true" />SVG (vector)</Button>
             <Button variant="secondary" size="sm" onClick={async () => { if (ref.current && (await canExport("png"))) download(`${s.title ?? chart.title}.png`, await pngBlob(ref.current, s.width, s.height, dpi / 96)); }}><Download className="h-4 w-4" aria-hidden="true" />PNG</Button>
             <label className="text-sm text-ink-soft">at <select value={dpi} onChange={(e) => setDpi(Number(e.target.value))} className="rounded border border-line-strong px-1 py-0.5"><option value={96}>96</option><option value={300}>300</option><option value={600}>600</option></select> dpi</label>
-            {canSave && <Button variant="secondary" size="sm" onClick={() => onSave({ chart: spec, style }, s.title ?? chart.title)}><Save className="h-4 w-4" aria-hidden="true" />Save to project</Button>}
+            {canSave && objectives.length > 0 && (
+              <label className="text-sm text-ink-soft">Answers
+                <select value={objectiveRef} onChange={(e) => setObjectiveRef(e.target.value)} className="ml-1 max-w-[12rem] rounded border border-line-strong px-1 py-0.5" aria-label="Objective this chart answers">
+                  <option value="">No objective</option>
+                  {objectives.map((o) => <option key={o.ref} value={o.ref}>{o.short}</option>)}
+                </select>
+              </label>
+            )}
+            {canSave && <Button variant="secondary" size="sm" onClick={() => onSave({ chart: spec, style }, s.title ?? chart.title, objectiveRef || null)}><Save className="h-4 w-4" aria-hidden="true" />Save to project</Button>}
             <span className="type-caption">For PDF, print the SVG or place it in your document; vector quality is kept.</span>
           </div>
         )}

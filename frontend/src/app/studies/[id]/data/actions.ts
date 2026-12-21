@@ -315,14 +315,17 @@ export async function deleteAnalysis(studyId: string, analysisId: string): Promi
 
 // --- Charts and exports --------------------------------------------------------------------------------------------------------------
 
-export async function saveChart(studyId: string, datasetId: string, versionId: string, chartType: string, title: string, spec: unknown): Promise<Result<{ id: string }>> {
+export async function saveChart(studyId: string, datasetId: string, versionId: string, chartType: string, title: string, spec: unknown, objectiveRef: string | null = null): Promise<Result<{ id: string }>> {
   try {
     const a = await writer(studyId);
     if (!/^[a-z][a-z0-9_]{1,40}$/.test(chartType)) throw new DataError("Invalid chart.");
     const json = JSON.stringify(spec);
     if (json.length > 40_000) throw new DataError("The chart settings are too large to save.");
     await getVersion(studyId, datasetId, versionId);
-    const { data, error } = await admin().from("ds_charts").insert({ study_id: studyId, dataset_id: datasetId, version_id: versionId, chart_type: chartType, title: title.trim().slice(0, 200) || "Chart", spec: JSON.parse(json), created_by: a.userId }).select("id").single();
+    const row: Record<string, unknown> = { study_id: studyId, dataset_id: datasetId, version_id: versionId, chart_type: chartType, title: title.trim().slice(0, 200) || "Chart", spec: JSON.parse(json), created_by: a.userId };
+    let { data, error } = await admin().from("ds_charts").insert(objectiveRef && isUuid(objectiveRef) ? { ...row, objective_ref: objectiveRef } : row).select("id").single();
+    // Before the linked figures migration there is no objective column: save the chart without it.
+    if (error && objectiveRef && /objective_ref/.test(error.message)) ({ data, error } = await admin().from("ds_charts").insert(row).select("id").single());
     if (error || !data) throw new DataError("The chart could not be saved.");
     return { ok: true, data: { id: data.id } };
   } catch (e) { return fail(e); }

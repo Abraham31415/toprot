@@ -72,7 +72,10 @@ function cleanAttrs(node: DocNode, manuscriptId: string | null): Record<string, 
       const path = typeof a.path === "string" ? a.path : "";
       if (!FIGURE_PATH.test(path)) throw new DocError("A figure points to an image that is not allowed.");
       if (manuscriptId && path.split("/")[1] !== manuscriptId) throw new DocError("A figure belongs to a different manuscript.");
-      return { path, alt: str(a.alt, 300) ?? "", caption: str(a.caption, 1000) ?? "", width: int(a.width, 1, 20000, 600), height: int(a.height, 1, 20000, 400) };
+      const out: Record<string, unknown> = { path, alt: str(a.alt, 300) ?? "", caption: str(a.caption, 1000) ?? "", width: int(a.width, 1, 20000, 600), height: int(a.height, 1, 20000, 400) };
+      // A figure drawn from a saved Data Studio chart remembers it (plan PR 42), so it can be drawn again; linkLost marks one whose chart was deleted.
+      if (typeof a.linkedChart === "string" && UUID.test(a.linkedChart)) { out.linkedChart = a.linkedChart; out.chartVersion = int(a.chartVersion, 0, 1_000_000, 0); if (a.linkLost === true) out.linkLost = true; }
+      return out;
     }
     case "citation": {
       const raw = Array.isArray(a.items) ? a.items : [];

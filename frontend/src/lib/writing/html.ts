@@ -2,6 +2,7 @@ import { orcidUrl } from "@/lib/orcid/orcid";
 import { referencesHeadingIndex, safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
 import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
+import { numberTables } from "./numbering";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -127,5 +128,5 @@ export function renderPrintDocument(doc: Doc, fmt: FormattedManuscript | null, o
   const head = tp
     ? `<section class="title-page"><h1>${esc(opts.title)}</h1>${tp.author ? `<p class="author">${esc(tp.author)}</p>` : ""}${tp.orcid ? `<p class="orcid">ORCID iD: <a href="${orcidUrl(tp.orcid)}">${orcidUrl(tp.orcid)}</a></p>` : ""}${tp.statement ? `<p>${esc(tp.statement)}</p>` : ""}${tp.supervisors ? `<p>${esc(tp.supervisors)}</p>` : ""}${tp.institution ? `<p class="institution">${esc(tp.institution)}</p>` : ""}${tp.date ? `<p>${esc(tp.date)}</p>` : ""}</section>`
     : `<h1 class="title">${esc(opts.title)}</h1>${opts.subtitle ? `<p style="text-align:center;color:#444">${esc(opts.subtitle)}</p>` : ""}`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(opts.title)}</title><style>${PRINT_CSS}\n${layoutCss(l)}</style></head><body>${head}${renderBody(doc, fmt, opts)}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(opts.title)}</title><style>${PRINT_CSS}\n${layoutCss(l)}</style></head><body>${head}${renderBody(numberTables(doc), fmt, opts)}</body></html>`;
 }

@@ -21,6 +21,7 @@ import { buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
 import { CitationDialog, type PickRef } from "./citation-dialog";
 import { HistoryPanel } from "./history-panel";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
+import { LinkedFigureDialog, updateLinkedFigures } from "./linked-figure";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
 import { CommentsPanel, type CommentDraft } from "./comments-panel";
 import { AiPanel, type AiTool } from "./ai-panel";
@@ -103,6 +104,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   const [showHistory, setShowHistory] = useState(false);
   const [citeDialog, setCiteDialog] = useState<{ pos: number | null; items: CitationRef[]; at?: number } | null>(null);
   const [tableDialog, setTableDialog] = useState(false);
+  const [figureDialog, setFigureDialog] = useState(false);
   const [protocolDialog, setProtocolDialog] = useState(false);
   const [exporting, setExporting] = useState<null | "docx" | "pdf">(null);
   const [cloudKey, setCloudKey] = useState(0);
@@ -508,7 +510,14 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
           }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update from protocol</button>
           <Sep />
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setTableDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio table</button>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => { if (editor) setMessage(await updateLinkedTables(studyId, editor)); }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update linked tables</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setFigureDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio chart</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
+            if (!editor) return;
+            setMessage("Updating linked tables and figures...");
+            const tables = await updateLinkedTables(studyId, editor);
+            const figures = await updateLinkedFigures(studyId, editor, userId, id);
+            setMessage(figures.found ? `${tables.startsWith("This manuscript has no") ? "" : `${tables} `}Figures: ${figures.text}` : tables);
+          }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update linked tables and figures</button>
           {tb?.table && (
             <span className="ml-1 flex flex-wrap items-center gap-1 border-l border-line pl-2 text-xs" role="group" aria-label="Table">
               {([["Row above", () => editor?.chain().focus().addRowBefore().run()], ["Row below", () => editor?.chain().focus().addRowAfter().run()], ["Delete row", () => editor?.chain().focus().deleteRow().run()],
@@ -687,6 +696,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       </div>
 
       {protocolDialog && editor && <ProtocolBlockDialog studyId={studyId} editor={editor} onClose={() => setProtocolDialog(false)} onMessage={setMessage} />}
+      {figureDialog && editor && <LinkedFigureDialog studyId={studyId} userId={userId} manuscriptId={id} editor={editor} onClose={() => setFigureDialog(false)} onMessage={setMessage} />}
       {tableDialog && editor && <LinkedTableDialog studyId={studyId} editor={editor} onClose={() => setTableDialog(false)} onMessage={setMessage} />}
       {citeDialog && <CitationDialog refs={pickRefs} initial={citeDialog.items} studyId={studyId} onAdd={addReferenceHere} onSubmit={insertCitation} onRemove={citeDialog.pos !== null ? removeCitation : undefined} onClose={() => setCiteDialog(null)} />}
     </div>

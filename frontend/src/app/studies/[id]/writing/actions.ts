@@ -231,6 +231,35 @@ export async function listLinkableTables(studyId: string): Promise<{ analyses?: 
   };
 }
 
+export type LinkableChart = { id: string; title: string; kind: string; dataset: string; datasetId: string; createdAt: string; objectiveRef: string | null };
+
+/** Saved Data Studio charts that can go into Writing as linked figures (plan PR 42). */
+export async function listLinkableCharts(studyId: string): Promise<{ charts?: LinkableChart[]; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  // "*" so objective_ref comes along once its migration is pasted, and nothing breaks before.
+  const { data, error } = await a.supabase.from("ds_charts").select("*, ds_datasets!inner(name, deleted_at)")
+    .eq("study_id", studyId).is("ds_datasets.deleted_at", null).order("created_at", { ascending: false }).limit(200);
+  if (error) return { error: "Could not load saved charts." };
+  return {
+    charts: (data ?? []).map((r) => ({
+      id: r.id as string, title: r.title as string, kind: r.chart_type as string, dataset: (r.ds_datasets as unknown as { name: string })?.name ?? "",
+      datasetId: r.dataset_id as string, createdAt: r.created_at as string, objectiveRef: (r as { objective_ref?: string | null }).objective_ref ?? null,
+    })),
+  };
+}
+
+/** A saved chart's settings, to draw it again on its dataset's current version. */
+export async function getChartSource(studyId: string, chartId: string): Promise<{ chart?: { title: string; spec: unknown; datasetId: string }; error?: string }> {
+  if (!isUuid(studyId) || !isUuid(chartId)) return { error: "Unknown chart." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const { data } = await a.supabase.from("ds_charts").select("title, spec, dataset_id, ds_datasets!inner(deleted_at)").eq("id", chartId).eq("study_id", studyId).is("ds_datasets.deleted_at", null).maybeSingle();
+  if (!data) return { error: "That chart is no longer in Data Studio." };
+  return { chart: { title: data.title as string, spec: data.spec, datasetId: data.dataset_id as string } };
+}
+
 /** One result table of a saved analysis, exactly as stored. Formatting happens in the editor with the chosen reporting style. */
 export async function getLinkedTable(studyId: string, analysisId: string, tableIndex: number): Promise<{ table?: LinkedTableData; error?: string }> {
   if (!isUuid(studyId) || !isUuid(analysisId) || !Number.isInteger(tableIndex) || tableIndex < 0 || tableIndex > 50) return { error: "Unknown table." };
