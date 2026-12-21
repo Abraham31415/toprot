@@ -80,6 +80,13 @@ export const STUDY_DESIGN_OPTIONS: readonly OptionGroup[] = [
     ],
   },
   {
+    group: "Secondary data",
+    options: [
+      "Secondary data analysis",
+      "Retrospective record review",
+    ],
+  },
+  {
     group: "Evidence synthesis and other",
     options: [
       "Systematic review",

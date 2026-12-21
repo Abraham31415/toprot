@@ -38,12 +38,14 @@ const HIDDEN_SECTIONS: Partial<Record<DesignFamily, SectionKey[]>> = {
   case_report: ["objectives", "population", "variables", "statistics", "sample_size", "data_collection"],
   qualitative: ["variables", "statistics", "sample_size"],
   systematic_review: ["variables", "sample_size", "data_collection"],
+  narrative_review: ["variables", "statistics", "sample_size", "data_collection"],
 };
 
 /** Section names that read better for a design, such as "Case details" for a case report. */
 const LABEL_FOR_DESIGN: Partial<Record<DesignFamily, Partial<Record<SectionKey, string>>>> = {
   case_report: { design: "Case details", ethics: "Ethics and consent" },
   systematic_review: { population: "Eligibility criteria", design: "Review methods", statistics: "Synthesis and statistics" },
+  narrative_review: { population: "Scope", design: "Review approach" },
   qualitative: { population: "Participants" },
 };
 

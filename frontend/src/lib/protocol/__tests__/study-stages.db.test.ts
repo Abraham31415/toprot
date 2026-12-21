@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminDb } from "@/lib/admin/__tests__/db-harness";
@@ -131,9 +131,10 @@ describe("running the migration again", () => {
     const owner = await person("Owner");
     const study = await project(owner.id);
     await db.pool.query("update public.studies set stage = 'dissertation', stage_settings = '{\"protocol\": false}' where id = $1", [study]);
-    const sql = readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20270106090000_study_stages.sql"), "utf8");
-    await db.pool.query(sql);
-    await db.pool.query(sql);
+    // This file and every later one, in order, twice: rerunning only the first would put back its older copy of the design rules.
+    const dir = path.resolve(__dirname, "../../../../../supabase/migrations");
+    const files = readdirSync(dir).filter((f) => f >= "20270106090000_study_stages.sql").sort();
+    for (let i = 0; i < 2; i++) for (const f of files) await db.pool.query(readFileSync(path.join(dir, f), "utf8"));
     expect(await studyRow(study)).toMatchObject({ stage: "dissertation", stage_settings: { protocol: false } });
   });
 });
@@ -151,5 +152,19 @@ describe("set_study_stage_settings (20270107090000_study_stage_settings.sql)", (
     await expect(as(viewer.id, "select public.set_study_stage_settings($1, '{\"protocol\": true}'::jsonb)", [study])).rejects.toThrow(/not_allowed/);
     await expect(as(owner.id, "select public.set_study_stage_settings($1, '[]'::jsonb)", [study])).rejects.toThrow(/invalid_settings/);
     expect((await studyRow(study)).stage_settings).toEqual({ protocol: false, recWarning: false });
+  });
+});
+
+describe("narrative review family (20270108090000_narrative_review_family.sql)", () => {
+  it("files a narrative review under its own family, also for projects saved before the change", async () => {
+    const owner = await person("Owner");
+    const study = await project(owner.id);
+    await setDesign(study, "Narrative review");
+    expect((await studyRow(study)).design_family).toBe("narrative_review");
+    await db.pool.query("update public.studies set design_family = 'systematic_review' where id = $1", [study]);
+    const sql = readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20270108090000_narrative_review_family.sql"), "utf8");
+    await db.pool.query(sql);
+    await db.pool.query(sql);
+    expect((await studyRow(study)).design_family).toBe("narrative_review");
   });
 });

@@ -129,3 +129,25 @@ describe("sections follow the design", () => {
     expect(c.completeSections).toBe(1);
   });
 });
+
+describe("narrative reviews and secondary data designs", () => {
+  it("gives a narrative review its own family, apart from systematic reviews", () => {
+    expect(designFamily("Narrative review")).toBe("narrative_review");
+    expect(designFamily("An integrative literature review")).toBe("narrative_review");
+    expect(designFamily("Systematic review")).toBe("systematic_review");
+    expect(designFamily("Narrative inquiry")).toBe("qualitative");
+  });
+
+  it("shows a narrative review no review protocol fields, keeping any already filled", () => {
+    expect(fieldsForDesign("Narrative review")).toEqual([]);
+    expect(hiddenAnswers("Narrative review", { search_strategy: "PubMed, 2015 to 2025" }).map((f) => f.key)).toEqual(["search_strategy"]);
+    expect(needsSampleSizeCalculation("Narrative review")).toBe(false);
+    expect(hiddenSections("Narrative review")).toEqual(expect.arrayContaining(["variables", "statistics", "sample_size", "data_collection"]));
+  });
+
+  it("lists secondary data analysis and retrospective record review", () => {
+    const listed = STUDY_DESIGN_OPTIONS.flatMap((g) => g.options);
+    expect(listed).toEqual(expect.arrayContaining(["Secondary data analysis", "Retrospective record review"]));
+    expect(designFamily("Secondary data analysis")).toBe("general");
+  });
+});

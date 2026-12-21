@@ -54,7 +54,7 @@ export function SectionSampleSize({
         <h2 className="text-lg font-semibold text-navy">Sample size</h2>
         {!needsSampleSizeCalculation(snapshot.study_design) && (
           <p className="mt-1 text-sm text-navy/70">
-            {({ qualitative: "A qualitative study", case_report: "A case report", systematic_review: "A review" } as Record<string, string>)[designFamily(snapshot.study_design) ?? ""] ?? "This design"} does not usually calculate a sample size, so this section is optional.
+            {({ qualitative: "A qualitative study", case_report: "A case report", systematic_review: "A review", narrative_review: "A review" } as Record<string, string>)[designFamily(snapshot.study_design) ?? ""] ?? "This design"} does not usually calculate a sample size, so this section is optional.
             {designFamily(snapshot.study_design) === "qualitative" ? " Explain how the number of participants is decided under Design details." : ""}
           </p>
         )}

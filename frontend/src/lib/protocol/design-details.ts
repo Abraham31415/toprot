@@ -9,7 +9,7 @@ import type { OptionGroup } from "./options";
 
 export type DesignFamily =
   | "cross_sectional" | "cohort" | "case_control" | "trial" | "diagnostic"
-  | "systematic_review" | "qualitative" | "mixed_methods" | "case_report" | "general";
+  | "systematic_review" | "narrative_review" | "qualitative" | "mixed_methods" | "case_report" | "general";
 
 export const FAMILY_LABEL: Record<DesignFamily, string> = {
   cross_sectional: "cross-sectional and descriptive studies",
@@ -18,6 +18,7 @@ export const FAMILY_LABEL: Record<DesignFamily, string> = {
   trial: "trials and other intervention studies",
   diagnostic: "diagnostic accuracy and screening studies",
   systematic_review: "systematic and scoping reviews",
+  narrative_review: "narrative reviews",
   qualitative: "qualitative studies",
   mixed_methods: "mixed-methods studies",
   case_report: "case reports",
@@ -28,7 +29,8 @@ export const FAMILY_LABEL: Record<DesignFamily, string> = {
 export function designFamily(studyDesign: string | null | undefined): DesignFamily | null {
   const d = (studyDesign ?? "").toLowerCase();
   if (!d.trim()) return null;
-  if (/systematic review|meta-?analys|scoping review|narrative review|umbrella review|rapid review/.test(d)) return "systematic_review";
+  if (/narrative review|literature review/.test(d)) return "narrative_review";
+  if (/systematic review|meta-?analys|scoping review|umbrella review|rapid review/.test(d)) return "systematic_review";
   if (/case report|single case/.test(d)) return "case_report";
   if (/mixed[- ]methods?/.test(d)) return "mixed_methods";
   if (/qualitative|phenomenolog|grounded theory|ethnograph|narrative inquiry|focus group|in-depth interview/.test(d)) return "qualitative";
@@ -175,6 +177,8 @@ export const FAMILY_FIELDS: Record<DesignFamily, string[]> = {
   trial: ["recruitment_procedure", "intervention", "comparator", "allocation_ratio", "sequence_generation", "allocation_concealment", "blinding", "outcome_definition", "adverse_events", "stopping_rules", "data_monitoring", "registration"],
   diagnostic: [...OBSERVATIONAL_SHARED, "index_test", "reference_standard", "positivity_cutoffs", "test_reader_blinding", "test_interval"],
   systematic_review: ["review_question", "registration", "databases", "search_strategy", "screening_process", "data_extraction", "risk_of_bias_tool", "synthesis_method"],
+  // A narrative review goes straight to the manuscript and has no review protocol, so it has no design-specific fields.
+  narrative_review: [],
   qualitative: ["qualitative_approach", "sampling_technique", "sample_size_rationale", "recruitment_procedure", "interview_guide", "qualitative_analysis", "trustworthiness", "reflexivity"],
   mixed_methods: [...OBSERVATIONAL_SHARED, "outcome_definition", "tools_and_training", "qualitative_approach", "sample_size_rationale", "interview_guide", "qualitative_analysis", "trustworthiness"],
   case_report: ["case_reason", "patient_information", "clinical_findings", "case_timeline", "diagnostic_assessment", "therapeutic_intervention", "follow_up_outcomes", "patient_perspective", "publication_consent"],
@@ -214,7 +218,7 @@ export function topicAnswers(topic: DesignTopic, studyDesign: string | null | un
 }
 
 /** Designs where a calculated sample size and a significance level are not usually part of the protocol. */
-export const NO_SAMPLE_SIZE_CALC = new Set<DesignFamily>(["qualitative", "case_report", "systematic_review"]);
+export const NO_SAMPLE_SIZE_CALC = new Set<DesignFamily>(["qualitative", "case_report", "systematic_review", "narrative_review"]);
 export const needsSampleSizeCalculation = (studyDesign: string | null | undefined) => {
   const f = designFamily(studyDesign);
   return !f || !NO_SAMPLE_SIZE_CALC.has(f);
