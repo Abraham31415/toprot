@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
 import { Hint } from "@/components/ds/hint";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
 import { BACKGROUND_FIELDS, cleanBackground, isAiDraft, textMark, type Background, type BackgroundKey } from "@/lib/protocol/background";
 import type { FieldDraft, Place } from "@/lib/protocol/background-ai";
 import { countryName, siteRegion } from "@/lib/protocol/sites";
 import { BackgroundCheck, FieldTools } from "./background-tools";
+import { LiteratureReviewCard, type LiteratureReviewLink } from "./literature-review-card";
 import { TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
@@ -22,11 +24,13 @@ export function SectionBackground({
   studyId,
   readOnly,
   references,
+  literatureReview = null,
 }: {
   version: ProtocolVersionRow;
   studyId: string;
   readOnly: boolean;
   references: ReferenceOption[];
+  literatureReview?: LiteratureReviewLink | null;
 }) {
   const [bg, setBg] = useState<Background>(() => cleanBackground(version.background));
   const [scope, setScope] = useState(version.scope ?? "");
@@ -82,7 +86,7 @@ export function SectionBackground({
           />
           {isAiDraft(bg, f.key) && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-navy/70">
-              <span className="rounded-full bg-soft px-2 py-0.5 font-medium text-navy">AI draft</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-soft px-2 py-0.5 font-medium text-navy"><Sparkles className="h-3 w-3 text-cobalt" aria-hidden="true" />AI draft</span>
               <span>Check it against your papers, then edit it or</span>
               {!readOnly && <button type="button" onClick={() => accept(f.key)} className="font-medium text-cobalt hover:underline">accept it</button>}
             </p>
@@ -115,6 +119,7 @@ export function SectionBackground({
         disabled={readOnly}
       />
       <SaveBar onSave={save} pending={pending} savedAt={savedAt} error={error} dirty={dirty} disabled={readOnly} auto />
+      <LiteratureReviewCard studyId={studyId} versionId={version.id} readOnly={readOnly} review={literatureReview} />
     </div>
   );
 }

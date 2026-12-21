@@ -1,6 +1,10 @@
 "use server";
 
 import { projectPdfs, projectReferences, rankRefs } from "@/lib/writing/project-material";
+import { LIT_REVIEW_BRIEF, LIT_REVIEW_GAP_BRIEF, headingContext, isGapHeading, litReviewTitle, type ReviewVariable } from "@/lib/writing/literature-review";
+import { cleanBackground } from "@/lib/protocol/background";
+import { sizedObjectives } from "@/lib/protocol/objective-sample-size";
+import type { LinkableObjective } from "@/lib/protocol/objective-links";
 import Anthropic from "@anthropic-ai/sdk";
 import type { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -18,7 +22,7 @@ import { LiteratureError, type LitSource, type Work } from "@/lib/literature/typ
 import { rankByWordsAndMeaning } from "@/lib/writing/rank";
 import { claimTerms, haveFrom, webCandidates, webSources } from "@/lib/writing/support-web";
 import {
-  buildCompleteUser, buildDraftUser, cleanOutline, IDEAS_SYSTEM, IdeasSchema, verifyIdeas, type IdeasResult, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
+  buildCompleteUser, buildDraftUser, cleanOutline, docSections, IDEAS_SYSTEM, IdeasSchema, verifyIdeas, type IdeasResult, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
   type CompletionOutcome,
    CONSISTENCY_SYSTEM, ConsistencySchema, DRAFT_SYSTEM, DraftSchema, isRewriteMode, MAX_CLAIM_CHARS,
   MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, REVIEW_SYSTEM, ReviewSchema, REWRITE_SYSTEM, rewriteTask,
@@ -42,15 +46,15 @@ const NO_KEY = "AI writing help is not configured yet (the ANTHROPIC_API_KEY env
 const oneLine = (s: unknown, max: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const validKey = (k: unknown): k is string => typeof k === "string" && k.length >= 8 && k.length <= 100;
 
-async function gate(studyId: string, manuscriptId: string, capability: Capability, key: unknown): Promise<Fail | { a: Access; ms: { id: string; title: string; content: Doc }; known: KnownRef[] }> {
+async function gate(studyId: string, manuscriptId: string, capability: Capability, key: unknown): Promise<Fail | { a: Access; ms: { id: string; title: string; content: Doc; template?: string }; known: KnownRef[] }> {
   if (!isUuid(studyId) || !isUuid(manuscriptId) || !validKey(key)) return { error: "Invalid request." };
   const a = await requireProject(studyId, capability);
   if (!a.ok) return { error: a.error };
   if (!process.env.ANTHROPIC_API_KEY) return { error: NO_KEY };
-  const { data: ms } = await a.supabase.from("manuscripts").select("id, title, content").eq("id", manuscriptId).eq("study_id", studyId).maybeSingle();
+  const { data: ms } = await a.supabase.from("manuscripts").select("id, title, content, template").eq("id", manuscriptId).eq("study_id", studyId).maybeSingle();
   if (!ms) return { error: "That manuscript was not found in this project." };
   const known = await knownRefsFor(a.supabase, studyId);
-  return { a, ms: ms as { id: string; title: string; content: Doc }, known };
+  return { a, ms: ms as { id: string; title: string; content: Doc; template?: string }, known };
 }
 
 async function metered<S extends z.ZodType, T>(o: {
@@ -253,13 +257,36 @@ const MAX_MATERIAL_CHARS = 60_000;
 
 type Gate = Exclude<Awaited<ReturnType<typeof gate>>, Fail>;
 
+const reviewBrief = (heading: string, brief: string) => `${LIT_REVIEW_BRIEF}${isGapHeading(heading) ? ` ${LIT_REVIEW_GAP_BRIEF}` : ""} ${brief}`.trim();
+
+/** The study's title and design, and the heading's objective with its research question and variables (lib/writing/literature-review.ts). */
+async function reviewContext(db: Access["supabase"], studyId: string, heading: string, doc: Doc): Promise<string | null> {
+  const { data: v } = await db.from("protocol_versions").select("id, study_title, study_design, background")
+    .eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle();
+  if (!v) return null;
+  const id = (v as { id: string }).id;
+  const [{ data: objs }, { data: vars }] = await Promise.all([
+    db.from("protocol_objectives").select("*").eq("protocol_version_id", id).order("display_order"),
+    db.from("protocol_variables").select("*").eq("protocol_version_id", id).order("display_order"),
+  ]);
+  const objectives = sizedObjectives((objs ?? []) as LinkableObjective[]).map((o) => ({ label: o.label, ref: o.ref, description: o.description, question: o.research_question ?? null }));
+  // The gap heading draws on what the chapter's earlier headings say and on the protocol's stated gap, so the two stay consistent.
+  const sections = docSections(doc);
+  const at = sections.findIndex((x) => x.title.trim() === heading.trim());
+  const earlier = isGapHeading(heading) ? sections.slice(0, at < 0 ? sections.length : at).filter((x) => x.text.trim()).map((x) => `${x.title}\n${x.text}`).join("\n\n") : "";
+  return headingContext(heading, { title: String((v as { study_title?: string }).study_title ?? ""), design: (v as { study_design?: string }).study_design ?? null },
+    objectives, (vars ?? []) as ReviewVariable[], { protocolGap: cleanBackground((v as { background?: unknown }).background).gap ?? null, earlier });
+}
+
 /**
  * The project's own material for a section, numbered for the model: the protocol, this manuscript's tables, reading notes, the saved
  * references that best match `query`, and the PDF passages that match it. Also the references that may be cited.
  */
-async function sectionMaterial(g: Gate, studyId: string, query: string): Promise<Fail | { sources: DraftSource[]; material: DraftMaterial; citable: KnownRef[] }> {
+async function sectionMaterial(g: Gate, studyId: string, query: string, heading?: string): Promise<Fail | { sources: DraftSource[]; material: DraftMaterial; citable: KnownRef[] }> {
+  // In a protocol's literature review, the protocol material is the heading and its objective, not the whole protocol (PR 12).
+  const isReview = g.ms.template === "literature_review" && !!heading;
   const [protocol, refs, pdfs, { data: ev }] = await Promise.all([
-    supabaseProjectData(g.a.supabase).protocolText(studyId),
+    isReview ? reviewContext(g.a.supabase, studyId, heading!, g.ms.content) : supabaseProjectData(g.a.supabase).protocolText(studyId),
     projectReferences(g.a.supabase, studyId),
     projectPdfs(g.a.supabase, studyId),
     g.a.supabase.from("study_evidence").select("reference_id, cells").eq("study_id", studyId),
@@ -309,12 +336,13 @@ export async function sectionIdeas(studyId: string, manuscriptId: string, sectio
   if ("error" in g) return g;
   const setting = await getDraftingSetting(studyId);
   if (!setting.allowed) return { error: "AI drafting is switched off for this project by its owner or supervisor." };
-  const m = await sectionMaterial(g, studyId, `${title}. ${brief}. ${oneLine(g.ms.title, 200)}`);
+  const review = g.ms.template === "literature_review";
+  const m = await sectionMaterial(g, studyId, `${title}. ${brief}. ${oneLine(g.ms.title, 200)}`, title);
   if ("error" in m) return m;
   return metered({
     userId: g.a.userId, studyId, feature: "writing_ideas", key, system: IDEAS_SYSTEM, effort: "medium", schema: IdeasSchema,
     untrusted: `${brief}\n${m.sources.map((s) => s.text).join("\n")}`,
-    user: wrapUntrusted(buildDraftUser(title, brief, m.sources).replace("SECTION TO DRAFT:", "SECTION TO PLAN:")),
+    user: wrapUntrusted(buildDraftUser(review ? litReviewTitle(title) : title, review ? reviewBrief(title, brief) : brief, m.sources).replace("SECTION TO DRAFT:", "SECTION TO PLAN:")),
     verify: (out) => ({ ideas: verifyIdeas(out, m.sources, m.citable), material: m.material }),
   });
 }
@@ -330,12 +358,13 @@ export async function draftSection(studyId: string, manuscriptId: string, sectio
   const setting = await getDraftingSetting(studyId);
   if (!setting.allowed) return { error: "AI drafting is switched off for this project by its owner or supervisor." };
   // The outline's points steer which references and passages are found, so each point has its material.
-  const m = await sectionMaterial(g, studyId, `${title}. ${brief}. ${points.join(" ")} ${oneLine(g.ms.title, 200)}`.slice(0, 4000));
+  const review = g.ms.template === "literature_review";
+  const m = await sectionMaterial(g, studyId, `${title}. ${brief}. ${points.join(" ")} ${oneLine(g.ms.title, 200)}`.slice(0, 4000), title);
   if ("error" in m) return m;
   return metered({
     userId: g.a.userId, studyId, feature: "writing_draft", key, system: DRAFT_SYSTEM, effort: "medium", schema: DraftSchema,
     untrusted: `${brief}\n${points.join("\n")}\n${m.sources.map((s) => s.text).join("\n")}`,
-    user: wrapUntrusted(buildDraftUser(title, brief, m.sources, points)),
+    user: wrapUntrusted(buildDraftUser(review ? litReviewTitle(title) : title, review ? reviewBrief(title, brief) : brief, m.sources, points)),
     verify: (out) => ({ draft: verifyDraft(out, m.sources, m.citable), material: m.material }),
   });
 }

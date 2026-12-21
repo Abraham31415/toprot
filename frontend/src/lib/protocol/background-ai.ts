@@ -15,11 +15,17 @@ export function fieldInstructions(field: BackgroundKey, place: Place): string {
   return `${fill(FIELD_BRIEF[field].draft, place)} Write two to five sentences for this one part of the protocol's background. Use only figures quoted in the papers; where a figure the part needs is not in them, name it in "gaps".`;
 }
 
-const STOP = new Set("a an and are as at be by for from in into is of on or the their this to with study among patients".split(" "));
+const STOP = new Set("a an and are as at be by for from in into is of on or the their this to with study among patients specific objective objectives determine assess describe".split(" "));
 
 /** Words to search for papers for one field: the study title's main words, the field's words, and the place for the burden fields. */
+/** The main words of a text for a paper search: no short or common words, no repeats, at most `max`. */
+export function searchWords(text: string, max = 8): string[] {
+  const words = text.toLowerCase().replace(/[^\p{L}\p{N}\s-]+/gu, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w));
+  return [...new Set(words)].slice(0, max);
+}
+
 export function findQuery(title: string, field: BackgroundKey, scope: PaperScope, place: Place): string {
-  const words = title.toLowerCase().replace(/[^\p{L}\p{N}\s-]+/gu, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w));
+  const words = searchWords(title, 6);
   const where = scope === "country" ? place.country : scope === "region" ? place.region : "";
   return [...new Set([...words.slice(0, 6), ...FIELD_BRIEF[field].search.split(" ").filter(Boolean), ...(where ? [where] : [])])].join(" ").trim();
 }

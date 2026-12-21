@@ -70,6 +70,10 @@ export default async function ProtocolPage({ params }: { params: Promise<{ id: s
     supabase.from("study_references").select("id, authors, title, year").eq("study_id", studyId).order("display_order"),
   ]);
   const references = (refRows ?? []).map((r) => ({ id: r.id as string, label: referenceLabel(r) }));
+  // Chapter two, the literature review, when this version has one that still exists (reorganisation plan, PR 12).
+  const reviewId = (version as { literature_review_id?: string | null }).literature_review_id;
+  const { data: reviewDoc } = reviewId ? await supabase.from("manuscripts").select("id, title, word_count").eq("id", reviewId).maybeSingle() : { data: null };
+  const literatureReview = reviewDoc ? { id: reviewDoc.id as string, title: reviewDoc.title as string, words: (reviewDoc.word_count as number) ?? 0 } : null;
   // Sites and ethics committees from the person's own other projects, suggested again (reorganisation plan, PR 9).
   const { data: ownStudies } = await supabase.from("studies").select("id").eq("owner_id", profile.id).neq("id", studyId).order("updated_at", { ascending: false }).limit(100);
   const ownIds = (ownStudies ?? []).map((s) => s.id as string);
@@ -113,6 +117,7 @@ export default async function ProtocolPage({ params }: { params: Promise<{ id: s
         currentEnrollment={study.current_enrollment}
         readOnly={readOnly}
         references={references}
+        literatureReview={literatureReview}
         rememberedSites={remembered.sites}
         rememberedEthics={remembered.ethics}
       />

@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
 import { FIELD_SCOPE, type BackgroundKey, type PaperScope } from "@/lib/protocol/background";
 import { findQuery, type CheckItem, type FieldDraft, type Place } from "@/lib/protocol/background-ai";
 import { saveFoundWork } from "../../writing/actions";
-import { filePdf } from "@/app/library/actions";
+import { filePdf, pdfsInLibraryForDois, savePdfFromDoi } from "@/app/library/actions";
 import {
   checkBackground, draftBackgroundField, findBackgroundPapers, libraryPapersToFile, type FindOutcome,
 } from "../background-actions";
@@ -39,7 +40,9 @@ export function FieldTools({ studyId, field, title, place, papers, readOnly, onC
         <button type="button" className={btn} aria-expanded={panel === "find"} onClick={() => toggle("find")}>Find papers</button>
         <button type="button" className={btn} aria-expanded={panel === "library"} onClick={() => toggle("library")}>Pick from my library</button>
         <button type="button" className={btn} aria-expanded={panel === "draft"} onClick={() => toggle("draft")} disabled={papers === 0}
-          title={papers === 0 ? "File a paper to this project first" : undefined}>Draft</button>
+          title={papers === 0 ? "File a paper to this project first" : undefined}>
+          <span className="inline-flex items-center gap-1"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" />Draft</span>
+        </button>
       </div>
       {papers === 0 && panel === null && (
         <p className="mt-1 text-navy/60">Draft is off until a paper is filed to this project, so it never writes from memory.</p>
@@ -61,6 +64,7 @@ function FindPanel({ studyId, field, title, place, onCite }: { studyId: string; 
   const [found, setFound] = useState<FindOutcome | null>(null);
   const [saving, setSaving] = useState<number | null>(null);
   const [saved, setSaved] = useState<Set<number>>(new Set());
+  const [pdfNote, setPdfNote] = useState<string | null>(null);
 
   const search = async () => {
     setBusy(true); setError(null);
@@ -78,6 +82,18 @@ function FindPanel({ studyId, field, title, place, onCite }: { studyId: string; 
     setSaved((s) => new Set(s).add(i));
     onCite(r.row.id);
     router.refresh();
+    // Its free PDF, when there is one, goes into the library filed under this project, as Save and cite in Writing does. Best effort.
+    const doi = found.papers[i].work.doi;
+    if (doi) {
+      const refId = r.row.id;
+      void (async () => {
+        const existing = Object.values(await pdfsInLibraryForDois([doi]))[0];
+        if (existing) { if (!(await filePdf(existing, studyId)).error) setPdfNote("Its PDF, already in your library, is now filed under this project."); return; }
+        const pdf = await savePdfFromDoi(doi, { studyId, referenceId: refId });
+        if (pdf.ok) setPdfNote("Its free PDF was saved to your library, filed under this project.");
+        else if (pdf.duplicateOf && !(await filePdf(pdf.duplicateOf, studyId)).error) setPdfNote("Its PDF, already in your library, is now filed under this project.");
+      })().catch(() => undefined);
+    }
   };
   const scopes: { id: PaperScope; label: string }[] = [
     { id: "world", label: "Worldwide" },
@@ -101,6 +117,7 @@ function FindPanel({ studyId, field, title, place, onCite }: { studyId: string; 
       </form>
       <p className="text-navy/60">Europe PMC, OpenAlex and Semantic Scholar. Retracted papers and papers already in this project are left out.</p>
       {error && <p role="alert" className="text-red-700">{error}</p>}
+      {pdfNote && <p role="status" className="text-navy/70">{pdfNote}</p>}
       {found && (
         <>
           {found.unavailable.length > 0 && <p className="text-navy/60">{found.unavailable.join(" and ")} could not be searched this time.</p>}
@@ -185,8 +202,8 @@ function DraftPanel({ studyId, field, place, onUse }: { studyId: string; field: 
     <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line p-2">
       <p className="text-navy/70">Drafted only from the papers filed to this project. Every figure must be quoted in the paper it cites, or the sentence is left out.</p>
       {!draft && (
-        <button type="button" onClick={() => void run()} disabled={busy} className="self-start rounded-lg bg-cobalt px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
-          {busy ? "Drafting..." : "Draft this part"}
+        <button type="button" onClick={() => void run()} disabled={busy} className="inline-flex items-center gap-1.5 self-start rounded-lg bg-cobalt px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{busy ? "Drafting..." : "Draft this part"}
         </button>
       )}
       {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -229,7 +246,9 @@ export function BackgroundCheck({ studyId, fields, readOnly }: { studyId: string
     <div className="flex flex-col gap-2 rounded-lg border border-line p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium text-navy">Check against your objectives</span>
-        <button type="button" className={`${btn} text-sm`} onClick={() => void run()} disabled={busy}>{busy ? "Checking..." : items ? "Check again" : "Check"}</button>
+        <button type="button" className={`${btn} inline-flex items-center gap-1 text-sm`} onClick={() => void run()} disabled={busy}>
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{busy ? "Checking..." : items ? "Check again" : "Check"}
+        </button>
       </div>
       <p className="text-xs text-navy/60">Do the problem, the gap and the justification fit your saved objectives and research questions?</p>
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}

@@ -18,6 +18,7 @@ import { SectionDataCollection } from "./sections/section-data-collection";
 import { SectionEthics } from "./sections/section-ethics";
 import { SectionDesign } from "./sections/section-design";
 import { SectionBackground, type ReferenceOption } from "./sections/section-background";
+import type { LiteratureReviewLink } from "./sections/literature-review-card";
 
 
 export function ProtocolForm({
@@ -29,6 +30,7 @@ export function ProtocolForm({
   currentEnrollment,
   readOnly,
   references = [],
+  literatureReview = null,
   rememberedSites = [],
   rememberedEthics = [],
 }: {
@@ -41,6 +43,8 @@ export function ProtocolForm({
   readOnly: boolean;
   /** The project's references, for citing in the background parts. */
   references?: ReferenceOption[];
+  /** Chapter two, the literature review document, if this version has one. */
+  literatureReview?: LiteratureReviewLink | null;
   /** Sites and ethics committees from the person's own earlier protocols, suggested again. */
   rememberedSites?: StudySite[];
   rememberedEthics?: string[];
@@ -139,7 +143,7 @@ export function ProtocolForm({
               <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} rememberedSites={rememberedSites} />
             )}
             {active === "background" && (
-              <SectionBackground version={version} studyId={studyId} readOnly={readOnly} references={references} />
+              <SectionBackground version={version} studyId={studyId} readOnly={readOnly} references={references} literatureReview={literatureReview} />
             )}
             {active === "objectives" && (
               <SectionObjectives
