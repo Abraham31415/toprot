@@ -14,7 +14,11 @@ export const BACKGROUND_FIELDS = [
 ] as const;
 
 export type BackgroundKey = (typeof BACKGROUND_FIELDS)[number]["key"];
-export type Background = Partial<Record<BackgroundKey, string>> & { refs?: Partial<Record<BackgroundKey, string[]>> };
+export type Background = Partial<Record<BackgroundKey, string>> & {
+  refs?: Partial<Record<BackgroundKey, string[]>>;
+  /** Fields drafted by the AI and not yet accepted: the mark of the drafted text. The AI label shows while the text is unchanged. */
+  ai?: Partial<Record<BackgroundKey, string>>;
+};
 
 const KEYS = new Set<string>(BACKGROUND_FIELDS.map((f) => f.key));
 const MAX_TEXT = 20000;
@@ -38,8 +42,43 @@ export function cleanBackground(raw: unknown): Background {
     }
     if (Object.keys(refs).length) out.refs = refs;
   }
+  if (r.ai && typeof r.ai === "object" && !Array.isArray(r.ai)) {
+    const ai: Partial<Record<BackgroundKey, string>> = {};
+    for (const [k, v] of Object.entries(r.ai as Record<string, unknown>)) {
+      if (KEYS.has(k) && typeof v === "string" && /^[0-9a-z]{1,16}$/.test(v)) ai[k as BackgroundKey] = v;
+    }
+    if (Object.keys(ai).length) out.ai = ai;
+  }
   return out;
 }
+
+/** A short mark of a text (FNV-1a), stored with an AI draft so its label goes once the text is edited. */
+export function textMark(text: string): string {
+  let h = 0x811c9dc5;
+  for (const ch of text.replace(/\s+/g, " ").trim()) {
+    h ^= ch.codePointAt(0)!;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+/** Whether a field still holds the AI's draft, unedited and not accepted. */
+export const isAiDraft = (bg: Background, k: BackgroundKey): boolean => !!bg.ai?.[k] && !!bg[k] && bg.ai[k] === textMark(bg[k]!);
+
+/** Which part of the world a field's papers are about: the burden fields have a fixed scope, the others any. */
+export type PaperScope = "world" | "region" | "country";
+export const FIELD_SCOPE: Partial<Record<BackgroundKey, PaperScope>> = { burden_global: "world", burden_regional: "region", burden_local: "country" };
+
+/** What the AI drafts for each field, from the project's papers only. `{region}` and `{country}` are filled from the first study site. */
+export const FIELD_BRIEF: Record<BackgroundKey, { draft: string; search: string }> = {
+  burden_global: { draft: "How common or serious the problem is worldwide: prevalence, incidence, mortality, disability or cost, with the figures the papers give.", search: "prevalence burden global" },
+  burden_regional: { draft: "How common or serious the problem is in {region}, with the figures the papers give for that region or its countries.", search: "prevalence burden" },
+  burden_local: { draft: "How common or serious the problem is in {country}, with the figures the papers give for that country.", search: "prevalence" },
+  known: { draft: "What earlier studies on this question found: designs, settings and main results.", search: "" },
+  problem: { draft: "The problem: what is going wrong, for whom, and what it costs patients or the health system.", search: "outcomes impact" },
+  gap: { draft: "What earlier studies have not answered, or not answered in this setting, given the study's objectives.", search: "" },
+  justification: { draft: "Why this study is needed: what its results will change and who will use them.", search: "" },
+};
 
 export type FrontSection = { key: "background" | "problem_statement" | "justification"; title: string; parts: { field: BackgroundKey; text: string; refs: string[] }[] };
 

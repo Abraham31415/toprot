@@ -12,7 +12,9 @@ export const metadata = { title: "PDF library" };
 // Text extraction runs on the server when a PDF is added; give large files time.
 export const maxDuration = 60;
 
-export default async function LibraryPage() {
+export default async function LibraryPage({ searchParams }: { searchParams?: Promise<Record<string, string | undefined>> }) {
+  // ?file=<project id> starts uploads filed under that project, for links from a project (the protocol's Background, PR 11).
+  const fileUnder = (await searchParams)?.file ?? "";
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
   const supabase = await createClient();
@@ -65,7 +67,7 @@ export default async function LibraryPage() {
         <h1 className="text-xl font-semibold text-navy">PDF library</h1>
         <p className="mt-1 text-sm text-navy/65">Private unless you share a PDF with the team of a project it is filed under.</p>
         <div className="mt-6">
-          <LibraryView docs={docs} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} studies={(ownStudies ?? []) as { id: string; title: string }[]} />
+          <LibraryView docs={docs} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} studies={(ownStudies ?? []) as { id: string; title: string }[]} initialFileUnder={fileUnder} />
         </div>
         {(notes ?? []).length > 0 && (
           <section aria-labelledby="notes-h" className="mt-8">

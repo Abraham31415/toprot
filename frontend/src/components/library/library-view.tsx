@@ -31,10 +31,12 @@ const mb = formatBytes;
 type Upload = { key: string; name: string; state: "uploading" | "reading" | "ocr" | "done" | "error"; message?: string; id?: string; linkNote?: string; samePaper?: SamePaper[] };
 const REASON: Record<SamePaper["reason"], string> = { doi: "same DOI", title: "a very similar title" };
 
-export function LibraryView({ docs, userId, limits, meaningSearch = false, studies = [] }: {
+export function LibraryView({ docs, userId, limits, meaningSearch = false, studies = [], initialFileUnder = "" }: {
   docs: LibraryDoc[]; userId: string; limits: LibraryLimits; meaningSearch?: boolean;
   /** The user's own projects, to file new PDFs under and to filter by. */
   studies?: { id: string; title: string }[];
+  /** A project to file new PDFs under from the start, when it is one of `studies`. */
+  initialFileUnder?: string;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -44,7 +46,7 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false, studi
   const [tag, setTag] = useState("");
   // "" all, "none" unfiled, or a project id.
   const [project, setProject] = useState("");
-  const [fileUnder, setFileUnder] = useState("");
+  const [fileUnder, setFileUnder] = useState(() => (studies.some((s) => s.id === initialFileUnder) ? initialFileUnder : ""));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
