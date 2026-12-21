@@ -16,6 +16,7 @@ import { SectionSampleSize } from "./sections/section-sample-size";
 import { SectionDataCollection } from "./sections/section-data-collection";
 import { SectionEthics } from "./sections/section-ethics";
 import { SectionDesign } from "./sections/section-design";
+import { SectionBackground, type ReferenceOption } from "./sections/section-background";
 
 
 export function ProtocolForm({
@@ -26,6 +27,7 @@ export function ProtocolForm({
   variables: initialVariables,
   currentEnrollment,
   readOnly,
+  references = [],
 }: {
   studyId: string;
   studyTitle: string;
@@ -34,6 +36,8 @@ export function ProtocolForm({
   variables: VariableRow[];
   currentEnrollment: number | null;
   readOnly: boolean;
+  /** The project's references, for citing in the background parts. */
+  references?: ReferenceOption[];
 }) {
   const [active, setActive] = useState<SectionKey>("identity");
   const [variables, setVariables] = useState<VariableRow[]>(initialVariables);
@@ -127,6 +131,9 @@ export function ProtocolForm({
           <div className="min-w-0 rounded-xl border border-line bg-white p-4 sm:p-6">
             {active === "identity" && (
               <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} />
+            )}
+            {active === "background" && (
+              <SectionBackground version={version} studyId={studyId} readOnly={readOnly} references={references} />
             )}
             {active === "objectives" && (
               <SectionObjectives

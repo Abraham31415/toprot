@@ -35,6 +35,10 @@ export type ProtocolVersionRow = {
 
   research_question: string | null;
 
+  /** Background, problem statement and justification parts (lib/protocol/background.ts). Absent before the migration. */
+  background?: unknown;
+  scope?: string | null;
+
   target_population: string | null;
   setting: string | null;
   inclusion_criteria: string[];

@@ -11,6 +11,8 @@ import { blocksForSections } from "../protocol-template";
 /** The common protocol blocks each protocol section fills. The design section fills the design topics instead. */
 const SECTION_BLOCKS: Record<SectionKey, ProtocolBlockId[]> = {
   identity: ["study_design", "setting"],
+  // Joined into Background, Problem statement and Justification by the full protocol download; not a Writing block yet.
+  background: [],
   objectives: ["research_question", "objectives"],
   population: ["population"],
   design: [],

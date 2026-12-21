@@ -19,6 +19,7 @@ const full: QualitySnapshot = {
   data_collection_methods: "Questionnaire", data_sources: "Primary", data_management_plan: "REDCap",
   ethical_approval_body: "IRB", consent_process: "Written",
   design_details: { sampling_technique: "Consecutive sampling", outcome_definition: "Any ocular finding" },
+  background: { known: "Known", problem: "Problem", gap: "Gap", justification: "Why" },
 };
 
 describe("protocol completion", () => {
@@ -26,13 +27,13 @@ describe("protocol completion", () => {
     const c = computeCompletion(empty);
     expect(c.percent).toBe(0);
     expect(c.completeSections).toBe(0);
-    expect(c.sections).toHaveLength(9);
+    expect(c.sections).toHaveLength(10);
   });
 
   it("a fully filled protocol is 100%", () => {
     const c = computeCompletion(full);
     expect(c.percent).toBe(100);
-    expect(c.completeSections).toBe(9);
+    expect(c.completeSections).toBe(10);
     expect(c.sections.every((s) => s.missing.length === 0)).toBe(true);
   });
 
@@ -60,10 +61,10 @@ describe("protocol completion", () => {
   });
 
   it("percent is the rounded share of required items", () => {
-    // With no design chosen, Design details asks for one item (choosing a design): 1 of 17 items.
+    // With no design chosen, Design details asks for one item (choosing a design), and Background asks for four: 1 of 21 items.
     const c = computeCompletion({ ...empty, study_title: "T" });
-    expect(c.total).toBe(17);
+    expect(c.total).toBe(21);
     expect(c.filled).toBe(1);
-    expect(c.percent).toBe(6); // 5.88 rounds to 6
+    expect(c.percent).toBe(5); // 4.76 rounds to 5
   });
 });
