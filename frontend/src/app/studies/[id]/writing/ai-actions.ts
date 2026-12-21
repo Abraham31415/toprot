@@ -1,6 +1,6 @@
 "use server";
 
-import { filingsForStudy } from "@/lib/pdf/filing";
+import { projectPdfs, projectReferences, rankRefs } from "@/lib/writing/project-material";
 import Anthropic from "@anthropic-ai/sdk";
 import type { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -10,14 +10,13 @@ import { UNTRUSTED_SYSTEM_NOTICE, runAiOperation, wrapUntrusted } from "@/lib/ai
 import { callStructured, type Effort } from "@/lib/ai/structured";
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import type { KnownRef } from "@/lib/assistant/citations";
-import { cleanCells, EVIDENCE_COLUMNS, evidenceRefFor } from "@/lib/evidence/model";
+import { cleanCells, EVIDENCE_COLUMNS } from "@/lib/evidence/model";
 import { hybridPassages } from "@/lib/pdf/retrieve";
 import { embeddingsEnabled, embedTexts } from "@/lib/pdf/embed";
 import { searchAll } from "@/lib/literature/search";
 import { LiteratureError, type LitSource, type Work } from "@/lib/literature/types";
 import { rankByWordsAndMeaning } from "@/lib/writing/rank";
 import { claimTerms, haveFrom, webCandidates, webSources } from "@/lib/writing/support-web";
-import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import {
   buildCompleteUser, buildDraftUser, cleanOutline, IDEAS_SYSTEM, IdeasSchema, verifyIdeas, type IdeasResult, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
   type CompletionOutcome,
@@ -108,41 +107,6 @@ export async function reviewSection(studyId: string, manuscriptId: string, secti
 
 // ---- 3. Find support for a claim ----
 
-type ProjectRef = { id: string; label: string; title: string; abstract: string; doi: string | null; pmid: string | null; pages: string | null };
-
-/** The project's saved references (its own and those linked from a team library), with abstracts. Read with the user's session. */
-async function projectReferences(a: Access, studyId: string): Promise<ProjectRef[]> {
-  const [{ data: own }, linked] = await Promise.all([
-    a.supabase.from("study_references").select("*").eq("study_id", studyId).limit(500),
-    a.supabase.rpc("study_linked_references", { p_study: studyId }),
-  ]);
-  const rows = [
-    ...((own ?? []) as (RefRow & { id: string })[]),
-    ...(((linked.data as unknown[] | null) ?? []) as (RefRow & { link_id: string })[]).map((r) => ({ ...r, id: r.link_id })),
-  ];
-  return rows.map((row) => {
-    const e = evidenceRefFor(row);
-    return { id: row.id, label: e.label || e.title, title: e.title, abstract: (rowToRef(row).abstract ?? "").trim(), doi: row.doi ?? null, pmid: row.pmid ?? null, pages: row.pages ?? null };
-  });
-}
-
-/** Saved references with an abstract, ranked against `query` by words and, when embeddings are configured, by meaning. */
-async function rankRefs(query: string, refs: ProjectRef[], opts: { limit: number; minWords?: number; fill?: boolean }): Promise<ProjectRef[]> {
-  const items = refs.filter((r) => r.abstract).map((r) => ({ id: r.id, text: `${r.title}\n${r.abstract}`, r }));
-  const ranked = await rankByWordsAndMeaning(query, items, { ...opts, embed: embeddingsEnabled() ? embedTexts : null });
-  return ranked.map((x) => x.item.r);
-}
-
-/** Ready PDFs in this project the user can read, with the saved reference each is linked to (if any). */
-async function projectPdfs(a: Access, studyId: string): Promise<{ id: string; title: string; referenceId: string | null; pageCount: number | null }[]> {
-  // Filed under this project (lib/pdf/filing.ts), so a paper filed under several projects is found in each.
-  const filed = await filingsForStudy(a.supabase, studyId, { limit: 500 });
-  const refOf = new Map(filed.map((f) => [f.documentId, f.referenceId]));
-  if (!refOf.size) return [];
-  const { data } = await a.supabase.from("pdf_documents").select("id, title, page_count").in("id", [...refOf.keys()]).eq("status", "ready").limit(100);
-  return ((data ?? []) as { id: string; title: string; page_count: number | null }[]).map((d) => ({ id: d.id, title: d.title, referenceId: refOf.get(d.id) ?? null, pageCount: d.page_count ?? null }));
-}
-
 export type SupportOutcome = {
   matches: SupportMatch[];
   searched: { references: number; passages: number };
@@ -156,7 +120,7 @@ export async function findSupport(studyId: string, manuscriptId: string, claim: 
   if (text.length > MAX_CLAIM_CHARS) return { error: `Select a shorter passage (up to ${MAX_CLAIM_CHARS.toLocaleString("en-GB")} characters).` };
   const g = await gate(studyId, manuscriptId, "comment", key);
   if ("error" in g) return g;
-  const [refs, pdfs] = await Promise.all([projectReferences(g.a, studyId), projectPdfs(g.a, studyId)]);
+  const [refs, pdfs] = await Promise.all([projectReferences(g.a.supabase, studyId), projectPdfs(g.a.supabase, studyId)]);
   const refIds = new Set(refs.map((r) => r.id));
   const [ranked, passages] = await Promise.all([rankRefs(text, refs, { limit: 8 }), hybridPassages(g.a.supabase, text, pdfs.map((p) => p.id), 8)]);
   const withoutAbstract = refs.filter((r) => !r.abstract).length;
@@ -208,7 +172,7 @@ export async function findSupportOutside(studyId: string, manuscriptId: string, 
   const g = await gate(studyId, manuscriptId, "comment", key);
   if ("error" in g) return g;
 
-  const refs = await projectReferences(g.a, studyId);
+  const refs = await projectReferences(g.a.supabase, studyId);
   const unavailable = new Set<string>();
   const run = async (keywords: string) => {
     const r = await searchAll({ keywords, page: 1, excludeRetracted: true }, WEB_SOURCES);
@@ -296,8 +260,8 @@ type Gate = Exclude<Awaited<ReturnType<typeof gate>>, Fail>;
 async function sectionMaterial(g: Gate, studyId: string, query: string): Promise<Fail | { sources: DraftSource[]; material: DraftMaterial; citable: KnownRef[] }> {
   const [protocol, refs, pdfs, { data: ev }] = await Promise.all([
     supabaseProjectData(g.a.supabase).protocolText(studyId),
-    projectReferences(g.a, studyId),
-    projectPdfs(g.a, studyId),
+    projectReferences(g.a.supabase, studyId),
+    projectPdfs(g.a.supabase, studyId),
     g.a.supabase.from("study_evidence").select("reference_id, cells").eq("study_id", studyId),
   ]);
   const refIds = new Set(refs.map((r) => r.id));
@@ -393,7 +357,7 @@ export async function suggestContinuation(studyId: string, manuscriptId: string,
   if (!setting.allowed) return { error: "AI suggestions are switched off for this project by its owner or supervisor." };
 
   const query = `${section} ${tail}`;
-  const [refs, pdfs] = await Promise.all([projectReferences(g.a, studyId), projectPdfs(g.a, studyId)]);
+  const [refs, pdfs] = await Promise.all([projectReferences(g.a.supabase, studyId), projectPdfs(g.a.supabase, studyId)]);
   const refIds = new Set(refs.map((r) => r.id));
   const passages = await hybridPassages(g.a.supabase, query, pdfs.map((p) => p.id), 5);
   const ranked = await rankRefs(query, refs, { limit: 5, minWords: 0.15 });
