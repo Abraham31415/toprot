@@ -16,7 +16,7 @@ describe("study stage navigation", () => {
     expect(out).toContain("Stage 2 of 5: Full protocol builder");
     expect(out).toMatch(/aria-current="step"[^>]*>[\s\S]*?Full protocol builder/);
     expect(out).toContain('href="/studies/s1/review"');
-    expect(out).toContain("Supervisor approval");
+    expect(out).not.toMatch(/supervisor/i);
     expect(out).not.toContain('href="/studies/s1/deviations"');
     expect(out).toContain("Tools");
   });
