@@ -77,6 +77,8 @@ and start time.
 | `DOC_SERVICE_URL` | Address of the document service on Render | **New.** Server only. |
 | `ORCID_CLIENT_ID`, `ORCID_CLIENT_SECRET` | From ORCID developer tools (public API) | **New, optional.** Server only. Turns on "Link with ORCID" in account settings and "Sign in with ORCID" on the log-in page. Redirect URI: `<site>/auth/orcid/callback`. |
 | `SECRETS_KEY` | `openssl rand -base64 32` | **New.** Server only. Seals stored Zotero keys and cloud storage tokens. Keep it the same across deploys; changing it means everyone reconnects. Turns on Zotero sync. |
+| `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` | Google Cloud console: an OAuth client (web) with the Drive API switched on; scope `drive.file` only | **New, optional.** Server only. Turns on "Connect Google Drive" in account settings. Redirect URI: `<site>/account/cloud/callback`. `drive.file` is non-sensitive, so Google's basic verification is enough. Needs `SECRETS_KEY`. |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Microsoft Entra app registration for personal and work or school accounts; delegated `Files.ReadWrite`, `User.Read`, `offline_access` | **New, optional.** Server only. Turns on "Connect OneDrive". Redirect URI: `<site>/account/cloud/callback`. Some universities need their IT admin to approve the app. Needs `SECRETS_KEY`. |
 | `DOC_SERVICE_SECRET` | Shared secret sent as `X-Toprot-Service-Key` | **New.** Same value as on Render; at least 16 characters. |
 | `CRON_SECRET` | Protects `/api/billing/maintenance` and `/api/collab/dispatch` | Vercel cron sends it automatically once set. |
 | `DODO_PAYMENTS_API_KEY` | Dodo key (test first, then live) | See section 3. |

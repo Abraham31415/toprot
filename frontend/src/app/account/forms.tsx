@@ -1,10 +1,12 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useState, useTransition, type ReactNode } from "react";
 import { FormError, PasswordField, SubmitButton, TextField } from "@/components/auth/fields";
 import { buttonClass, Hint } from "@/components/ds";
 import { orcidUrl } from "@/lib/orcid/orcid";
-import { changeEmail, changePassword, deleteAccount, saveProfile, unlinkOrcid, type FormState } from "./actions";
+import { PROVIDER_NAME, type Provider } from "@/lib/cloud/providers";
+import type { CloudStatus } from "@/lib/cloud/tokens";
+import { changeEmail, changePassword, deleteAccount, disconnectCloud, saveProfile, unlinkOrcid, type FormState } from "./actions";
 
 const initial: FormState = undefined;
 
@@ -62,6 +64,61 @@ export function OrcidSection({ orcid, configured, status }: { orcid: string | nu
           <p className="text-sm text-ink-soft">ORCID linking is not switched on yet.</p>
         )}
         <Hint>You sign in at orcid.org and ORCID tells ToProt your iD, so only your own iD can be linked. ToProt reads nothing else from your ORCID record.</Hint>
+      </div>
+    </Section>
+  );
+}
+
+const CLOUD_STATUS: Record<string, { kind: "ok" | "error"; text: (name: string) => string }> = {
+  connected: { kind: "ok", text: (n) => `${n} is connected.` },
+  cancelled: { kind: "error", text: (n) => `${n} sign-in was cancelled, so nothing was connected.` },
+  noscope: { kind: "error", text: (n) => `${n} was not connected because file access was not allowed. Connect again and leave file access ticked.` },
+  nodb: { kind: "error", text: () => "Cloud connections need a database update that is not in place yet." },
+  error: { kind: "error", text: (n) => `${n} could not be connected just now. Try again.` },
+  off: { kind: "error", text: () => "That connection is not switched on for ToProt yet." },
+};
+
+/** Connect or disconnect Google Drive and OneDrive, used to bring files in and save files out. */
+export function CloudSection({ connections, configured, status, statusProvider }: {
+  connections: CloudStatus[]; configured: Record<Provider, boolean>; status?: string; statusProvider?: string;
+}) {
+  const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
+  const [gone, setGone] = useState<Provider[]>([]);
+  const [pending, start] = useTransition();
+  const note = status ? CLOUD_STATUS[status] : undefined;
+  const noteName = statusProvider === "google" || statusProvider === "microsoft" ? PROVIDER_NAME[statusProvider] : "The connection";
+  return (
+    <Section id="cloud-title" title="Google Drive and OneDrive" lead="Connect to bring files into your projects and save exports to your own folders.">
+      <div className="flex max-w-md flex-col gap-3">
+        {note && !msg && (note.kind === "ok" ? <Done>{note.text(noteName)}</Done> : <FormError>{note.text(noteName)}</FormError>)}
+        <FormError>{msg?.error}</FormError>
+        <Done>{msg?.ok}</Done>
+        <ul className="flex flex-col gap-2">
+          {(["google", "microsoft"] as Provider[]).map((p) => {
+            const c = gone.includes(p) ? undefined : connections.find((x) => x.provider === p);
+            return (
+              <li key={p} className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-ink">{PROVIDER_NAME[p]}</p>
+                  <p className="truncate text-xs text-ink-soft">
+                    {c ? (c.status === "reconnect" ? "Access has ended. Connect again." : `Connected${c.email ? ` as ${c.email}` : ""}`) : configured[p] ? "Not connected" : "Not switched on yet"}
+                  </p>
+                </div>
+                {c && c.status === "ok" ? (
+                  <button type="button" disabled={pending} className={buttonClass("secondary")} onClick={() => start(async () => {
+                    if (!window.confirm(`Disconnect ${PROVIDER_NAME[p]}? Files already in ToProt stay, and nothing in ${PROVIDER_NAME[p]} is deleted.`)) return;
+                    const r = await disconnectCloud(p);
+                    setMsg(r ?? null);
+                    if (r?.ok) setGone((g) => [...g, p]);
+                  })}>Disconnect</button>
+                ) : configured[p] ? (
+                  <a href={`/account/cloud/${p}/start`} className={buttonClass("secondary")}>{c ? "Connect again" : "Connect"}</a>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        <Hint>Google Drive gives ToProt only the files you pick or the files ToProt saves for you, never the rest of your Drive. OneDrive has no such narrow permission, so ToProt asks for access to your files but only opens the ones you pick or the ones it saved. Some universities ask an IT admin to approve outside apps first. Disconnecting removes ToProt&apos;s access; nothing in your Drive or OneDrive is deleted.</Hint>
       </div>
     </Section>
   );
