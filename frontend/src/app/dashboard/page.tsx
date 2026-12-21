@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  ArrowRight,
+  BarChart3,
   BookOpen,
-  BrainCircuit,
   CalendarClock,
-  ClipboardCheck,
-  FileText,
+  ClipboardList,
   FlaskConical,
   History,
+  Inbox,
   Library,
   PenLine,
   Sparkles,
   Trash2,
+  Users,
   Wrench,
 } from "lucide-react";
 import { getHeadroom } from "@/lib/ai";
@@ -25,7 +25,10 @@ import { STAGE_LABEL, effectiveStage, resolvePathway, stageNextStep, stagePositi
 import { buildInitialSnapshot, sectionLabelFor } from "@/lib/protocol/quality";
 import type { MilestoneRow } from "@/lib/protocol/milestones";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
-import { Card, MetricCard, Panel, ProjectCard, ResearchModuleCard } from "@/components/ds/card";
+import { Card, Panel, ProjectCard, ResearchModuleCard } from "@/components/ds/card";
+import { Hint } from "@/components/ds";
+import { needsYou } from "@/lib/dashboard/needs-you";
+import { createCollectionProject } from "@/app/collections/actions";
 import { NewProjectPanel } from "./new-study-form";
 
 export const dynamic = "force-dynamic";
@@ -68,7 +71,7 @@ export default async function DashboardPage() {
   const studyIds = studies?.map((s) => s.id) ?? [];
   const titleById = new Map((studies ?? []).map((s) => [s.id, s.title]));
 
-  const [{ data: milestones }, { data: versions }, { data: refs }, headroom, { data: trashed }] = await Promise.all([
+  const [{ data: milestones }, { data: versions }, headroom, { data: trashed }, { data: threads }, { data: forms }, { data: memberships }] = await Promise.all([
     studyIds.length
       ? supabase
           .from("milestones")
@@ -83,12 +86,22 @@ export default async function DashboardPage() {
           .in("status", ["draft", "registered"])
           .order("version_number", { ascending: false })
       : Promise.resolve({ data: [] }),
-    studyIds.length
-      ? supabase.from("study_references").select("study_id").in("study_id", studyIds)
-      : Promise.resolve({ data: [] }),
     getHeadroom(createAdminClient(), profile.id).catch(() => null),
     createAdminClient().rpc("study_trash_list", { p_actor: profile.id }),
+    studyIds.length ? supabase.from("review_threads").select("id, study_id, section").in("study_id", studyIds).eq("status", "open").limit(200) : Promise.resolve({ data: [] }),
+    // "*" style fallbacks: before a migration is pasted these tables may be missing; the list then leaves those items out.
+    studyIds.length ? supabase.from("dc_forms").select("id, study_id, title").in("study_id", studyIds).eq("status", "open").limit(20) : Promise.resolve({ data: [] }),
+    supabase.from("project_memberships").select("study_id, role").eq("user_id", profile.id),
   ]);
+  const threadIds = ((threads ?? []) as { id: string }[]).map((t) => t.id);
+  const formIds = ((forms ?? []) as { id: string }[]).map((f) => f.id);
+  const sharedIds = ((memberships ?? []) as { study_id: string }[]).map((m) => m.study_id).filter((id) => !studyIds.includes(id));
+  const [{ data: comments }, responseCounts, { data: shared }] = await Promise.all([
+    threadIds.length ? supabase.from("review_comments").select("thread_id, author_id, created_at").in("thread_id", threadIds).order("created_at", { ascending: false }).limit(1000) : Promise.resolve({ data: [] }),
+    Promise.all(formIds.map(async (id) => [id, (await supabase.from("dc_responses").select("id", { count: "exact", head: true }).eq("form_id", id).neq("status", "void")).count ?? 0] as const)),
+    sharedIds.length ? supabase.from("studies").select("id, title, last_activity_at, kind").in("id", sharedIds).is("deleted_at", null).order("last_activity_at", { ascending: false }) : Promise.resolve({ data: [] }),
+  ]);
+  const roleOfShared = new Map(((memberships ?? []) as { study_id: string; role: string }[]).map((m) => [m.study_id, m.role]));
   const trashCount = Array.isArray(trashed) ? trashed.length : 0;
 
   // Latest open version per study (rows arrive newest first).
@@ -98,13 +111,12 @@ export default async function DashboardPage() {
   }
   const versionIds = [...versionByStudy.values()].map((v) => v.id);
 
-  const [{ data: objectives }, { data: variables }, { data: outputs }] = versionIds.length
+  const [{ data: objectives }, { data: variables }] = versionIds.length
     ? await Promise.all([
         supabase.from("protocol_objectives").select("*").in("protocol_version_id", versionIds),
         supabase.from("protocol_variables").select("*").in("protocol_version_id", versionIds),
-        supabase.from("generated_outputs").select("id").in("protocol_version_id", versionIds),
       ])
-    : [{ data: [] }, { data: [] }, { data: [] }];
+    : [{ data: [] }, { data: [] }];
 
   const milestonesByStudy = new Map<string, MilestoneLite[]>();
   for (const m of (milestones ?? []) as MilestoneLite[]) {
@@ -135,12 +147,6 @@ export default async function DashboardPage() {
     };
   });
 
-  // The same rule as each project's own progress bar: the share of required protocol items that are filled in. The average is across projects.
-  const withProgress = cards.filter((c) => c.completion);
-  const avg = withProgress.length
-    ? Math.round(withProgress.reduce((n, c) => n + (c.completion?.percent ?? 0), 0) / withProgress.length)
-    : 0;
-
   const now = new Date().toISOString().slice(0, 10);
   const upcoming = ((milestones ?? []) as MilestoneLite[])
     .filter((m) => m.status !== "complete" && m.target_date)
@@ -151,6 +157,17 @@ export default async function DashboardPage() {
     .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))
     .slice(0, 4);
 
+  const noRecReminder = new Set((studies ?? []).filter((st) => (st as { stage_settings?: { recWarning?: boolean } | null }).stage_settings?.recWarning === false || (st as { kind?: string }).kind === "collection").map((st) => st.id as string));
+  const todo = needsYou({
+    me: profile.id, today: now, titles: titleById as Map<string, string>,
+    threads: (threads ?? []) as { id: string; study_id: string; section: string }[],
+    comments: (comments ?? []) as { thread_id: string; author_id: string | null; created_at: string }[],
+    milestones: (milestones ?? []) as MilestoneLite[],
+    versions: (versions ?? []) as { study_id: string; status: string; version_number: number; rec_approved_on?: string | null }[],
+    forms: (forms ?? []) as { id: string; study_id: string; title: string }[],
+    responses: new Map(responseCounts), noRecReminder,
+  }).slice(0, 8);
+
   const firstName = profile.full_name.split(" ")[0];
   const isFree = headroom?.planKey === "free";
   const paidName = ({ pro: "Toprot Pro", advanced: "Toprot Advanced" }[headroom?.planKey ?? ""] ?? "Paid plan");
@@ -158,11 +175,13 @@ export default async function DashboardPage() {
   const hasProjects = cards.length > 0;
 
   const quick = [
-    { href: "/tools", title: "Research Toolkit", note: "Calculators and statistical tests", icon: Wrench },
     { href: "/literature", title: "Literature Explorer", note: "Search scholarly sources", icon: BookOpen },
-    ...(latestStudy ? [{ href: `/studies/${latestStudy.id}/references`, title: "Reference Manager", note: "References for your latest project", icon: Library }] : []),
-    { href: "/writing", title: "Academic Writing", note: "Manuscripts and citations", icon: PenLine },
-    { href: "/assistant", title: "AI Research Assistant", note: "Uses AI credits", icon: Sparkles },
+    { href: "/library", title: "PDF library", note: "Your papers, filed to projects", icon: Library },
+    { href: "/data-studio", title: "Data Studio", note: "Datasets and analysis", icon: BarChart3 },
+    { href: latestStudy ? `/studies/${latestStudy.id}/questionnaires` : "/data-studio", title: "Questionnaires", note: latestStudy ? "In your latest project" : "Build one without a project", icon: ClipboardList },
+    { href: "/writing", title: "Writing", note: "Protocols, manuscripts and dissertations", icon: PenLine },
+    { href: "/assistant", title: "AI assistant", note: "Uses AI credits", icon: Sparkles },
+    { href: "/tools", title: "Research Toolkit", note: "Calculators and statistical tests", icon: Wrench },
   ];
 
   return (
@@ -181,6 +200,7 @@ export default async function DashboardPage() {
               className={`mt-3 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${isFree ? "border-line bg-surface text-ink-soft hover:border-line-strong" : "border-success-line bg-success-bg text-success-ink hover:border-teal"}`}
             >
               {isFree ? "Free plan" : paidName}
+              <span className="text-ink-muted">· {credits(headroom.availableMcr)} AI credits</span>
               {isFree && <span className="text-primary">Upgrade</span>}
             </Link>
           )}
@@ -197,35 +217,55 @@ export default async function DashboardPage() {
         {hasProjects && <NewProjectPanel />}
       </header>
 
-      {!hasProjects ? (
+      {!hasProjects && (
         <section aria-labelledby="start-heading" className="mt-8">
-          <Card padding="lg" className="text-center sm:!p-10">
-            <FlaskConical className="mx-auto h-9 w-9 text-primary" aria-hidden="true" />
-            <h2 id="start-heading" className="type-section mt-3">Start your first research project</h2>
-            <p className="type-body mx-auto mt-2 max-w-xl !text-base">Create a study, define your objectives, and build your research protocol step by step.</p>
-            <div className="mt-6 flex justify-center"><NewProjectPanel first /></div>
-            <p className="type-support mt-6">
-              Or explore first: <Link href="/tools" className="font-medium text-primary hover:underline">Research Toolkit</Link> and{" "}
-              <Link href="/literature" className="font-medium text-primary hover:underline">Literature Explorer</Link>.
-            </p>
+          <Card padding="lg" className="sm:!p-8">
+            <FlaskConical className="h-8 w-8 text-primary" aria-hidden="true" />
+            <h2 id="start-heading" className="type-section mt-3">How would you like to start?</h2>
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <div className="rounded-card border border-line p-4">
+                <h3 className="font-medium text-ink">A research project</h3>
+                <p className="type-support mt-1">Pick your study design to see its path, from protocol to manuscript.</p>
+                <div className="mt-3"><NewProjectPanel first /></div>
+              </div>
+              <div className="rounded-card border border-line p-4">
+                <h3 className="font-medium text-ink">A questionnaire or a dataset</h3>
+                <p className="type-support mt-1">No protocol needed, for example a clinic survey or data you want to analyse.</p>
+                <form action={createCollectionProject} className="mt-3 flex flex-wrap gap-2">
+                  <input type="hidden" name="title" value="Data collection" />
+                  <button name="start" value="questionnaires" className="inline-flex h-11 items-center gap-2 rounded-control border border-line-strong px-4 text-sm font-medium text-ink hover:border-primary"><ClipboardList className="h-4 w-4" aria-hidden="true" />Build a questionnaire</button>
+                  <button name="start" value="data" className="inline-flex h-11 items-center gap-2 rounded-control border border-line-strong px-4 text-sm font-medium text-ink hover:border-primary"><BarChart3 className="h-4 w-4" aria-hidden="true" />Upload a dataset</button>
+                </form>
+              </div>
+            </div>
+            <Hint className="mt-4">
+              <p>A research project goes through up to five stages: Research project, Full protocol builder, Research execution, Dissertation builder and Manuscript builder. Your study design decides which apply.</p>
+              <p>A questionnaire or dataset on its own does not count toward your plan&apos;s research projects, and can later be moved into a research project.</p>
+            </Hint>
           </Card>
         </section>
-      ) : (
-        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <MetricCard icon={FlaskConical} label="Projects" value={String(cards.length)} />
-          <MetricCard icon={ClipboardCheck} tone="teal" label="Average protocol completion" value={`${avg}%`} />
-          <MetricCard icon={Library} tone="violet" label="Saved references" value={String(refs?.length ?? 0)} />
-          <MetricCard icon={FileText} tone="terracotta" label="Generated documents" value={String(outputs?.length ?? 0)} />
-        </div>
       )}
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-8">
           {hasProjects && (
             <section aria-labelledby="projects-heading">
-              <h2 id="projects-heading" className="type-section !text-xl">Recent projects</h2>
+              <h2 id="projects-heading" className="type-section !text-xl">Your projects</h2>
               <div className="mt-3 grid gap-4">
                 {cards.map(({ study, version, completion, stage, lifecycle }) => {
+                  if ((study as { kind?: string }).kind === "collection") {
+                    return (
+                      <ProjectCard
+                        key={study.id} title={study.title} href={`/studies/${study.id}/questionnaires`}
+                        stage="Data collection project" updated={study.last_activity_at ? fmtDate(study.last_activity_at) : undefined}
+                        links={[
+                          { label: "Questionnaires", href: `/studies/${study.id}/questionnaires` },
+                          { label: "Data Studio", href: `/studies/${study.id}/data` },
+                          { label: "Documents", href: `/studies/${study.id}/documents` },
+                        ]}
+                      />
+                    );
+                  }
                   const open = completion?.sections.find((s) => !s.complete);
                   const nextStep = lifecycle && lifecycle.stage !== "protocol" ? lifecycle.next : version?.status === "registered"
                     ? "This protocol version is locked."
@@ -240,7 +280,7 @@ export default async function DashboardPage() {
                       title={study.title}
                       href={`/studies/${study.id}`}
                       status={version ? { label: `${version.status === "registered" ? "Locked" : "Draft"} v${version.version_number}`, tone: version.status === "registered" ? "locked" : "draft" } : undefined}
-                      progress={completion ? {
+                      progress={completion && (!lifecycle || lifecycle.stage === "protocol") ? {
                         value: completion.percent,
                         label: "Protocol",
                         detail: `${completion.percent}% complete`,
@@ -252,14 +292,85 @@ export default async function DashboardPage() {
                       links={[
                         { label: "Protocol", href: `/studies/${study.id}/protocol` },
                         { label: "References", href: `/studies/${study.id}/references` },
-                        { label: "Documents", href: `/studies/${study.id}/outputs` },
-                        { label: "Milestones", href: `/studies/${study.id}/milestones` },
+                        { label: "Writing", href: `/studies/${study.id}/writing` },
+                        { label: "Documents", href: `/studies/${study.id}/documents` },
                       ]}
                     />
                   );
                 })}
               </div>
             </section>
+          )}
+
+          {(shared ?? []).length > 0 && (
+            <section aria-labelledby="shared-heading">
+              <h2 id="shared-heading" className="type-section flex items-center gap-2 !text-xl"><Users className="h-5 w-5 text-ink-soft" aria-hidden="true" />Shared with you</h2>
+              <ul className="mt-3 divide-y divide-line rounded-card border border-line bg-surface">
+                {((shared ?? []) as { id: string; title: string; last_activity_at: string | null }[]).map((st) => (
+                  <li key={st.id}>
+                    <Link href={`/studies/${st.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-hover">
+                      <span className="min-w-0 break-words text-sm font-medium text-ink">{st.title}</span>
+                      <span className="flex items-center gap-2 text-xs text-ink-soft">
+                        <span className="rounded-full border border-line px-2 py-0.5 capitalize">{roleOfShared.get(st.id) ?? "member"}</span>
+                        {st.last_activity_at && fmtDate(st.last_activity_at)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+
+        <aside aria-label="What needs you and quick access" className="min-w-0 space-y-6">
+          {hasProjects && (
+            <Panel title="Needs you" icon={Inbox}>
+              {todo.length ? (
+                <ul className="space-y-3 text-sm">
+                  {todo.map((t) => (
+                    <li key={t.key}>
+                      <Link href={t.href} className="block rounded-control hover:bg-hover">
+                        <span className={`font-medium ${t.tone === "urgent" ? "text-danger-ink" : "text-ink"}`}>{t.title}</span>
+                        <span className="type-caption block break-words">{t.detail}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="type-support">Nothing is waiting on you.</p>
+              )}
+            </Panel>
+          )}
+
+          <Panel title="Quick access" icon={Wrench}>
+            <ul className="space-y-2">
+              {quick.map((q) => (
+                <li key={q.title}><ResearchModuleCard icon={q.icon} title={q.title} description={q.note} href={q.href} /></li>
+              ))}
+            </ul>
+          </Panel>
+
+          {hasProjects && (
+            <Panel title="Upcoming milestones" icon={CalendarClock}>
+              {upcoming.length ? (
+                <ul className="space-y-3 text-sm">
+                  {upcoming.map((m) => (
+                    <li key={`${m.study_id}-${m.milestone_type}`} className="flex items-start justify-between gap-3">
+                      <span className="min-w-0">
+                        <span className="font-medium text-ink">{MILESTONE_LABELS[m.milestone_type]}</span>
+                        <span className="type-caption block break-words">{titleById.get(m.study_id)}</span>
+                      </span>
+                      <span className={`shrink-0 text-xs ${m.target_date! < now ? "font-medium text-danger-ink" : "text-ink-muted"}`}>
+                        {m.target_date! < now ? "Overdue " : ""}
+                        {fmtDate(m.target_date!)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="type-support">No dated milestones. Set target dates on a project&apos;s milestones page.</p>
+              )}
+            </Panel>
           )}
 
           {hasProjects && (
@@ -282,62 +393,6 @@ export default async function DashboardPage() {
               )}
             </Panel>
           )}
-        </div>
-
-        <aside aria-label="Tools and account" className="min-w-0 space-y-6">
-          <Panel title="AI credits" icon={BrainCircuit}>
-            {headroom ? (
-              <>
-                <p className="type-caption mb-2">Plan: <span className="font-medium text-ink">{isFree ? "Free" : paidName}</span></p>
-                <p className="type-stat">
-                  {credits(headroom.availableMcr)}
-                  <span className="ml-2 text-sm font-normal text-ink-muted">credits available</span>
-                </p>
-                <dl className="type-support mt-3 space-y-1">
-                  <div className="flex justify-between gap-3"><dt>{isFree ? "Introductory credits left" : "Monthly credits left"}</dt><dd className="text-ink">{credits(headroom.subscriptionAvailableMcr)} of {credits(headroom.allowanceMcr)}</dd></div>
-                  {headroom.purchasedAvailableMcr > 0 && <div className="flex justify-between gap-3"><dt>Purchased credits left</dt><dd className="text-ink">{credits(headroom.purchasedAvailableMcr)}</dd></div>}
-                  <div className="flex justify-between gap-3"><dt>Used this period</dt><dd className="text-ink">{credits(headroom.usedMcr)}</dd></div>
-                  {!isFree && headroom.periodEnd && <div className="flex justify-between gap-3"><dt>Resets</dt><dd className="text-ink">{fmtDate(headroom.periodEnd)}</dd></div>}
-                </dl>
-                <Link href="/billing" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-                  Billing and usage <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              </>
-            ) : (
-              <p className="type-support">Credit balance is temporarily unavailable.</p>
-            )}
-          </Panel>
-
-          <Panel title="Quick access" icon={Wrench}>
-            <ul className="space-y-2">
-              {quick.map((q) => (
-                <li key={q.href}><ResearchModuleCard icon={q.icon} title={q.title} description={q.note} href={q.href} /></li>
-              ))}
-            </ul>
-          </Panel>
-
-          <Panel title="Upcoming milestones" icon={CalendarClock}>
-            {upcoming.length ? (
-              <ul className="space-y-3 text-sm">
-                {upcoming.map((m) => (
-                  <li key={`${m.study_id}-${m.milestone_type}`} className="flex items-start justify-between gap-3">
-                    <span className="min-w-0">
-                      <span className="font-medium text-ink">{MILESTONE_LABELS[m.milestone_type]}</span>
-                      <span className="type-caption block break-words">{titleById.get(m.study_id)}</span>
-                    </span>
-                    <span className={`shrink-0 text-xs ${m.target_date! < now ? "font-medium text-danger-ink" : "text-ink-muted"}`}>
-                      {m.target_date! < now ? "Overdue " : ""}
-                      {fmtDate(m.target_date!)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="type-support">
-                {hasProjects ? "No dated milestones. Set target dates on a project's milestones page." : "Milestones appear here once you create a project."}
-              </p>
-            )}
-          </Panel>
         </aside>
       </div>
     </main>
