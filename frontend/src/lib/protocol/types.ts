@@ -38,6 +38,8 @@ export type ProtocolVersionRow = {
   /** Background, problem statement and justification parts (lib/protocol/background.ts). Absent before the migration. */
   background?: unknown;
   scope?: string | null;
+  /** Planned analyses, each tied to an objective (lib/protocol/objective-links.ts). Absent before the migration. */
+  analysis_plan?: unknown;
 
   target_population: string | null;
   setting: string | null;
@@ -72,6 +74,10 @@ export type ObjectiveRow = {
   objective_type: ObjectiveType;
   description: string;
   display_order: number;
+  /** Stable id that links point to; absent before the research questions migration. */
+  ref?: string | null;
+  /** The research question for a specific objective. */
+  research_question?: string | null;
 };
 
 export type VariableRow = {
@@ -85,6 +91,8 @@ export type VariableRow = {
   measurement_timepoint: string | null;
   description: string | null;
   display_order: number;
+  /** Refs of the objectives this variable serves. */
+  objective_refs?: string[] | null;
 };
 
 export const VARIABLE_TYPES: VariableType[] = [

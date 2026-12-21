@@ -9,8 +9,11 @@ import { PickSuggestions, SuggestButton, useSuggest } from "./ai-suggest";
 import { saveObjectives, saveProtocolSection } from "../actions";
 import { useProtocolLive } from "../protocol-context";
 import { useSaveController } from "./use-section-save";
+import { Hint } from "@/components/ds/hint";
+import { newRef, withRefs } from "@/lib/protocol/objective-links";
 
-type DraftObjective = { objective_type: ObjectiveType; description: string };
+// ref is the objective's stable id: variables, planned analyses and Data Studio results link to it (lib/protocol/objective-links.ts).
+type DraftObjective = { objective_type: ObjectiveType; description: string; ref: string; research_question: string };
 
 export function SectionObjectives({
   version,
@@ -24,10 +27,12 @@ export function SectionObjectives({
   readOnly: boolean;
 }) {
   const [researchQuestion, setResearchQuestion] = useState(version.research_question ?? "");
-  const [items, setItems] = useState<DraftObjective[]>(
-    objectives.length
-      ? objectives.map((o) => ({ objective_type: o.objective_type, description: o.description }))
-      : [{ objective_type: "primary", description: "" }],
+  const [items, setItems] = useState<DraftObjective[]>(() =>
+    withRefs(
+      objectives.length
+        ? objectives.map((o) => ({ objective_type: o.objective_type, description: o.description, ref: o.ref ?? "", research_question: o.research_question ?? "" }))
+        : [{ objective_type: "primary" as const, description: "", ref: "", research_question: "" }],
+    ),
   );
   // Objectives are saved with a replace-all write, which is atomic in the database (one transaction), so it
   // is safe to autosave; a failed save leaves the previous rows intact.
@@ -53,8 +58,8 @@ export function SectionObjectives({
   const suggested =
     suggest.result?.kind === "objectives"
       ? [
-          { objective_type: "primary" as const, description: suggest.result.general },
-          ...suggest.result.specific.map((d) => ({ objective_type: "secondary" as const, description: d })),
+          { objective_type: "primary" as const, description: suggest.result.general, ref: "", research_question: "" },
+          ...suggest.result.specific.map((d) => ({ objective_type: "secondary" as const, description: d, ref: "", research_question: "" })),
         ]
       : [];
 
@@ -68,11 +73,17 @@ export function SectionObjectives({
 
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold text-navy">
-        Research question &amp; objectives
-      </h2>
+      <div>
+        <h2 className="text-lg font-semibold text-navy">
+          Research questions &amp; objectives
+        </h2>
+        <Hint className="mt-1">
+          <p>The main research question goes with the general objective. Each specific objective gets its own research question, written under it.</p>
+          <p>Variables, planned analyses and Data Studio results are linked to these objectives, so every result can be traced back to the question it answers.</p>
+        </Hint>
+      </div>
       <TextAreaField
-        label="Research question"
+        label="Main research question"
         value={researchQuestion}
         onChange={setResearchQuestion}
         suggest="research_question"
@@ -97,20 +108,24 @@ export function SectionObjectives({
             }))}
             onClose={suggest.clear}
             onAdd={(idx) => {
-              const picked = idx.map((i) => suggested[i]);
+              const picked = idx.map((i) => ({ ...suggested[i], ref: newRef() }));
               setItems((prev) => {
                 const kept = prev.filter((o) => o.description.trim());
                 // Only one general/primary objective: a picked one replaces an empty or existing one.
-                const pickedPrimary = picked.find((o) => o.objective_type === "primary");
+                const found = picked.find((o) => o.objective_type === "primary");
+                // A replaced general objective keeps its ref, so whatever was linked to it stays linked.
+                const oldPrimary = kept.find((o) => o.objective_type === "primary");
+                const pickedPrimary = found && oldPrimary ? { ...found, ref: oldPrimary.ref } : found;
                 const rest = kept.filter((o) => !(pickedPrimary && o.objective_type === "primary"));
-                return [...(pickedPrimary ? [pickedPrimary] : []), ...rest, ...picked.filter((o) => o !== pickedPrimary)];
+                return [...(pickedPrimary ? [pickedPrimary] : []), ...rest, ...picked.filter((o) => o !== found)];
               });
               suggest.clear();
             }}
           />
         )}
         {items.map((o, i) => (
-          <div key={i} className="flex items-start gap-2">
+          <div key={o.ref} className="flex flex-col gap-1.5">
+          <div className="flex items-start gap-2">
             <select
               value={o.objective_type}
               disabled={readOnly}
@@ -141,11 +156,23 @@ export function SectionObjectives({
               </button>
             )}
           </div>
+          {o.objective_type === "secondary" && (
+            <textarea
+              value={o.research_question}
+              disabled={readOnly}
+              rows={1}
+              aria-label={`Research question for objective ${i + 1}`}
+              onChange={(e) => update(i, { research_question: e.target.value })}
+              placeholder="Research question for this objective, e.g. What is ...?"
+              className="ml-[7.5rem] min-w-0 resize-y rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-navy outline-none focus:border-navy/35 disabled:opacity-60 max-sm:ml-0"
+            />
+          )}
+          </div>
         ))}
         {!readOnly && (
           <button
             type="button"
-            onClick={() => setItems((prev) => [...prev, { objective_type: "secondary", description: "" }])}
+            onClick={() => setItems((prev) => [...prev, { objective_type: "secondary", description: "", ref: newRef(), research_question: "" }])}
             className="self-start text-sm font-medium text-navy/75 hover:text-navy"
           >
             + Add objective

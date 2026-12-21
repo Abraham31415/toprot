@@ -26,8 +26,8 @@ describe("saveObjectives", () => {
     expect(rpc).toHaveBeenCalledWith("replace_protocol_objectives", {
       version_id: "v1",
       rows: [
-        { objective_type: "primary", description: "Estimate X" },
-        { objective_type: "secondary", description: "Y" },
+        { objective_type: "primary", description: "Estimate X", ref: null, research_question: null },
+        { objective_type: "secondary", description: "Y", ref: null, research_question: null },
       ],
     });
     expect(r).toEqual({ savedAt: expect.any(Number) });
@@ -39,6 +39,25 @@ describe("saveObjectives", () => {
     const r = await saveObjectives("v1", "s1", [{ objective_type: "primary", description: "x" }]);
     expect(r).toEqual({ error: "boom" });
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("keeps each objective's ref and the research question of a specific objective", async () => {
+    rpc.mockResolvedValue({ error: null });
+    const A = "11111111-1111-4111-8111-111111111111";
+    await saveObjectives("v1", "s1", [
+      { objective_type: "primary", description: "General", ref: A, research_question: "Not kept for the general objective" },
+      { objective_type: "secondary", description: "Specific", ref: A, research_question: "  What is Y?  " },
+      { objective_type: "secondary", description: "Other", ref: "not-a-ref", research_question: " " },
+    ]);
+    expect(rpc).toHaveBeenCalledWith("replace_protocol_objectives", {
+      version_id: "v1",
+      rows: [
+        { objective_type: "primary", description: "General", ref: A, research_question: null },
+        // A repeated or invalid ref is left for the database to replace.
+        { objective_type: "secondary", description: "Specific", ref: null, research_question: "What is Y?" },
+        { objective_type: "secondary", description: "Other", ref: null, research_question: null },
+      ],
+    });
   });
 
   it("sends an empty array (clear) when every row is blank", async () => {
@@ -65,7 +84,7 @@ describe("saveVariables", () => {
     const r = await saveVariables("v1", "s1", [v(" Age ", "age"), v("  ", "blank"), v("BMI", "bmi")]);
     expect(rpc).toHaveBeenCalledWith("replace_protocol_variables", {
       version_id: "v1",
-      rows: [v("Age", "age"), v("BMI", "bmi")],
+      rows: [{ ...v("Age", "age"), objective_refs: [] }, { ...v("BMI", "bmi"), objective_refs: [] }],
     });
     expect(r).toEqual({ savedAt: expect.any(Number) });
     expect(revalidatePath).toHaveBeenCalledWith("/studies/s1/protocol");
