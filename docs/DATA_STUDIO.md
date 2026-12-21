@@ -282,8 +282,9 @@ Legend: **Done** = interface, server logic, validation, persistence and automate
 - **Admin visibility**: `ds_admin_overview()` exists; it is not yet shown on the `/admin` pages.
 
 ### Deferred (with reason)
-- SPSS (.sav/.por), Stata (.dta), Parquet and .xls import: need a reader library or the Python service (pyreadstat/pyarrow). The import
-  screen explains how to export CSV instead. Value labels from SPSS/Stata are therefore not imported.
+- Stata (.dta, formats 114, 115 and 117 to 119) and SPSS (.sav, plain or bytecode-compressed) are read by the app's own readers in
+  lib/datastudio/parse/dta.ts and sav.ts, keeping variable labels, value labels, missing codes, measures and dates. SPSS portable (.por),
+  zlib-compressed SPSS (.zsav), Stata 9 and older, Parquet and .xls are not read; the import screen explains what to do instead.
 - Repeated-measures ANOVA, MANOVA, mixed models, GEE, time-varying Cox covariates: need validated implementations
   (statsmodels-equivalent) and, for some, a worker (decision D1). The test guide states these are not yet available when it would recommend them.
 - Factor analysis (with rotation), propensity scores, multiple imputation, mediation and moderation, interrupted time series, survey
