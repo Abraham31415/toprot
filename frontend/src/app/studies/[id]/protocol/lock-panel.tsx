@@ -9,6 +9,7 @@ import {
   approveAndLockProtocol,
   createAmendment,
 } from "../actions";
+import { RecApproval } from "./rec-approval";
 
 type SupervisorInfo = { id: string; full_name: string } | null;
 type PendingInvitation = { id: string; invited_email: string } | null;
@@ -104,6 +105,7 @@ export function LockPanel({
           </div>
         )}
         {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+        <RecApproval studyId={studyId} version={version} isOwner={isOwner} />
       </div>
     );
   }
@@ -142,8 +144,10 @@ export function LockPanel({
             </span>
           </div>
 
+          <RecApproval studyId={studyId} version={version} isOwner={isOwner} />
+
           <div className="border-t border-line pt-3">
-            <p className="mb-2 text-sm font-medium text-navy/85">Supervisor</p>
+            <p className="mb-2 text-sm font-medium text-navy/85">Supervisor (optional)</p>
             {supervisor && (
               <div className="flex items-center gap-3">
                 <p className="text-sm text-navy/75">

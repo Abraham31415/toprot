@@ -23,6 +23,11 @@ export type ProtocolVersionRow = {
   registered_at: string | null;
   registered_by: string | null;
   approval_requested_at: string | null;
+  /** The REC approval mark (reorganisation plan, PR 15): the approval date, optional reference number and letter. */
+  rec_approved_on?: string | null;
+  rec_reference?: string | null;
+  rec_letter_path?: string | null;
+  rec_marked_at?: string | null;
   approved_by: string | null;
 
   study_title: string | null;
