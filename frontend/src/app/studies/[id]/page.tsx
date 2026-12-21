@@ -34,6 +34,8 @@ export default async function StudyOverviewPage({ params }: { params: Promise<{ 
   ]);
   if (!profile) redirect("/login");
   if (!study) notFound();
+  // A data collection project (PR 25) has no stages: it opens on its questionnaires.
+  if ((study as { kind?: string }).kind === "collection") redirect(`/studies/${studyId}/questionnaires`);
 
   const row = study as { id: string; stage?: string | null; pathway?: string | null; stage_settings?: unknown };
   const design = (version?.study_design as string | null | undefined) ?? null;

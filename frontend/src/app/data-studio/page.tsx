@@ -5,11 +5,14 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { METHODS } from "@/lib/datastudio/engine/registry";
 import { TIERS, TIER_LABEL, TIER_SUMMARY } from "@/lib/datastudio/entitlements";
+import { Hint } from "@/components/ds/hint";
+import { createCollectionProject } from "@/app/collections/actions";
 
 export const metadata = { title: "Data Studio" };
 
 /** Entry point from the main navigation: datasets live inside projects, so this lists projects and their datasets. */
-export default async function DataStudioIndex() {
+export default async function DataStudioIndex({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const { error } = await searchParams;
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
   const db = await createClient();
@@ -39,6 +42,22 @@ export default async function DataStudioIndex() {
             </ul>
           </section>
         )}
+
+        <section className="mt-6 rounded-card border border-line bg-surface p-4" aria-labelledby="standalone-h">
+          <h2 id="standalone-h" className="text-sm font-semibold text-navy">Start without a research project</h2>
+          <Hint className="mt-1">
+            <p>A data collection project holds questionnaires and datasets that are not part of a research study, for example a clinic survey or a dataset you want to analyse. It does not count toward your plan&apos;s research projects. A questionnaire can later be moved into a research project, with its responses and dataset.</p>
+          </Hint>
+          {error && <p role="alert" className="mt-2 text-sm text-red-700">{error.slice(0, 200)}</p>}
+          <form action={createCollectionProject} className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-navy/80">
+              Name
+              <input name="title" maxLength={200} placeholder="For example: Clinic waiting time survey" className="rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy" />
+            </label>
+            <button name="start" value="data" className="rounded-md bg-cobalt px-3 py-2 text-sm font-medium text-white">Upload a dataset</button>
+            <button name="start" value="questionnaires" className="rounded-md border border-navy/25 px-3 py-2 text-sm font-medium text-navy">Build a questionnaire</button>
+          </form>
+        </section>
 
         <section className="mt-8" aria-labelledby="proj-h">
           <h2 id="proj-h" className="text-sm font-semibold text-navy">Open Data Studio in a project</h2>
