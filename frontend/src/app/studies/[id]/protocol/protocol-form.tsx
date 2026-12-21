@@ -14,6 +14,7 @@ import { SectionPopulation } from "./sections/section-population";
 import { SectionVariables } from "./sections/section-variables";
 import { SectionStatistics } from "./sections/section-statistics";
 import { SectionSampleSize } from "./sections/section-sample-size";
+import { ConceptualFramework } from "./sections/conceptual-framework";
 import { SectionDataCollection } from "./sections/section-data-collection";
 import { SectionEthics } from "./sections/section-ethics";
 import { SectionDesign } from "./sections/section-design";
@@ -168,6 +169,7 @@ export function ProtocolForm({
                 readOnly={readOnly}
               />
             )}
+            {active === "variables" && <ConceptualFramework version={version} studyId={studyId} readOnly={readOnly} variables={variables} />}
             {active === "statistics" && (
               <SectionStatistics version={version} studyId={studyId} readOnly={readOnly} />
             )}

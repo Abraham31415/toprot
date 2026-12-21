@@ -46,6 +46,8 @@ export type ProtocolVersionRow = {
   objective_sample_sizes?: unknown;
   /** The Writing document that holds chapter two, the literature review (20270114090000). */
   literature_review_id?: string | null;
+  /** The conceptual framework: boxes, arrows and group titles (lib/protocol/framework.ts, 20270115090000). */
+  conceptual_framework?: unknown;
 
   target_population: string | null;
   setting: string | null;
