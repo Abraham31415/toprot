@@ -60,10 +60,11 @@ export function ToolRunner({ slug }: { slug: string }) {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [askSignIn, setAskSignIn] = useState(false);
 
+  const requiresAccount = !!tool?.requiresAccount;
   // Studies load after render so the page itself stays static and indexable. Empty when signed out.
   useEffect(() => {
     let live = true;
-    if (tool?.requiresAccount) {
+    if (requiresAccount) {
       import("@/lib/supabase/client")
         .then(({ createClient }) => createClient().auth.getSession())
         .then(({ data }) => { if (live) setSignedIn(!!data.session); })
@@ -73,7 +74,7 @@ export function ToolRunner({ slug }: { slug: string }) {
       .then((s) => { if (live) { setStudies(s); setStudyId(s[0]?.id ?? ""); } })
       .catch(() => {});
     return () => { live = false; };
-  }, []);
+  }, [requiresAccount]);
 
   // Inputs are kept in this browser per tool. Storage only exists after hydration, so the draft is read here, once, rather
   // than during render (which would make the server and browser render different inputs).
