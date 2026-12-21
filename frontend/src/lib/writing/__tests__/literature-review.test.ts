@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headingContext, objectiveForHeading } from "../literature-review";
+import { headingContext, isGapHeading, objectiveForHeading } from "../literature-review";
 import { buildLiteratureReviewDoc, isTemplateId } from "../templates";
 import { validateDoc } from "../doc";
 
@@ -39,14 +39,27 @@ describe("headingContext", () => {
   });
 });
 
+describe("the gap heading", () => {
+  it("is recognised and gets the protocol's gap and the earlier headings", () => {
+    expect(isGapHeading("Gap in the literature")).toBe(true);
+    expect(isGapHeading("Summary of gaps")).toBe(true);
+    expect(isGapHeading("Risk factors")).toBe(false);
+    const t = headingContext("Gap in the literature", { title: "Glaucoma in Kampala" }, objectives, variables,
+      { protocolGap: "No study has measured glaucoma in Kampala.", earlier: "Risk factors\nAge raises the risk." });
+    expect(t).toContain("The gap stated in the protocol's Background: No study has measured glaucoma in Kampala.");
+    expect(t).toContain("What the earlier headings of this chapter say (the author's own text):\nRisk factors\nAge raises the risk.");
+    expect(headingContext("Risk factors", { title: "x" }, objectives, variables, { protocolGap: "y", earlier: "z" })).not.toContain("protocol's Background");
+  });
+});
+
 describe("buildLiteratureReviewDoc", () => {
   const headings = (mode: "objective" | "theme", items: string[]) =>
     buildLiteratureReviewDoc(mode, items).content.filter((n) => n.type === "heading").map((n) => n.content?.[0]?.text);
-  it("puts a heading per objective or theme between the search strategy and the summary", () => {
+  it("puts a heading per objective or theme between the search strategy and the gap in the literature", () => {
     expect(headings("objective", ["To determine the prevalence", "To determine factors"])).toEqual([
-      "Introduction", "Search strategy", "Specific objective 1: To determine the prevalence", "Specific objective 2: To determine factors", "Summary and the gap",
+      "Introduction", "Search strategy", "Specific objective 1: To determine the prevalence", "Specific objective 2: To determine factors", "Gap in the literature",
     ]);
-    expect(headings("theme", ["  Risk factors ", "", "Screening"])).toEqual(["Introduction", "Search strategy", "Risk factors", "Screening", "Summary and the gap"]);
+    expect(headings("theme", ["  Risk factors ", "", "Screening"])).toEqual(["Introduction", "Search strategy", "Risk factors", "Screening", "Gap in the literature"]);
   });
   it("is a valid Writing document and a known template", () => {
     expect(() => validateDoc(buildLiteratureReviewDoc("theme", []))).not.toThrow();

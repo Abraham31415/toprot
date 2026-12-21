@@ -1,7 +1,8 @@
 "use server";
 
 import { projectPdfs, projectReferences, rankRefs } from "@/lib/writing/project-material";
-import { LIT_REVIEW_BRIEF, headingContext, litReviewTitle, type ReviewVariable } from "@/lib/writing/literature-review";
+import { LIT_REVIEW_BRIEF, LIT_REVIEW_GAP_BRIEF, headingContext, isGapHeading, litReviewTitle, type ReviewVariable } from "@/lib/writing/literature-review";
+import { cleanBackground } from "@/lib/protocol/background";
 import { sizedObjectives } from "@/lib/protocol/objective-sample-size";
 import type { LinkableObjective } from "@/lib/protocol/objective-links";
 import Anthropic from "@anthropic-ai/sdk";
@@ -21,7 +22,7 @@ import { LiteratureError, type LitSource, type Work } from "@/lib/literature/typ
 import { rankByWordsAndMeaning } from "@/lib/writing/rank";
 import { claimTerms, haveFrom, webCandidates, webSources } from "@/lib/writing/support-web";
 import {
-  buildCompleteUser, buildDraftUser, cleanOutline, IDEAS_SYSTEM, IdeasSchema, verifyIdeas, type IdeasResult, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
+  buildCompleteUser, buildDraftUser, cleanOutline, docSections, IDEAS_SYSTEM, IdeasSchema, verifyIdeas, type IdeasResult, buildSupportUser, COMPLETE_SYSTEM, CompleteSchema, MAX_COMPLETE_BEFORE, tailSentences, verifyCompletion,
   type CompletionOutcome,
    CONSISTENCY_SYSTEM, ConsistencySchema, DRAFT_SYSTEM, DraftSchema, isRewriteMode, MAX_CLAIM_CHARS,
   MAX_DRAFT_INSTRUCTIONS, MAX_REWRITE_CHARS, MAX_SECTION_CHARS, REVIEW_SYSTEM, ReviewSchema, REWRITE_SYSTEM, rewriteTask,
@@ -256,9 +257,11 @@ const MAX_MATERIAL_CHARS = 60_000;
 
 type Gate = Exclude<Awaited<ReturnType<typeof gate>>, Fail>;
 
+const reviewBrief = (heading: string, brief: string) => `${LIT_REVIEW_BRIEF}${isGapHeading(heading) ? ` ${LIT_REVIEW_GAP_BRIEF}` : ""} ${brief}`.trim();
+
 /** The study's title and design, and the heading's objective with its research question and variables (lib/writing/literature-review.ts). */
-async function reviewContext(db: Access["supabase"], studyId: string, heading: string): Promise<string | null> {
-  const { data: v } = await db.from("protocol_versions").select("id, study_title, study_design")
+async function reviewContext(db: Access["supabase"], studyId: string, heading: string, doc: Doc): Promise<string | null> {
+  const { data: v } = await db.from("protocol_versions").select("id, study_title, study_design, background")
     .eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle();
   if (!v) return null;
   const id = (v as { id: string }).id;
@@ -267,8 +270,12 @@ async function reviewContext(db: Access["supabase"], studyId: string, heading: s
     db.from("protocol_variables").select("*").eq("protocol_version_id", id).order("display_order"),
   ]);
   const objectives = sizedObjectives((objs ?? []) as LinkableObjective[]).map((o) => ({ label: o.label, ref: o.ref, description: o.description, question: o.research_question ?? null }));
+  // The gap heading draws on what the chapter's earlier headings say and on the protocol's stated gap, so the two stay consistent.
+  const sections = docSections(doc);
+  const at = sections.findIndex((x) => x.title.trim() === heading.trim());
+  const earlier = isGapHeading(heading) ? sections.slice(0, at < 0 ? sections.length : at).filter((x) => x.text.trim()).map((x) => `${x.title}\n${x.text}`).join("\n\n") : "";
   return headingContext(heading, { title: String((v as { study_title?: string }).study_title ?? ""), design: (v as { study_design?: string }).study_design ?? null },
-    objectives, (vars ?? []) as ReviewVariable[]);
+    objectives, (vars ?? []) as ReviewVariable[], { protocolGap: cleanBackground((v as { background?: unknown }).background).gap ?? null, earlier });
 }
 
 /**
@@ -279,7 +286,7 @@ async function sectionMaterial(g: Gate, studyId: string, query: string, heading?
   // In a protocol's literature review, the protocol material is the heading and its objective, not the whole protocol (PR 12).
   const isReview = g.ms.template === "literature_review" && !!heading;
   const [protocol, refs, pdfs, { data: ev }] = await Promise.all([
-    isReview ? reviewContext(g.a.supabase, studyId, heading!) : supabaseProjectData(g.a.supabase).protocolText(studyId),
+    isReview ? reviewContext(g.a.supabase, studyId, heading!, g.ms.content) : supabaseProjectData(g.a.supabase).protocolText(studyId),
     projectReferences(g.a.supabase, studyId),
     projectPdfs(g.a.supabase, studyId),
     g.a.supabase.from("study_evidence").select("reference_id, cells").eq("study_id", studyId),
@@ -335,7 +342,7 @@ export async function sectionIdeas(studyId: string, manuscriptId: string, sectio
   return metered({
     userId: g.a.userId, studyId, feature: "writing_ideas", key, system: IDEAS_SYSTEM, effort: "medium", schema: IdeasSchema,
     untrusted: `${brief}\n${m.sources.map((s) => s.text).join("\n")}`,
-    user: wrapUntrusted(buildDraftUser(review ? litReviewTitle(title) : title, review ? `${LIT_REVIEW_BRIEF} ${brief}`.trim() : brief, m.sources).replace("SECTION TO DRAFT:", "SECTION TO PLAN:")),
+    user: wrapUntrusted(buildDraftUser(review ? litReviewTitle(title) : title, review ? reviewBrief(title, brief) : brief, m.sources).replace("SECTION TO DRAFT:", "SECTION TO PLAN:")),
     verify: (out) => ({ ideas: verifyIdeas(out, m.sources, m.citable), material: m.material }),
   });
 }
@@ -357,7 +364,7 @@ export async function draftSection(studyId: string, manuscriptId: string, sectio
   return metered({
     userId: g.a.userId, studyId, feature: "writing_draft", key, system: DRAFT_SYSTEM, effort: "medium", schema: DraftSchema,
     untrusted: `${brief}\n${points.join("\n")}\n${m.sources.map((s) => s.text).join("\n")}`,
-    user: wrapUntrusted(buildDraftUser(review ? litReviewTitle(title) : title, review ? `${LIT_REVIEW_BRIEF} ${brief}`.trim() : brief, m.sources, points)),
+    user: wrapUntrusted(buildDraftUser(review ? litReviewTitle(title) : title, review ? reviewBrief(title, brief) : brief, m.sources, points)),
     verify: (out) => ({ draft: verifyDraft(out, m.sources, m.citable), material: m.material }),
   });
 }

@@ -7,6 +7,11 @@ export const LIT_REVIEW_BRIEF = "This is the literature review (chapter two) of 
 
 export const litReviewTitle = (heading: string) => `Literature review of a study protocol, heading: ${heading}`;
 
+/** The closing heading of chapter two, the gap in the literature ("Gap in the literature", "Research gap", "Summary of gaps"). */
+export const isGapHeading = (heading: string) => /\bgaps?\b/i.test(heading);
+
+export const LIT_REVIEW_GAP_BRIEF = "This heading closes the literature review: say what the studies discussed under the earlier headings leave unanswered, especially in this study's setting, and how this study's objectives answer it. Stay consistent with the gap stated in the protocol's Background, and do not repeat its wording. Cite only the numbered papers.";
+
 export type ReviewObjective = { label: string; ref?: string | null; description: string; question?: string | null };
 export type ReviewVariable = { variable_name: string; role: string; objective_refs?: string[] | null };
 
@@ -30,7 +35,11 @@ export function objectiveForHeading<T extends ReviewObjective>(heading: string, 
  * What the AI is told about the study for one heading: the title and design, and for an objective heading that objective with its
  * research question and the variables that serve it; for any other heading, the objectives in brief.
  */
-export function headingContext(heading: string, study: { title: string; design?: string | null }, objectives: ReviewObjective[], variables: ReviewVariable[]): string {
+export function headingContext(
+  heading: string, study: { title: string; design?: string | null }, objectives: ReviewObjective[], variables: ReviewVariable[],
+  /** For the gap heading: the protocol's stated gap, and what the chapter's earlier headings say. */
+  gap?: { protocolGap?: string | null; earlier?: string | null },
+): string {
   const lines = [`Study title: ${study.title}`];
   if (study.design?.trim()) lines.push(`Design: ${study.design.trim()}`);
   lines.push(`Heading being written: ${heading}`);
@@ -42,6 +51,10 @@ export function headingContext(heading: string, study: { title: string; design?:
     if (vars.length) lines.push(`Variables that serve it: ${vars.map((v) => `${v.variable_name} (${v.role})`).join("; ")}`);
   } else if (objectives.length) {
     lines.push("The study's objectives:", ...objectives.map((x) => `- ${x.label}: ${x.description.trim()}`));
+  }
+  if (isGapHeading(heading)) {
+    if (gap?.protocolGap?.trim()) lines.push(`The gap stated in the protocol's Background: ${gap.protocolGap.trim()}`);
+    if (gap?.earlier?.trim()) lines.push(`What the earlier headings of this chapter say (the author's own text):\n${gap.earlier.trim().slice(0, 12000)}`);
   }
   return lines.join("\n");
 }
