@@ -17,7 +17,7 @@ export const TAB_LABEL = {
   calculations: "Calculations",
   consistency: "Consistency",
   outputs: "Outputs",
-  review: "Supervisor approval",
+  review: "Review",
   data: "Data Studio",
   deviations: "Deviations",
   writing: "Writing",
@@ -34,7 +34,7 @@ export type StageTab = { slug: TabSlug; label: string };
 
 const tabs = (...slugs: TabSlug[]): StageTab[] => slugs.map((slug) => ({ slug, label: TAB_LABEL[slug] }));
 
-/** The tab row of a stage. Supervisor approval is the last step of the protocol builder, so Review comes last there. */
+/** The tab row of a stage. Review (an optional supervisor's sign-off, where there is one) comes last in the protocol builder. */
 export function stageTabs(stage: StageId, pathway: PathwayId | null): StageTab[] {
   const review = pathway === "evidence_synthesis";
   switch (stage) {

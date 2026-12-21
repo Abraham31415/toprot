@@ -303,9 +303,10 @@ export function stageNextStep(stage: StageId, pathway: Pathway | null): string {
     case "project":
       return "Choose the study design and invite your team.";
     case "protocol":
-      if (pathway?.id === "evidence_synthesis") return "Write the review protocol, then send it to your supervisor.";
-      if (pathway?.id === "secondary_data") return "Write the analysis plan, then send it to your supervisor.";
-      return "Finish the protocol, then send it to your supervisor for approval.";
+      // A supervisor is optional: many researchers have none on ToProt, so no step points to one.
+      if (pathway?.id === "evidence_synthesis") return "Write the review protocol, then lock the version you will register.";
+      if (pathway?.id === "secondary_data") return "Write the analysis plan, then lock the version you will submit.";
+      return "Finish the protocol, then lock the version you will submit to the ethics committee.";
     case "execution":
       if (pathway?.id === "evidence_synthesis") return "Search, screen and extract the evidence.";
       if (pathway?.id === "secondary_data") return "Load the data into Data Studio and run the planned analysis.";

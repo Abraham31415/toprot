@@ -30,8 +30,8 @@ describe("stage tabs", () => {
     }
   });
 
-  it("ends the protocol builder with supervisor approval", () => {
-    for (const p of pathways) expect(stageTabs("protocol", p).at(-1)?.label).toBe("Supervisor approval");
+  it("ends the protocol builder with Review, without making a supervisor sound required", () => {
+    for (const p of pathways) expect(stageTabs("protocol", p).at(-1)?.label).toBe("Review");
   });
 
   it("keeps every tab reachable on every pathway, through a stage or the tools button", () => {

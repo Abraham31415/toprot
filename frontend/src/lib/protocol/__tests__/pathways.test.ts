@@ -204,4 +204,10 @@ describe("project stage", () => {
     }
     expect(stageNextStep("dissertation", PATHWAYS.evidence_synthesis)).toMatch(/review report/);
   });
+
+  it("never points to a supervisor, since many researchers have none on ToProt", () => {
+    for (const id of [null, ...PATHWAY_IDS]) {
+      for (const s of STAGE_ORDER) expect(stageNextStep(s, id ? PATHWAYS[id] : null)).not.toMatch(/supervisor/i);
+    }
+  });
 });
