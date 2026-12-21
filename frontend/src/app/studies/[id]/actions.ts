@@ -40,6 +40,7 @@ const CONTENT_COLUMNS = [
   "analysis_plan",
   "sites",
   "objective_sample_sizes",
+  "literature_review_id",
 ] as const;
 
 async function supersedeCurrentlyRegistered(
@@ -140,6 +141,19 @@ export async function approveAndLockProtocol(
   return {};
 }
 
+/** A copy of the literature review document for a new protocol version; null when the original no longer exists. */
+async function copyLiteratureReview(
+  supabase: Awaited<ReturnType<typeof createClient>>, studyId: string, id: string, versionNumber: number,
+): Promise<string | null> {
+  const { data: ms } = await supabase.from("manuscripts").select("title, template, style_id, content, word_count").eq("id", id).eq("study_id", studyId).maybeSingle();
+  if (!ms) return null;
+  const base = String(ms.title).replace(/\s*\(version \d+\)$/, "");
+  const { data } = await supabase.from("manuscripts").insert({
+    study_id: studyId, title: `${base} (version ${versionNumber})`.slice(0, 200), template: ms.template, style_id: ms.style_id, content: ms.content, word_count: ms.word_count,
+  }).select("id").single();
+  return (data?.id as string | undefined) ?? null;
+}
+
 export async function createAmendment(
   studyId: string,
   currentVersionId: string,
@@ -166,6 +180,10 @@ export async function createAmendment(
   const contentPatch = Object.fromEntries(
     CONTENT_COLUMNS.map((col) => [col, current[col as keyof typeof current]]),
   );
+  // Chapter two is a Writing document. The new version gets its own copy to edit, so the registered version's stays as it was.
+  if (typeof contentPatch.literature_review_id === "string") {
+    contentPatch.literature_review_id = await copyLiteratureReview(supabase, studyId, contentPatch.literature_review_id, current.version_number + 1);
+  }
 
   const { data: newVersion, error: insertError } = await supabase
     .from("protocol_versions")

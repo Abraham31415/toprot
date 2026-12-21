@@ -657,7 +657,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                   flush={async () => { if (!dirty.current) return true; return doSave(); }}
                   snapshot={async (label) => { if (readOnly) return false; dirty.current = true; return doSave(label); }}
                   onMessage={setMessage} onSuggest={() => suggestRef.current()}
-                  onReferenceAdded={(row) => setReferences((all) => (all.some((x) => x.id === row.id) ? all : [...all, row]))} checkRefs={checkRefs} />
+                  onReferenceAdded={(row) => setReferences((all) => (all.some((x) => x.id === row.id) ? all : [...all, row]))} checkRefs={checkRefs}
+                  template={manuscript.template} />
               )}
               {tab === "style" && (
                 <>

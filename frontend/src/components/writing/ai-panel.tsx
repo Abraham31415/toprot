@@ -19,6 +19,8 @@ import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
 import { OutlineEditor, pointsFromIdeas, type OutlinePoint } from "./outline-editor";
 import { ReportingCheck } from "./reporting-check";
+import { findBackgroundPapers, type FindOutcome } from "@/app/studies/[id]/protocol/background-actions";
+import { searchWords } from "@/lib/protocol/background-ai";
 
 export type AiTool = "rewrite" | "review" | "support" | "check" | "draft";
 
@@ -75,8 +77,10 @@ function anchorOf(editor: Editor, quote: string | null): Anchor | null {
  * word, numbers traced, and citations limited to references saved in the project. Nothing changes the manuscript until the user
  * chooses to apply it, and an applied draft is preceded by a saved version in History.
  */
-export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, docSnap, tool, setTool, flush, snapshot, onMessage, onSuggest, onReferenceAdded, checkRefs }: {
+export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, docSnap, tool, setTool, flush, snapshot, onMessage, onSuggest, onReferenceAdded, checkRefs, template }: {
   studyId: string; manuscriptId: string; editor: Editor | null; readOnly: boolean; canComment: boolean; docSnap: Doc;
+  /** The manuscript's template. A protocol's literature review has no Methods to compare with the protocol. */
+  template?: string;
   tool: AiTool; setTool: (t: AiTool) => void;
   /** Saves pending edits. */
   flush: () => Promise<boolean>;
@@ -172,6 +176,47 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     setWeb(null); setSavedWeb(new Map());
     void go("support", () => findSupportOutside(studyId, manuscriptId, support.claim, newKey()), (out) => setWeb(out));
   };
+  // A free PDF of a saved paper goes into the user's library too, filed under this project (reorganisation plan, PR 8). Best effort:
+  // most papers have no free PDF, and nothing more is said then.
+  const fileFreePdf = (doi: string, refId: string, said: string) => {
+    void (async () => {
+      // A paper already in the library is filed, not downloaded again, so it is stored and counted once.
+      const existing = Object.values(await pdfsInLibraryForDois([doi]))[0];
+      if (existing) { if (!(await filePdf(existing, studyId)).error) onMessage(`${said} Its PDF, already in your library, is now filed under this project.`); return; }
+      const pdf = await savePdfFromDoi(doi, { studyId, referenceId: refId });
+      if (pdf.ok) onMessage(`${said} Its free PDF was saved to your library, filed under this project.`);
+      else if (pdf.duplicateOf && !(await filePdf(pdf.duplicateOf, studyId)).error) onMessage(`${said} Its PDF, already in your library, is now filed under this project.`);
+    })().catch(() => undefined);
+  };
+  // Papers for a heading (PR 12): the same search as the protocol's Background, started from a heading or an objective heading.
+  const [headingIdx, setHeadingIdx] = useState(0);
+  const [headingPapers, setHeadingPapers] = useState<{ title: string; out: FindOutcome } | null>(null);
+  const [headingSaved, setHeadingSaved] = useState<Set<number>>(new Set());
+  const runHeadingSearch = async () => {
+    const s = sections[headingIdx];
+    if (!s?.title.trim()) { setError("Choose a heading to find papers for."); return; }
+    setBusy("support"); setError(null); setNote(null); setHeadingPapers(null); setHeadingSaved(new Set());
+    try {
+      const r = await findBackgroundPapers(studyId, searchWords(s.title, 8).join(" "));
+      if (r.error || !r.value) setError(r.error ?? "The search failed.");
+      else { setHeadingPapers({ title: s.title, out: r.value }); setNote("Searched without AI: no credits were used."); }
+    } catch { setError("The search failed. Try again."); }
+    finally { setBusy(null); }
+  };
+  const saveHeadingPaper = async (i: number) => {
+    const p = headingPapers?.out.papers[i];
+    if (!p) return;
+    setSaving(i); setError(null);
+    try {
+      const r = await saveFoundWork(studyId, p.work);
+      if (!r.row) { setError(r.error ?? "The paper could not be saved."); return; }
+      onReferenceAdded(r.row);
+      setHeadingSaved((x) => new Set(x).add(i));
+      const said = r.existed ? "This paper was already in the project's references." : "Saved to the project's references. Cite it where you use it.";
+      onMessage(said);
+      if (p.work.doi) fileFreePdf(p.work.doi, r.row.id, said);
+    } finally { setSaving(null); }
+  };
   const saveAndCite = async (i: number) => {
     const m = web?.matches[i];
     if (!m?.work || !editor || !support) return;
@@ -184,20 +229,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
       citeAt(r.row.id);
       const said = `${r.existed ? "This paper was already saved, so it was cited." : "Saved to the project's references and cited after the passage."} Check it says what you mean before keeping it.`;
       onMessage(said);
-      // A free PDF of the paper goes into the user's library too, filed under this project (reorganisation plan, PR 8). Best effort:
-      // most papers have no free PDF, and nothing is said then.
-      const doi = m.work.doi;
-      if (doi) {
-        const refId = r.row.id;
-        void (async () => {
-          // A paper already in the library is filed, not downloaded again, so it is stored and counted once.
-          const existing = Object.values(await pdfsInLibraryForDois([doi]))[0];
-          if (existing) { if (!(await filePdf(existing, studyId)).error) onMessage(`${said} Its PDF, already in your library, is now filed under this project.`); return; }
-          const pdf = await savePdfFromDoi(doi, { studyId, referenceId: refId });
-          if (pdf.ok) onMessage(`${said} Its free PDF was saved to your library, filed under this project.`);
-          else if (pdf.duplicateOf && !(await filePdf(pdf.duplicateOf, studyId)).error) onMessage(`${said} Its PDF, already in your library, is now filed under this project.`);
-        })().catch(() => undefined);
-      }
+      if (m.work.doi) fileFreePdf(m.work.doi, r.row.id, said);
     } catch {
       setError("Could not reach the server. Try again.");
     } finally { setSaving(null); }
@@ -414,6 +446,27 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
             <SupportResults support={support} web={web} readOnly={readOnly} busy={busy === "support"} cited={cited} savedWeb={savedWeb} saving={saving} abstracts={abstracts}
               onCite={citeAt} onSaveAndCite={(i) => void saveAndCite(i)} onSearchWeb={runWeb} onFetchAbstracts={() => void fetchAbstracts()} />
           )}
+          {!readOnly && (
+            <div className="mt-4 border-t border-line pt-3">
+              <p className="text-xs font-medium text-navy">Papers for a heading</p>
+              <Hint label="About this search">Searches Europe PMC, OpenAlex and Semantic Scholar with the words of a heading, such as a theme or an objective. Papers already in the project and retracted papers are left out. No AI and no credits.</Hint>
+              <div className="mt-1.5">{sectionPicker("ai-heading-papers", headingIdx, setHeadingIdx)}</div>
+              <button type="button" onClick={() => void runHeadingSearch()} disabled={!!busy || !sections.length} className={`${btn} mt-2`}>{busy === "support" && !support ? "Searching..." : "Find papers"}</button>
+              {headingPapers && (headingPapers.out.papers.length === 0 ? <p className="mt-1.5 text-xs text-navy/70">Nothing new found for this heading. Try a more specific heading.</p> : (
+                <ul className="mt-2 space-y-2">
+                  {headingPapers.out.papers.map((p, i) => (
+                    <li key={i} className="rounded-md border border-line p-2 text-xs">
+                      <span className="block text-sm text-navy">{p.title}</span>
+                      <span className="block text-navy/60">{p.label}</span>
+                      {p.snippet && <span className="mt-0.5 block line-clamp-2 text-navy/70">{p.snippet}</span>}
+                      <button type="button" disabled={saving !== null || headingSaved.has(i)} onClick={() => void saveHeadingPaper(i)} className={`${btn} mt-1`}>{headingSaved.has(i) ? "Saved" : saving === i ? "Saving..." : "Save to references"}</button>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+              {headingPapers && headingPapers.out.unavailable.length > 0 && <p className="mt-1 text-xs text-navy/60">{headingPapers.out.unavailable.join(" and ")} could not be searched this time.</p>}
+            </div>
+          )}
         </section>
       )}
 
@@ -479,7 +532,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
               </ul>
             ))}
           </div>
-          <div>
+          {template !== "literature_review" && <div>
             <p className="text-xs font-medium text-navy">Methods against the protocol</p>
             <Hint label="About this tool">Lists where your Methods and your protocol disagree, quoting both. A change may be justified; this only points to it.</Hint>
             <div className="mt-1.5">{sectionPicker("ai-check-section", checkIdx ?? methodsIdx, setCheckIdx)}</div>
@@ -507,7 +560,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
                 {consistency.dropped > 0 && <p className="mt-1.5 text-xs text-navy/55">{consistency.dropped} point{consistency.dropped === 1 ? " was" : "s were"} left out because the quoted words were not found.</p>}
               </div>
             )}
-          </div>
+          </div>}
         </section>
       )}
 

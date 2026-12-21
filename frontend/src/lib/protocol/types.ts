@@ -44,6 +44,8 @@ export type ProtocolVersionRow = {
   sites?: unknown;
   /** One sample size calculation per objective (lib/protocol/objective-sample-size.ts). Absent before the migration. */
   objective_sample_sizes?: unknown;
+  /** The Writing document that holds chapter two, the literature review (20270114090000). */
+  literature_review_id?: string | null;
 
   target_population: string | null;
   setting: string | null;

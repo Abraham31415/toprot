@@ -13,7 +13,7 @@ import { blocksForSections } from "./protocol-template";
 
 export type TemplateId =
   | "blank" | "research_proposal" | "original_article" | "observational_article" | "trial_article" | "diagnostic_accuracy_article"
-  | "qualitative_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract";
+  | "qualitative_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract" | "literature_review";
 
 export type Section = { title: string; level: 1 | 2 | 3; hint?: string; wordLimit?: number };
 export type Template = {
@@ -31,6 +31,14 @@ const FRAMEWORK_HINT = "A diagram and a short explanation of how the exposures, 
 const DEFINITIONS_HINT = "How each key term and variable is defined and measured in this study.";
 // Not an item of STROBE, CONSORT or STARD, but most journals ask for the ethics statement in the Methods.
 const ETHICS_SECTION: Section = { title: "Ethics approval and consent", level: 2, hint: "Approval body and reference number, and how consent was obtained." };
+
+// Chapter two of a protocol (reorganisation plan, PR 12). Started from the protocol builder, which adds a heading per theme or per
+// specific objective between the first two headings and the last (buildLiteratureReviewDoc).
+const LIT_REVIEW_SECTIONS: Section[] = [
+  { title: "Introduction", level: 1, hint: "What this chapter covers and how it is organised." },
+  { title: "Search strategy", level: 1, hint: "Databases, search terms, years and languages searched, and how papers were chosen." },
+  { title: "Summary and the gap", level: 1, hint: "What the studies together show, where they disagree, and what remains unknown that this study answers." },
+];
 
 const IMRAD: Section[] = [
   { title: "Abstract", level: 1, hint: "Structured: background, methods, results, conclusions. Check the journal's word limit." },
@@ -340,6 +348,12 @@ export const TEMPLATES: Template[] = [
       { title: "Conclusions", level: 2 },
     ],
   },
+  {
+    id: "literature_review",
+    name: "Literature review (protocol chapter two)",
+    description: "Chapter two of a study protocol: what is known, under headings by theme or by objective, ending with the gap.",
+    sections: LIT_REVIEW_SECTIONS,
+  },
 ];
 
 export const TEMPLATE_IDS = TEMPLATES.map((t) => t.id) as TemplateId[];
@@ -390,4 +404,23 @@ export function templateForStudy(studyDesign: string | null | undefined, protoco
   if (protocolStatus !== "registered") return "research_proposal";
   if (designFamily(studyDesign) === "qualitative") return "qualitative_article";
   return (checklist && TEMPLATE_FOR_CHECKLIST[checklist]) || "original_article";
+}
+
+export type LiteratureReviewMode = "objective" | "theme";
+
+/**
+ * Chapter two for a protocol: the template's headings, with one heading per specific objective ("Specific objective 1: To ...") or per
+ * theme the author named, between the search strategy and the summary. Headings only, like every template.
+ */
+export function buildLiteratureReviewDoc(mode: LiteratureReviewMode, items: string[]): Doc {
+  const heads = items.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 20)
+    .map((t, i) => (mode === "objective" ? `Specific objective ${i + 1}: ${t}` : t).slice(0, 300));
+  const content: DocNode[] = [];
+  const add = (title: string, level: number) => content.push({ type: "heading", attrs: { level }, content: [{ type: "text", text: title }] }, { type: "paragraph" });
+  const [intro, search, summary] = LIT_REVIEW_SECTIONS;
+  add(intro.title, 1);
+  add(search.title, 1);
+  for (const h of heads) add(h, 1);
+  add(summary.title, 1);
+  return { type: "doc", content };
 }
