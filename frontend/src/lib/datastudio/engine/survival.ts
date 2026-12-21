@@ -133,3 +133,59 @@ export function coxPH(time: number[], event: number[], X: Mat, conf = 0.95) {
   for (let i = 0; i < n; i++) if (event[i] === 1) for (let j = 0; j < n; j++) if (time[j] > time[i]) { perm++; conc += eta[i] > eta[j] ? 1 : eta[i] === eta[j] ? 0.5 : 0; }
   return { coefs, logLik: cur.ll, logLik0: ll0, lr, lrDf: p, lrP: chi2Sf(lr, p), events, n, cIndex: perm ? conc / perm : NaN, cov: inv };
 }
+
+/**
+ * Test of proportional hazards from Schoenfeld residuals, as R survival::cox.zph (version 3) with transform = "km" and Breslow ties.
+ * For each term it is the score test, at the fitted coefficients, of adding the term's columns multiplied by g(t), where g(t) is one
+ * minus the left-continuous Kaplan-Meier estimate, centred on its mean over the events. A small p-value means the hazard ratio drifts
+ * over time. The global test adds every column at once.
+ */
+export function coxZph(time: number[], event: number[], X: Mat, beta: number[], cov: Mat, terms: { label: string; columns: number[] }[]) {
+  const n = time.length, p = beta.length;
+  const eta = X.map((r) => r.reduce((s, v, j) => s + v * beta[j], 0));
+  const risk = eta.map(Math.exp);
+  const evIdx = time.map((_, i) => i).filter((i) => event[i] === 1).sort((a, b) => time[a] - time[b]);
+  const evTimes = [...new Set(evIdx.map((i) => time[i]))];
+  // Left-continuous Kaplan-Meier: survival just before each event time.
+  const sBefore = new Map<number, number>();
+  let s = 1;
+  for (const t of evTimes) {
+    sBefore.set(t, s);
+    const atRisk = time.filter((u) => u >= t).length, d = evIdx.filter((i) => time[i] === t).length;
+    s *= 1 - d / atRisk;
+  }
+  const gRaw = evIdx.map((i) => 1 - sBefore.get(time[i])!);
+  const gMean = gRaw.reduce((a, b) => a + b, 0) / gRaw.length;
+  const zero = () => Array.from({ length: p }, () => new Array<number>(p).fill(0));
+  const Ibb = zero(), Ibg = zero(), Igg = zero();
+  const ug = new Array<number>(p).fill(0);
+  const residuals: { time: number; r: number[] }[] = [];
+  for (const t of evTimes) {
+    let S0 = 0;
+    const S1 = new Array<number>(p).fill(0), S2 = zero();
+    for (let i = 0; i < n; i++) if (time[i] >= t) { S0 += risk[i]; for (let a = 0; a < p; a++) { S1[a] += risk[i] * X[i][a]; for (let b = 0; b < p; b++) S2[a][b] += risk[i] * X[i][a] * X[i][b]; } }
+    const xbar = S1.map((v) => v / S0);
+    const dead = evIdx.filter((i) => time[i] === t);
+    const g = 1 - sBefore.get(t)! - gMean, d = dead.length;
+    for (let a = 0; a < p; a++) for (let b = 0; b < p; b++) {
+      const v = S2[a][b] / S0 - xbar[a] * xbar[b];
+      Ibb[a][b] += d * v; Ibg[a][b] += d * g * v; Igg[a][b] += d * g * g * v;
+    }
+    for (const i of dead) { const r = X[i].map((x, a) => x - xbar[a]); r.forEach((v, a) => { ug[a] += g * v; }); residuals.push({ time: t, r }); }
+  }
+  const test = (cols: number[]) => {
+    const idx = [...Array.from({ length: p }, (_, j) => ({ b: true, j })), ...cols.map((j) => ({ b: false, j }))];
+    const M: Mat = idx.map((r) => idx.map((c) => (r.b && c.b ? Ibb[r.j][c.j] : r.b ? Ibg[r.j][c.j] : c.b ? Ibg[c.j][r.j] : Igg[r.j][c.j])));
+    const u = idx.map((r) => (r.b ? 0 : ug[r.j]));
+    const inv = symInverse(M);
+    if (inv.aliased.length) return { chisq: NaN, df: cols.length, p: NaN };
+    const chisq = u.reduce((acc, a, i) => acc + a * inv.inv[i].reduce((t2, v, j) => t2 + v * u[j], 0), 0);
+    return { chisq, df: cols.length, p: chi2Sf(chisq, cols.length) };
+  };
+  const rows = terms.map((t) => ({ label: t.label, ...test(t.columns) }));
+  const global = test(Array.from({ length: p }, (_, j) => j));
+  // Scaled Schoenfeld residuals (beta + events x var(beta) x residual), plotted against time to show any drift in each coefficient.
+  const nev = evIdx.length;
+  const scaled = residuals.map(({ time: t, r }) => ({ time: t, values: beta.map((b, a) => b + nev * cov[a].reduce((acc, v, j) => acc + v * r[j], 0)) }));
+  return { rows, global, scaled };
+}

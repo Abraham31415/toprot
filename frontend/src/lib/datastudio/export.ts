@@ -105,7 +105,7 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       L.push(`df["_event"] = (df[${s("outcome")}].astype(str) == ${p.event !== undefined ? s("event") : "None"}).astype(float).where(df[${s("outcome")}].notna())`, `m = smf.logit(${py(`_event ~ ${terms.join(" + ")}`)}, data=df).fit()`, `print(m.summary())`, `print(np.exp(m.params), np.exp(m.conf_int(alpha=${(1 - conf).toFixed(3)})))`); break;
     }
     case "kaplan_meier": L.push(`from statsmodels.duration.survfunc import SurvfuncRight, survdiff`, dropna([String(p.time), String(p.event), ...(p.group ? [String(p.group)] : [])]), `print(SurvfuncRight(d[${s("time")}], d[${s("event")}]).summary())`, ...(p.group ? [`print(survdiff(d[${s("time")}], d[${s("event")}], d[${s("group")}]))`] : [])); break;
-    case "cox": L.push(`from statsmodels.duration.hazard_regression import PHReg`, `m = PHReg.from_formula(${py(`${Q(String(p.time))} ~ ${(p.predictors as string[]).map(Q).join(" + ")}`)}, data=df.dropna(), status=df.dropna()[${s("event")}], ties="breslow").fit()`, `print(m.summary())`); break;
+    case "cox": L.push(`from statsmodels.duration.hazard_regression import PHReg`, `m = PHReg.from_formula(${py(`${Q(String(p.time))} ~ ${(p.predictors as string[]).map(Q).join(" + ")}`)}, data=df.dropna(), status=df.dropna()[${s("event")}], ties="breslow").fit()`, `print(m.summary())`, `# Proportional-hazards test: in R, survival::cox.zph(coxph(..., ties = "breslow")) with the default Kaplan-Meier transform.`); break;
     case "kappa": L.push(`from statsmodels.stats.inter_rater import cohens_kappa`, dropna([String(p.a), String(p.b)]), `print(cohens_kappa(pd.crosstab(d[${s("a")}], d[${s("b")}])${p.weights && p.weights !== "none" ? `, wt=${s("weights")}` : ""}))`); break;
     case "table1": {
       const vars = p.variables as string[], med = (p.medianVars as string[]) ?? [], dp = Number(p.decimals ?? 1);
@@ -124,6 +124,7 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
     case "anova_factorial": {
       const fac = (p.factors as string[]).map((f) => `C(${Q(f)}, Sum)`), covs = ((p.covariates as string[]) ?? []).map(Q);
       L.push(`from statsmodels.stats.anova import anova_lm`, `m = smf.ols(${py(`${Q(String(p.outcome))} ~ ${fac.join(p.interactions === false ? " + " : " * ")}${covs.length ? ` + ${covs.join(" + ")}` : ""}`)}, data=df).fit()`, `print(anova_lm(m, typ=${p.ssType === "2" ? 2 : 3}))`);
+      if (p.posthoc !== "none") L.push(`# Estimated marginal means and ${p.posthoc === "bonferroni" ? "Bonferroni" : "Tukey"}-adjusted pairwise comparisons: in R, emmeans::emmeans(model, "factor") then pairs(..., adjust = "${p.posthoc === "bonferroni" ? "bonferroni" : "tukey"}").`);
       if (covs.length) L.push(`# Homogeneity of slopes: add factor x covariate terms and test them`, `ms = smf.ols(${py(`${Q(String(p.outcome))} ~ ${fac.join(p.interactions === false ? " + " : " * ")} + ${covs.join(" + ")} + ${fac.flatMap((f) => covs.map((c) => `${f}:${c}`)).join(" + ")}`)}, data=df).fit()`, `print(anova_lm(ms, typ=3))`);
       break;
     }
