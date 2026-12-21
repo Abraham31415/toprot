@@ -9,6 +9,7 @@ import { tieState, type LinkVersion } from "@/lib/protocol/questionnaire-link";
 import { formAllowance, formState, type DcForm, type DcUsage } from "@/lib/data-collection/forms";
 import { FormControls } from "./form-controls";
 import { PublicLinkPanel } from "./public-link-panel";
+import { ToDatasetButton } from "./to-dataset-button";
 import { defaultConsent } from "@/lib/data-collection/public-link";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
@@ -70,6 +71,7 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
           <p>Build a questionnaire in the Questionnaire Builder and save it to this project. Every save is a new version, tied to the protocol in force: the locked version once there is one.</p>
           <p>A questionnaire saved against an older protocol version is flagged; open it and save again to tie it to the current one.</p>
           <p>Publish for entry opens a form for data entry on the questionnaire&apos;s latest saved version. Close it to stop new responses; the ones you have stay. Your plan sets how many forms can be open at once and how many responses a month you can collect.</p>
+          <p>Send to Data Studio turns the responses into a dataset with the codebook&apos;s labels; Update dataset adds a new version with the latest responses. Protocol variables with the same name are linked to their columns.</p>
         </Hint>
         {allowance && <p className={`mt-2 text-xs ${allowance.full ? "text-amber-800" : "text-navy/60"}`}>{allowance.text}</p>}
         {questionnaires.length === 0 ? (
@@ -94,6 +96,9 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                   </Link>
                   {q.form && (responseCounts.get(q.form.id) ?? 0) > 0 && (
                     <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/responses`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">Responses</Link>
+                  )}
+                  {canWrite && q.form && (responseCounts.get(q.form.id) ?? 0) > 0 && (
+                    <ToDatasetButton studyId={studyId} formId={q.form.id} datasetId={(q.form as { dataset_id?: string | null }).dataset_id ?? null} />
                   )}
                   {canWrite && q.form?.status === "open" && (
                     <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/enter`} className="rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white">Enter data</Link>
