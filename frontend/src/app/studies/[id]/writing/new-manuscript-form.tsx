@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { TEMPLATES, templateForStudy, type TemplateId } from "@/lib/writing/templates";
 import { HEADING_BLOCKS, TENSE_NOTE, reportsResults, type FillPlanItem } from "@/lib/writing/protocol-template";
 import { createManuscript } from "./actions";
+import { WordImport } from "./word-import";
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
@@ -107,6 +108,7 @@ export function NewManuscriptForm({
       <button type="button" disabled={pending || !title.trim()} onClick={create} className="mt-3 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">
         {pending ? "Creating..." : "Create and open"}
       </button>
+      <WordImport studyId={studyId} />
     </section>
   );
 }
