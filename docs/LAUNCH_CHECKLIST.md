@@ -75,7 +75,7 @@ and start time.
 | `NEXT_PUBLIC_SITE_URL` | `https://www.toprot.org` | Used in links and emails. |
 | `ANTHROPIC_API_KEY` | AI provider key | Server only. |
 | `DOC_SERVICE_URL` | Address of the document service on Render | **New.** Server only. |
-| `ORCID_CLIENT_ID`, `ORCID_CLIENT_SECRET` | From ORCID developer tools (public API) | **New, optional.** Server only. Turns on "Link with ORCID" in account settings. Redirect URI: `<site>/account/orcid/callback`. |
+| `ORCID_CLIENT_ID`, `ORCID_CLIENT_SECRET` | From ORCID developer tools (public API) | **New, optional.** Server only. Turns on "Link with ORCID" in account settings and "Sign in with ORCID" on the log-in page. Redirect URI: `<site>/auth/orcid/callback`. |
 | `DOC_SERVICE_SECRET` | Shared secret sent as `X-Toprot-Service-Key` | **New.** Same value as on Render; at least 16 characters. |
 | `CRON_SECRET` | Protects `/api/billing/maintenance` and `/api/collab/dispatch` | Vercel cron sends it automatically once set. |
 | `DODO_PAYMENTS_API_KEY` | Dodo key (test first, then live) | See section 3. |

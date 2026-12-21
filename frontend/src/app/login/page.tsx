@@ -5,6 +5,8 @@ import { AuthLayout } from "@/components/auth/auth-layout";
 import { FormError, OrDivider } from "@/components/auth/fields";
 import { callbackError } from "@/lib/auth-errors";
 import { safeNext } from "@/lib/collab/next-path";
+import { orcidConfigured } from "@/lib/orcid/orcid";
+import { buttonClass } from "@/components/ds";
 
 export const metadata: Metadata = { title: "Log in", robots: { index: false } };
 
@@ -20,6 +22,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <div className="flex flex-col gap-4">
         <FormError>{callbackError(error)}</FormError>
         <GoogleSignInButton next={next} />
+        {orcidConfigured() && (
+          <a href={next ? `/auth/orcid/start?next=${encodeURIComponent(next)}` : "/auth/orcid/start"} className={`${buttonClass("secondary")} w-full justify-center`}>
+            Sign in with ORCID
+          </a>
+        )}
         <OrDivider />
         <LoginForm next={next} />
       </div>

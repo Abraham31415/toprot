@@ -61,7 +61,7 @@ export function decodeState(raw: string | undefined): { state: string; purpose: 
     if (typeof o.state !== "string" || o.state.length < 20) return null;
     const purpose = o.purpose === "signin" ? "signin" : o.purpose === "link" ? "link" : null;
     if (!purpose) return null;
-    const next = typeof o.next === "string" && o.next.startsWith("/") && !o.next.startsWith("//") ? o.next : "/account";
+    const next = typeof o.next === "string" && o.next.startsWith("/") && !o.next.startsWith("//") ? o.next : purpose === "signin" ? "/" : "/account";
     return { state: o.state, purpose, next };
   } catch { return null; }
 }
