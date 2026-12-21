@@ -6,6 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
 import { consistencyReport, type Finding, type Severity } from "@/lib/consistency/report";
 import { loadConsistencyInput } from "@/lib/consistency/load";
+import { loadTraceInput } from "@/lib/consistency/load-trace";
+import { buildTrace, unlinkedVariables } from "@/lib/consistency/trace";
+import { TraceView } from "./trace-view";
 
 export const metadata = { title: "Consistency report" };
 export const dynamic = "force-dynamic";
@@ -20,18 +23,25 @@ export default async function ConsistencyPage({ params }: { params: Promise<{ id
   const [profile, { data: study }] = await Promise.all([getCurrentProfile(), supabase.from("studies").select("id, title").eq("id", studyId).single()]);
   if (!profile) redirect("/login");
   if (!study) notFound();
-  const findings = consistencyReport(await loadConsistencyInput(supabase, studyId));
+  const [input, traceInput] = await Promise.all([loadConsistencyInput(supabase, studyId), loadTraceInput(supabase, studyId)]);
+  const findings = consistencyReport(input);
+  const trace = traceInput ? buildTrace(traceInput) : [];
+  const unlinked = traceInput ? unlinkedVariables(traceInput) : [];
   const groups = (["issue", "check", "info"] as Severity[]).map((s) => ({ s, items: findings.filter((f) => f.severity === s) })).filter((g) => g.items.length);
 
   return (
     <div className="min-h-screen bg-paper">
-      <main className="mx-auto max-w-4xl px-6 py-10">
+      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
         <StudyNav studyId={study.id} active="consistency" />
         <h1 className="flex items-center gap-2 text-xl font-semibold text-navy"><SearchCheck className="h-5 w-5 text-cobalt" aria-hidden="true" />Consistency report</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
         <p className="mt-3 max-w-3xl text-sm text-navy/65">
           A finding is a prompt to check something. An empty list does not mean the study is approved or complete.
         </p>
+        <section className="mt-6" aria-labelledby="h-trace">
+          <h2 id="h-trace" className="text-sm font-semibold text-navy">From objectives to analyses</h2>
+          <TraceView studyId={study.id} trace={trace} unlinked={unlinked} />
+        </section>
         {!groups.length ? (
           <p className="mt-6 rounded-md border border-line bg-white p-4 text-sm text-navy/75" role="status">No findings. The saved protocol, data, analyses, manuscripts and checklist agree on every rule this report checks.</p>
         ) : groups.map((g) => (
@@ -60,6 +70,7 @@ export default async function ConsistencyPage({ params }: { params: Promise<{ id
             <li>Methods named in the analysis plan have a saved Data Studio analysis, at the protocol&apos;s confidence level.</li>
             <li>Manuscripts cite only references that are still saved; saved references that no manuscript cites.</li>
             <li>Reporting checklist items not yet marked as reported or not applicable.</li>
+            <li>For each objective: its research question, the variables linked to it, the questionnaire questions that collect them, their dataset columns, and the planned and saved analyses.</li>
           </ul>
         </details>
       </main>
