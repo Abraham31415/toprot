@@ -317,3 +317,18 @@ export function stageNextStep(stage: StageId, pathway: Pathway | null): string {
       return "Prepare the manuscript for a journal.";
   }
 }
+
+/** The wording of the stage switches, at project creation and on the overview page. */
+export const PROTOCOL_SWITCH_LABEL: Partial<Record<PathwayId, string>> = {
+  evidence_synthesis: "Include a review protocol (for example for PROSPERO)",
+  secondary_data: "Include an analysis plan",
+};
+export const REC_SWITCH_LABEL = "Remind me about ethics (REC) approval";
+
+/** The switches a pathway offers: the optional protocol stage, and the REC reminder where it is on by default. */
+export function stageSwitches(pathway: Pathway | null): { protocol: boolean; recWarning: boolean } {
+  return {
+    protocol: !!pathway?.stages.some((s) => s.id === "protocol" && s.optional),
+    recWarning: pathway?.recWarning === "default_on",
+  };
+}
