@@ -102,6 +102,11 @@ describe("account actions", () => {
     expect(w.rpc).toEqual([]);
     expect(await settingAction(undefined, form({ key: "ai.platform_daily_budget_micro_usd", value: "8", reason: "Higher budget for the pilot" }))).toMatchObject({ ok: true });
     expect(w.rpc[0].args).toMatchObject({ p_scope: "ai", p_key: "platform_daily_budget_micro_usd", p_value: 8_000_000 });
+    // A price per email keeps six decimals; other settings keep three.
+    await settingAction(undefined, form({ key: "billing.lead_cost_per_email_usd", value: "0.0004", reason: "Resend Pro price per email" }));
+    expect(w.rpc.at(-1)?.args).toMatchObject({ p_scope: "billing", p_key: "lead_cost_per_email_usd", p_value: 0.0004 });
+    await settingAction(undefined, form({ key: "billing.lead_outreach_daily_max", value: "25.0004", reason: "Fewer outreach emails a day" }));
+    expect(w.rpc.at(-1)?.args).toMatchObject({ p_key: "lead_outreach_daily_max", p_value: 25 });
   });
 });
 

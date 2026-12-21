@@ -17,6 +17,17 @@ export const EDITABLE = {
   "billing.collab_resend_monthly_limit": { label: "Emails per month (Resend plan)", scale: 1, min: 1, hint: "What your Resend plan allows per month (free plan: 3,000)." },
   "billing.broadcast_max_recipients": { label: "Most people one group email may go to", scale: 1, min: 1, hint: "" },
   "billing.lifecycle_daily_max": { label: "Automatic emails per day", scale: 1, min: 0, hint: "The most welcome, credit, plan and upgrade emails sent in one day, so they leave room in the daily allowance for support replies, invitations and group email. 0 pauses them all." },
+  "billing.lead_target": { label: "Lead target (qualified prospects)", scale: 1, min: 1, hint: "The number of qualified, lawfully contactable prospects the lead engine aims for." },
+  "billing.lead_outreach_daily_max": { label: "Outreach emails per day", scale: 1, min: 0, hint: "The most first emails and follow-ups together per UTC day. 0 pauses outreach." },
+  "billing.lead_outreach_reserve": { label: "Emails kept for other mail", scale: 1, min: 0, hint: "Outreach always leaves this many of the day's allowance for sign-in, support and other mail." },
+  "billing.lead_follow_up_days": { label: "Days before the follow-up", scale: 1, min: 1, hint: "From 1 to 60." },
+  "billing.lead_drafts_per_run": { label: "Drafts per Claude run", scale: 1, min: 1, hint: "From 1 to 20." },
+  "billing.lead_zerobounce_monthly_max": { label: "Mailbox checks per month", scale: 1, min: 0, hint: "The most ZeroBounce checks per UTC month, so checks never use more credits than you bought." },
+  "billing.lead_cost_per_email_usd": { label: "Cost per outreach email (USD)", scale: 1, min: 0, decimals: 6, hint: "Used only for the lead results. 0 on Resend's free plan." },
+  "billing.lead_cost_per_mailbox_check_usd": { label: "Cost per mailbox check (USD)", scale: 1, min: 0, decimals: 6, hint: "Your ZeroBounce price per check. Used only for the lead results." },
 } as const;
 export type EditableKey = keyof typeof EDITABLE;
+
+/** Decimal places a setting keeps: 3 unless it says otherwise (prices per email or check need more). */
+export const decimalsOf = (id: EditableKey): number => { const d = EDITABLE[id]; return "decimals" in d ? d.decimals : 3; };
 

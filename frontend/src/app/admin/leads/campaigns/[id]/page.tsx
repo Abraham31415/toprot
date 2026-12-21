@@ -3,10 +3,11 @@ import { notFound } from "next/navigation";
 import { Badge, Kpi, KpiGrid, Notice, PageTitle, Section, Table } from "@/components/admin/ui";
 import { CampaignStateForm, StartCampaignForm } from "@/components/admin/campaign-forms";
 import { requireAdmin } from "@/lib/admin/auth";
-import { dateTime, num } from "@/lib/admin/format";
+import { dateTime, money, num } from "@/lib/admin/format";
 import { loadReport } from "@/lib/admin/load";
 import { adminTimeZone } from "@/lib/admin/range";
 import { campaignLink, outreachSender } from "@/lib/outreach/compose";
+import { campaignCost, type CampaignResults } from "@/lib/outreach/results";
 import { STATUS, type Counts, type Room } from "@/lib/outreach/types";
 
 export const metadata = { title: "Campaign" };
@@ -24,13 +25,20 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const s = await requireAdmin();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const r = await loadReport<Data | null>(s, "admin_outreach_campaign", { p_id: id });
+  const [r, res] = await Promise.all([
+    loadReport<Data | null>(s, "admin_outreach_campaign", { p_id: id }),
+    loadReport<(CampaignResults & { signed_up_leads: string[] }) | null>(s, "admin_outreach_campaign_results", { p_id: id }),
+  ]);
   if (r.error) return <><PageTitle title="Campaign" /><Notice tone="danger">{r.error}</Notice></>;
   if (!r.data) notFound();
   const { campaign: c, counts } = r.data;
   const tz = adminTimeZone();
   const write = s.role !== "viewer";
   const cfg = outreachSender();
+  const results = res.data;
+  const joined = new Set(results?.signed_up_leads ?? []);
+  const cost = results ? campaignCost(results) : null;
+  const usd = (x: number) => money(x, "USD", x > 0 && x < 1 ? 4 : 2);
   const state = (x: Data["recipients"][number]) =>
     x.status === "skipped" ? SKIP[x.skip_reason ?? ""] ?? "Skipped"
       : x.status === "sent" ? [x.complained_at && "Marked as spam", x.bounced_at && "Bounced", x.unsubscribed_at && "Unsubscribed", x.replied_at && "Replied", x.delivered_at ? "Delivered" : "Sent"].find(Boolean)
@@ -56,7 +64,17 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             <Kpi label="Replied" value={num(counts.replied)} />
             <Kpi label="Unsubscribed" value={num(counts.unsubscribed)} note={`${num(counts.bounced)} bounced, ${num(counts.complained)} spam`} />
           </KpiGrid>
-          <p className="type-caption mt-2">Sign-ups, first projects and subscriptions from this campaign show under Traffic and funnel as campaign {c.slug}.</p>
+          {results && cost && (
+            <div className="mt-3">
+              <KpiGrid cols={4}>
+                <Kpi label="Signed up" value={num(results.signed_up)} note={`${num(results.by_address)} same address, ${num(results.by_link)} by link`} />
+                <Kpi label="Created a project" value={num(results.with_project)} />
+                <Kpi label="Paid" value={num(results.paid)} />
+                <Kpi label="Cost per sign-up" value={cost.perSignUp === null ? "-" : usd(cost.perSignUp)} note={`${usd(cost.total)} for drafts and email`} />
+              </KpiGrid>
+            </div>
+          )}
+          {res.error && !res.setup && <Notice tone="danger">{res.error}</Notice>}
         </div>
       )}
       {write && <div className="mt-4"><CampaignStateForm id={c.id} status={c.status} /></div>}
@@ -67,7 +85,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             rows={r.data.recipients.map((x) => [
               <Link key="l" href={`/admin/leads/${x.lead_id}`} className="break-all text-primary hover:underline">{x.email}</Link>,
               x.step === "first" ? "First" : "Follow-up",
-              <span key="s" className="text-sm">{state(x)}</span>,
+              <span key="s" className="text-sm">{state(x)}{x.step === "first" && joined.has(x.lead_id) && <> <Badge tone="success">Signed up</Badge></>}</span>,
             ])} />
         </Section>
       )}
