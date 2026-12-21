@@ -231,3 +231,13 @@ export async function applyToolAction(studyId: string, slug: string, raw: Record
   }
   return { error: "Unsupported action." };
 }
+
+/** Counts a Questionnaire Builder export for the admin Data collection page (PR 26): the format only, nothing of the questionnaire. */
+export async function recordToolExport(slug: string, format: string): Promise<void> {
+  if (slug !== "questionnaire-builder") return;
+  const { checkRateLimit } = await import("@/lib/rate-limit");
+  const { recordExport } = await import("@/lib/analytics/export-event");
+  const profile = await getCurrentProfile();
+  if (!checkRateLimit(`tool-export:${profile?.id ?? "anon"}`, { limit: 30, windowMs: 60_000 }).ok) return;
+  await recordExport(profile?.id ?? null, "questionnaire", format);
+}

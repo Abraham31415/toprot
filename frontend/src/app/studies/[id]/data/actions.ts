@@ -12,6 +12,7 @@ import { parseFile, formatOf, type ImportOptions } from "@/lib/datastudio/parse"
 import { applyAll, appendDatasets, mergeDatasets, OperationSchema, type Operation } from "@/lib/datastudio/transform";
 import { admin, audit, getVersion, loadVersionData, projectLimits, storageUsage, storageVerdict, usage, writeVersion, type Limits, type VersionRow } from "@/lib/datastudio/server";
 import { ENGINE_VERSION, DataError, type Dataset } from "@/lib/datastudio/types";
+import { recordExport } from "@/lib/analytics/export-event";
 
 // Every action: (1) authenticates from the session cookie, (2) checks the project role on the server (lib/collab/access.ts, backed by the
 // same database function as row level security), (3) validates input, (4) recomputes anything it stores. Errors come back as plain text.
@@ -335,6 +336,7 @@ export async function authorizeExport(studyId: string, format: "csv" | "svg" | "
     if (!limits.exports.includes(format)) throw new DataError(`${format.toUpperCase()} export is not included in this project's plan (${limits.plan}).`);
     await usage(studyId, a.userId, "export", { method: `${format}:${what}`.slice(0, 60) });
     await audit(studyId, a.userId, "ds_export", { format, what: what.slice(0, 100) });
+    await recordExport(a.userId, "data_studio", format);
     return { ok: true, data: null };
   } catch (e) { return fail(e); }
 }
