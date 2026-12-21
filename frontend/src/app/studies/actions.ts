@@ -3,6 +3,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createStudyRecord } from "@/lib/protocol/create-study";
+import { designPathway } from "@/lib/protocol/pathways";
+import { stageHref } from "@/lib/protocol/stage-tabs";
 import { redirect } from "next/navigation";
 
 export type CreateStudyState = { error?: string } | undefined;
@@ -17,8 +19,16 @@ export async function createStudy(
   const profile = await getCurrentProfile();
   if (!profile) return { error: "Sign in to create a study." };
 
-  const r = await createStudyRecord(await createClient(), profile.id, title);
+  const studyDesign = String(formData.get("study_design") ?? "").trim();
+  // Unticked boxes are not sent, so each switch also sends a hidden "present" field.
+  const stageSettings: Record<string, boolean> = {};
+  for (const key of ["protocol", "recWarning"]) {
+    if (formData.get(`stage_${key}_present`)) stageSettings[key] = formData.get(`stage_${key}`) === "on";
+  }
+
+  const r = await createStudyRecord(await createClient(), profile.id, title, { studyDesign, stageSettings });
   if (r.error !== undefined) return { error: r.error };
 
-  redirect(`/studies/${r.id}/protocol`);
+  // With a design the project opens at its next stage (the protocol, or the manuscript for a case report); without one, at the protocol.
+  redirect(studyDesign ? stageHref(r.id, r.stage, designPathway(studyDesign)) : `/studies/${r.id}/protocol`);
 }

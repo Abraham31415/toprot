@@ -4,6 +4,9 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { createStudy, type CreateStudyState } from "@/app/studies/actions";
 import { FormError } from "@/components/auth/fields";
+import { Hint } from "@/components/ds/hint";
+import { STUDY_DESIGN_OPTIONS } from "@/lib/protocol/options";
+import { PROTOCOL_SWITCH_LABEL, REC_SWITCH_LABEL, STAGE_LABEL, resolvePathway, stagePurpose, stageSwitches } from "@/lib/protocol/pathways";
 
 const initialState: CreateStudyState = undefined;
 
@@ -50,6 +53,7 @@ export function NewProjectPanel({ startOpen = false, first = false }: { startOpe
             className="mt-1.5 h-11 w-full rounded-control border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-muted outline-none focus:border-primary focus:ring-2 focus:ring-primary/25 sm:text-sm"
           />
           <p id="new-project-hint" className="type-caption mt-1.5">A protocol with eight sections is created for you to fill in.</p>
+          <DesignPicker />
           {state?.error && <div className="mt-3"><FormError>{state.error}</FormError></div>}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
@@ -70,6 +74,65 @@ export function NewProjectPanel({ startOpen = false, first = false }: { startOpe
           </div>
         </form>
       )}
+    </div>
+  );
+}
+
+/** The study design, the stages it gives, and switches for the optional ones. Sent with the form as study_design and stage_* fields. */
+function DesignPicker() {
+  const [design, setDesign] = useState("");
+  const [protocolOn, setProtocolOn] = useState(true);
+  const [recOn, setRecOn] = useState(true);
+  const resolved = resolvePathway({ studyDesign: design || null, stageSettings: { protocol: protocolOn, recWarning: recOn } });
+  const pathway = resolved.pathway;
+  const switches = stageSwitches(pathway);
+
+  return (
+    <div className="mt-4">
+      <label htmlFor="new-project-design" className="text-sm font-medium text-ink">Study design</label>
+      <select
+        id="new-project-design" name="study_design" value={design} onChange={(e) => setDesign(e.target.value)}
+        className="mt-1.5 h-11 w-full rounded-control border border-line-strong bg-surface px-3 text-base text-ink outline-none focus:border-primary focus:ring-2 focus:ring-primary/25 sm:text-sm"
+      >
+        <option value="">Not decided yet</option>
+        {STUDY_DESIGN_OPTIONS.map((g) => (
+          <optgroup key={g.group} label={g.group}>
+            {g.options.map((o) => <option key={o} value={o}>{o}</option>)}
+          </optgroup>
+        ))}
+      </select>
+      {pathway && (
+        <div className="mt-2 rounded-control bg-surface-soft p-3 text-sm">
+          <p className="font-medium text-ink">Path: {pathway.label}</p>
+          <ol className="mt-1 flex flex-wrap gap-x-1 gap-y-0.5 text-xs text-ink-soft">
+            {resolved.stages.map((s, i) => (
+              <li key={s}>{i > 0 && <span aria-hidden="true">› </span>}{stagePurpose(pathway, s) ?? STAGE_LABEL[s]}</li>
+            ))}
+          </ol>
+          {switches.protocol && (
+            <>
+              <input type="hidden" name="stage_protocol_present" value="1" />
+              <label className="mt-2 flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" name="stage_protocol" checked={protocolOn} onChange={(e) => setProtocolOn(e.target.checked)} />
+                {PROTOCOL_SWITCH_LABEL[pathway.id] ?? "Include a protocol"}
+              </label>
+            </>
+          )}
+          {switches.recWarning && (
+            <>
+              <input type="hidden" name="stage_recWarning_present" value="1" />
+              <label className="mt-1 flex items-center gap-2 text-sm text-ink">
+                <input type="checkbox" name="stage_recWarning" checked={recOn} onChange={(e) => setRecOn(e.target.checked)} />
+                {REC_SWITCH_LABEL}
+              </label>
+            </>
+          )}
+        </div>
+      )}
+      <Hint className="mt-2" label="Why pick a design now">
+        <p>The design decides which stages the project goes through, for example a case report goes straight to the manuscript.</p>
+        <p>You can change the design later in the protocol. Work is never deleted when the path changes.</p>
+      </Hint>
     </div>
   );
 }

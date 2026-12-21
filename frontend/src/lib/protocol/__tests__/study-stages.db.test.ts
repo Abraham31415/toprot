@@ -137,3 +137,19 @@ describe("running the migration again", () => {
     expect(await studyRow(study)).toMatchObject({ stage: "dissertation", stage_settings: { protocol: false } });
   });
 });
+
+describe("set_study_stage_settings (20270107090000_study_stage_settings.sql)", () => {
+  it("lets the owner and an editor switch stages, keeps only known switches, and refuses a viewer", async () => {
+    const owner = await person("Owner", "pro"); const editor = await person("Editor"); const viewer = await person("Viewer");
+    const study = await project(owner.id);
+    await join(owner.id, study, editor, "editor");
+    await join(owner.id, study, viewer, "viewer");
+    expect(await asWrite(owner.id, "select public.set_study_stage_settings($1, $2::jsonb) as s", [study, '{"protocol": false, "other": true}']))
+      .toEqual([{ s: { protocol: false } }]);
+    expect(await asWrite(editor.id, "select public.set_study_stage_settings($1, $2::jsonb) as s", [study, '{"recWarning": false, "protocol": "no"}']))
+      .toEqual([{ s: { protocol: false, recWarning: false } }]);
+    await expect(as(viewer.id, "select public.set_study_stage_settings($1, '{\"protocol\": true}'::jsonb)", [study])).rejects.toThrow(/not_allowed/);
+    await expect(as(owner.id, "select public.set_study_stage_settings($1, '[]'::jsonb)", [study])).rejects.toThrow(/invalid_settings/);
+    expect((await studyRow(study)).stage_settings).toEqual({ protocol: false, recWarning: false });
+  });
+});

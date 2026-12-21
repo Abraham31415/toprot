@@ -7,9 +7,12 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
-import { STAGE_LABEL, effectiveStage, nextStage, resolvePathway, stageNextStep, stagePurpose } from "@/lib/protocol/pathways";
+import {
+  PROTOCOL_SWITCH_LABEL, REC_SWITCH_LABEL, STAGE_LABEL, cleanStageSettings, effectiveStage, nextStage, resolvePathway, stageNextStep, stagePurpose,
+  stageSwitches,
+} from "@/lib/protocol/pathways";
 import { stageHref } from "@/lib/protocol/stage-tabs";
-import { StageControls } from "./stage-tracker";
+import { StageControls, StageSwitches } from "./stage-tracker";
 
 // The project's home page: where the project is in its pathway, and what comes next. Opened from the dashboard and the breadcrumb.
 
@@ -41,6 +44,8 @@ export default async function StudyOverviewPage({ params }: { params: Promise<{ 
   const next = nextStage(resolved.stages, stage);
   const canWrite = can(await roleOf(supabase, studyId), "write");
   const hasStageColumn = "stage" in (study as object);
+  const switches = stageSwitches(resolved.pathway);
+  const settings = cleanStageSettings(row.stage_settings);
 
   return (
     <div className="min-h-screen bg-paper">
@@ -95,6 +100,13 @@ export default async function StudyOverviewPage({ params }: { params: Promise<{ 
               );
             })}
           </ol>
+          {canWrite && hasStageColumn && resolved.pathway && (
+            <StageSwitches
+              studyId={studyId}
+              protocol={switches.protocol ? { label: PROTOCOL_SWITCH_LABEL[resolved.pathway.id] ?? "Include a protocol", on: settings.protocol !== false } : null}
+              recWarning={switches.recWarning ? { label: REC_SWITCH_LABEL, on: settings.recWarning !== false } : null}
+            />
+          )}
           {resolved.hiddenStages.length > 0 && (
             <p className="mt-2 text-xs text-navy/60">Switched off for this project: {resolved.hiddenStages.map((s) => STAGE_LABEL[s]).join(", ")}.</p>
           )}
