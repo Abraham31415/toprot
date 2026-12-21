@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Activity, BookOpen, Megaphone, MailCheck, Brain, Inbox, ChartColumn, ChevronsLeft, ChevronsRight, CircleDollarSign, FlaskConical, HeartPulse, LayoutDashboard, LogOut, Menu, ScrollText,
-  Settings, ShieldCheck, Target, Users, UsersRound, WalletCards, X, Globe, ClipboardList, type LucideIcon } from "lucide-react";
+  Settings, ShieldCheck, Target, Users, UsersRound, WalletCards, X, Globe, ClipboardList, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; count?: "inbox" };
 const GROUPS: { label: string; items: Item[] }[] = [
@@ -14,7 +14,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
   { label: "People", items: [{ href: "/admin/inbox", label: "Inbox", icon: Inbox, count: "inbox" }, { href: "/admin/email", label: "Group email", icon: Megaphone }, { href: "/admin/automatic-email", label: "Automatic email", icon: MailCheck }, { href: "/admin/users", label: "Users", icon: Users }, { href: "/admin/leads", label: "Leads", icon: Target }, { href: "/admin/subscriptions", label: "Subscriptions", icon: WalletCards }, { href: "/admin/teams", label: "Teams", icon: UsersRound }] },
   { label: "Financial", items: [{ href: "/admin/revenue", label: "Revenue", icon: CircleDollarSign }, { href: "/admin/credits", label: "AI Credits", icon: Activity }, { href: "/admin/ai-usage", label: "AI Costs", icon: Brain }] },
   { label: "Analytics", items: [{ href: "/admin/analytics", label: "Traffic and funnel", icon: Globe }, { href: "/admin/research", label: "Research Activity", icon: FlaskConical }, { href: "/admin/data-collection", label: "Data collection", icon: ClipboardList }] },
-  { label: "Management", items: [{ href: "/admin/system", label: "System Health", icon: HeartPulse }, { href: "/admin/audit", label: "Audit Logs", icon: ScrollText }, { href: "/admin/guides", label: "Guides", icon: BookOpen }, { href: "/admin/settings", label: "Settings", icon: Settings }] },
+  { label: "Management", items: [{ href: "/admin/system", label: "System Health", icon: HeartPulse }, { href: "/admin/audit", label: "Audit Logs", icon: ScrollText }, { href: "/admin/guides", label: "Guides", icon: BookOpen }, { href: "/admin/plan-limits", label: "Plan limits", icon: SlidersHorizontal }, { href: "/admin/settings", label: "Settings", icon: Settings }] },
 ];
 
 /** The admin frame: a collapsible sidebar on desktop, a drawer on phones, and a compact top bar. No data is loaded here. */
