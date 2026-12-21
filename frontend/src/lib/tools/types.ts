@@ -75,6 +75,8 @@ export type ToolResult = {
   apply?: ApplyAction[];
   /** A downloadable CSV, for example a codebook or data dictionary. */
   csv?: { filename: string; content: string };
+  /** More CSV downloads, each with its own button, for example a REDCap data dictionary. */
+  extraCsv?: { label: string; filename: string; content: string }[];
   /** A downloadable spreadsheet (.xlsx) built in the browser from these sheets, for example an XLSForm. */
   xlsx?: { label: string; filename: string; sheets: { name: string; rows: string[][] }[] };
   /** A Word document built in the browser from the inputs, replacing the generic HTML .doc download. */
@@ -111,6 +113,8 @@ export type ToolMeta = {
   /** calculator: runs in the page. workspace: lives inside a study (account needed). planned: not built. */
   kind: "calculator" | "workspace" | "planned" | "external";
   href?: string;
+  /** Building and exporting need a free account (the page itself stays public). */
+  requiresAccount?: boolean;
 };
 
 export type Calculator = ToolMeta & {

@@ -144,7 +144,7 @@ export default async function Home() {
 
       <Section tone="soft">
         <Container>
-          <SectionHeader title="Free tools, no account needed" lead="Every calculator shows its formula, steps, assumptions and references." action={<ButtonLink href="/tools" variant="secondary">All research tools</ButtonLink>} />
+          <SectionHeader title="Free tools" lead="The calculators need no account, and every one shows its formula, steps, assumptions and references. The Questionnaire Builder needs a free account." action={<ButtonLink href="/tools" variant="secondary">All research tools</ButtonLink>} />
           <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {FEATURED.map((f) => (
               <li key={f.slug}><FeaturedToolCard icon={TOOL_ICONS[f.icon]} tone={toneOf(f.category)} label={f.label} description={f.blurb} href={f.href} /></li>

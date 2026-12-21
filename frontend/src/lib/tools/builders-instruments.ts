@@ -1,3 +1,4 @@
+import { redcapDictionary } from "../builders/redcap";
 import { DICT_TYPES, MILESTONE_CHOICES, buildConsent, buildDictionary, buildQuestionnaire, buildTimeline, MAX_QUESTION_ROWS, OTHER, QROW_KEYS, codebookCsv, languageLabel, untranslated, questionVariables, questionnaireText, xlsform, type ConsentInput, type DictRow, type PhaseRow, type QRow, type QVariable } from "../builders/instruments";
 import { parseRows } from "./builders-design";
 import type { ApplyVariable, Calculator, Field } from "./types";
@@ -26,7 +27,7 @@ const YESNO = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 
 export const INSTRUMENT_BUILDERS: Calculator[] = [
   {
-    slug: "questionnaire-builder", name: "Questionnaire Builder", category: "data-collection", kind: "calculator", formulaLabel: "How it works",
+    slug: "questionnaire-builder", name: "Questionnaire Builder", category: "data-collection", kind: "calculator", formulaLabel: "How it works", requiresAccount: true,
     summary: "Write questions with answer types, check them for common wording problems, and export a printable form and codebook.",
     keywords: ["questionnaire", "survey", "data collection instrument", "Likert", "codebook", "double-barrelled", "leading question"],
     description: "Enter your questions, choose how each is answered, and group them into sections. Add skip logic by choosing an earlier question and answer, an allowed range for numbers, Don't know, Refused and Other options, rating scales, notes, times and GPS locations, or insert ready-made blocks. Preview it one question at a time as a respondent would see it. Add a second language, import an existing XLSForm, download a Word questionnaire for printing, and save versions to a project, where they go into the ethics and publication packages. The builder numbers the questions, gives each a variable name and answer codes, checks for double-barrelled or leading wording, and produces a printable questionnaire, a codebook (CSV), an XLSForm (.xlsx) to upload to KoBoToolbox or ODK, and variables for your protocol. Your questions are kept in this browser until you start again.",
@@ -64,6 +65,7 @@ export const INSTRUMENT_BUILDERS: Calculator[] = [
         table: { head: ["Variable", "Question", "Type", "Required"], rows: vars.map((v) => [v.variable, v.label, v.varType, v.question.required ? "yes" : "no"]) },
         blocks: [{ title: "Questionnaire", text: questionnaireText(r.questions, language) }],
         csv: { filename: "codebook.csv", content: codebookCsv(r.questions) },
+        extraCsv: [{ label: "Download REDCap dictionary (.csv)", ...redcapDictionary(r.questions, raw.title ?? "") }],
         docx: { label: "Download Word (.docx)", kind: "questionnaire" },
         xlsx: { label: "Download XLSForm (.xlsx)", filename: `${form.settings[1][1]}_xlsform.xlsx`, sheets: [{ name: "survey", rows: form.survey }, { name: "choices", rows: form.choices }, { name: "settings", rows: form.settings }] },
         notes: [...r.warnings, NOTE],

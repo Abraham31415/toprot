@@ -55,10 +55,20 @@ export function ToolRunner({ slug }: { slug: string }) {
   const [studyId, setStudyId] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  // Null until known. Tools that need an account (the Questionnaire Builder) ask signed-out visitors to sign in before building and
+  // exporting; the page and its example stay public so search engines and first-time visitors can read them.
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [askSignIn, setAskSignIn] = useState(false);
 
   // Studies load after render so the page itself stays static and indexable. Empty when signed out.
   useEffect(() => {
     let live = true;
+    if (tool?.requiresAccount) {
+      import("@/lib/supabase/client")
+        .then(({ createClient }) => createClient().auth.getSession())
+        .then(({ data }) => { if (live) setSignedIn(!!data.session); })
+        .catch(() => { if (live) setSignedIn(false); });
+    }
     listMyStudiesForTools()
       .then((s) => { if (live) { setStudies(s); setStudyId(s[0]?.id ?? ""); } })
       .catch(() => {});
@@ -85,8 +95,11 @@ export function ToolRunner({ slug }: { slug: string }) {
   const shown = useMemo(() => (tool ? tool.fields.filter((f) => visible(f, values)) : []), [tool, values]);
   if (!tool) return null;
 
+  const needsSignIn = !!tool?.requiresAccount && signedIn === false;
+
   function run() {
     if (!tool) return;
+    if (needsSignIn) { setResult(null); setStatus(null); setAskSignIn(true); return; }
     const parsed = parseNumbers(tool.fields, values);
     if ("error" in parsed) {
       setResult({ error: parsed.error });
@@ -143,12 +156,12 @@ export function ToolRunner({ slug }: { slug: string }) {
     URL.revokeObjectURL(a.href);
   }
 
-  function downloadCsv() {
-    if (!result?.csv) return;
-    const blob = new Blob([result.csv.content], { type: "text/csv;charset=utf-8" });
+  function downloadCsv(file = result?.csv) {
+    if (!file) return;
+    const blob = new Blob([file.content], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = result.csv.filename;
+    a.download = file.filename;
     a.click();
     URL.revokeObjectURL(a.href);
   }
@@ -257,6 +270,7 @@ export function ToolRunner({ slug }: { slug: string }) {
             <p>Your inputs are kept in this browser, so they survive a reload or a closed tab. They are not sent anywhere until you save to a project. Clearing the browser&apos;s data removes them.</p>
           </Hint>
         </div>
+        {askSignIn && needsSignIn && <SignInPrompt slug={tool.slug} name={tool.name} />}
         {hasQuestionnaire && <QuestionnaireProject studies={studies} values={values} onReplace={replaceInputs} ready={restored} />}
       </form>
 
@@ -338,10 +352,15 @@ export function ToolRunner({ slug }: { slug: string }) {
                 </button>
               )}
               {result.csv && (
-                <button type="button" onClick={downloadCsv} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                <button type="button" onClick={() => downloadCsv()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                   <Download className="h-3.5 w-3.5" /> Download CSV
                 </button>
               )}
+              {result.extraCsv?.map((f) => (
+                <button key={f.filename} type="button" onClick={() => downloadCsv(f)} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                  <Download className="h-3.5 w-3.5" /> {f.label}
+                </button>
+              ))}
             </div>
             <div className="mt-5 rounded-lg border border-line p-4 print:hidden">
               <h3 className="text-sm font-semibold text-navy">Use in a research project</h3>
@@ -392,5 +411,20 @@ function FragmentRow({ label, children }: { label: string; children: React.React
       <span className="pr-2 text-xs font-medium text-navy/70">{label}</span>
       {children}
     </>
+  );
+}
+
+/** Shown when a signed-out visitor presses Build on a tool that needs an account. The account is free. */
+function SignInPrompt({ slug, name }: { slug: string; name: string }) {
+  const next = encodeURIComponent(`/tools/${slug}`);
+  return (
+    <div role="status" className="mt-4 rounded-lg border border-cobalt/40 bg-soft/40 p-3 text-sm text-navy">
+      <p className="font-medium">Sign in to build and export with the {name}.</p>
+      <p className="mt-1 text-navy/75">A ToProt account is free. Your questions stay in this browser while you sign in.</p>
+      <p className="mt-2 flex flex-wrap gap-3">
+        <a href={`/login?next=${next}`} className="font-medium text-cobalt underline">Log in</a>
+        <a href={`/register?next=${next}`} className="font-medium text-cobalt underline">Create a free account</a>
+      </p>
+    </div>
   );
 }
