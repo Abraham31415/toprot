@@ -1,6 +1,7 @@
 import type { DocNode } from "./doc";
 import { DESIGN_TOPICS, topicAnswers, type DesignTopic } from "@/lib/protocol/design-details";
 import { cleanSites, sitesPhrase } from "@/lib/protocol/sites";
+import { objectiveSizeText } from "@/lib/protocol/objective-sample-size";
 
 // Protocol blocks: parts of the study's protocol placed in a manuscript, worded from the protocol fields and nothing else.
 // A block stays linked to the protocol ("From protocol: Eligibility, version 3"), so "Update from protocol" can bring in later
@@ -53,6 +54,8 @@ export type ProtocolSnapshot = {
   exclusion_criteria?: string[] | null;
   calculated_sample_size?: number | null;
   sample_size_method?: string | null;
+  /** One calculation per objective (lib/protocol/objective-sample-size.ts). */
+  objective_sample_sizes?: unknown;
   data_collection_methods?: string | null;
   data_sources?: string | null;
   data_management_plan?: string | null;
@@ -66,7 +69,7 @@ export type ProtocolSnapshot = {
   confidentiality_plan?: string | null;
   /** Design-specific answers; only the fields of the current study design are used. */
   design_details?: Record<string, string> | null;
-  objectives?: { objective_type: "primary" | "secondary"; description: string; research_question?: string | null }[];
+  objectives?: { objective_type: "primary" | "secondary"; description: string; research_question?: string | null; ref?: string | null }[];
   variables?: { variable_name: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
 };
 
@@ -189,6 +192,9 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
     }
     case "sample_size": {
       const n = p.calculated_sample_size;
+      const per = objectiveSizeText(p.objectives ?? [], p.objective_sample_sizes);
+      // Calculations per objective replace the single one: each objective's, then which sets the study's size.
+      if (per) return [...per.lines.map((l) => para(txt(l))), ...(per.summary ? [para(txt(per.summary))] : [])];
       return [...(n ? [para(txt("Sample size: ", true), txt(`${n.toLocaleString("en-GB")} participants.`))] : []), ...labelled("Calculation", p.sample_size_method)];
     }
     case "variables": {

@@ -1,6 +1,8 @@
 "use server";
 
 import { docServiceHeaders, docServiceUrl } from "@/lib/doc-service";
+import { objectiveSizeMethodPhrase } from "@/lib/protocol/objective-sample-size";
+import type { LinkableObjective } from "@/lib/protocol/objective-links";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { revalidatePath } from "next/cache";
@@ -59,6 +61,16 @@ export async function generateOutput(
 
   if (variablesError) return { error: variablesError.message };
 
+  // Calculations per objective (20270113090000): the one that set the study's size names the method. Read on their own, so
+  // documents still generate before that migration is applied.
+  let sampleSizeMethod = version.sample_size_method;
+  const { data: sizes } = await supabase.from("protocol_versions").select("objective_sample_sizes").eq("id", versionId).maybeSingle();
+  const rawSizes = (sizes as { objective_sample_sizes?: unknown } | null)?.objective_sample_sizes;
+  if (rawSizes) {
+    const { data: objectives } = await supabase.from("protocol_objectives").select("*").eq("protocol_version_id", versionId).order("display_order");
+    sampleSizeMethod = objectiveSizeMethodPhrase((objectives ?? []) as LinkableObjective[], rawSizes) ?? sampleSizeMethod;
+  }
+
   const config = OUTPUT_CONFIG[outputType];
 
   // The ethics package carries the latest version of each saved questionnaire as an appendix.
@@ -94,7 +106,7 @@ export async function generateOutput(
         significance_level: version.significance_level,
         analysis_software: version.analysis_software,
         calculated_sample_size: version.calculated_sample_size,
-        sample_size_method: version.sample_size_method,
+        sample_size_method: sampleSizeMethod,
         data_collection_methods: version.data_collection_methods,
         data_management_plan: version.data_management_plan,
         ethical_approval_body: version.ethical_approval_body,

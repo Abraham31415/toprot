@@ -15,8 +15,10 @@ const FIELDS = `id, version_number, research_question, study_design, site, setti
 export async function loadProtocolSnapshot(supabase: Client, studyId: string): Promise<ProtocolSnapshot | null> {
   const latest = (fields: string) => supabase.from("protocol_versions").select(fields)
     .eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle();
-  // Columns added by later migrations (design_details in 20270101090000, sites in 20270112090000) are read only once they exist.
-  const first = await latest(`${FIELDS}, design_details, sites`);
+  // Columns added by later migrations (design_details in 20270101090000, sites in 20270112090000, objective_sample_sizes in 20270113090000) are read only once they exist.
+  // objective_sample_sizes comes from 20270113090000.
+  const zero = await latest(`${FIELDS}, design_details, sites, objective_sample_sizes`);
+  const first = zero.error ? await latest(`${FIELDS}, design_details, sites`) : zero;
   const second = first.error ? await latest(`${FIELDS}, design_details`) : first;
   const { data: v } = second.error ? await latest(FIELDS) : second;
   if (!v) return null;
@@ -31,7 +33,7 @@ export async function loadProtocolSnapshot(supabase: Client, studyId: string): P
     ...(fields as Omit<ProtocolSnapshot, "version" | "objectives" | "variables">),
     version: version_number,
     objectives: ((objectives ?? []) as NonNullable<ProtocolSnapshot["objectives"]>).map((o) => ({
-      objective_type: o.objective_type, description: o.description, research_question: o.research_question ?? null,
+      objective_type: o.objective_type, description: o.description, research_question: o.research_question ?? null, ref: o.ref ?? null,
     })),
     variables: (variables ?? []) as ProtocolSnapshot["variables"],
   };

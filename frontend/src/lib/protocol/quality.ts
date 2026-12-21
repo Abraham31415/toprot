@@ -5,6 +5,7 @@ import { cleanDesignDetails, designFamily, fieldsForDesign, needsSampleSizeCalcu
 import { cleanBackground, missingBackground, type Background } from "./background";
 import { cleanAnalysisPlan, type PlannedAnalysis } from "./objective-links";
 import { cleanSites, sitesText, type StudySite } from "./sites";
+import { cleanObjectiveSizes, formulaMismatches, type ObjectiveSizes } from "./objective-sample-size";
 
 export const SECTION_KEYS = [
   "identity",
@@ -108,6 +109,8 @@ export type QualitySnapshot = {
   analysis_plan?: PlannedAnalysis[];
   /** Study sites with their countries (lib/protocol/sites.ts); `site` holds them as one line of text. */
   sites?: StudySite[];
+  /** One sample size calculation per objective (lib/protocol/objective-sample-size.ts). */
+  objective_sample_sizes?: ObjectiveSizes;
 };
 
 export function buildInitialSnapshot(
@@ -145,6 +148,7 @@ export function buildInitialSnapshot(
     scope: version.scope ?? "",
     analysis_plan: cleanAnalysisPlan(version.analysis_plan),
     sites: cleanSites(version.sites, version.site),
+    objective_sample_sizes: cleanObjectiveSizes(version.objective_sample_sizes),
   };
 }
 
@@ -448,6 +452,19 @@ export function runTier2Checks(s: QualitySnapshot): QualityIssue[] {
       tier: 2,
       message: `Current enrollment (${s.current_enrollment}) is ${pctOfTarget}% of your calculated sample size (${n}). Falling short of target reduces your power to detect the effect you planned for.`,
     });
+  }
+
+  // Each objective's sample size formula against the planned analysis tied to that objective (reorganisation plan, PR 10).
+  if (s.objective_sample_sizes) {
+    for (const m of formulaMismatches(s.objectives, s.objective_sample_sizes, s.analysis_plan ?? [])) {
+      issues.push({
+        id: `ss-formula-${m.label}`,
+        section: "sample_size",
+        tier: 2,
+        message: `${m.label}'s sample size uses ${m.method.toLowerCase()}, but its planned analysis is ${m.analysis}.`,
+        detail: "Check that the formula matches how this objective will be analysed.",
+      });
+    }
   }
 
   // Missing-data handling.

@@ -104,3 +104,19 @@ describe("protocol blocks in stored manuscripts", () => {
     expect(xml).toContain("Kish formula");
   });
 });
+
+describe("sample size per objective", () => {
+  it("lists each objective's calculation in place of the single one", () => {
+    const ref = "11111111-1111-4111-8111-111111111111";
+    const p: ProtocolSnapshot = {
+      ...P,
+      objectives: [{ objective_type: "secondary", description: "To determine the prevalence of retinopathy", ref }],
+      objective_sample_sizes: { calcs: { [ref]: { method: "single_proportion", inputs: { p: 0.5, d: 0.05, conf: 0.95 } } }, adjust: { nonresponse: 0.1 } },
+    };
+    const text = contentText(buildBlockContent("sample_size", p));
+    expect(text).toContain("Specific objective 1 (To determine the prevalence of retinopathy): single proportion (prevalence) formula");
+    expect(text).toContain("the study will recruit 428 participants");
+    expect(text).not.toContain("Kish formula");
+  });
+});
+

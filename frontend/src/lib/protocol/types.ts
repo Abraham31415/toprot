@@ -42,6 +42,8 @@ export type ProtocolVersionRow = {
   analysis_plan?: unknown;
   /** Study sites, each with its country, city and planned sample size (lib/protocol/sites.ts). Absent before the migration. */
   sites?: unknown;
+  /** One sample size calculation per objective (lib/protocol/objective-sample-size.ts). Absent before the migration. */
+  objective_sample_sizes?: unknown;
 
   target_population: string | null;
   setting: string | null;

@@ -39,6 +39,7 @@ const CONTENT_COLUMNS = [
   "scope",
   "analysis_plan",
   "sites",
+  "objective_sample_sizes",
 ] as const;
 
 async function supersedeCurrentlyRegistered(
