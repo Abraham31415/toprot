@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CloudError, PROVIDER_NAME, providerConfigured } from "./providers";
 import { accessToken } from "./tokens";
-import { isOneDriveId, MAX_CLOUD_FILE_BYTES, oneDriveEntries, oneDriveItemUrl, oneDriveListUrl, oneDriveSearchUrl, type DriveEntry } from "./files";
+import { isOneDriveId, MAX_CLOUD_FILE_BYTES, oneDriveEntries, oneDriveItemUrl, oneDriveListUrl, oneDriveSearchUrl, oneDriveSessionUrl, type DriveEntry } from "./files";
 
 // Browsing and fetching files from Google Drive and OneDrive for the signed-in person (plan PR 37). Files go straight from the
 // provider to the person's browser, which hands them to the place they chose (project documents, References, Library, Data Studio).
@@ -77,4 +77,27 @@ export async function cloudAvailable(): Promise<{ google: boolean; microsoft: bo
     google: ok.has("google") && providerConfigured("google") && !!process.env.GOOGLE_PICKER_API_KEY && !!process.env.GOOGLE_CLOUD_PROJECT_NUMBER,
     microsoft: ok.has("microsoft") && providerConfigured("microsoft"),
   };
+}
+
+/**
+ * Starts saving a file to OneDrive (plan PR 39): an upload session in the chosen folder (the top of the drive when none). The browser
+ * then sends the bytes to the session's own short-lived address. A file with the same name is kept and the new one renamed.
+ */
+export async function oneDriveUploadSession(folderId: string | null, name: string): Promise<{ uploadUrl: string } | Fail> {
+  const user = await me();
+  if (!user) return { error: "Sign in again to continue." };
+  if (!providerConfigured("microsoft")) return { error: `${PROVIDER_NAME.microsoft} is not switched on for ToProt yet.` };
+  if (folderId && !isOneDriveId(folderId)) return { error: "Unknown folder." };
+  try {
+    const token = await accessToken(createAdminClient(), user, "microsoft");
+    const res = await fetch(oneDriveSessionUrl(folderId, name), {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "rename" } }), cache: "no-store",
+    }).catch(() => { throw new CloudError("Could not reach OneDrive. Try again shortly."); });
+    if (res.status === 401) throw new CloudError("OneDrive access has ended. Connect again on your Account page.", true);
+    if (!res.ok) throw new CloudError(`OneDrive did not accept the file (${res.status}).`);
+    const j = (await res.json()) as { uploadUrl?: string };
+    if (!j.uploadUrl || !/^https:\/\//.test(j.uploadUrl)) throw new CloudError("OneDrive did not accept the file.");
+    return { uploadUrl: j.uploadUrl };
+  } catch (e) { return fail(e, "The file could not be saved to OneDrive."); }
 }

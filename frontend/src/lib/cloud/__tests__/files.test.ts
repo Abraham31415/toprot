@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptedExtensions, extensionAllowed, googleDownload, isOneDriveId, oneDriveEntries, oneDriveListUrl, oneDriveSearchUrl } from "../files";
+import { acceptedExtensions, extensionAllowed, googleDownload, googleMultipart, isOneDriveId, oneDriveEntries, oneDriveListUrl, oneDriveName, oneDriveSearchUrl, oneDriveSessionUrl, uploadRanges } from "../files";
 import { docMime, extOf, formatSize } from "../documents";
 
 describe("Google Drive files", () => {
@@ -49,5 +49,30 @@ describe("OneDrive", () => {
     expect(decodeURIComponent(oneDriveSearchUrl("o'brien"))).toContain("q='o''brien'");
     expect(isOneDriveId("ABC!123")).toBe(true);
     expect(isOneDriveId("../etc")).toBe(false);
+  });
+});
+
+describe("saving to the cloud", () => {
+  it("sends Google the file's details, then its bytes", async () => {
+    const body = googleMultipart({ name: "Protocol", parents: ["folder1"], mimeType: "application/vnd.google-apps.document" }, new Blob(["DOCX"], { type: "application/x-test" }), "b1");
+    expect(body.type).toBe("multipart/related; boundary=b1");
+    const text = await body.text();
+    expect(text.startsWith("--b1\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{\"name\":\"Protocol\",\"parents\":[\"folder1\"]")).toBe(true);
+    expect(text).toContain("Content-Type: application/x-test\r\n\r\nDOCX\r\n--b1--");
+  });
+  it("gives OneDrive a name it accepts, in the chosen folder", () => {
+    expect(oneDriveName('Ch 1: "Intro"?.docx')).toBe("Ch 1_ _Intro__.docx");
+    expect(oneDriveName(" .hidden. ")).toBe("hidden");
+    expect(oneDriveName("///")).toBe("___");
+    expect(oneDriveSessionUrl(null, "a b.csv")).toBe("https://graph.microsoft.com/v1.0/me/drive/root:/a%20b.csv:/createUploadSession");
+    expect(oneDriveSessionUrl("F!1", "x.docx")).toBe("https://graph.microsoft.com/v1.0/me/drive/items/F!1:/x.docx:/createUploadSession");
+  });
+  it("splits an upload into pieces of 320 KiB multiples", () => {
+    expect(uploadRanges(10)).toEqual([[0, 9]]);
+    const r = uploadRanges(7_000_000);
+    expect(r[0]).toEqual([0, 3_276_799]);
+    expect(r.at(-1)![1]).toBe(6_999_999);
+    expect(r.every(([a], i) => i === 0 || a === r[i - 1][1] + 1)).toBe(true);
+    expect(uploadRanges(0)).toEqual([]);
   });
 });

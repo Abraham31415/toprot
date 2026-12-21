@@ -60,3 +60,35 @@ export function oneDriveSearchUrl(q: string): string {
   return `${GRAPH}/me/drive/root/search(q='${encodeURIComponent(safe)}')?$select=id,name,size,folder,file,lastModifiedDateTime,package,remoteItem&$top=100`;
 }
 export const oneDriveItemUrl = (id: string) => `${GRAPH}/me/drive/items/${encodeURIComponent(id)}`;
+
+// ---- Saving to Google Drive and OneDrive (plan PR 39) ----
+
+export const GOOGLE_FOLDER_MIME = "application/vnd.google-apps.folder";
+/** Google's own format to convert an upload to, when the person asks for it. */
+export const GOOGLE_CONVERT: Record<"document" | "spreadsheet", string> = {
+  document: "application/vnd.google-apps.document",
+  spreadsheet: "application/vnd.google-apps.spreadsheet",
+};
+
+/** A Drive multipart upload body: the file's details, then its bytes. */
+export function googleMultipart(meta: { name: string; parents?: string[]; mimeType?: string }, file: Blob, boundary: string): Blob {
+  const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${file.type || "application/octet-stream"}\r\n\r\n`;
+  return new Blob([head, file, `\r\n--${boundary}--`], { type: `multipart/related; boundary=${boundary}` });
+}
+export const GOOGLE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink";
+
+/** A file name OneDrive accepts: no characters it refuses, no leading or trailing dots or spaces. */
+export function oneDriveName(name: string): string {
+  const clean = name.replace(/["*:<>?/\\|#%]/g, "_").replace(/^[\s.]+|[\s.]+$/g, "").slice(0, 200);
+  return clean || "file";
+}
+export function oneDriveSessionUrl(folderId: string | null, name: string): string {
+  const n = encodeURIComponent(oneDriveName(name));
+  return folderId ? `${GRAPH}/me/drive/items/${encodeURIComponent(folderId)}:/${n}:/createUploadSession` : `${GRAPH}/me/drive/root:/${n}:/createUploadSession`;
+}
+/** Byte ranges for an upload session: pieces of 10 × 320 KiB, as OneDrive asks for multiples of 320 KiB. */
+export function uploadRanges(size: number, piece = 10 * 327_680): [number, number][] {
+  const out: [number, number][] = [];
+  for (let start = 0; start < size; start += piece) out.push([start, Math.min(size, start + piece) - 1]);
+  return out;
+}
