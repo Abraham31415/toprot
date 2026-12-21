@@ -6,18 +6,20 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deletionBlockers } from "@/lib/account/deletion";
 import { loadDeletionFacts, ownedProjects } from "@/lib/account/server";
-import { DeleteForm, EmailForm, PasswordForm, ProfileForm } from "./forms";
+import { orcidConfigured } from "@/lib/orcid/orcid";
+import { DeleteForm, EmailForm, OrcidSection, PasswordForm, ProfileForm } from "./forms";
 
 export const metadata: Metadata = { title: "Account settings", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
-export default async function AccountPage() {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ orcid?: string }> }) {
+  const { orcid: orcidStatus } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/account");
   const db = createAdminClient();
   const [{ data: profile }, facts, projects] = await Promise.all([
-    supabase.from("profiles").select("full_name, institution").eq("id", user.id).maybeSingle(),
+    supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
     loadDeletionFacts(db, user.id).catch(() => null),
     ownedProjects(db, user.id).catch(() => []),
   ]);
@@ -31,6 +33,7 @@ export default async function AccountPage() {
       <PageHeader title="Account settings" eyebrow="Account" lead="Your details, how you sign in, and your data." />
       <div className="flex flex-col gap-6 pb-16">
         <ProfileForm fullName={profile?.full_name ?? ""} institution={profile?.institution ?? ""} />
+        <OrcidSection orcid={(profile as { orcid_id?: string | null } | null)?.orcid_id ?? null} configured={orcidConfigured()} status={orcidStatus} />
         <EmailForm email={email} />
         <PasswordForm hasPassword={hasPassword} />
         <section aria-labelledby="data-title" className="rounded-card border border-line bg-surface p-5">

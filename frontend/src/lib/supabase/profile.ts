@@ -7,6 +7,8 @@ export type Profile = {
   full_name: string;
   institution: string | null;
   created_at: string;
+  /** Present once the ORCID migration (plan PR 31) has run and the researcher has linked an iD. */
+  orcid_id?: string | null;
 };
 
 /**

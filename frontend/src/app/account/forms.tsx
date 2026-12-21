@@ -2,7 +2,9 @@
 
 import { useActionState, type ReactNode } from "react";
 import { FormError, PasswordField, SubmitButton, TextField } from "@/components/auth/fields";
-import { changeEmail, changePassword, deleteAccount, saveProfile, type FormState } from "./actions";
+import { buttonClass, Hint } from "@/components/ds";
+import { orcidUrl } from "@/lib/orcid/orcid";
+import { changeEmail, changePassword, deleteAccount, saveProfile, unlinkOrcid, type FormState } from "./actions";
 
 const initial: FormState = undefined;
 
@@ -29,6 +31,38 @@ export function ProfileForm({ fullName, institution }: { fullName: string; insti
         <Done>{state?.ok}</Done>
         <div><SubmitButton pending={pending} pendingLabel="Saving...">Save details</SubmitButton></div>
       </form>
+    </Section>
+  );
+}
+
+const ORCID_STATUS: Record<string, { kind: "ok" | "error"; text: string }> = {
+  linked: { kind: "ok", text: "Your ORCID iD is linked." },
+  taken: { kind: "error", text: "That ORCID iD is already linked to another ToProt account. Unlink it there first." },
+  cancelled: { kind: "error", text: "ORCID sign-in was cancelled, so nothing was linked." },
+  error: { kind: "error", text: "ORCID could not confirm your iD just now. Try again." },
+  off: { kind: "error", text: "ORCID linking is not switched on for ToProt yet." },
+};
+
+/** Link a verified ORCID iD (by signing in to ORCID) or remove it. Shown beside your name on title pages you export. */
+export function OrcidSection({ orcid, configured, status }: { orcid: string | null; configured: boolean; status?: string }) {
+  const [state, action, pending] = useActionState(unlinkOrcid, initial);
+  const note = status ? ORCID_STATUS[status] : undefined;
+  const linked = state?.ok ? null : orcid;
+  return (
+    <Section id="orcid-title" title="ORCID iD" lead={linked ? <>Linked: <a href={orcidUrl(linked)} target="_blank" rel="noreferrer" className="font-medium text-primary underline">{orcidUrl(linked)}</a></> : "Link your ORCID iD to show it beside your name on title pages and author lists."}>
+      <div className="flex max-w-md flex-col gap-3">
+        {note && !state && (note.kind === "ok" ? <Done>{note.text}</Done> : <FormError>{note.text}</FormError>)}
+        <FormError>{state?.error}</FormError>
+        <Done>{state?.ok}</Done>
+        {linked ? (
+          <form action={action}><button type="submit" disabled={pending} aria-busy={pending || undefined} className={buttonClass("secondary")}>{pending ? "Removing..." : "Unlink ORCID iD"}</button></form>
+        ) : configured ? (
+          <div><a href="/account/orcid/start" className={buttonClass("secondary")}>Link with ORCID</a></div>
+        ) : (
+          <p className="text-sm text-ink-soft">ORCID linking is not switched on yet.</p>
+        )}
+        <Hint>You sign in at orcid.org and ORCID tells ToProt your iD, so only your own iD can be linked. ToProt reads nothing else from your ORCID record.</Hint>
+      </div>
     </Section>
   );
 }

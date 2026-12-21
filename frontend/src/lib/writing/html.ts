@@ -1,3 +1,4 @@
+import { orcidUrl } from "@/lib/orcid/orcid";
 import { referencesHeadingIndex, safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
 import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
@@ -116,7 +117,7 @@ export function layoutCss(l: Layout): string {
 body { font-family: "${l.font}", serif; font-size: ${l.size}pt; line-height: ${l.lineSpacing === 1 ? 1.2 : l.lineSpacing === 1.5 ? 1.6 : 2.1}; }
 ${l.justify ? "p { text-align: justify; }" : ""}
 .title-page { height: 240mm; display: flex; flex-direction: column; align-items: center; text-align: center; break-after: page; padding-top: 40mm; }
-.title-page h1 { font-size: 18pt; margin: 0 0 18mm; } .title-page .author { font-weight: bold; font-size: ${l.size + 2}pt; margin-bottom: 18mm; }
+.title-page h1 { font-size: 18pt; margin: 0 0 18mm; } .title-page .author { font-weight: bold; font-size: ${l.size + 2}pt; margin-bottom: 4mm; } .title-page .orcid { margin-bottom: 14mm; }
 .title-page p { margin: 0 0 8mm; } .title-page .institution { font-weight: bold; margin-top: auto; }`;
 }
 
@@ -124,7 +125,7 @@ ${l.justify ? "p { text-align: justify; }" : ""}
 export function renderPrintDocument(doc: Doc, fmt: FormattedManuscript | null, opts: RenderOptions & { subtitle?: string; layout?: Layout }): string {
   const l = opts.layout ?? DEFAULT_LAYOUT, tp = l.titlePage;
   const head = tp
-    ? `<section class="title-page"><h1>${esc(opts.title)}</h1>${tp.author ? `<p class="author">${esc(tp.author)}</p>` : ""}${tp.statement ? `<p>${esc(tp.statement)}</p>` : ""}${tp.supervisors ? `<p>${esc(tp.supervisors)}</p>` : ""}${tp.institution ? `<p class="institution">${esc(tp.institution)}</p>` : ""}${tp.date ? `<p>${esc(tp.date)}</p>` : ""}</section>`
+    ? `<section class="title-page"><h1>${esc(opts.title)}</h1>${tp.author ? `<p class="author">${esc(tp.author)}</p>` : ""}${tp.orcid ? `<p class="orcid">ORCID iD: <a href="${orcidUrl(tp.orcid)}">${orcidUrl(tp.orcid)}</a></p>` : ""}${tp.statement ? `<p>${esc(tp.statement)}</p>` : ""}${tp.supervisors ? `<p>${esc(tp.supervisors)}</p>` : ""}${tp.institution ? `<p class="institution">${esc(tp.institution)}</p>` : ""}${tp.date ? `<p>${esc(tp.date)}</p>` : ""}</section>`
     : `<h1 class="title">${esc(opts.title)}</h1>${opts.subtitle ? `<p style="text-align:center;color:#444">${esc(opts.subtitle)}</p>` : ""}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(opts.title)}</title><style>${PRINT_CSS}\n${layoutCss(l)}</style></head><body>${head}${renderBody(doc, fmt, opts)}</body></html>`;
 }

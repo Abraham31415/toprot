@@ -3,6 +3,7 @@ import {
   ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType,
 } from "docx";
 import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
+import { orcidUrl } from "@/lib/orcid/orcid";
 import { referencesHeadingIndex, safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
 
@@ -171,6 +172,7 @@ export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts:
     // A title page of the researcher's own wording, then a new page.
     front.push(centred(opts.title, 36, { bold: true, before: 2400 }));
     if (tp.author) front.push(centred(tp.author, SIZE + 4, { bold: true, before: 600 }));
+    if (tp.orcid) front.push(centred(`ORCID iD: ${orcidUrl(tp.orcid)}`, SIZE, { before: 0 }));
     if (tp.statement) front.push(centred(tp.statement, SIZE, { before: 1200 }));
     if (tp.supervisors) front.push(centred(tp.supervisors, SIZE, { before: 600 }));
     if (tp.institution) front.push(centred(tp.institution, SIZE, { bold: true, before: 1200 }));

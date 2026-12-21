@@ -15,7 +15,7 @@ export function saveLayout(manuscriptId: string, l: Layout) {
 }
 
 /** Font, spacing, margins, title page and table of contents for the Word and PDF exports. Remembered in this browser. */
-export function LayoutPanel({ manuscriptId, layout, setLayout, onClose }: { manuscriptId: string; layout: Layout; setLayout: (l: Layout) => void; onClose: () => void }) {
+export function LayoutPanel({ manuscriptId, layout, setLayout, onClose, myOrcid = null }: { manuscriptId: string; layout: Layout; setLayout: (l: Layout) => void; onClose: () => void; myOrcid?: string | null }) {
   const set = (patch: Partial<Layout>) => { const next = { ...layout, ...patch }; setLayout(next); saveLayout(manuscriptId, next); };
   const tp = layout.titlePage;
   const setTp = (patch: Partial<TitlePage>) => set({ titlePage: { ...(tp ?? {}), ...patch } });
@@ -40,6 +40,7 @@ export function LayoutPanel({ manuscriptId, layout, setLayout, onClose }: { manu
       {tp && (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <div><label htmlFor="ly-author" className="block text-xs text-navy/70">Your name</label><input id="ly-author" className={field} maxLength={200} value={tp.author ?? ""} onChange={(e) => setTp({ author: e.target.value })} /></div>
+          {myOrcid && <label className="flex items-center gap-2 text-sm text-navy sm:col-span-2"><input type="checkbox" checked={tp.orcid === myOrcid} onChange={(e) => setTp({ orcid: e.target.checked ? myOrcid : undefined })} /> Show my ORCID iD under my name</label>}
           <div><label htmlFor="ly-date" className="block text-xs text-navy/70">Date</label><input id="ly-date" className={field} maxLength={60} placeholder="e.g. December 2026" value={tp.date ?? ""} onChange={(e) => setTp({ date: e.target.value })} /></div>
           <div className="sm:col-span-2"><label htmlFor="ly-statement" className="block text-xs text-navy/70">Submission statement</label><textarea id="ly-statement" rows={2} className={field} maxLength={500} placeholder="As your university words it, e.g. A dissertation submitted in partial fulfilment of the requirements for the award of ..." value={tp.statement ?? ""} onChange={(e) => setTp({ statement: e.target.value })} /></div>
           <div><label htmlFor="ly-sup" className="block text-xs text-navy/70">Supervisors</label><input id="ly-sup" className={field} maxLength={500} value={tp.supervisors ?? ""} onChange={(e) => setTp({ supervisors: e.target.value })} /></div>
