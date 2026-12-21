@@ -52,4 +52,14 @@ describe("study stage navigation", () => {
     expect(out.match(/Not started/g)?.length).toBe(3);
     expect(render("Prospective cohort study", "writing", "manuscript")).not.toContain("Not started");
   });
+
+  it("warns gently in Research execution while the protocol has no REC mark, on pathways that ask for it", () => {
+    const view = (studyDesign: string, recState: "approved" | "not_approved" | null) =>
+      renderToStaticMarkup(createElement(StageNavView, { studyId: "s1", active: "data", studyDesign, recState }));
+    expect(view("Analytical cross-sectional study", "not_approved")).toContain("not marked REC approved");
+    expect(view("Analytical cross-sectional study", "approved")).not.toContain("REC approved");
+    expect(view("Analytical cross-sectional study", null)).not.toContain("REC approved");
+    expect(view("Systematic review", "not_approved")).not.toContain("REC approved");
+    expect(renderToStaticMarkup(createElement(StageNavView, { studyId: "s1", active: "protocol", studyDesign: "Analytical cross-sectional study", recState: "not_approved" }))).not.toContain("not marked REC approved");
+  });
 });

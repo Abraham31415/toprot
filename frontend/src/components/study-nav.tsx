@@ -3,6 +3,7 @@ import { NavigationDropdown, type NavItem } from "@/components/ds/nav";
 import { createClient } from "@/lib/supabase/server";
 import { STAGE_LABEL, effectiveStage, resolvePathway, stagePosition, stagePurpose } from "@/lib/protocol/pathways";
 import { stageHref, stageOfTab, stageTabs, tabHref, toolTabs, type TabSlug } from "@/lib/protocol/stage-tabs";
+import { recNotice, type RecState } from "@/lib/protocol/rec";
 
 // The project's navigation, grouped into the five stages of a study (Research Project, Full protocol builder, Research execution,
 // Dissertation builder, Manuscript builder). Only the stages of the project's pathway are shown, worked out from its study design.
@@ -11,12 +12,12 @@ import { stageHref, stageOfTab, stageTabs, tabHref, toolTabs, type TabSlug } fro
 // (studies.stage) are only drawn lighter and marked not started.
 
 /** The design of the project's working protocol version (the newest draft or registered one) and its stored stage. */
-async function projectInfo(studyId: string): Promise<{ studyDesign: string | null; storedStage: string | null; pathway: string | null; stageSettings: unknown }> {
+async function projectInfo(studyId: string): Promise<{ studyDesign: string | null; storedStage: string | null; pathway: string | null; stageSettings: unknown; recState: RecState }> {
   const supabase = await createClient();
-  const [{ data: version }, { data: study }] = await Promise.all([
+  const [{ data: version }, { data: study }, registered] = await Promise.all([
     supabase
       .from("protocol_versions")
-      .select("study_design")
+      .select("study_design, status, version_number")
       .eq("study_id", studyId)
       .in("status", ["draft", "registered"])
       .order("version_number", { ascending: false })
@@ -24,13 +25,21 @@ async function projectInfo(studyId: string): Promise<{ studyDesign: string | nul
       .maybeSingle(),
     // "*" so the page still opens if the stage columns are not in the database yet.
     supabase.from("studies").select("*").eq("id", studyId).maybeSingle(),
+    // The locked version's REC mark (PR 16). An error (the column not in the database yet) means unknown, so no warning shows.
+    supabase.from("protocol_versions").select("rec_approved_on").eq("study_id", studyId).eq("status", "registered").maybeSingle(),
   ]);
+  const recState: RecState = registered.error
+    ? null
+    : !registered.data?.rec_approved_on
+      ? "not_approved"
+      : version?.status === "draft" ? "amendment_pending" : "approved";
   const row = (study ?? {}) as { stage?: string | null; pathway?: string | null; stage_settings?: unknown };
   return {
     studyDesign: (version?.study_design as string | null | undefined) ?? null,
     storedStage: row.stage ?? null,
     pathway: row.pathway ?? null,
     stageSettings: row.stage_settings,
+    recState,
   };
 }
 
@@ -39,7 +48,7 @@ export async function StudyNav({ studyId, active }: { studyId: string; active: T
 }
 
 /** The navigation itself. Kept apart from the lookup so it can be rendered in tests. */
-export function StageNavView({ studyId, active, studyDesign, storedStage = null, pathway = null, stageSettings }: {
+export function StageNavView({ studyId, active, studyDesign, storedStage = null, pathway = null, stageSettings, recState = null }: {
   studyId: string;
   active: TabSlug;
   studyDesign: string | null;
@@ -47,6 +56,8 @@ export function StageNavView({ studyId, active, studyDesign, storedStage = null,
   storedStage?: string | null;
   pathway?: string | null;
   stageSettings?: unknown;
+  /** The REC approval of the locked protocol, for Research execution's gentle warning (PR 16). Null when unknown. */
+  recState?: RecState;
 }) {
   const resolved = resolvePathway({ studyDesign, pathway, stageSettings });
   const pathwayId = resolved.pathway?.id ?? null;
@@ -66,6 +77,7 @@ export function StageNavView({ studyId, active, studyDesign, storedStage = null,
     muted: i > reachedIndex,
   }));
   const phoneLabel = position ? `Stage ${position.index} of ${position.total}: ${purpose(current) ?? STAGE_LABEL[current]}` : STAGE_LABEL[current];
+  const notice = current === "execution" && resolved.recWarning ? recNotice(recState) : null;
   const tools: NavItem[] = toolTabs().map((t) => ({ href: tabHref(studyId, t.slug), label: t.label, current: t.slug === active }));
 
   return (
@@ -128,6 +140,12 @@ export function StageNavView({ studyId, active, studyDesign, storedStage = null,
           <NavigationDropdown label="Tools" items={tools} />
         </div>
       </div>
+      {notice && (
+        <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {notice}{" "}
+          <Link href={tabHref(studyId, "protocol")} className="font-medium underline">Open the protocol</Link>
+        </p>
+      )}
     </div>
   );
 }

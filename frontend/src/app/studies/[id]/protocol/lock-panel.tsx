@@ -60,7 +60,7 @@ export function LockPanel({
           {version.registered_at && new Date(version.registered_at).toLocaleDateString()}
         </p>
         <p className="mt-1 text-sm text-green-800">
-          This version is locked and immutable. To change anything, start an amendment.
+          This version is locked and immutable. To change anything, start an amendment, which needs its own REC approval.
         </p>
         {isOwner && !showAmendForm && (
           <button
@@ -116,6 +116,9 @@ export function LockPanel({
       <p className="text-sm font-medium text-navy">
         Draft {version.version_number > 1 ? `(amendment, v${version.version_number})` : ""}
       </p>
+      {version.version_number > 1 && (
+        <p className="mt-1 text-sm text-navy/65">This amendment needs its own REC approval. Until then the earlier approved version applies.</p>
+      )}
       {amendmentReview && AMENDMENT_STATUS_NOTE[amendmentReview.status] && (
         <p
           className={`mt-1 text-sm ${
