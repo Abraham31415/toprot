@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DESIGN_PATHWAY, PATHWAYS, PATHWAY_IDS, STAGE_LABEL, STAGE_ORDER, cleanStageSettings, designPathway, isPathwayId, isStageId,
-  nextStage, resolvePathway, stagePosition, stagePurpose, type PathwayId,
+  DESIGN_PATHWAY, PATHWAYS, PATHWAY_IDS, STAGE_LABEL, STAGE_ORDER, cleanStageSettings, designPathway, effectiveStage, isPathwayId, isStageId,
+  nextStage, resolvePathway, stageNextStep, stagePosition, stagePurpose, type PathwayId,
 } from "../pathways";
 import { STUDY_DESIGN_OPTIONS } from "../options";
 
@@ -176,5 +176,32 @@ describe("helpers", () => {
     expect(stagePurpose(PATHWAYS.secondary_data, "dissertation")).toBe("Study report");
     expect(stagePurpose(PATHWAYS.full_study, "protocol")).toBeNull();
     expect(stagePurpose(null, "protocol")).toBeNull();
+  });
+});
+
+describe("project stage", () => {
+  const caseReport = resolvePathway({ studyDesign: "Case report" }).stages;
+  const review = resolvePathway({ studyDesign: "Systematic review", stageSettings: { protocol: false } }).stages;
+
+  it("keeps a stored stage that is on the path", () => {
+    expect(effectiveStage("execution", STAGE_ORDER)).toBe("execution");
+    expect(effectiveStage("project", caseReport)).toBe("project");
+  });
+
+  it("moves a stage that is off the path on to the next stage that is on it", () => {
+    expect(effectiveStage("protocol", caseReport)).toBe("manuscript");
+    expect(effectiveStage("protocol", review)).toBe("execution");
+  });
+
+  it("treats a missing or unknown stage as the first stage", () => {
+    expect(effectiveStage(null, STAGE_ORDER)).toBe("project");
+    expect(effectiveStage("writing", STAGE_ORDER)).toBe("project");
+  });
+
+  it("has a next step for every stage on every pathway", () => {
+    for (const id of [null, ...PATHWAY_IDS]) {
+      for (const s of STAGE_ORDER) expect(stageNextStep(s, id ? PATHWAYS[id] : null).length).toBeGreaterThan(10);
+    }
+    expect(stageNextStep("dissertation", PATHWAYS.evidence_synthesis)).toMatch(/review report/);
   });
 });

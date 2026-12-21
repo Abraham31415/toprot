@@ -21,6 +21,7 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { currentStage, MILESTONE_LABELS } from "@/lib/protocol/milestones";
 import { computeCompletion } from "@/lib/protocol/completion";
+import { STAGE_LABEL, effectiveStage, resolvePathway, stageNextStep, stagePosition } from "@/lib/protocol/pathways";
 import { buildInitialSnapshot, sectionLabelFor } from "@/lib/protocol/quality";
 import type { MilestoneRow } from "@/lib/protocol/milestones";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
@@ -32,6 +33,19 @@ export const dynamic = "force-dynamic";
 type MilestoneLite = Pick<MilestoneRow, "study_id" | "milestone_type" | "status" | "target_date" | "updated_at">;
 type ObjectiveWithVersion = ObjectiveRow & { protocol_version_id: string };
 type VariableWithVersion = VariableRow & { protocol_version_id: string };
+
+/** "Stage 2 of 5: Full protocol builder" and its next step, or null while the stage columns are not in the database yet. */
+function projectStage(study: { stage?: string | null; pathway?: string | null; stage_settings?: unknown }, design: string | null) {
+  if (!study.stage) return null;
+  const resolved = resolvePathway({ studyDesign: design, pathway: study.pathway, stageSettings: study.stage_settings });
+  const stage = effectiveStage(study.stage, resolved.stages);
+  const pos = stagePosition(resolved.stages, stage);
+  return {
+    stage,
+    label: `Stage ${pos?.index ?? 1} of ${pos?.total ?? resolved.stages.length}: ${STAGE_LABEL[stage]}`,
+    next: stageNextStep(stage, resolved.pathway),
+  };
+}
 
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -46,7 +60,8 @@ export default async function DashboardPage() {
   const supabase = await createClient();
   const { data: studies } = await supabase
     .from("studies")
-    .select("id, title, status, current_enrollment, created_at, last_activity_at")
+    // "*" so the dashboard still lists projects if the stage columns are not in the database yet.
+    .select("*")
     .eq("owner_id", profile.id)
     .order("last_activity_at", { ascending: false });
 
@@ -110,11 +125,13 @@ export default async function DashboardPage() {
           ),
         )
       : null;
+    const lifecycle = projectStage(study as { stage?: string | null; pathway?: string | null; stage_settings?: unknown }, version?.study_design ?? null);
     return {
       study,
       version,
       completion,
-      stage: currentStage(milestonesByStudy.get(study.id) ?? []) ?? "Not started",
+      lifecycle,
+      stage: lifecycle?.label ?? currentStage(milestonesByStudy.get(study.id) ?? []) ?? "Not started",
     };
   });
 
@@ -208,9 +225,9 @@ export default async function DashboardPage() {
             <section aria-labelledby="projects-heading">
               <h2 id="projects-heading" className="type-section !text-xl">Recent projects</h2>
               <div className="mt-3 grid gap-4">
-                {cards.map(({ study, version, completion, stage }) => {
+                {cards.map(({ study, version, completion, stage, lifecycle }) => {
                   const open = completion?.sections.find((s) => !s.complete);
-                  const nextStep = version?.status === "registered"
+                  const nextStep = lifecycle && lifecycle.stage !== "protocol" ? lifecycle.next : version?.status === "registered"
                     ? "This protocol version is locked."
                     : open
                       ? `${sectionLabelFor(open.key, (version as { study_design?: string | null } | undefined)?.study_design)}: add ${open.missing[0]}.`
@@ -221,7 +238,7 @@ export default async function DashboardPage() {
                     <ProjectCard
                       key={study.id}
                       title={study.title}
-                      href={`/studies/${study.id}/protocol`}
+                      href={`/studies/${study.id}`}
                       status={version ? { label: `${version.status === "registered" ? "Locked" : "Draft"} v${version.version_number}`, tone: version.status === "registered" ? "locked" : "draft" } : undefined}
                       progress={completion ? {
                         value: completion.percent,

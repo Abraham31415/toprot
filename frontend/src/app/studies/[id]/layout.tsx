@@ -22,7 +22,7 @@ async function StudyHeader({ id }: { id: string }) {
         <Breadcrumbs
           items={[
             { label: "Dashboard", href: "/dashboard" },
-            { label: study?.title ?? "Study", href: `/studies/${id}/protocol` },
+            { label: study?.title ?? "Study", href: `/studies/${id}` },
           ]}
         />
       </div>

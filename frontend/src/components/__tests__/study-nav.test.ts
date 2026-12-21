@@ -6,8 +6,8 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/studies/s1/protocol" })
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 import { StageNavView } from "../study-nav";
 
-const render = (studyDesign: string | null, active: Parameters<typeof StageNavView>[0]["active"]) =>
-  renderToStaticMarkup(createElement(StageNavView, { studyId: "s1", active, studyDesign }));
+const render = (studyDesign: string | null, active: Parameters<typeof StageNavView>[0]["active"], storedStage: string | null = null) =>
+  renderToStaticMarkup(createElement(StageNavView, { studyId: "s1", active, studyDesign, storedStage }));
 
 describe("study stage navigation", () => {
   it("shows the five stages and the protocol builder's tabs for a full study", () => {
@@ -43,5 +43,13 @@ describe("study stage navigation", () => {
   it("shows all five stages before a design is chosen", () => {
     const out = render(null, "milestones");
     expect(out).toContain("Stage 1 of 5: Research Project");
+    expect(out).toContain('href="/studies/s1"');
+  });
+
+  it("marks stages after the project's stage as not started, wherever you are", () => {
+    const out = render("Prospective cohort study", "writing", "protocol");
+    expect(out).toContain("Stage 4 of 5: Dissertation builder");
+    expect(out.match(/Not started/g)?.length).toBe(3);
+    expect(render("Prospective cohort study", "writing", "manuscript")).not.toContain("Not started");
   });
 });

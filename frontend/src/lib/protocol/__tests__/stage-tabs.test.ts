@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PATHWAY_IDS, STAGE_ORDER, resolvePathway, type PathwayId } from "../pathways";
-import { TAB_SLUGS, stageHref, stageOfTab, stageTabs, toolTabs } from "../stage-tabs";
+import { TAB_SLUGS, stageHref, stageOfTab, stageTabs, tabHref, toolTabs } from "../stage-tabs";
 
 const pathways: (PathwayId | null)[] = [null, ...PATHWAY_IDS];
 const studyRoutes = path.resolve(__dirname, "../../../app/studies/[id]");
@@ -14,7 +14,10 @@ describe("stage tabs", () => {
   });
 
   it("only links to project pages that exist", () => {
-    for (const slug of TAB_SLUGS) expect(existsSync(path.join(studyRoutes, slug, "page.tsx")), slug).toBe(true);
+    for (const slug of TAB_SLUGS) {
+      const file = slug === "overview" ? path.join(studyRoutes, "page.tsx") : path.join(studyRoutes, slug, "page.tsx");
+      expect(existsSync(file), slug).toBe(true);
+    }
   });
 
   it("gives every stage of every pathway at least one tab, with no repeats in a row", () => {
@@ -77,6 +80,8 @@ describe("stage of a tab", () => {
   it("links a stage to its first tab", () => {
     expect(stageHref("s1", "protocol", "full_study")).toBe("/studies/s1/protocol");
     expect(stageHref("s1", "execution", "evidence_synthesis")).toBe("/studies/s1/screening");
-    expect(stageHref("s1", "project", null)).toBe("/studies/s1/milestones");
+    expect(stageHref("s1", "project", null)).toBe("/studies/s1");
+    expect(tabHref("s1", "overview")).toBe("/studies/s1");
+    expect(tabHref("s1", "data")).toBe("/studies/s1/data");
   });
 });
