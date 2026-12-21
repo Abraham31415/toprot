@@ -5,6 +5,7 @@ import { ManuscriptEditor } from "@/components/writing/manuscript-editor";
 import type { RefRow } from "@/lib/refs/convert";
 import type { Doc } from "@/lib/writing/doc";
 import type { TemplateId } from "@/lib/writing/templates";
+import { isJournalId } from "@/lib/writing/journals";
 import { isUuid } from "@/lib/refs/validate";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
@@ -41,11 +42,14 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
     }
   }
   const role = await roleOf(supabase, study.id);
+  // Read on its own, so the editor still opens if the target_journal column has not been added to this database yet.
+  const { data: tj } = await supabase.from("manuscripts").select("target_journal").eq("id", mid).maybeSingle();
+  const targetJournal = isJournalId(tj?.target_journal) ? (tj!.target_journal as string) : null;
 
   return (
     <div className="min-h-screen bg-paper">
       <ManuscriptEditor
-        manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, revision: ms.revision, content: ms.content as Doc }}
+        manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, targetJournal, revision: ms.revision, content: ms.content as Doc }}
         references={[...(refs ?? []), ...(((await supabase.rpc("study_linked_references", { p_study: studyId })).data as unknown[] | null) ?? []).map((r) => ({ ...(r as object), id: (r as { link_id: string }).link_id }))] as (RefRow & { id: string })[]}
         notes={notes}
         pdfs={pdfs}

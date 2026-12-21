@@ -6,7 +6,7 @@ import { AiCallFailure } from "@/lib/ai/types";
 import { z } from "zod";
 import {
   docSections, draftToNodes, numbersIn, overlapScore, tablesText, traced, untracedResultNumbers, verifyConsistency, verifyDraft, verifyReview,
-  verifyRewrite, verifySupport, type DraftSource, type SupportSource,
+  buildDraftUser, cleanOutline, MAX_OUTLINE_POINTS, rewriteTask, verifyIdeas, verifyRewrite, verifySupport, type DraftSource, type SupportSource,
 } from "../ai";
 import type { Doc, DocNode } from "../doc";
 
@@ -90,6 +90,17 @@ describe("rewrite", () => {
     expect(r.text).not.toContain("Smith");
     expect(r.removedCitations.length).toBe(1);
     expect(r.canApply).toBe(false);
+  });
+});
+
+describe("rewrite tasks", () => {
+  it("needs a known voice or language for the modes that take one", () => {
+    expect(rewriteTask("voice", "passive")).toContain("passive voice");
+    expect(rewriteTask("voice", "sideways")).toBeNull();
+    expect(rewriteTask("voice")).toBeNull();
+    expect(rewriteTask("translate", "French")).toContain("into French");
+    expect(rewriteTask("translate", "Klingon")).toBeNull();
+    expect(rewriteTask("expand", "ignored")).toContain("half as long");
   });
 });
 
@@ -177,6 +188,38 @@ describe("draft", () => {
       { type: "text", text: " " },
       { type: "text", text: "Screening is still patchy." },
     ] }]);
+  });
+});
+
+describe("ideas and outline", () => {
+  const sources: DraftSource[] = [
+    { n: 1, kind: "protocol", refId: null, label: "Study protocol", text: "Research question: What is the prevalence of ROP among preterm infants in Kampala?" },
+    { n: 2, kind: "reference", refId: "ref-1", label: "Nakato 2021", text: "Among 300 infants screened, the prevalence of retinopathy of prematurity was 18 percent." },
+  ];
+  it("keeps the role, checks quotes and numbers, and flags points with no material", () => {
+    const r = verifyIdeas({ ideas: [
+      { point: "About 18 percent of screened preterm infants in Uganda had ROP.", role: "evidence", sources: [2], quotes: [{ source: 2, quote: "the prevalence of retinopathy of prematurity was 18 percent" }] },
+      { point: "Half of infants are never screened.", role: "gap", sources: [] },
+      { point: "Prevalence reached 25 percent in one unit.", role: "evidence", sources: [2], quotes: [{ source: 2, quote: "made up words" }] },
+    ], missing: ["Treatment outcomes", "(Smith et al., 2019) found otherwise"] }, sources, KNOWN);
+    expect(r.ideas[0]).toMatchObject({ role: "evidence", refIds: ["ref-1"], flags: [] });
+    expect(r.ideas[0].evidence?.[0].quote).toContain("18 percent");
+    expect(r.ideas[1].flags[0]).toMatch(/no material/);
+    expect(r.ideas[2].flags[0]).toMatch(/25/);
+    expect(r.ideas[2].evidence?.[0].quote).toBeNull();
+    expect(r.missing[0]).toBe("Treatment outcomes");
+    expect(r.missing[1]).not.toContain("Smith");
+  });
+  it("cleans the outline and puts it in the draft request in order", () => {
+    const outline = cleanOutline(["  First   point ", "", 42, "x".repeat(400), ...Array(20).fill("more")]);
+    expect(outline[0]).toBe("First point");
+    expect(outline[1]).toBe("42");
+    expect(outline[2]).toHaveLength(300);
+    expect(outline).toHaveLength(MAX_OUTLINE_POINTS);
+    expect(cleanOutline("not a list")).toEqual([]);
+    const user = buildDraftUser("Introduction", "", sources, ["Burden", "Gap"]);
+    expect(user).toContain("OUTLINE (in this order):\n1. Burden\n2. Gap");
+    expect(buildDraftUser("Introduction", "", sources)).not.toContain("OUTLINE");
   });
 });
 

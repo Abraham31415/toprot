@@ -5,12 +5,12 @@ import { Pool } from "pg";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// Integration test for supabase/migrations/20261223090000_writing_ai.sql and 20261224090000_writing_complete.sql on an isolated scratch Postgres (never Supabase or production).
+// Integration test for supabase/migrations/20261223090000_writing_ai.sql, 20261224090000_writing_complete.sql and 20261231120000_writing_ideas_and_reporting.sql on an isolated scratch Postgres (never Supabase or production).
 const SERVER_URL = process.env.TEST_PG_URL ?? "postgres://postgres@localhost:5544";
 const DB_NAME = "toprot_writing_ai_test";
 const MIGRATIONS = path.resolve(__dirname, "../../../../../supabase/migrations");
 const SHIM = path.resolve(__dirname, "../../ai/__tests__/fixtures/supabase-shim.sql");
-const WRITING = ["writing_rewrite", "writing_review", "writing_support", "writing_consistency", "writing_draft", "writing_complete"];
+const WRITING = ["writing_rewrite", "writing_review", "writing_support", "writing_consistency", "writing_draft", "writing_complete", "writing_ideas", "writing_reporting"];
 
 const STORAGE_SHIM = `
 create schema if not exists storage;
@@ -78,7 +78,7 @@ describe("writing AI migration", () => {
   });
 
   it("can run twice without duplicating anything", async () => {
-    for (const f of ["20261223090000_writing_ai.sql", "20261224090000_writing_complete.sql"]) await pool.query(readFileSync(path.join(MIGRATIONS, f), "utf8"));
+    for (const f of ["20261223090000_writing_ai.sql", "20261224090000_writing_complete.sql", "20261231120000_writing_ideas_and_reporting.sql"]) await pool.query(readFileSync(path.join(MIGRATIONS, f), "utf8"));
     const plans = (await pool.query("select ai_features from plans where is_paid")).rows;
     for (const p of plans) for (const k of ["writing_draft", "writing_complete"]) expect(p.ai_features.filter((f: string) => f === k)).toHaveLength(1);
   });

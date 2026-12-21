@@ -5,17 +5,19 @@ import type { Editor } from "@tiptap/react";
 import { postComment } from "@/app/studies/[id]/review/actions";
 import { fillMissingAbstracts, getProtocolSnapshot, saveFoundWork } from "@/app/studies/[id]/writing/actions";
 import {
-  checkMethodsAgainstProtocol, draftSection, findSupport, findSupportOutside, getDraftingSetting, reviewSection, rewritePassage, setDraftingAllowed,
-  type ConsistencyOutcome, type DraftOutcome, type SupportOutcome, type WebSupportOutcome,
+  checkMethodsAgainstProtocol, draftSection, findSupport, findSupportOutside, getDraftingSetting, reviewSection, rewritePassage, sectionIdeas, setDraftingAllowed,
+  type ConsistencyOutcome, type DraftMaterial, type DraftOutcome, type SupportOutcome, type WebSupportOutcome,
 } from "@/app/studies/[id]/writing/ai-actions";
 import type { RefRow } from "@/lib/refs/convert";
 import { citationCheck, citationIssueCount, type CheckRef, type CitationCheck } from "@/lib/writing/checks";
 import { anchorFor, buildTextIndex, docRange, findAnchor, type Anchor } from "@/lib/writing/anchors";
-import { docSections, draftToNodes, REWRITE_MODES, untracedResultNumbers, type NumberIssue, type ReviewComment, type RewriteMode, type RewriteResult } from "@/lib/writing/ai";
+import { docSections, draftToNodes, LANGUAGES, REWRITE_MODES, untracedResultNumbers, VOICES, type Voice, type NumberIssue, type ReviewComment, type RewriteMode, type RewriteResult } from "@/lib/writing/ai";
 import type { Doc } from "@/lib/writing/doc";
 import { Hint } from "@/components/ds/hint";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
+import { OutlineEditor, pointsFromIdeas, type OutlinePoint } from "./outline-editor";
+import { ReportingCheck } from "./reporting-check";
 
 export type AiTool = "rewrite" | "review" | "support" | "check" | "draft";
 
@@ -87,7 +89,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   /** The project's references, with whether each has an abstract or a PDF, for the citation check. */
   checkRefs: CheckRef[];
 }) {
-  const [busy, setBusy] = useState<AiTool | null>(null);
+  const [busy, setBusy] = useState<AiTool | "ideas" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const sections = useMemo(() => docSections(docSnap), [docSnap]);
@@ -101,7 +103,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   const visible = tools.filter((t) => t.show);
   const current = visible.some((t) => t.id === tool) ? tool : visible[0].id;
 
-  async function go<T>(which: AiTool, f: () => Promise<{ value: T; credits: number } | { error: string }>, done: (v: T) => void) {
+  async function go<T>(which: AiTool | "ideas", f: () => Promise<{ value: T; credits: number } | { error: string }>, done: (v: T) => void) {
     setBusy(which); setError(null); setNote(null);
     try {
       const r = await f();
@@ -114,6 +116,8 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
   // ---- Rewrite ----
   const [mode, setMode] = useState<RewriteMode>("clarify");
+  const [voice, setVoice] = useState<Voice>("active");
+  const [language, setLanguage] = useState<string>("English");
   const [rewrite, setRewrite] = useState<{ sel: Sel; result: RewriteResult } | null>(null);
   const runRewrite = () => {
     if (!editor) return;
@@ -121,7 +125,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     if (!sel) { setError("Select the words you want to rewrite first."); return; }
     if ("error" in sel) { setError(sel.error); return; }
     setRewrite(null);
-    void go("rewrite", () => rewritePassage(studyId, manuscriptId, mode, sel.text, newKey()), (result) => setRewrite({ sel, result }));
+    void go("rewrite", () => rewritePassage(studyId, manuscriptId, mode, sel.text, newKey(), mode === "voice" ? voice : mode === "translate" ? language : null), (result) => setRewrite({ sel, result }));
   };
   const applyRewrite = () => {
     if (!editor || !rewrite) return;
@@ -250,14 +254,30 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   const [draftIdx, setDraftIdx] = useState(0);
   const [brief, setBrief] = useState("");
   const [draft, setDraft] = useState<{ title: string; out: DraftOutcome } | null>(null);
-  const runDraft = async () => {
+  // Ideas first: points from the project's material that the author picks, edits and orders into the outline the draft follows.
+  const [plan, setPlan] = useState<{ title: string; material: DraftMaterial; points: OutlinePoint[]; missing: string[] } | null>(null);
+  const chosen = plan ? plan.points.filter((p) => p.on && p.text.trim()).map((p) => p.text.trim()) : [];
+  const draftStep = draft ? 3 : plan ? 2 : 1;
+  const runIdeas = async () => {
     const s = sections[draftIdx];
     if (!s) { setError("Add the section's heading to your manuscript first, then choose it here."); return; }
     setDraft(null);
+    await flush();
+    void go("ideas", () => sectionIdeas(studyId, manuscriptId, s.title, brief, newKey()), (out) => {
+      if (!out.ideas.ideas.length) { setError("No points could be drawn from your material for this section. Save references or PDFs on its topic, or add your own points and draft from them."); }
+      setPlan({ title: s.title, material: out.material, points: pointsFromIdeas(out.ideas.ideas), missing: out.ideas.missing });
+    });
+  };
+  const runDraft = async (useOutline: boolean) => {
+    const s = useOutline && plan ? sections.find((x) => x.title === plan.title) ?? sections[draftIdx] : sections[draftIdx];
+    if (!s) { setError("Add the section's heading to your manuscript first, then choose it here."); return; }
+    if (useOutline && !chosen.length) { setError("Tick at least one point to draft from."); return; }
+    setDraft(null);
     // The server drafts from the saved manuscript (its tables), so pending edits are saved first.
     await flush();
-    void go("draft", () => draftSection(studyId, manuscriptId, s.title, brief, newKey()), (out) => setDraft({ title: s.title, out }));
+    void go("draft", () => draftSection(studyId, manuscriptId, s.title, brief, newKey(), useOutline ? chosen : undefined), (out) => setDraft({ title: s.title, out }));
   };
+  const materialLine = (m: DraftMaterial) => [m.protocol && "the protocol", m.references && `${m.references} reference abstract${m.references === 1 ? "" : "s"}`, m.passages && `${m.passages} PDF passage${m.passages === 1 ? "" : "s"}`, m.notes && `${m.notes} set${m.notes === 1 ? "" : "s"} of reading notes`, m.tables && "this manuscript's tables"].filter(Boolean).join(", ");
   const insertDraft = async () => {
     if (!editor || !draft) return;
     const nodes = draftToNodes(draft.out.draft);
@@ -265,7 +285,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     const label = `Before AI draft: ${draft.title}`.slice(0, 120);
     if (!(await snapshot(label))) { setError("Could not save a version before inserting the draft, so nothing was inserted. Try again."); return; }
     editor.chain().focus().insertContent(nodes).scrollIntoView().run();
-    setDraft(null);
+    setDraft(null); setPlan(null);
     onMessage(`Draft inserted at the cursor. Your text before it is in History as "${label}". Rewrite it in your own words and check every citation.`);
   };
   const toggleDrafting = async (allowed: boolean) => {
@@ -303,6 +323,22 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
               <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={`${btn} ${mode === m ? "border-cobalt bg-soft text-cobalt" : ""}`}>{REWRITE_MODES[m].label}</button>
             ))}
           </div>
+          {mode === "voice" && (
+            <div className="mt-2 flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Which voice">
+              <span className="text-xs text-navy/70">Into the</span>
+              {(Object.keys(VOICES) as Voice[]).map((v) => (
+                <button key={v} type="button" role="radio" aria-checked={voice === v} onClick={() => setVoice(v)} className={`${btn} ${voice === v ? "border-cobalt bg-soft text-cobalt" : ""}`}>{VOICES[v].label}</button>
+              ))}
+              <span className="text-xs text-navy/70">voice</span>
+            </div>
+          )}
+          {mode === "translate" && (
+            <label className="mt-2 flex items-center gap-2 text-xs text-navy/70">Into
+              <select value={language} onChange={(e) => setLanguage(e.target.value)} className="rounded border border-navy/25 bg-white px-2 py-1 text-xs text-navy">
+                {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>
+            </label>
+          )}
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runRewrite} disabled={!!busy} className={`${primary} mt-2`}>{busy === "rewrite" ? "Rewriting..." : "Rewrite selection"}</button>
           {rewrite && (
             <div className="mt-3 space-y-2 rounded-md border border-line p-2.5">
@@ -367,7 +403,9 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {current === "check" && (
         <section aria-label="Check" className="space-y-4">
-          <div>
+          <ReportingCheck studyId={studyId} manuscriptId={manuscriptId} canRun={canComment || !readOnly} canMark={!readOnly} flush={flush} otherBusy={!!busy}
+            onShow={(q) => !!editor && showQuote(editor, q)} />
+          <div className="border-t border-line pt-3">
             <p className="text-xs font-medium text-navy">Citations</p>
             <Hint label="About this check">A plain check, no AI: figures in your introduction or discussion that cite nothing, citations to references no longer in the project, cited references that have no abstract or PDF to check them against, and references never cited. Run it before you export or submit.</Hint>
             <button type="button" onClick={runCiteCheck} disabled={!!busy} className={`${btn} mt-1.5`}>Check citations</button>
@@ -459,7 +497,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {current === "draft" && (
         <section aria-label="Draft a section">
-          <Hint label="About this tool">A first draft of one section, written only from this project: the protocol, abstracts of saved references, project PDFs, your reading notes and the tables in this manuscript. Citations are added only for saved references. It is a starting point to rewrite in your own words.</Hint>
+          <Hint label="About this tool">Start with ideas: points this section could make, each drawn from this project (the protocol, abstracts of saved references, project PDFs, your reading notes and the tables in this manuscript). Keep, edit and reorder them, add your own, and the draft follows your outline. Citations are added only for saved references. The draft is a starting point to rewrite in your own words.</Hint>
           {setting?.available && setting.canChange && (
             <label className="mt-2 flex items-center gap-2 text-xs text-navy">
               <input type="checkbox" checked={setting.allowed} onChange={(e) => void toggleDrafting(e.target.checked)} />
@@ -476,16 +514,44 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
                 <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSuggest} disabled={!setting} className={`${btn} mt-1.5`}>Suggest at the cursor</button>
               </div>
               <p className="mt-3 text-xs font-medium text-navy">Draft a whole section</p>
-              <div className="mt-1">{sectionPicker("ai-draft-section", draftIdx, setDraftIdx)}</div>
+              <ol className="mt-1.5 flex items-center gap-1 text-[11px]" aria-label="Steps">
+                {["Ideas", "Outline", "Draft"].map((label, i) => (
+                  <li key={label} className="flex items-center gap-1" aria-current={draftStep === i + 1 ? "step" : undefined}>
+                    {i > 0 && <span aria-hidden="true" className="h-px w-3 bg-navy/25" />}
+                    <span className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold ${draftStep > i + 1 ? "bg-cobalt/15 text-cobalt" : draftStep === i + 1 ? "bg-cobalt text-white" : "bg-paper text-navy/50"}`}>{i + 1}</span>
+                    <span className={draftStep === i + 1 ? "font-medium text-navy" : "text-navy/55"}>{label}</span>
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-2">{sectionPicker("ai-draft-section", draftIdx, (i) => { setDraftIdx(i); setPlan(null); setDraft(null); })}</div>
               <label htmlFor="ai-draft-brief" className="mt-2 block text-xs text-navy/70">What should it cover? (optional)</label>
-              <textarea id="ai-draft-brief" rows={3} maxLength={1000} value={brief} onChange={(e) => setBrief(e.target.value)} className={box} placeholder="e.g. Burden of the problem in East Africa, then the gap my study fills." />
-              <button type="button" onClick={() => void runDraft()} disabled={!!busy || !sections.length || !setting} className={`${primary} mt-2`}>{busy === "draft" ? "Drafting..." : "Draft this section"}</button>
+              <textarea id="ai-draft-brief" rows={2} maxLength={1000} value={brief} onChange={(e) => setBrief(e.target.value)} className={box} placeholder="e.g. Burden of the problem in East Africa, then the gap my study fills." />
+              {!plan && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => void runIdeas()} disabled={!!busy || !sections.length || !setting} aria-busy={busy === "ideas"} className={`${busy === "ideas" ? busyLook(primary) : primary} inline-flex items-center gap-1.5`}>{busy === "ideas" ? <><ButtonLogo variant="dark" size={14} />Finding ideas...</> : "Get ideas for this section"}</button>
+                  <button type="button" onClick={() => void runDraft(false)} disabled={!!busy || !sections.length || !setting} className="text-xs text-navy/70 underline hover:text-cobalt disabled:opacity-50">{busy === "draft" ? "Drafting..." : "or draft straight away"}</button>
+                </div>
+              )}
+              {plan && (
+                <div className="mt-3 space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-xs font-medium text-navy">Outline for {plan.title}</p>
+                    <button type="button" onClick={() => void runIdeas()} disabled={!!busy} className="text-xs text-cobalt underline disabled:opacity-50">{busy === "ideas" ? "Finding..." : "New ideas"}</button>
+                  </div>
+                  <p className="text-[11px] text-navy/60">From {materialLine(plan.material) || "your project"}. Tick the points to keep, edit them, and put them in the order the section should run.</p>
+                  <OutlineEditor points={plan.points} onChange={(points) => setPlan((p) => (p ? { ...p, points } : p))} missing={plan.missing} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => void runDraft(true)} disabled={!!busy || !chosen.length} aria-busy={busy === "draft"} className={`${busy === "draft" ? busyLook(primary) : primary} inline-flex items-center gap-1.5`}>{busy === "draft" ? <><ButtonLogo variant="dark" size={14} />Drafting...</> : `Draft from ${chosen.length} point${chosen.length === 1 ? "" : "s"}`}</button>
+                    <button type="button" onClick={() => { setPlan(null); setDraft(null); }} className={btn}>Start over</button>
+                  </div>
+                </div>
+              )}
             </>
           )}
           {draft && (
             <div className="mt-3 space-y-2 rounded-md border border-line p-2.5">
               <p className="text-xs text-navy/60">
-                Drafted from {[draft.out.material.protocol && "the protocol", draft.out.material.references && `${draft.out.material.references} reference abstract${draft.out.material.references === 1 ? "" : "s"}`, draft.out.material.passages && `${draft.out.material.passages} PDF passage${draft.out.material.passages === 1 ? "" : "s"}`, draft.out.material.notes && `${draft.out.material.notes} set${draft.out.material.notes === 1 ? "" : "s"} of reading notes`, draft.out.material.tables && "this manuscript's tables"].filter(Boolean).join(", ")}.
+                Drafted {plan ? "from your outline, using" : "from"} {materialLine(draft.out.material)}.
                 {draft.out.material.withoutAbstract > 0 && ` ${draft.out.material.withoutAbstract} saved reference${draft.out.material.withoutAbstract === 1 ? " has" : "s have"} no abstract and could not be used.`}
               </p>
               {(() => {

@@ -10,7 +10,7 @@ export function loadLayout(manuscriptId: string): Layout {
   try { const raw = typeof window !== "undefined" ? window.localStorage.getItem(KEY(manuscriptId)) : null; return raw ? cleanLayout(JSON.parse(raw)) : DEFAULT_LAYOUT; }
   catch { return DEFAULT_LAYOUT; }
 }
-function saveLayout(manuscriptId: string, l: Layout) {
+export function saveLayout(manuscriptId: string, l: Layout) {
   try { window.localStorage.setItem(KEY(manuscriptId), JSON.stringify(l)); } catch { /* storage unavailable: the setting lasts for this visit */ }
 }
 

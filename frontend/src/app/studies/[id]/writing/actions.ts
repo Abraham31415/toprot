@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { countWords, validateDoc, DocError, type Doc } from "@/lib/writing/doc";
+import { isJournalId } from "@/lib/writing/journals";
 import { buildTemplateDoc, isTemplateId } from "@/lib/writing/templates";
 import { isUuid } from "@/lib/refs/validate";
 import type { ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
@@ -159,6 +160,15 @@ export async function setManuscriptStyle(id: string, styleId: string): Promise<{
   if (!isUuid(id) || !STYLE_ID.test(styleId) || styleId.length > 120) return { error: "Invalid style." };
   const { error } = await s.supabase.from("manuscripts").update({ style_id: styleId }).eq("id", id);
   return error ? { error: "Could not save the style choice." } : {};
+}
+
+/** The journal the manuscript is written for, or null for none. Its citation style is saved separately, through setManuscriptStyle. */
+export async function setManuscriptJournal(id: string, journalId: string | null): Promise<{ error?: string }> {
+  const s = await student();
+  if ("error" in s) return s;
+  if (!isUuid(id) || (journalId !== null && !isJournalId(journalId))) return { error: "Invalid journal." };
+  const { error } = await s.supabase.from("manuscripts").update({ target_journal: journalId }).eq("id", id);
+  return error ? { error: "Could not save the journal choice." } : {};
 }
 
 export async function deleteManuscript(studyId: string, id: string): Promise<{ error?: string }> {
