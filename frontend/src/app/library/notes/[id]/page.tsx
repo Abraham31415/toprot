@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { filingsForDocuments } from "@/lib/pdf/filing";
 import { redirect, notFound } from "next/navigation";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
@@ -22,9 +23,9 @@ export default async function SavedNotePage({ params }: { params: Promise<{ id: 
   const content = parsed.data as AskResult | { papers: VerifiedPaper[] };
   // The user's own PDFs in the note that are linked to a study reference, so their quotes can go to that study's evidence table.
   const ids = (note.document_ids as string[] | null) ?? [];
-  const { data: linked } = ids.length
-    ? await supabase.from("pdf_documents").select("id").in("id", ids).eq("owner_id", profile.id).not("reference_id", "is", null).not("study_id", "is", null)
-    : { data: [] };
+  const filed = ids.length ? await filingsForDocuments(supabase, ids) : new Map<string, { referenceId: string | null }[]>();
+  const { data: own } = ids.length ? await supabase.from("pdf_documents").select("id").in("id", ids).eq("owner_id", profile.id) : { data: [] };
+  const linked = (own ?? []).filter((d) => (filed.get(d.id as string) ?? []).some((f) => f.referenceId));
   const saved = new Date(note.created_at as string).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
   return (
     <div className="min-h-screen bg-paper">

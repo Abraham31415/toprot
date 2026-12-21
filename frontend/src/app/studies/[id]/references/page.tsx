@@ -1,4 +1,5 @@
 import { redirect, notFound } from "next/navigation";
+import { filingsForStudy } from "@/lib/pdf/filing";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
@@ -36,9 +37,16 @@ export default async function ReferencesPage({ params }: { params: Promise<{ id:
   const { data: access } = await supabase.from("user_library_access").select("proxy_prefix").eq("user_id", profile.id).maybeSingle();
   // PDFs already in the user's own library for these references (linked to one, or with the same DOI), so the list shows
   // "PDF in your library" instead of offering to save it again.
-  const { data: myPdfs } = await supabase.from("pdf_documents").select("id, reference_id, doi")
-    .eq("owner_id", profile.id).or(`study_id.eq.${study.id},doi.not.is.null`).order("created_at", { ascending: false }).limit(5000);
-  const pdfIds = pdfsForReferences((references ?? []) as { id: string; doi: string | null }[], (myPdfs ?? []) as { id: string; reference_id: string | null; doi: string | null }[]);
+  // Filed against this project's references (lib/pdf/filing.ts), or with the same DOI.
+  const filedHere = await filingsForStudy(supabase, study.id, { withReference: true, limit: 5000 });
+  const refOf = new Map(filedHere.map((f) => [f.documentId, f.referenceId]));
+  const { data: withDoi } = await supabase.from("pdf_documents").select("id, doi")
+    .eq("owner_id", profile.id).not("doi", "is", null).order("created_at", { ascending: false }).limit(5000);
+  const myPdfs = [
+    ...[...refOf].map(([id, reference_id]) => ({ id, reference_id, doi: null })),
+    ...((withDoi ?? []) as { id: string; doi: string | null }[]).map((d) => ({ id: d.id, reference_id: refOf.get(d.id) ?? null, doi: d.doi })),
+  ];
+  const pdfIds = pdfsForReferences((references ?? []) as { id: string; doi: string | null }[], myPdfs);
 
   return (
     <div className="min-h-screen bg-paper">

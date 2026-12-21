@@ -1,3 +1,4 @@
+import { filingsForStudy } from "@/lib/pdf/filing";
 import { redirect, notFound } from "next/navigation";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
@@ -33,8 +34,12 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
   if (!study || !ms) notFound();
   // PDFs linked to this study's references, with their highlights: the user's own, and ones their owners shared with the project team.
   const pdfs: Record<string, RefPdf[]> = {};
-  const { data: linkedPdfs } = await supabase.from("pdf_documents").select("id, title, reference_id").eq("study_id", studyId).not("reference_id", "is", null).limit(500);
-  if (linkedPdfs?.length) {
+  // Filed under this project against one of its references (lib/pdf/filing.ts).
+  const filed = await filingsForStudy(supabase, studyId, { withReference: true });
+  const refOf = new Map(filed.map((f) => [f.documentId, f.referenceId as string]));
+  const { data: filedDocs } = refOf.size ? await supabase.from("pdf_documents").select("id, title").in("id", [...refOf.keys()]) : { data: [] };
+  const linkedPdfs = (filedDocs ?? []).map((d) => ({ ...d, reference_id: refOf.get(d.id as string) ?? null }));
+  if (linkedPdfs.length) {
     const { data: hl } = await supabase.from("pdf_annotations").select("document_id, page, quote, note").in("document_id", linkedPdfs.map((d) => d.id as string)).not("quote", "is", null).order("page").order("created_at").limit(2000);
     for (const d of linkedPdfs) {
       const highlights = (hl ?? []).filter((h) => h.document_id === d.id).map((h) => ({ page: h.page as number, quote: h.quote as string, note: (h.note as string | null) ?? null }));

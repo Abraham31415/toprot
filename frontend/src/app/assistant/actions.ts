@@ -1,5 +1,6 @@
 "use server";
 
+import { filingsForDocuments, filingsForStudy } from "@/lib/pdf/filing";
 import Anthropic from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -85,7 +86,9 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
     if ((docs ?? []).length !== picked.length) return { error: "Some selected PDFs were not found or have no searchable text." };
     scope = picked;
   } else if (studyId) {
-    const { data: docs } = await db.from("pdf_documents").select("id").eq("status", "ready").eq("study_id", studyId).limit(limits.maxDocuments);
+    // The PDFs filed under the project (lib/pdf/filing.ts) that have searchable text.
+    const filedIds = (await filingsForStudy(db, studyId, { limit: 2000 })).map((f) => f.documentId);
+    const { data: docs } = filedIds.length ? await db.from("pdf_documents").select("id").eq("status", "ready").in("id", filedIds).limit(limits.maxDocuments) : { data: [] };
     scope = (docs ?? []).map((d) => d.id as string);
   }
 
@@ -237,14 +240,17 @@ export async function deleteThread(id: string): Promise<{ error?: string }> {
   return {};
 }
 
-export type ProjectOptions = { studies: { id: string; title: string }[]; manuscripts: { id: string; study_id: string; title: string }[]; pdfs: { id: string; title: string; study_id: string | null }[] };
+export type ProjectOptions = { studies: { id: string; title: string }[]; manuscripts: { id: string; study_id: string; title: string }[]; pdfs: { id: string; title: string; study_ids: string[] }[] };
 
 export async function loadProjectOptions(): Promise<ProjectOptions> {
   const db = await createClient();
   const [{ data: studies }, { data: manuscripts }, { data: pdfs }] = await Promise.all([
     db.from("studies").select("id, title").order("title"),
     db.from("manuscripts").select("id, study_id, title").order("updated_at", { ascending: false }).limit(100),
-    db.from("pdf_documents").select("id, title, study_id").eq("status", "ready").order("created_at", { ascending: false }).limit(100),
+    db.from("pdf_documents").select("id, title").eq("status", "ready").order("created_at", { ascending: false }).limit(100),
   ]);
-  return { studies: (studies ?? []) as ProjectOptions["studies"], manuscripts: (manuscripts ?? []) as ProjectOptions["manuscripts"], pdfs: (pdfs ?? []) as ProjectOptions["pdfs"] };
+  // The projects each PDF is filed under (lib/pdf/filing.ts).
+  const filed = await filingsForDocuments(db, (pdfs ?? []).map((p) => p.id as string));
+  const pdfOptions = (pdfs ?? []).map((p) => ({ id: p.id as string, title: p.title as string, study_ids: (filed.get(p.id as string) ?? []).map((f) => f.studyId) }));
+  return { studies: (studies ?? []) as ProjectOptions["studies"], manuscripts: (manuscripts ?? []) as ProjectOptions["manuscripts"], pdfs: pdfOptions };
 }

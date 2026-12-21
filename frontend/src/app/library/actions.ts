@@ -128,7 +128,9 @@ export async function registerPdf(id: string, filename: string, studyId?: string
   // automatically; otherwise a study the upload came from is linked on its own.
   const prefer = studyId && isUuid(studyId) ? studyId : null;
   const linked = await autoLink(m.db, m.userId, id, ex.doi, prefer);
-  if (prefer && !(linked && "studyTitle" in linked)) await linkPdf(id, prefer, null);
+  // A PDF added from a project is filed under it, and added to its References if it is not there yet. Before the filing migration, the
+  // old single link is made instead.
+  if (prefer && (await filePdf(id, prefer)).error && !(linked && "studyTitle" in linked)) await linkPdf(id, prefer, null);
   revalidatePath("/library");
   return { ok: true, id, status: ex.status, pages: ex.pageCount, truncated: ex.truncated, ocrPages: ocrPending.length, samePaper, linked };
 }
@@ -202,6 +204,88 @@ export async function setPdfSharing(id: string, shared: boolean): Promise<{ erro
   if (error) return { error: "Could not change sharing." };
   revalidatePath(`/library/${id}`); revalidatePath("/library");
   if (doc.study_id) revalidatePath(`/studies/${doc.study_id}`, "layout");
+  return {};
+}
+
+// Filing under projects (reorganisation plan, PR 8). A paper is filed under one or more of its owner's projects, like folders, each filing
+// with its own reference and its own "share with this project's team" choice. Stored once, counted once.
+
+const FILING_NOT_READY = "Filing papers under projects needs a database update that has not been applied yet.";
+const filingMissing = (e: { message?: string; code?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /pdf_document_projects/.test(e.message ?? ""));
+
+/**
+ * The project's reference for this paper, without adding a duplicate: the reference with the same DOI if there is one, otherwise the
+ * record looked up by DOI and saved (checked against the project's references first, as from the Literature Explorer), otherwise the
+ * reference with the same title. Null when none fits; the paper is still filed.
+ */
+async function referenceForFiling(db: Db, studyId: string, doc: { title: string; doi: string | null }): Promise<{ id: string; added: boolean } | null> {
+  const doi = normalizeDoi(doc.doi);
+  if (doi) {
+    const { data: same } = await db.from("study_references").select("id").eq("study_id", studyId).ilike("doi", escapeLike(doi)).limit(1);
+    if (same?.length) return { id: same[0].id as string, added: false };
+    const saved = await saveWorksToStudy(studyId, [{ doi }]);
+    const refId = saved.referenceIds?.[0];
+    if (!saved.error && refId) return { id: refId, added: saved.saved > 0 };
+  }
+  const { data: titled } = await db.from("study_references").select("id").eq("study_id", studyId).ilike("title", escapeLike(doc.title.trim())).limit(1);
+  return titled?.length ? { id: titled[0].id as string, added: false } : null;
+}
+
+/** Files a PDF under one of the user's projects and adds it to that project's References (no duplicates). */
+export async function filePdf(id: string, studyId: string): Promise<{ error?: string; note?: string }> {
+  const m = await me();
+  if ("error" in m) return m;
+  if (!isUuid(id) || !isUuid(studyId)) return { error: "Invalid request." };
+  const { data: doc } = await m.db.from("pdf_documents").select("title, doi").eq("id", id).eq("owner_id", m.userId).maybeSingle();
+  if (!doc) return { error: "That PDF no longer exists." };
+  const { data: study } = await m.db.from("studies").select("id").eq("id", studyId).eq("owner_id", m.userId).maybeSingle();
+  if (!study) return { error: "You can file papers only under your own projects." };
+  const { error } = await m.db.from("pdf_document_projects").upsert({ document_id: id, study_id: studyId }, { onConflict: "document_id,study_id", ignoreDuplicates: true });
+  if (error) return { error: filingMissing(error) ? FILING_NOT_READY : "Could not file the paper." };
+  const ref = await referenceForFiling(m.db, studyId, { title: doc.title as string, doi: (doc.doi as string | null) ?? null });
+  let note = "Filed. Pick its reference below, or add it in the project's References.";
+  if (ref) {
+    const { error: refError } = await m.db.from("pdf_document_projects").update({ reference_id: ref.id }).eq("document_id", id).eq("study_id", studyId);
+    if (!refError) note = ref.added ? "Filed, and added to the project's References." : "Filed, and linked to the paper already in the project's References.";
+  }
+  revalidatePath(`/library/${id}`); revalidatePath("/library"); revalidatePath(`/studies/${studyId}/references`);
+  return { note };
+}
+
+/** Takes a PDF out of one project. The project's reference stays in its References; only the PDF's filing goes. */
+export async function unfilePdf(id: string, studyId: string): Promise<{ error?: string }> {
+  const m = await me();
+  if ("error" in m) return m;
+  if (!isUuid(id) || !isUuid(studyId)) return { error: "Invalid request." };
+  const { error } = await m.db.from("pdf_document_projects").delete().eq("document_id", id).eq("study_id", studyId);
+  if (error) return { error: filingMissing(error) ? FILING_NOT_READY : "Could not take the paper out of the project." };
+  // The PDF's old single link, if it pointed here, goes too, so it does not file the paper again.
+  await m.db.from("pdf_documents").update({ study_id: null, reference_id: null, updated_at: new Date().toISOString() }).eq("id", id).eq("owner_id", m.userId).eq("study_id", studyId);
+  revalidatePath(`/library/${id}`); revalidatePath("/library"); revalidatePath(`/studies/${studyId}`, "layout");
+  return {};
+}
+
+/** Changes which of the project's references a filed PDF is (null for none). */
+export async function setFilingReference(id: string, studyId: string, referenceId: string | null): Promise<{ error?: string }> {
+  const m = await me();
+  if ("error" in m) return m;
+  if (!isUuid(id) || !isUuid(studyId) || (referenceId !== null && !isUuid(referenceId))) return { error: "Invalid request." };
+  const { data, error } = await m.db.from("pdf_document_projects").update({ reference_id: referenceId }).eq("document_id", id).eq("study_id", studyId).select("document_id");
+  if (error) return { error: filingMissing(error) ? FILING_NOT_READY : error.message.includes("pdf_filing_reference_mismatch") ? "That reference is not in this project." : "Could not change the reference." };
+  if (!data?.length) return { error: "The paper is not filed under that project." };
+  revalidatePath(`/library/${id}`);
+  return {};
+}
+
+/** Shares a filed PDF with that project's team, or stops sharing it. Other projects it is filed under are not affected. */
+export async function setFilingShared(id: string, studyId: string, shared: boolean): Promise<{ error?: string }> {
+  const m = await me();
+  if ("error" in m) return m;
+  if (!isUuid(id) || !isUuid(studyId) || typeof shared !== "boolean") return { error: "Invalid request." };
+  const { data, error } = await m.db.from("pdf_document_projects").update({ shared_with_project: shared }).eq("document_id", id).eq("study_id", studyId).select("document_id");
+  if (error) return { error: filingMissing(error) ? FILING_NOT_READY : "Could not change sharing." };
+  if (!data?.length) return { error: "The paper is not filed under that project." };
+  revalidatePath(`/library/${id}`); revalidatePath("/library"); revalidatePath(`/studies/${studyId}`, "layout");
   return {};
 }
 

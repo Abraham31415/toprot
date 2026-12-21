@@ -28,10 +28,10 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
 
   const t = getTask(task)!;
   const msOptions = options.manuscripts.filter((m) => m.study_id === studyId);
-  const pdfOptions = options.pdfs.filter((p) => !studyId || p.study_id === studyId || p.study_id === null);
+  const pdfOptions = options.pdfs.filter((p) => !studyId || p.study_ids.includes(studyId) || !p.study_ids.length);
   const needsPdfs = t.tools.includes("search_pdfs");
   const preview = useMemo(() => {
-    try { return routeRequest({ task, messageChars: text.length, contextChars: 600 + text.length, documentCount: picked.size + (manuscriptId ? 1 : 0), thorough, deepAllowed: true }, !!studyId, picked.size > 0 || options.pdfs.some((p) => p.study_id === studyId), !!manuscriptId).tier; }
+    try { return routeRequest({ task, messageChars: text.length, contextChars: 600 + text.length, documentCount: picked.size + (manuscriptId ? 1 : 0), thorough, deepAllowed: true }, !!studyId, picked.size > 0 || options.pdfs.some((p) => !!studyId && p.study_ids.includes(studyId)), !!manuscriptId).tier; }
     catch { return "standard"; }
   }, [task, text.length, picked.size, manuscriptId, thorough, studyId, options.pdfs]);
 

@@ -1,5 +1,6 @@
 "use server";
 
+import { filingsForStudy } from "@/lib/pdf/filing";
 import Anthropic from "@anthropic-ai/sdk";
 import type { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -134,8 +135,12 @@ async function rankRefs(query: string, refs: ProjectRef[], opts: { limit: number
 
 /** Ready PDFs in this project the user can read, with the saved reference each is linked to (if any). */
 async function projectPdfs(a: Access, studyId: string): Promise<{ id: string; title: string; referenceId: string | null; pageCount: number | null }[]> {
-  const { data } = await a.supabase.from("pdf_documents").select("id, title, reference_id, page_count").eq("study_id", studyId).eq("status", "ready").limit(100);
-  return ((data ?? []) as { id: string; title: string; reference_id: string | null; page_count: number | null }[]).map((d) => ({ id: d.id, title: d.title, referenceId: d.reference_id, pageCount: d.page_count ?? null }));
+  // Filed under this project (lib/pdf/filing.ts), so a paper filed under several projects is found in each.
+  const filed = await filingsForStudy(a.supabase, studyId, { limit: 500 });
+  const refOf = new Map(filed.map((f) => [f.documentId, f.referenceId]));
+  if (!refOf.size) return [];
+  const { data } = await a.supabase.from("pdf_documents").select("id, title, page_count").in("id", [...refOf.keys()]).eq("status", "ready").limit(100);
+  return ((data ?? []) as { id: string; title: string; page_count: number | null }[]).map((d) => ({ id: d.id, title: d.title, referenceId: refOf.get(d.id) ?? null, pageCount: d.page_count ?? null }));
 }
 
 export type SupportOutcome = {

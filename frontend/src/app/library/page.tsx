@@ -6,6 +6,7 @@ import { LibraryAccessForm } from "@/components/library/library-access-form";
 import { parseLimits } from "@/lib/pdf/limits";
 import { embeddingsEnabled } from "@/lib/pdf/embed";
 import Link from "next/link";
+import { visibleFilings, type Filing } from "@/lib/pdf/filing";
 
 export const metadata = { title: "PDF library" };
 // Text extraction runs on the server when a PDF is added; give large files time.
@@ -31,28 +32,40 @@ export default async function LibraryPage() {
     data.push(...((rows ?? []) as LibraryDoc[]));
     if (!rows || rows.length < PAGE) break;
   }
+  // The projects each PDF is filed under (reorganisation plan, PR 8). Before the filing migration each PDF has its old single link.
+  const mine = new Set(data.map((d) => d.id));
+  const filings: Filing[] = (await visibleFilings(supabase)) ?? data.filter((d) => d.study_id).map((d) => ({ documentId: d.id, studyId: d.study_id as string, referenceId: d.reference_id, shared: d.shared_with_project === true }));
   // PDFs other people shared with the team of a project this user is on (row-level security returns only those).
-  const { data: sharedRows } = await supabase
-    .from("pdf_documents")
-    .select("id, title, page_count, study_id")
-    .neq("owner_id", profile.id)
-    .eq("shared_with_project", true)
-    .order("created_at", { ascending: false })
-    .limit(500);
+  const sharedFilings = filings.filter((f) => f.shared && !mine.has(f.documentId));
+  const sharedIds = [...new Set(sharedFilings.map((f) => f.documentId))].slice(0, 500);
+  const { data: sharedDocs } = sharedIds.length
+    ? await supabase.from("pdf_documents").select("id, title, page_count").in("id", sharedIds).neq("owner_id", profile.id).order("created_at", { ascending: false })
+    : { data: [] };
+  const sharedStudyOf = new Map(sharedFilings.map((f) => [f.documentId, f.studyId]));
+  const sharedRows = (sharedDocs ?? []).map((d) => ({ ...d, study_id: sharedStudyOf.get(d.id as string) ?? null }));
+  // The user's own projects, to file under and filter by.
+  const { data: ownStudies } = await supabase.from("studies").select("id, title").eq("owner_id", profile.id).order("title").limit(500);
   // The user's saved AI answers and comparisons (newest first).
   const { data: notes } = await supabase.from("pdf_ai_notes").select("id, kind, title, created_at").eq("owner_id", profile.id).order("created_at", { ascending: false }).limit(200);
   // The user's library link, for "Open via my library". Missing until the library-access migration has run.
   const { data: access } = await supabase.from("user_library_access").select("proxy_prefix").eq("user_id", profile.id).maybeSingle();
-  const sharedStudies = [...new Set((sharedRows ?? []).map((r) => r.study_id as string))];
-  const { data: studyRows } = sharedStudies.length ? await supabase.from("studies").select("id, title").in("id", sharedStudies) : { data: [] };
-  const studyTitle = new Map((studyRows ?? []).map((s) => [s.id as string, s.title as string]));
+  const ownTitles = new Map((ownStudies ?? []).map((s) => [s.id as string, s.title as string]));
+  const otherStudies = [...new Set(filings.map((f) => f.studyId))].filter((sid) => !ownTitles.has(sid));
+  const { data: studyRows } = otherStudies.length ? await supabase.from("studies").select("id, title").in("id", otherStudies) : { data: [] };
+  const studyTitle = new Map([...ownTitles, ...(studyRows ?? []).map((s) => [s.id as string, s.title as string] as const)]);
+  const byDoc = new Map<string, Filing[]>();
+  for (const f of filings) if (mine.has(f.documentId)) byDoc.set(f.documentId, [...(byDoc.get(f.documentId) ?? []), f]);
+  const docs: LibraryDoc[] = data.map((d) => ({
+    ...d,
+    projects: (byDoc.get(d.id) ?? []).map((f) => ({ id: f.studyId, title: studyTitle.get(f.studyId) ?? "A project", referenceId: f.referenceId, shared: f.shared })),
+  }));
   return (
     <div className="min-h-screen bg-paper">
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <h1 className="text-xl font-semibold text-navy">PDF library</h1>
-        <p className="mt-1 text-sm text-navy/65">Private unless you share a PDF with the team of the study it is linked to.</p>
+        <p className="mt-1 text-sm text-navy/65">Private unless you share a PDF with the team of a project it is filed under.</p>
         <div className="mt-6">
-          <LibraryView docs={data} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} />
+          <LibraryView docs={docs} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} studies={(ownStudies ?? []) as { id: string; title: string }[]} />
         </div>
         {(notes ?? []).length > 0 && (
           <section aria-labelledby="notes-h" className="mt-8">

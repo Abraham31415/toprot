@@ -20,6 +20,8 @@ export type LibraryDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number;
   folder: string | null; tags: string[]; doi: string | null; study_id: string | null; reference_id: string | null; created_at: string;
   text_source: "pdf" | "ocr" | "mixed"; ocr_pending: number[]; shared_with_project?: boolean;
+  /** The projects it is filed under (reorganisation plan, PR 8). */
+  projects?: { id: string; title: string; referenceId: string | null; shared: boolean }[];
 };
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
@@ -29,13 +31,20 @@ const mb = formatBytes;
 type Upload = { key: string; name: string; state: "uploading" | "reading" | "ocr" | "done" | "error"; message?: string; id?: string; linkNote?: string; samePaper?: SamePaper[] };
 const REASON: Record<SamePaper["reason"], string> = { doi: "same DOI", title: "a very similar title" };
 
-export function LibraryView({ docs, userId, limits, meaningSearch = false }: { docs: LibraryDoc[]; userId: string; limits: LibraryLimits; meaningSearch?: boolean }) {
+export function LibraryView({ docs, userId, limits, meaningSearch = false, studies = [] }: {
+  docs: LibraryDoc[]; userId: string; limits: LibraryLimits; meaningSearch?: boolean;
+  /** The user's own projects, to file new PDFs under and to filter by. */
+  studies?: { id: string; title: string }[];
+}) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [filter, setFilter] = useState("");
   const [folder, setFolder] = useState("");
   const [tag, setTag] = useState("");
+  // "" all, "none" unfiled, or a project id.
+  const [project, setProject] = useState("");
+  const [fileUnder, setFileUnder] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
@@ -53,9 +62,10 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
   const used = limits.bytes, quota = limits.maxStorageBytes;
   const folders = useMemo(() => [...new Set(docs.map((d) => d.folder).filter((f): f is string => !!f))].sort(), [docs]);
   const tags = useMemo(() => [...new Set(docs.flatMap((d) => d.tags))].sort(), [docs]);
-  const shown = docs.filter((d) => (!folder || d.folder === folder) && (!tag || d.tags.includes(tag)) && (!filter.trim() || `${d.title} ${d.doi ?? ""} ${d.tags.join(" ")}`.toLowerCase().includes(filter.trim().toLowerCase())));
+  const inProject = (d: LibraryDoc) => !project || (project === "none" ? !d.projects?.length : !!d.projects?.some((p) => p.id === project));
+  const shown = docs.filter((d) => inProject(d) && (!folder || d.folder === folder) && (!tag || d.tags.includes(tag)) && (!filter.trim() || `${d.title} ${d.doi ?? ""} ${d.tags.join(" ")}`.toLowerCase().includes(filter.trim().toLowerCase())));
   const readable = docs.filter((d) => d.status === "ready");
-  const linkedToReference = useMemo(() => new Set(docs.filter((d) => d.reference_id && d.study_id).map((d) => d.id)), [docs]);
+  const linkedToReference = useMemo(() => new Set(docs.filter((d) => d.projects?.some((p) => p.referenceId)).map((d) => d.id)), [docs]);
   const canSend = (id: string) => linkedToReference.has(id);
   // Different files that are probably the same paper (a preprint and the published version, say), flagged for the user to check.
   const twins = useMemo(() => duplicateMap(docs), [docs]);
@@ -80,7 +90,7 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
       const { error } = await supabase.storage.from("research-pdfs").upload(`${userId}/${id}.pdf`, file, { contentType: "application/pdf", upsert: false });
       if (error) { setUp(key, { state: "error", message: "Upload failed. Check your connection and your library's storage limit." }); continue; }
       setUp(key, { state: "reading" });
-      const r = await registerPdf(id, file.name);
+      const r = await registerPdf(id, file.name, fileUnder || null);
       if (r.ok) {
         usedNow += file.size; count++;
         setUp(key, { id: r.id, linkNote: linkNote(r.linked), samePaper: r.samePaper });
@@ -157,6 +167,15 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
         <Upload className="mx-auto h-5 w-5 text-cobalt" aria-hidden="true" />
         <p className="mt-1 text-sm text-navy">Drop PDFs here, or <button type="button" onClick={() => input.current?.click()} className="font-medium text-cobalt underline">choose files</button></p>
         <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="sr-only" aria-label="Choose PDF files" onChange={(e) => { if (e.target.files?.length) void addFiles(e.target.files); e.target.value = ""; }} />
+        {studies.length > 0 && (
+          <label className="mx-auto mt-2 flex max-w-sm items-center gap-2 text-left text-xs text-navy">
+            <span className="shrink-0">File under</span>
+            <select className={`${field} py-1.5`} value={fileUnder} onChange={(e) => setFileUnder(e.target.value)} aria-label="Project to file new PDFs under">
+              <option value="">No project</option>
+              {studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+            </select>
+          </label>
+        )}
         <p className="mt-1 text-xs text-navy/60">Up to {mb(limits.maxFileBytes)} and 400 pages each. {limitsLine(limits)}{limits.plan === "free" ? <> <Link href="/pricing" className="text-cobalt underline">More room on paid plans</Link>.</> : null}</p>
         <div className="mx-auto mt-2 max-w-sm" aria-label={`Storage used: ${mb(used)} of ${mb(quota)}`}>
           <div className="h-1.5 overflow-hidden rounded bg-line"><div className={`h-full ${used > quota * 0.9 ? "bg-red-600" : "bg-cobalt"}`} style={{ width: `${Math.min(100, (used / quota) * 100)}%` }} /></div>
@@ -183,6 +202,16 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
             <label htmlFor="lib-filter" className="text-xs font-medium text-navy">Filter by title, DOI or tag</label>
             <input id="lib-filter" className={`${field} mt-1`} value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
+          {studies.length > 0 && (
+            <div>
+              <label htmlFor="lib-project" className="text-xs font-medium text-navy">Project</label>
+              <select id="lib-project" className={`${field} mt-1`} value={project} onChange={(e) => setProject(e.target.value)}>
+                <option value="">All</option>
+                <option value="none">Not filed</option>
+                {studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+              </select>
+            </div>
+          )}
           {folders.length > 0 && (
             <div>
               <label htmlFor="lib-folder" className="text-xs font-medium text-navy">Folder</label>
@@ -201,7 +230,7 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false }: { d
                 {d.status === "ready" ? <FileText className="mt-0.5 h-4 w-4 shrink-0 text-cobalt" aria-hidden="true" /> : <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />}
                 <div className="min-w-0 flex-1">
                   <Link href={`/library/${d.id}`} className="block truncate text-sm font-medium text-navy hover:text-cobalt">{d.title}</Link>
-                  <p className="text-xs text-navy/60">{d.page_count ?? "?"} pages · {mb(d.file_size)}{d.folder ? ` · ${d.folder}` : ""}{d.doi ? ` · DOI ${d.doi}` : ""}{d.reference_id ? " · linked to a reference" : ""}{d.shared_with_project ? " · shared with the study team" : ""}{d.ocr_pending.length > 0 ? ` · OCR not finished (${d.ocr_pending.length} pages left; open to continue)` : d.status !== "ready" ? " · no searchable text" : d.text_source !== "pdf" ? " · text read by OCR" : ""}</p>
+                  <p className="text-xs text-navy/60">{d.page_count ?? "?"} pages · {mb(d.file_size)}{d.folder ? ` · ${d.folder}` : ""}{d.doi ? ` · DOI ${d.doi}` : ""}{d.projects?.length ? ` · filed under ${d.projects.map((p) => p.title).join(", ")}` : ""}{d.projects?.some((p) => p.shared) ? " · shared with a project team" : ""}{d.ocr_pending.length > 0 ? ` · OCR not finished (${d.ocr_pending.length} pages left; open to continue)` : d.status !== "ready" ? " · no searchable text" : d.text_source !== "pdf" ? " · text read by OCR" : ""}</p>
                   {twins.get(d.id) && <p className="text-xs text-amber-800">Possibly the same paper as <Link href={`/library/${twins.get(d.id)!.id}`} className="underline">{twins.get(d.id)!.title}</Link> ({REASON[twins.get(d.id)!.reason]})</p>}
                   {d.tags.length > 0 && <p className="mt-0.5 flex flex-wrap gap-1">{d.tags.map((t) => <span key={t} className="rounded bg-soft px-1.5 text-xs text-navy">{t}</span>)}</p>}
                 </div>
