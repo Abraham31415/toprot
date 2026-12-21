@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Lock, Play, Sparkles, Wand2, X } from "lucide-react";
+import { Lock, Play, RotateCcw, Sparkles, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ds";
 import Link from "next/link";
 import { CATEGORIES, METHODS, METHOD_BY_ID, type Field, type MethodDef } from "@/lib/datastudio/engine/registry";
@@ -9,8 +9,11 @@ import { TIER_LABEL, canUseMethod, upgradePrompt, type Tier } from "@/lib/datast
 import { distinctPresent, fitsFilter, validateParams } from "@/lib/datastudio/engine/params";
 import { suggest, type WizardAnswers } from "@/lib/datastudio/wizard";
 import type { Dataset } from "@/lib/datastudio/types";
+import { COMMON_METHODS } from "@/lib/datastudio/phone";
 
-export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun }: { dataset: Dataset; tier: Tier; plan?: string; canRun: boolean; running: boolean; onRun: (method: string, params: Record<string, unknown>) => void }) {
+export type RecentAnalysis = { id: string; title: string; method: string; config: Record<string, unknown> };
+
+export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, recent = [] }: { dataset: Dataset; tier: Tier; plan?: string; canRun: boolean; running: boolean; onRun: (method: string, params: Record<string, unknown>) => void; recent?: RecentAnalysis[] }) {
   const [method, setMethod] = useState<string>("describe");
   const [params, setParams] = useState<Record<string, Record<string, unknown>>>({});
   const [wizard, setWizard] = useState(false);
@@ -22,6 +25,9 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun }: {
   const locked = (m: MethodDef) => !canUseMethod(tier, m.id);
   const list = METHODS.filter((m) => !query || `${m.label} ${m.summary} ${m.category}`.toLowerCase().includes(query.toLowerCase()));
 
+  const pick = (id: string) => { setMethod(id); setError(null); };
+  const again = recent.filter((a) => METHOD_BY_ID.has(a.method)).slice(0, 3);
+
   function run() {
     try { validateParams(method, p, dataset); } catch (e) { setError((e as Error).message); return; }
     onRun(method, p);
@@ -29,7 +35,45 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun }: {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
-      <nav aria-label="Statistical methods" className="space-y-3">
+      {/* Phones and tablets: run a recent analysis again, pick a common one, or choose from a menu, instead of scrolling the full list. */}
+      <div className="space-y-3 lg:hidden">
+        {again.length > 0 && (
+          <div>
+            <p className="type-eyebrow">Run again on the current version</p>
+            <ul className="mt-1 space-y-1">
+              {again.map((a) => (
+                <li key={a.id}><button type="button" disabled={!canRun || running || locked(METHOD_BY_ID.get(a.method)!)} onClick={() => onRun(a.method, a.config)}
+                  className="flex w-full items-center gap-2 rounded-control border border-line px-3 py-2 text-left text-sm text-ink hover:border-primary disabled:opacity-50">
+                  <RotateCcw className="h-4 w-4 flex-none text-primary" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{a.title}</span>
+                </button></li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div>
+          <p className="type-eyebrow">Common analyses</p>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {COMMON_METHODS.map((id) => { const m = METHOD_BY_ID.get(id); if (!m) return null; return (
+              <button key={id} type="button" onClick={() => pick(id)} aria-pressed={method === id}
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-sm ${method === id ? "border-primary bg-surface-soft text-primary-hover" : "border-line-strong text-ink-soft"}`}>
+                {m.label}{locked(m) && <Lock className="h-3 w-3" aria-label={`Included in ${TIER_LABEL[m.tier]}`} />}
+              </button>
+            ); })}
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <select value={method} onChange={(e) => pick(e.target.value)} aria-label="All methods" className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-3 py-2 text-sm">
+            {CATEGORIES.map((cat) => (
+              <optgroup key={cat} label={cat}>
+                {METHODS.filter((m) => m.category === cat).map((m) => <option key={m.id} value={m.id}>{m.label}{locked(m) ? ` (${TIER_LABEL[m.tier]})` : ""}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <button type="button" onClick={() => setWizard(true)} className="inline-flex items-center gap-1 rounded-control border border-line-strong px-3 text-sm text-primary hover:border-primary" title="Help me choose a test"><Wand2 className="h-4 w-4" aria-hidden="true" />Guide</button>
+        </div>
+      </div>
+
+      <nav aria-label="Statistical methods" className="hidden space-y-3 lg:block">
         <div className="flex gap-2">
           <input type="search" placeholder="Search methods" aria-label="Search methods" value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 rounded-control border border-line-strong px-3 py-2 text-sm" />
           <button type="button" onClick={() => setWizard(true)} className="inline-flex items-center gap-1 rounded-control border border-line-strong px-3 text-sm text-primary hover:border-primary" title="Help me choose a test"><Wand2 className="h-4 w-4" aria-hidden="true" />Guide</button>
@@ -71,10 +115,10 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun }: {
           <p className="mt-2 text-ink-muted">Missing data: rows with a missing value in any chosen variable are excluded (complete-case analysis); the result reports how many.</p>
         </details>
         {error && <p role="alert" className="rounded-control border border-danger-line bg-danger-bg p-2 text-sm text-danger-ink">{error}</p>}
-        <div className="flex items-center gap-3">
-          <Button onClick={run} loading={running} disabled={!canRun || locked(def)}><Play className="h-4 w-4" aria-hidden="true" />Run analysis</Button>
+        <div className="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-3 bg-surface px-1 py-2 lg:static lg:py-0">
+          <Button onClick={run} loading={running} disabled={!canRun || locked(def)} className="flex-1 sm:flex-none"><Play className="h-4 w-4" aria-hidden="true" />Run analysis</Button>
           {!canRun && <span className="type-support">You have read-only access to this project.</span>}
-          <span className="type-caption">Ctrl+Enter</span>
+          <span className="type-caption hidden lg:inline">Ctrl+Enter</span>
         </div>
       </section>
     </div>

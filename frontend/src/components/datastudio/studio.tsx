@@ -224,7 +224,8 @@ export function DataStudio(props: {
               )}
             </div>
           ) : section === "analyze" ? (
-            <AnalysisPanel dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} running={running} onRun={run} />
+            <AnalysisPanel dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} running={running} onRun={run}
+              recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
           ) : section === "visualize" ? (
             <Visualize dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta}
               onSave={async (spec, title) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec); setMsg(r.ok ? { kind: "ok", text: "Chart settings saved to the project." } : { kind: "error", text: r.error }); }} />
@@ -258,7 +259,14 @@ function Results(p: {
   const v = cur ? p.versionOf(cur.version_id) : undefined;
   return (
     <div className="grid gap-5 xl:grid-cols-[280px_1fr]">
-      <aside aria-label="Analysis history" className="space-y-2">
+      {/* On a phone the history is a menu, so the chosen result starts at the top of the screen. */}
+      <label className="block xl:hidden">
+        <span className="type-label">Saved result</span>
+        <select value={cur?.id ?? ""} onChange={(e) => { const a = sorted.find((x) => x.id === e.target.value); if (a) p.setCurrent(a); }} className="mt-1 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm">
+          {sorted.map((a) => <option key={a.id} value={a.id}>{a.pinned ? "Pinned: " : ""}{a.title} · v{p.versionOf(a.version_id)?.version_no ?? "?"} · {new Date(a.created_at).toLocaleDateString("en-GB")}</option>)}
+        </select>
+      </label>
+      <aside aria-label="Analysis history" className="hidden space-y-2 xl:block">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-ink"><History className="h-4 w-4" aria-hidden="true" />History</h3>
         <ul className="max-h-[70vh] space-y-1 overflow-y-auto">
           {sorted.map((a) => (
@@ -275,7 +283,7 @@ function Results(p: {
             <label className="flex items-center gap-1">Decimals<select value={p.report.decimals} onChange={(e) => p.setReport({ ...p.report, decimals: Number(e.target.value) })} className="rounded border border-line-strong px-1 py-0.5">{[1, 2, 3, 4].map((d) => <option key={d}>{d}</option>)}</select></label>
             <label className="flex items-center gap-1">P-values<select value={p.report.pStyle} onChange={(e) => p.setReport({ ...p.report, pStyle: e.target.value as ReportStyle["pStyle"] })} className="rounded border border-line-strong px-1 py-0.5"><option value="apa">p &lt; 0.001 style</option><option value="exact">Exact</option><option value="stars">With stars</option></select></label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={!p.report.leadingZero} onChange={(e) => p.setReport({ ...p.report, leadingZero: !e.target.checked })} />No leading zero (APA)</label>
-            <span className="type-caption">Formatting never changes the stored result.</span>
+            <span className="type-caption hidden sm:inline">Formatting never changes the stored result.</span>
             <div className="ml-auto flex gap-3">
               {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onPin(cur)}>{cur.pinned ? "Unpin" : "Pin"}</button>}
               {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onRerun(cur)} title="Run the same settings on the current version">Re-run on current version</button>}
@@ -298,7 +306,7 @@ function Results(p: {
           <ResultView result={cur.result} style={p.report} canExport={(f) => p.canExport(f, cur.title)} />
           <details className="rounded-control border border-line p-3 text-xs text-ink-soft">
             <summary className="cursor-pointer font-medium text-ink">Reproducibility record</summary>
-            <dl className="mt-2 grid grid-cols-[160px_1fr] gap-1">
+            <dl className="mt-2 grid grid-cols-1 gap-1 break-all sm:grid-cols-[160px_1fr]">
               <dt>Method</dt><dd>{cur.method}</dd>
               <dt>Settings</dt><dd><code>{JSON.stringify(cur.config)}</code></dd>
               <dt>Dataset version</dt><dd>v{v?.version_no} · SHA-256 {v?.checksum}</dd>
