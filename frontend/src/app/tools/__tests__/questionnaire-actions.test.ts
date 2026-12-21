@@ -42,7 +42,7 @@ const rows = JSON.stringify([
 
 beforeEach(() => {
   state.write = true; state.read = true; state.rpcs = []; state.applied = [];
-  state.tables = { protocol_variables: [{ variable_slug: "q1_do_you_smoke" }] };
+  state.tables = { protocol_variables: [{ variable_slug: "q1_do_you_smoke" }], protocol_versions: [{ id: "pv1", version_number: 1, status: "draft" }] };
   state.single = { protocol_versions: { id: "pv1" } };
 });
 
@@ -60,6 +60,11 @@ describe("saveProjectQuestionnaire", () => {
     expect(state.applied).toHaveLength(1);
     expect(r.message).toBe('Saved as version 4 of "Baseline". Added 2 variables. 1 of 2 questionnaire variables are in the protocol.');
   });
+  it("ties the questionnaire to the locked protocol while variables go to the amendment being drafted", async () => {
+    state.tables.protocol_versions = [{ id: "pv2", version_number: 2, status: "draft" }, { id: "pv1", version_number: 1, status: "registered" }];
+    await saveProjectQuestionnaire({ studyId: STUDY, questionnaireId: Q, title: "Baseline", lang2: "", rows, addVariables: false });
+    expect(state.rpcs[0].args.p_protocol_version).toBe("pv1");
+  });
   it("can save without touching the protocol's variables", async () => {
     const r = await saveProjectQuestionnaire({ studyId: STUDY, questionnaireId: null, title: "", lang2: "", rows, addVariables: false });
     expect(state.applied).toHaveLength(0);
@@ -76,7 +81,7 @@ describe("saveProjectQuestionnaire", () => {
     expect(state.rpcs).toHaveLength(0);
   });
   it("says when the project has no protocol to link to", async () => {
-    state.single = {};
+    state.tables.protocol_versions = [];
     const r = await saveProjectQuestionnaire({ studyId: STUDY, questionnaireId: null, title: "x", lang2: "", rows, addVariables: true });
     expect(state.applied).toHaveLength(0);
     expect(r.message).toMatch(/no protocol version yet/);
