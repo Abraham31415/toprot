@@ -1,5 +1,6 @@
 "use client";
 
+import type { StudySite } from "@/lib/protocol/sites";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
 import { SECTION_LABELS, buildInitialSnapshot, hiddenSections, sectionLabelFor, visibleSections, type QualitySnapshot, type SectionKey } from "@/lib/protocol/quality";
@@ -28,6 +29,8 @@ export function ProtocolForm({
   currentEnrollment,
   readOnly,
   references = [],
+  rememberedSites = [],
+  rememberedEthics = [],
 }: {
   studyId: string;
   studyTitle: string;
@@ -38,6 +41,9 @@ export function ProtocolForm({
   readOnly: boolean;
   /** The project's references, for citing in the background parts. */
   references?: ReferenceOption[];
+  /** Sites and ethics committees from the person's own earlier protocols, suggested again. */
+  rememberedSites?: StudySite[];
+  rememberedEthics?: string[];
 }) {
   const [active, setActive] = useState<SectionKey>("identity");
   const [variables, setVariables] = useState<VariableRow[]>(initialVariables);
@@ -130,7 +136,7 @@ export function ProtocolForm({
         <ProtocolLiveContext.Provider value={{ update: updateLive, snapshot, studyId }}>
           <div className="min-w-0 rounded-xl border border-line bg-white p-4 sm:p-6">
             {active === "identity" && (
-              <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} />
+              <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} rememberedSites={rememberedSites} />
             )}
             {active === "background" && (
               <SectionBackground version={version} studyId={studyId} readOnly={readOnly} references={references} />
@@ -168,7 +174,7 @@ export function ProtocolForm({
               <SectionDataCollection version={version} studyId={studyId} readOnly={readOnly} />
             )}
             {active === "ethics" && (
-              <SectionEthics version={version} studyId={studyId} readOnly={readOnly} />
+              <SectionEthics version={version} studyId={studyId} readOnly={readOnly} rememberedEthics={rememberedEthics} />
             )}
             <div className="mt-6 flex justify-between border-t border-line pt-4">
               <button

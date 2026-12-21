@@ -101,7 +101,9 @@ export const STUDY_DESIGN_OPTIONS: readonly OptionGroup[] = [
   },
 ];
 
-export const SITE_OPTIONS: readonly OptionGroup[] = [
+// Study sites are searched worldwide (lib/protocol/sites.ts, reorganisation plan PR 9). These Ugandan hospitals are offered as well only
+// for a site in Uganda, since the worldwide registry does not list every hospital there.
+export const UGANDA_SITE_OPTIONS: readonly OptionGroup[] = [
   {
     group: "National referral hospitals and institutes (Uganda)",
     options: [
@@ -150,6 +152,10 @@ export const SITE_OPTIONS: readonly OptionGroup[] = [
       "CoRSU Rehabilitation Hospital",
     ],
   },
+];
+
+/** The units and settings within a site, with no country attached (the Setting field). */
+export const SETTING_UNIT_OPTIONS: readonly OptionGroup[] = [
   {
     group: "Hospital units and clinics",
     options: [
@@ -171,7 +177,8 @@ export const SITE_OPTIONS: readonly OptionGroup[] = [
   },
 ];
 
-export const ETHICS_BODY_OPTIONS: readonly OptionGroup[] = [
+/** Ethics committees offered as suggestions only when a study site is in Uganda; any other committee is typed (and remembered). */
+export const UGANDA_ETHICS_OPTIONS: readonly OptionGroup[] = [
   {
     group: "Research ethics committees (Uganda)",
     options: [

@@ -1,5 +1,6 @@
 import type { DocNode } from "./doc";
 import { DESIGN_TOPICS, topicAnswers, type DesignTopic } from "@/lib/protocol/design-details";
+import { cleanSites, sitesPhrase } from "@/lib/protocol/sites";
 
 // Protocol blocks: parts of the study's protocol placed in a manuscript, worded from the protocol fields and nothing else.
 // A block stays linked to the protocol ("From protocol: Eligibility, version 3"), so "Update from protocol" can bring in later
@@ -41,6 +42,8 @@ export type ProtocolSnapshot = {
   version: number;
   research_question?: string | null;
   study_design?: string | null;
+  /** Study sites with their cities and countries (lib/protocol/sites.ts); `site` is the first site's name. */
+  sites?: unknown;
   site?: string | null;
   setting?: string | null;
   anticipated_start_date?: string | null;
@@ -100,7 +103,14 @@ function dateText(iso: string | null | undefined): string {
 function settingContent(p: ProtocolSnapshot): DocNode[] {
   const start = dateText(p.anticipated_start_date), end = dateText(p.anticipated_end_date);
   const period = start && end ? `${start} to ${end}` : start ? `from ${start}` : end ? `until ${end}` : "";
-  return [...labelled("Study site", p.site), ...labelled("Setting", p.setting), ...labelled("Study period", period)];
+  const sites = cleanSites(p.sites, p.site).filter((s) => s.name);
+  const sized = sites.length > 1 && sites.every((s) => s.sample_size) ? sites.map((s) => `${s.name} ${s.sample_size!.toLocaleString("en-GB")}`).join("; ") : "";
+  return [
+    ...labelled(sites.length > 1 ? "Study sites" : "Study site", sitesPhrase(sites) || p.site),
+    ...labelled("Planned sample size by site", sized),
+    ...labelled("Setting", p.setting),
+    ...labelled("Study period", period),
+  ];
 }
 
 const ROLE_ORDER: [string, string][] = [["outcome", "Outcome variables"], ["exposure", "Exposure variables"], ["covariate", "Covariates"], ["other", "Other variables"]];
@@ -114,7 +124,7 @@ function variableLine(v: NonNullable<ProtocolSnapshot["variables"]>[number]): st
 /** The same sentences as the methods paragraph output (service/app/generate/methods_paragraph.py), so both read alike. */
 export function methodsSentences(p: ProtocolSnapshot): string[] {
   const s: string[] = [];
-  const design = clean(p.study_design), site = clean(p.site), pop = clean(p.target_population);
+  const design = clean(p.study_design), site = clean(sitesPhrase(cleanSites(p.sites, p.site)) || p.site), pop = clean(p.target_population);
   let opening = design ? `This ${design} study` : "This study";
   if (site) opening += ` will be conducted at ${site}`;
   if (pop) opening += ` among ${pop}`;

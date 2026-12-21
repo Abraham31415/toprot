@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
-import { STUDY_DESIGN_OPTIONS, SITE_OPTIONS } from "@/lib/protocol/options";
+import { STUDY_DESIGN_OPTIONS } from "@/lib/protocol/options";
+import type { StudySite } from "@/lib/protocol/sites";
+import { StudySites } from "./study-sites";
 import { TextField, TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
@@ -11,16 +13,18 @@ export function SectionIdentity({
   version,
   studyId,
   readOnly,
+  rememberedSites = [],
 }: {
   version: ProtocolVersionRow;
   studyId: string;
   readOnly: boolean;
+  /** Sites from the person's own earlier protocols. */
+  rememberedSites?: StudySite[];
 }) {
   const [fields, setFields] = useState({
     study_title: version.study_title ?? "",
     short_title: version.short_title ?? "",
     study_design: version.study_design ?? "",
-    site: version.site ?? "",
     principal_investigator_name: version.principal_investigator_name ?? "",
     anticipated_start_date: version.anticipated_start_date ?? "",
     anticipated_end_date: version.anticipated_end_date ?? "",
@@ -36,7 +40,7 @@ export function SectionIdentity({
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
 
   useEffect(() => {
-    update({ study_title: fields.study_title, study_design: fields.study_design, site: fields.site });
+    update({ study_title: fields.study_title, study_design: fields.study_design });
   }, [fields, update]);
 
   return (
@@ -56,14 +60,6 @@ export function SectionIdentity({
         onChange={set("study_design")}
         options={STUDY_DESIGN_OPTIONS}
         placeholder="Search or type, e.g. cross-sectional"
-        disabled={readOnly}
-      />
-      <TextField
-        label="Site"
-        value={fields.site}
-        onChange={set("site")}
-        options={SITE_OPTIONS}
-        placeholder="Search or type, e.g. Mulago National Referral Hospital"
         disabled={readOnly}
       />
       <TextField
@@ -97,6 +93,10 @@ export function SectionIdentity({
         auto
         disabled={readOnly}
       />
+      {/* Sites save on their own (reorganisation plan, PR 9), so the fields above still save before that database update. */}
+      <div className="border-t border-line pt-4">
+        <StudySites version={version} studyId={studyId} readOnly={readOnly} remembered={rememberedSites} />
+      </div>
     </div>
   );
 }

@@ -49,7 +49,7 @@ export function NewProjectPanel({ startOpen = false, first = false }: { startOpe
           <input
             id="new-project-title" ref={input} name="title" required autoComplete="off"
             aria-describedby="new-project-hint"
-            placeholder="e.g. Incidence of ROP among preterm infants at Mulago"
+            placeholder="e.g. Incidence of ROP among preterm infants at a referral hospital"
             className="mt-1.5 h-11 w-full rounded-control border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-muted outline-none focus:border-primary focus:ring-2 focus:ring-primary/25 sm:text-sm"
           />
           <p id="new-project-hint" className="type-caption mt-1.5">A protocol is created for you to fill in, section by section.</p>

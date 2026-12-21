@@ -4,6 +4,7 @@ import { CATEGORICAL_DESIGNS, CONTINUOUS_DESIGNS } from "./sample-size";
 import { cleanDesignDetails, designFamily, fieldsForDesign, needsSampleSizeCalculation, type DesignFamily } from "./design-details";
 import { cleanBackground, missingBackground, type Background } from "./background";
 import { cleanAnalysisPlan, type PlannedAnalysis } from "./objective-links";
+import { cleanSites, sitesText, type StudySite } from "./sites";
 
 export const SECTION_KEYS = [
   "identity",
@@ -105,6 +106,8 @@ export type QualitySnapshot = {
   scope?: string;
   /** Planned analyses, each tied to an objective (lib/protocol/objective-links.ts). */
   analysis_plan?: PlannedAnalysis[];
+  /** Study sites with their countries (lib/protocol/sites.ts); `site` holds them as one line of text. */
+  sites?: StudySite[];
 };
 
 export function buildInitialSnapshot(
@@ -117,7 +120,8 @@ export function buildInitialSnapshot(
   return {
     study_title: version.study_title ?? "",
     study_design: version.study_design ?? "",
-    site: version.site ?? "",
+    // All sites with their cities and countries, so AI suggestions know where the study runs.
+    site: sitesText(cleanSites(version.sites, version.site)) || (version.site ?? ""),
     research_question: version.research_question ?? "",
     objectives: objectives.map((o) => ({ objective_type: o.objective_type, description: o.description, ref: o.ref ?? null, research_question: o.research_question ?? null })),
     target_population: version.target_population ?? "",
@@ -140,6 +144,7 @@ export function buildInitialSnapshot(
     background: cleanBackground(version.background),
     scope: version.scope ?? "",
     analysis_plan: cleanAnalysisPlan(version.analysis_plan),
+    sites: cleanSites(version.sites, version.site),
   };
 }
 

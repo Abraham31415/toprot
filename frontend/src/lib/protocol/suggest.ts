@@ -1,5 +1,6 @@
 "use server";
 
+import { countryName, siteRegion } from "./sites";
 import { designDetailLines } from "./design-details";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
@@ -50,6 +51,7 @@ function snapshotText(s: QualitySnapshot): string {
     `Study title: ${v(s.study_title)}`,
     `Study design: ${v(s.study_design)}`,
     `Site: ${v(s.site)}`,
+    ...(s.sites?.[0]?.country ? [`Country and region of the first site: ${countryName(s.sites[0].country)}, ${siteRegion(s.sites[0])}`] : []),
     `Research question: ${v(s.research_question)}`,
     "Objectives:",
     ...(s.objectives.filter((o) => o.description.trim()).length
