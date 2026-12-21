@@ -13,7 +13,7 @@ import { blocksForSections } from "./protocol-template";
 
 export type TemplateId =
   | "blank" | "research_proposal" | "original_article" | "observational_article" | "trial_article" | "diagnostic_accuracy_article"
-  | "qualitative_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract" | "literature_review";
+  | "qualitative_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract" | "literature_review" | "protocol";
 
 export type Section = { title: string; level: 1 | 2 | 3; hint?: string; wordLimit?: number };
 export type Template = {
@@ -38,6 +38,37 @@ const LIT_REVIEW_SECTIONS: Section[] = [
   { title: "Introduction", level: 1, hint: "What this chapter covers and how it is organised." },
   { title: "Search strategy", level: 1, hint: "Databases, search terms, years and languages searched, and how papers were chosen." },
   { title: "Gap in the literature", level: 1, hint: "What the studies under the headings above leave unanswered, especially in your setting, and how this study fills it. Keep it consistent with the gap in your protocol's Background." },
+];
+
+// The full study protocol (reorganisation plan, PR 14), filled from the protocol builder: chapter one from the builder's parts,
+// chapter two from the literature review document, chapter three from the methods, and the appendices. References come before the
+// appendices (lib/writing/doc.ts referencesHeadingIndex).
+const PROTOCOL_SECTIONS: Section[] = [
+  { title: "Chapter one: Introduction", level: 1 },
+  { title: "Background", level: 2 },
+  { title: "Problem statement", level: 2 },
+  { title: "Justification", level: 2 },
+  { title: "Research questions", level: 2 },
+  { title: "Objectives", level: 2 },
+  { title: "Conceptual framework", level: 2, hint: FRAMEWORK_HINT },
+  { title: "Scope of the study", level: 2 },
+  { title: "Chapter two: Literature review", level: 1, hint: LIT_REVIEW_HINT },
+  { title: "Chapter three: Methodology", level: 1 },
+  { title: "Study design", level: 2 },
+  { title: "Study setting", level: 2 },
+  { title: "Study population and eligibility", level: 2 },
+  { title: "Sample size and sampling", level: 2 },
+  { title: "Study variables", level: 2 },
+  { title: "Data collection", level: 2 },
+  { title: "Quality control", level: 2 },
+  { title: "Data management and analysis", level: 2 },
+  { title: "Ethical considerations", level: 2 },
+  { title: "References", level: 1 },
+  { title: "Appendices", level: 1 },
+  { title: "Appendix 1: Consent form", level: 2 },
+  { title: "Appendix 2: Questionnaires", level: 2 },
+  { title: "Appendix 3: Data management plan", level: 2 },
+  { title: "Appendix 4: Analysis plan", level: 2 },
 ];
 
 const IMRAD: Section[] = [
@@ -353,6 +384,12 @@ export const TEMPLATES: Template[] = [
     name: "Literature review (protocol chapter two)",
     description: "Chapter two of a study protocol: what is known, under headings by theme or by objective, ending with the gap in the literature.",
     sections: LIT_REVIEW_SECTIONS,
+  },
+  {
+    id: "protocol",
+    name: "Study protocol",
+    description: "The full protocol from the protocol builder: introduction, literature review, methodology, references and appendices.",
+    sections: PROTOCOL_SECTIONS,
   },
 ];
 

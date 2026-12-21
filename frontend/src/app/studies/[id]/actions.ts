@@ -42,6 +42,7 @@ const CONTENT_COLUMNS = [
   "objective_sample_sizes",
   "literature_review_id",
   "conceptual_framework",
+  "protocol_document_id",
 ] as const;
 
 async function supersedeCurrentlyRegistered(
@@ -142,9 +143,12 @@ export async function approveAndLockProtocol(
   return {};
 }
 
-/** A copy of the literature review document for a new protocol version; null when the original no longer exists. */
-async function copyLiteratureReview(
-  supabase: Awaited<ReturnType<typeof createClient>>, studyId: string, id: string, versionNumber: number,
+/**
+ * A copy of a Writing document linked to the protocol, for a new protocol version, with its figures copied into the copy's own
+ * folder (a figure must belong to its document). Null when the original no longer exists.
+ */
+async function copyLinkedDocument(
+  supabase: Awaited<ReturnType<typeof createClient>>, studyId: string, id: string, versionNumber: number, userId: string,
 ): Promise<string | null> {
   const { data: ms } = await supabase.from("manuscripts").select("title, template, style_id, content, word_count").eq("id", id).eq("study_id", studyId).maybeSingle();
   if (!ms) return null;
@@ -152,7 +156,28 @@ async function copyLiteratureReview(
   const { data } = await supabase.from("manuscripts").insert({
     study_id: studyId, title: `${base} (version ${versionNumber})`.slice(0, 200), template: ms.template, style_id: ms.style_id, content: ms.content, word_count: ms.word_count,
   }).select("id").single();
-  return (data?.id as string | undefined) ?? null;
+  const copyId = (data?.id as string | undefined) ?? null;
+  if (!copyId) return null;
+  // Figures: each file is copied into the new document's folder and the copy's figure nodes point at the copies.
+  type N = { type: string; attrs?: Record<string, unknown>; content?: N[] };
+  const moves: [string, string][] = [];
+  const walk = (n: N): N => {
+    if (n.type === "figure" && typeof n.attrs?.path === "string") {
+      const ext = n.attrs.path.split(".").pop();
+      const to = `${userId}/${copyId}/${crypto.randomUUID()}.${ext}`;
+      moves.push([n.attrs.path, to]);
+      return { ...n, attrs: { ...n.attrs, path: to } };
+    }
+    return n.content ? { ...n, content: n.content.map(walk) } : n;
+  };
+  const content = walk(ms.content as N);
+  if (moves.length) {
+    const copied = await Promise.all(moves.map(([from, to]) => supabase.storage.from("manuscript-figures").copy(from, to)));
+    if (copied.every((c) => !c.error)) {
+      await supabase.rpc("save_manuscript", { p_id: copyId, p_base_revision: 1, p_title: `${base} (version ${versionNumber})`.slice(0, 200), p_content: content, p_word_count: ms.word_count, p_snapshot: false, p_label: null });
+    }
+  }
+  return copyId;
 }
 
 export async function createAmendment(
@@ -181,9 +206,10 @@ export async function createAmendment(
   const contentPatch = Object.fromEntries(
     CONTENT_COLUMNS.map((col) => [col, current[col as keyof typeof current]]),
   );
-  // Chapter two is a Writing document. The new version gets its own copy to edit, so the registered version's stays as it was.
-  if (typeof contentPatch.literature_review_id === "string") {
-    contentPatch.literature_review_id = await copyLiteratureReview(supabase, studyId, contentPatch.literature_review_id, current.version_number + 1);
+  // Chapter two and the full protocol are Writing documents. The new version gets its own copy of each to edit, so the registered
+  // version's stay as they were.
+  for (const col of ["literature_review_id", "protocol_document_id"] as const) {
+    if (typeof contentPatch[col] === "string") contentPatch[col] = await copyLinkedDocument(supabase, studyId, contentPatch[col], current.version_number + 1, userId);
   }
 
   const { data: newVersion, error: insertError } = await supabase

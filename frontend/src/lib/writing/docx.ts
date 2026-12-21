@@ -3,7 +3,7 @@ import {
   ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType,
 } from "docx";
 import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
-import { safeHref, type Doc, type DocNode } from "./doc";
+import { referencesHeadingIndex, safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
 
 export type FigureImage = { data: Uint8Array; type: "png" | "jpg" | "gif" };
@@ -184,14 +184,19 @@ export async function buildDocx(doc: Doc, fmt: FormattedManuscript | null, opts:
     front.push(new TableOfContents("Table of contents", { hyperlink: true, headingStyleRange: "1-3" }));
     front.push(new Paragraph({ children: [new PageBreak()] }));
   }
-  const children: (Block | TableOfContents)[] = [...front, ...doc.content.flatMap((b) => block(b))];
   const entries = fmt?.bibliographyHtml ?? [];
-  if (entries.length) {
+  // Hanging indent, as most reference styles use. Numbered styles keep their number as part of the entry text.
+  const refList = () => entries.map((html) => new Paragraph({ children: htmlToRuns(html, {}, FONT), indent: { left: 540, hanging: 540 }, spacing: { after: 120 } }));
+  // With a References heading of its own (a protocol with appendices after it), the list goes under that heading; otherwise at the end.
+  const at = referencesHeadingIndex(doc);
+  const children: (Block | TableOfContents)[] = [...front];
+  doc.content.forEach((b, i) => {
+    children.push(...block(b));
+    if (i === at) children.push(...refList());
+  });
+  if (at < 0 && entries.length) {
     children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: opts.bibliographyHeading ?? "References", font: FONT })] }));
-    for (const html of entries) {
-      // Hanging indent, as most reference styles use. Numbered styles keep their number as part of the entry text.
-      children.push(new Paragraph({ children: htmlToRuns(html, {}, FONT), indent: { left: 540, hanging: 540 }, spacing: { after: 120 } }));
-    }
+    children.push(...refList());
   }
 
   const numbering = {

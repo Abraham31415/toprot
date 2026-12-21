@@ -15,6 +15,28 @@ const REVIEW_METHODS: ProtocolBlockId[] = ["review_sources", "review_search", "r
 // its own "Setting" heading gets the setting there. Every protocol block a design can fill is placed somewhere in its usual templates;
 // __tests__/protocol-coverage.test.ts checks this and lists the deliberate exceptions.
 export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolBlockId[]>>> = {
+  protocol: {
+    "Background": ["background_section"],
+    "Problem statement": ["problem_statement"],
+    "Justification": ["justification"],
+    "Research questions": ["research_question", "review_question"],
+    "Objectives": ["objectives"],
+    "Conceptual framework": ["conceptual_framework"],
+    "Scope of the study": ["scope"],
+    "Study design": ["study_design", ...DESIGN_SPECIFIC],
+    "Study setting": ["setting"],
+    "Study population and eligibility": ["population", "cases_controls"],
+    "Sample size and sampling": ["sample_size", "sampling"],
+    "Study variables": ["variables", "outcome_definition"],
+    "Data collection": ["data_collection", "qualitative_collection", ...REVIEW_METHODS, "case_timeline"],
+    "Quality control": ["quality_control"],
+    "Data management and analysis": ["analysis", "qualitative_analysis", "review_synthesis"],
+    "Ethical considerations": ["ethics", "monitoring", "case_consent"],
+    "Appendix 1: Consent form": ["consent_form"],
+    "Appendix 2: Questionnaires": ["questionnaires"],
+    "Appendix 3: Data management plan": ["data_management_plan"],
+    "Appendix 4: Analysis plan": ["analysis_plan"],
+  },
   research_proposal: {
     "Conceptual framework": ["conceptual_framework"],
     "Research question": ["research_question", "review_question"],

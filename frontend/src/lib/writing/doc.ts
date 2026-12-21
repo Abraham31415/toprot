@@ -240,3 +240,11 @@ export function plainText(doc: Doc): string {
   walk(doc);
   return lines.join("\n");
 }
+
+/**
+ * Where the reference list goes: the first top-level heading named References or Bibliography, when the document has one (so
+ * appendices can follow it); -1 means at the end, after everything.
+ */
+export function referencesHeadingIndex(doc: Doc): number {
+  return doc.content.findIndex((n) => n.type === "heading" && /^\s*(references|bibliography|reference list)\s*$/i.test((n.content ?? []).map((c) => c.text ?? "").join("")));
+}

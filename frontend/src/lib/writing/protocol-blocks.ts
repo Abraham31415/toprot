@@ -3,6 +3,10 @@ import { DESIGN_TOPICS, topicAnswers, type DesignTopic } from "@/lib/protocol/de
 import { cleanSites, sitesPhrase } from "@/lib/protocol/sites";
 import { objectiveSizeText } from "@/lib/protocol/objective-sample-size";
 import { cleanFramework, frameworkText } from "@/lib/protocol/framework";
+import { frontSections } from "@/lib/protocol/background";
+import { cleanAnalysisPlan } from "@/lib/protocol/objective-links";
+import { sizedObjectives } from "@/lib/protocol/objective-sample-size";
+import type { QuestionnaireAppendix } from "@/lib/package/questionnaires";
 
 // Protocol blocks: parts of the study's protocol placed in a manuscript, worded from the protocol fields and nothing else.
 // A block stays linked to the protocol ("From protocol: Eligibility, version 3"), so "Update from protocol" can bring in later
@@ -18,6 +22,14 @@ export const PROTOCOL_BLOCKS = [
   { id: "sample_size", label: "Sample size" },
   { id: "variables", label: "Variables" },
   { id: "conceptual_framework", label: "Conceptual framework" },
+  { id: "background_section", label: "Background" },
+  { id: "problem_statement", label: "Problem statement" },
+  { id: "justification", label: "Justification" },
+  { id: "scope", label: "Scope of the study" },
+  { id: "consent_form", label: "Consent form" },
+  { id: "questionnaires", label: "Questionnaires" },
+  { id: "data_management_plan", label: "Data management plan" },
+  { id: "analysis_plan", label: "Analysis plan" },
   { id: "data_collection", label: "Data collection and management" },
   { id: "analysis", label: "Statistical analysis" },
   { id: "ethics", label: "Ethical considerations" },
@@ -60,6 +72,15 @@ export type ProtocolSnapshot = {
   objective_sample_sizes?: unknown;
   /** Boxes and arrows (lib/protocol/framework.ts). */
   conceptual_framework?: unknown;
+  /** Background, problem and justification parts with the references each cites (lib/protocol/background.ts), and the scope. */
+  background?: unknown;
+  scope?: string | null;
+  /** Planned analyses, each tied to an objective (lib/protocol/objective-links.ts). */
+  analysis_plan?: unknown;
+  principal_investigator_name?: string | null;
+  study_title?: string | null;
+  /** The latest version of each saved questionnaire, as lines (lib/package/questionnaires.ts). */
+  questionnaires?: QuestionnaireAppendix[];
   data_collection_methods?: string | null;
   data_sources?: string | null;
   data_management_plan?: string | null;
@@ -155,6 +176,69 @@ export function methodsSentences(p: ProtocolSnapshot): string[] {
 }
 
 /** The block's content, or an empty list when the protocol has nothing for it yet. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A long answer as its own paragraphs. */
+function paragraphs(value: string | null | undefined): DocNode[] {
+  return clean(value).split(/\n\s*\n/).map((x) => x.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean).map((x) => para(txt(sentence(x))));
+}
+
+/** Each objective with the analyses planned for it, then the methods, software and significance level. */
+function analysisPlanContent(p: ProtocolSnapshot): DocNode[] {
+  const out: DocNode[] = [];
+  const objectives = sizedObjectives((p.objectives ?? []).map((o) => ({ ...o, description: o.description ?? "" })));
+  const plan = cleanAnalysisPlan(p.analysis_plan);
+  for (const o of objectives) {
+    const rows = plan.filter((a) => a.objective_ref === o.ref);
+    if (!rows.length) continue;
+    out.push(para(txt(`${o.label}: `, true), txt(sentence(clean(o.description)))));
+    out.push(list(rows.map((a) => [a.outcome && `Outcome: ${a.outcome}`, a.exposure && `exposure: ${a.exposure}`, a.method && `method: ${a.method}`].filter(Boolean).join("; "))));
+  }
+  out.push(...labelled("Statistical methods", p.statistical_methods), ...labelled("Software", p.analysis_software));
+  if (p.significance_level) out.push(para(txt("Significance level: ", true), txt(`p < ${p.significance_level}.`)));
+  return out;
+}
+
+/** A participant information and consent form from the protocol. Parts the protocol has not answered are left out, never filled. */
+function consentFormContent(p: ProtocolSnapshot): DocNode[] {
+  const out: DocNode[] = [];
+  // Only once the protocol says something a participant needs to hear; an empty protocol adds no form.
+  if (![p.study_title, p.data_collection_methods, p.risks_and_benefits, p.confidentiality_plan].some((x) => clean(x)) && !(p.objectives ?? []).length) return out;
+  const title = clean(p.study_title);
+  if (title) out.push(para(txt("Study title: ", true), txt(title)));
+  const site = clean(sitesPhrase(cleanSites(p.sites, p.site)) || p.site), pi = clean(p.principal_investigator_name);
+  out.push(para(txt("Invitation", true)), para(txt(`You are invited to take part in a research study${site ? ` at ${site}` : ""}${pi ? ` led by ${pi}` : ""}. Please read this information carefully before you decide whether to take part.`)));
+  const general = (p.objectives ?? []).find((o) => o.objective_type === "primary");
+  const purpose = clean(general?.description) || clean(p.research_question);
+  if (purpose) out.push(para(txt("Purpose of the study", true)), para(txt(sentence(purpose))));
+  const section = (label: string, value: string | null | undefined) => (clean(value) ? [para(txt(label, true)), ...paragraphs(value)] : []);
+  out.push(...section("What will happen if you take part", p.data_collection_methods), ...section("Risks and benefits", p.risks_and_benefits), ...section("Confidentiality", p.confidentiality_plan));
+  out.push(para(txt("Voluntary participation", true)), para(txt("Taking part is voluntary. You may refuse or withdraw at any time, without giving a reason and without losing any care or benefit you are entitled to.")));
+  if (clean(p.ethical_approval_body)) out.push(para(txt("Ethical approval", true)), para(txt(`This study is submitted for review to ${clean(p.ethical_approval_body).replace(/[.\s]+$/, "")}.`)));
+  out.push(para(txt("Statement of consent", true)), para(txt("I have read the information above, or it has been read to me. I have had the chance to ask questions, and I agree to take part in this study.")));
+  out.push(para(txt("Participant name: ______________________  Signature or thumbprint: ______________  Date: __________")));
+  out.push(para(txt("Researcher name: ______________________  Signature: ______________  Date: __________")));
+  return out;
+}
+
+/** Each saved questionnaire's latest version: its title, then its sections, questions, options and answer spaces. */
+function questionnairesContent(qs: QuestionnaireAppendix[]): DocNode[] {
+  const out: DocNode[] = [];
+  for (const q of qs) {
+    out.push(para(txt(`${q.title} (version ${q.version})`, true)));
+    let options: string[] = [];
+    const flush = () => { if (options.length) out.push(list(options)); options = []; };
+    for (const it of q.items) {
+      const text = it.text2 ? `${it.text} / ${it.text2}` : it.text;
+      if (it.kind === "option") { options.push(text); continue; }
+      flush();
+      out.push(it.kind === "section" ? para(txt(text, true)) : it.kind === "instruction" ? para({ type: "text", text, marks: [{ type: "italic" }] }) : para(txt(text)));
+    }
+    flush();
+  }
+  return out;
+}
+
 export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): DocNode[] {
   switch (id) {
     case "research_question": {
@@ -201,6 +285,26 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
       if (per) return [...per.lines.map((l) => para(txt(l))), ...(per.summary ? [para(txt(per.summary))] : [])];
       return [...(n ? [para(txt("Sample size: ", true), txt(`${n.toLocaleString("en-GB")} participants.`))] : []), ...labelled("Calculation", p.sample_size_method)];
     }
+    case "background_section":
+    case "problem_statement":
+    case "justification": {
+      const key = id === "background_section" ? "background" : id;
+      const sec = frontSections(p.background).find((x) => x.key === key);
+      return (sec?.parts ?? []).map((part) => {
+        const refs = part.refs.filter((r) => UUID_RE.test(r)).slice(0, 30);
+        return { type: "paragraph", content: [txt(sentence(clean(part.text).replace(/\s*\n+\s*/g, " "))), ...(refs.length ? [txt(" "), { type: "citation", attrs: { items: refs.map((r) => ({ id: r })) } }] : [])] };
+      });
+    }
+    case "scope":
+      return paragraphs(p.scope);
+    case "data_management_plan":
+      return paragraphs(p.data_management_plan);
+    case "analysis_plan":
+      return analysisPlanContent(p);
+    case "consent_form":
+      return consentFormContent(p);
+    case "questionnaires":
+      return questionnairesContent(p.questionnaires ?? []);
     case "conceptual_framework":
       return frameworkText(cleanFramework(p.conceptual_framework)).map((l) => para(txt(l)));
     case "variables": {

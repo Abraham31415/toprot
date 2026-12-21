@@ -30,6 +30,8 @@ const NOT_SECTION_BLOCKS: ProtocolBlockId[] = [
   "methods_paragraph",
   // A proposal and thesis heading (placed there); journal articles have no conceptual framework section.
   "conceptual_framework",
+  // The study protocol template's own parts (reorganisation plan, PR 14), placed there: the introduction's parts and the appendices.
+  "background_section", "problem_statement", "justification", "scope", "consent_form", "questionnaires", "data_management_plan", "analysis_plan",
 ];
 
 /** A sample design for each family. */

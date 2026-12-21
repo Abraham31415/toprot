@@ -131,7 +131,7 @@ describe("templates", () => {
   it("has the requested document types, the reporting-guideline articles and a blank page", () => {
     expect(TEMPLATES.map((x) => x.id).sort()).toEqual([
       "blank", "case_report", "conference_abstract", "diagnostic_accuracy_article", "dissertation", "literature_review", "observational_article",
-      "original_article", "qualitative_article", "research_proposal", "systematic_review", "thesis", "trial_article",
+      "original_article", "protocol", "qualitative_article", "research_proposal", "systematic_review", "thesis", "trial_article",
     ]);
   });
   it("names STROBE, CONSORT and STARD and follows their headings", () => {
@@ -234,6 +234,13 @@ describe("renderBody", () => {
     expect(html).not.toContain("javascript:");
     expect(html).toContain("missing reference");
   });
+  it("puts the bibliography under a References heading when the document has one, before what follows", () => {
+    const withRefs = doc(h(1, "Methods"), p(t("Text "), cite(A)), h(1, "References"), p(), h(1, "Appendices"), p(t("Appendix text")));
+    const html = renderBody(withRefs, formatManuscript(withRefs, items, apa), { title: "T" });
+    const bib = html.indexOf('class="bibliography"');
+    expect(bib).toBeGreaterThan(html.indexOf("<h2>References</h2>"));
+    expect(bib).toBeLessThan(html.indexOf("<h2>Appendices</h2>"));
+  });
   it("wraps a printable page with the title", () => {
     const page = renderPrintDocument(d, null, { title: "My <study>" });
     expect(page.startsWith("<!doctype html>")).toBe(true);
@@ -282,6 +289,13 @@ describe("buildDocx", () => {
     expect(xml).toContain("References");
     expect(xml).toContain("Vitamin A supplementation and child mortality");
     expect(xml).toContain('w:val="Heading1"');
+  });
+  it("places the reference list under the document's References heading, before the appendices", async () => {
+    const d = doc(h(1, "Introduction"), p(t("Text "), cite(A)), h(1, "References"), p(), h(1, "Appendices"), p(t("Appendix text")));
+    const { xml } = await docxXml(d, formatManuscript(d, items, apa), { title: "T" });
+    const ref = xml.indexOf("Vitamin A supplementation and child mortality");
+    expect(ref).toBeGreaterThan(xml.indexOf(">References<"));
+    expect(ref).toBeLessThan(xml.indexOf("Appendices"));
   });
   it("exports tables with spans, lists and both list kinds", async () => {
     const d = doc(

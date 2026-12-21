@@ -48,6 +48,8 @@ export type ProtocolVersionRow = {
   literature_review_id?: string | null;
   /** The conceptual framework: boxes, arrows and group titles (lib/protocol/framework.ts, 20270115090000). */
   conceptual_framework?: unknown;
+  /** The Writing document that holds the full protocol (20270116090000). */
+  protocol_document_id?: string | null;
 
   target_population: string | null;
   setting: string | null;
