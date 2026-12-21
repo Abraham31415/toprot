@@ -284,3 +284,36 @@ export function nextStage(stages: readonly StageId[], stage: StageId): StageId |
   const i = stages.indexOf(stage);
   return i < 0 || i === stages.length - 1 ? null : stages[i + 1];
 }
+
+/**
+ * The stage to show for a project: its stored stage (studies.stage) when that is on its pathway, otherwise the next stage on the
+ * pathway after it (a case report stored at "protocol" shows the Manuscript builder), or the pathway's last stage.
+ */
+export function effectiveStage(stored: unknown, stages: readonly StageId[]): StageId {
+  const s: StageId = isStageId(stored) ? stored : "project";
+  if (stages.includes(s)) return s;
+  const after = STAGE_ORDER.slice(STAGE_ORDER.indexOf(s)).find((x) => stages.includes(x));
+  return after ?? stages[stages.length - 1] ?? "project";
+}
+
+/** What to do next in a stage, in one line, for the dashboard card and the overview page. */
+export function stageNextStep(stage: StageId, pathway: Pathway | null): string {
+  switch (stage) {
+    case "project":
+      return "Choose the study design and invite your team.";
+    case "protocol":
+      if (pathway?.id === "evidence_synthesis") return "Write the review protocol, then send it to your supervisor.";
+      if (pathway?.id === "secondary_data") return "Write the analysis plan, then send it to your supervisor.";
+      return "Finish the protocol, then send it to your supervisor for approval.";
+    case "execution":
+      if (pathway?.id === "evidence_synthesis") return "Search, screen and extract the evidence.";
+      if (pathway?.id === "secondary_data") return "Load the data into Data Studio and run the planned analysis.";
+      return "Collect the data, then clean and analyse it in Data Studio.";
+    case "dissertation":
+      if (pathway?.report === "review_report") return "Write the review report from your results.";
+      if (pathway?.report === "study_report") return "Write the study report from your results.";
+      return "Write the dissertation from the approved protocol and your results.";
+    case "manuscript":
+      return "Prepare the manuscript for a journal.";
+  }
+}

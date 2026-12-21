@@ -1,11 +1,12 @@
 import { STAGE_ORDER, type PathwayId, type StageId } from "./pathways";
 
-// Which project tabs sit under which of the five stages. Every tab keeps its own URL (/studies/[id]/<slug>), so old links and
+// Which project tabs sit under which of the five stages. Every tab keeps its own URL (/studies/[id]/<slug>; the overview is /studies/[id]), so old links and
 // bookmarks still work; the stage is worked out from the tab being shown. A few tabs move with the pathway: on a systematic review
 // the screening and evidence tabs are the review itself, so they sit under Research execution, and a project that goes straight to
 // the manuscript keeps References and Evidence under the Manuscript builder.
 
 export const TAB_LABEL = {
+  overview: "Overview",
   milestones: "Milestones",
   discussion: "Discussion",
   protocol: "Protocol",
@@ -38,7 +39,7 @@ export function stageTabs(stage: StageId, pathway: PathwayId | null): StageTab[]
   const review = pathway === "evidence_synthesis";
   switch (stage) {
     case "project":
-      return tabs("milestones", "discussion");
+      return tabs("overview", "milestones", "discussion");
     case "protocol":
       return review
         ? tabs("protocol", "context", "references", "calculations", "consistency", "outputs", "review")
@@ -71,7 +72,12 @@ export function stageOfTab(tab: TabSlug, stages: readonly StageId[], pathway: Pa
   return { stage: anywhere, onPath: false };
 }
 
+/** A tab's address. The overview is the project's home page, /studies/[id]; every other tab keeps its old address. */
+export function tabHref(studyId: string, tab: TabSlug): string {
+  return tab === "overview" ? `/studies/${studyId}` : `/studies/${studyId}/${tab}`;
+}
+
 /** Where a stage link goes: the stage's first tab. */
 export function stageHref(studyId: string, stage: StageId, pathway: PathwayId | null): string {
-  return `/studies/${studyId}/${stageTabs(stage, pathway)[0].slug}`;
+  return tabHref(studyId, stageTabs(stage, pathway)[0].slug);
 }
