@@ -16,6 +16,7 @@ const REVIEW_METHODS: ProtocolBlockId[] = ["review_sources", "review_search", "r
 // __tests__/protocol-coverage.test.ts checks this and lists the deliberate exceptions.
 export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolBlockId[]>>> = {
   research_proposal: {
+    "Conceptual framework": ["conceptual_framework"],
     "Research question": ["research_question", "review_question"],
     "Objectives": ["objectives"],
     "Study design": ["study_design", ...DESIGN_SPECIFIC],
@@ -107,6 +108,7 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Informed consent": ["case_consent", "ethics"],
   },
   thesis: {
+    "Conceptual framework": ["conceptual_framework"],
     "Objectives": ["research_question", "objectives", "review_question"],
     "Operational definitions": ["variables", "outcome_definition"],
     "Study design and setting": ["study_design", "setting", ...DESIGN_SPECIFIC],

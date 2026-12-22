@@ -28,6 +28,8 @@ const NOT_SECTION_BLOCKS: ProtocolBlockId[] = [
   // A summary of the design, population, sample size and analysis together, for a person to insert where they want it. The parts
   // it summarises are placed under their own headings.
   "methods_paragraph",
+  // A proposal and thesis heading (placed there); journal articles have no conceptual framework section.
+  "conceptual_framework",
 ];
 
 /** A sample design for each family. */

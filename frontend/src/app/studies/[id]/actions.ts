@@ -41,6 +41,7 @@ const CONTENT_COLUMNS = [
   "sites",
   "objective_sample_sizes",
   "literature_review_id",
+  "conceptual_framework",
 ] as const;
 
 async function supersedeCurrentlyRegistered(

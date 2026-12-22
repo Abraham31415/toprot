@@ -2,6 +2,7 @@ import type { DocNode } from "./doc";
 import { DESIGN_TOPICS, topicAnswers, type DesignTopic } from "@/lib/protocol/design-details";
 import { cleanSites, sitesPhrase } from "@/lib/protocol/sites";
 import { objectiveSizeText } from "@/lib/protocol/objective-sample-size";
+import { cleanFramework, frameworkText } from "@/lib/protocol/framework";
 
 // Protocol blocks: parts of the study's protocol placed in a manuscript, worded from the protocol fields and nothing else.
 // A block stays linked to the protocol ("From protocol: Eligibility, version 3"), so "Update from protocol" can bring in later
@@ -16,6 +17,7 @@ export const PROTOCOL_BLOCKS = [
   { id: "population", label: "Population and eligibility" },
   { id: "sample_size", label: "Sample size" },
   { id: "variables", label: "Variables" },
+  { id: "conceptual_framework", label: "Conceptual framework" },
   { id: "data_collection", label: "Data collection and management" },
   { id: "analysis", label: "Statistical analysis" },
   { id: "ethics", label: "Ethical considerations" },
@@ -56,6 +58,8 @@ export type ProtocolSnapshot = {
   sample_size_method?: string | null;
   /** One calculation per objective (lib/protocol/objective-sample-size.ts). */
   objective_sample_sizes?: unknown;
+  /** Boxes and arrows (lib/protocol/framework.ts). */
+  conceptual_framework?: unknown;
   data_collection_methods?: string | null;
   data_sources?: string | null;
   data_management_plan?: string | null;
@@ -197,6 +201,8 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
       if (per) return [...per.lines.map((l) => para(txt(l))), ...(per.summary ? [para(txt(per.summary))] : [])];
       return [...(n ? [para(txt("Sample size: ", true), txt(`${n.toLocaleString("en-GB")} participants.`))] : []), ...labelled("Calculation", p.sample_size_method)];
     }
+    case "conceptual_framework":
+      return frameworkText(cleanFramework(p.conceptual_framework)).map((l) => para(txt(l)));
     case "variables": {
       const vars = (p.variables ?? []).filter((v) => v.role !== "identifier" && clean(v.variable_name));
       return ROLE_ORDER.flatMap(([role, label]) => {
