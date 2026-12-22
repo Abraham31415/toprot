@@ -28,7 +28,7 @@ export default async function CreditsPage() {
         const issues = c.ledger_check.lots_overdrawn + c.ledger_check.periods_overdrawn + c.ledger_check.negative_reserved;
         return (
           <>
-            <Section title="Allocated" lead="Everything ever granted. One credit stands for the AI cost shown below.">
+            <Section title="Allocated" lead="Everything ever granted, leaving out test payments. One credit stands for the AI cost shown below.">
               <KpiGrid>
                 <Kpi label="Monthly subscription credits" value={dec(c.allocated.subscription_credits, 0)} note="All Pro periods so far" />
                 <Kpi label="Introductory credits" value={dec(c.allocated.introductory_credits, 0)} note="Free accounts" />
