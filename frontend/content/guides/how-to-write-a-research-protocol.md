@@ -5,7 +5,7 @@ summary: A protocol is the written plan for a study. This guide explains each se
 category: methodology
 status: published
 author: ToProt editorial team
-updatedOn: 2026-12-08
+updatedOn: 2026-12-22
 featured: true
 keywords: [research protocol, study protocol, research proposal, SPIRIT, STROBE, objectives, PICO]
 tools: [protocol-builder, research-question-builder, study-design-assistant, statistical-analysis-plan-generator, sample-size-calculator, consent-ethics-template-builder]
@@ -141,7 +141,7 @@ Read the protocol as a reviewer would. For every objective, find the variable, t
 
 ## Build it in ToProt
 
-The [protocol builder](/features#protocol-builder) in ToProt follows these sections, saves as you type and shows which sections still need attention. You can work out the sample size with the [sample size calculator](/tools/sample-size-calculator), frame the question with the [research question builder](/tools/research-question-builder), and plan the analysis with the [statistical analysis plan generator](/tools/statistical-analysis-plan-generator).
+The [protocol builder](/features#protocol-builder) in ToProt follows these sections, saves as you type and shows which sections still need attention. The protocol document is then built in the writing editor, where you edit it in your own words before you download it for your ethics committee. You can work out the sample size with the [sample size calculator](/tools/sample-size-calculator), frame the question with the [research question builder](/tools/research-question-builder), and plan the analysis with the [statistical analysis plan generator](/tools/statistical-analysis-plan-generator).
 
 ## Limitations of this guide
 

@@ -5,7 +5,7 @@ summary: Most health research papers follow the IMRaD structure. Each part answe
 category: academic-writing
 status: in_review
 author: ToProt editorial team (AI-assisted draft, not yet reviewed)
-updatedOn: 2026-12-10
+updatedOn: 2026-12-22
 featured: false
 keywords: [IMRaD, scientific paper, manuscript structure, how to write a research paper, abstract, methods section, results section, discussion section]
 tools: [academic-editor, citation-formatter, reference-manager]
@@ -152,4 +152,4 @@ Leave time between drafts. Read the journal's instructions for authors and keep 
 
 ## Use it in ToProt
 
-The protocol you build in ToProt already holds most of your methods section: the design, participants, variables, sample size and analysis plan. The [protocol builder](/features#protocol-builder) keeps them together, the [citation formatter](/citations) formats your references in the journal's style, and the [literature search](/literature) helps you find the key studies for the introduction and discussion.
+The protocol you build in ToProt already holds most of your methods section: the design, participants, variables, sample size and analysis plan. The [protocol builder](/features#protocol-builder) keeps them together, the [writing editor](/features#academic-editor) can start a journal article from the matching chapters of your dissertation or study report, the [citation formatter](/citations) formats your references in the journal's style, and the [literature search](/literature) helps you find the key studies for the introduction and discussion.
