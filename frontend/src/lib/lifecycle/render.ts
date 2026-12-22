@@ -16,6 +16,7 @@ export const PLACEHOLDERS: Record<string, readonly string[]> = {
   first_project: [],
   three_things: ["project_title", "project_link"],
   come_back: ["project_title", "project_link"],
+  credits_bought: ["credits", "expiry_date", "credits_place", "billing_link"],
   paid_welcome: ["plan_name", "plan_bullets"],
   paid_credits_low: ["credits_left", "monthly_credits", "renewal_date", "pack_months"],
   credits_expiring: ["credits", "expiry_date"],
@@ -47,6 +48,7 @@ const text = (x: unknown) => (typeof x === "string" ? x.trim() : "");
 export function lifecycleValues(vars: Raw, globals: Raw, site = SITE_URL): Record<string, string> {
   const projectId = text(vars.project_id);
   const purchased = Math.floor(num(vars.purchased_mcr) / 1000);
+  const billingPath = text(vars.billing_path);
   return {
     site,
     free_projects: count(globals.free_projects), intro_credits: count(globals.intro_credits), pro_projects: count(globals.pro_projects),
@@ -55,6 +57,8 @@ export function lifecycleValues(vars: Raw, globals: Raw, site = SITE_URL): Recor
     project_title: text(vars.project_title),
     project_link: projectId ? `${site}/studies/${projectId}` : text(vars.project_link),
     member_count: count(vars.member_count),
+    credits_place: text(vars.credits_place),
+    billing_link: /^\/[a-z0-9/_-]*$/i.test(billingPath) ? `${site}${billingPath}` : "",
     plan_name: text(vars.plan_name), plan_bullets: text(vars.plan_bullets),
     credits_left: credits(vars.credits_mcr), credits: credits(vars.credits_mcr), monthly_credits: count(vars.monthly_credits),
     renewal_date: longDate(vars.renewal_date), expiry_date: longDate(vars.expiry_date), end_date: longDate(vars.end_date),
@@ -109,6 +113,6 @@ export function sampleVars(site = SITE_URL, now = new Date()): Raw {
     project_title: "Malaria prevalence among school children in Kampala", project_id: null, project_link: `${site}/dashboard`, member_count: 3,
     plan_name: "Toprot Pro", plan_bullets: "- Up to 25 projects\n- The full AI research assistant, PDF questions and paper comparison",
     credits_mcr: 25_000, monthly_credits: 2000, renewal_date: inDays(12), expiry_date: inDays(10), end_date: inDays(20),
-    purchased_mcr: 500_000, purchased_until: inDays(200),
+    purchased_mcr: 500_000, purchased_until: inDays(200), credits_place: "your account", billing_path: "/billing",
   };
 }

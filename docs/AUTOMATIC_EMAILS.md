@@ -3,7 +3,7 @@
 The emails ToProt sends by itself when something happens to an account (someone signs up, runs low on credits, cancels a plan).
 Built: migration `20261214090000_automatic_emails.sql`, code in `frontend/src/lib/lifecycle/`, managed at **Admin → Automatic email**.
 
-**Every email starts switched off.** Open it in the console, read it, send yourself a test (real wording, made-up numbers), then
+**Every email starts switched off**, except Credits bought (a purchase receipt), which starts on. Open it in the console, read it, send yourself a test (real wording, made-up numbers), then
 switch it on. The wording below is the starting text; the live wording is whatever is saved in the console, and changing it there is
 recorded in the audit log.
 
@@ -27,6 +27,7 @@ tell them apart yet), **17** (needs ToProt to record when it refuses a paid feat
 | 1, 1b | Welcome, Welcome (supervisors) | `welcome`, `welcome_supervisor` |
 | 2, 3, 4 | Start your first project, Three things to try, Come back | `first_project`, `three_things`, `come_back` |
 | 5 | Welcome to a paid plan | `paid_welcome` |
+| 5b | Credits bought | `credits_bought` |
 | 6, 14 | Free AI credits almost used, Free AI credits used up | `free_credits_low`, `free_credits_used` |
 | 7, 8 | AI credits running low (paid plans), Purchased credits about to expire | `paid_credits_low`, `credits_expiring` |
 | 9, 10 | Plan cancelled, Plan ended | `plan_cancelled`, `plan_ended` |
@@ -171,6 +172,28 @@ ToProt.org
 ---
 
 ## B. Plans and AI credits
+
+### 5b. Credits bought
+
+- **When:** each successful credit pack purchase in the last 3 days, personal or for a team (the buyer gets it). Never for a test
+  payment. Sent straight after checkout and by the daily run, and not held back by the one-email-a-day rule.
+- **Kind:** Service. Starts switched on.
+- Added by migration `20270212090000_credits_bought_email.sql`.
+
+**Subject:** Your {credits} AI credits are ready
+
+```
+Hi {first_name},
+
+Thank you for your purchase. {credits} AI credits are now in {credits_place}.
+They stay usable until {expiry_date}.
+
+Your receipt comes separately from our payment provider.
+
+You can see your balance on your billing page: {billing_link}
+
+ToProt.org
+```
 
 ### 5. Welcome to a paid plan
 
