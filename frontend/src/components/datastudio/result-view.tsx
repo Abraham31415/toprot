@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, HelpCircle, Info, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, HelpCircle, Info, Rows3, Table2, XCircle } from "lucide-react";
 import type { AnalysisResult, ResultTable, TableCell } from "@/lib/datastudio/engine/common";
 import { resultToCsv, tableToCsv } from "@/lib/datastudio/export";
+import { stackRows, tableText } from "@/lib/datastudio/phone";
 import { Chart, download, pngBlob, svgString } from "./chart";
 
 export type ReportStyle = { decimals: number; pStyle: "apa" | "exact" | "stars"; leadingZero: boolean };
@@ -69,30 +70,7 @@ export function ResultView({ result, style, canExport, onExport }: { result: Ana
         </ul>
       )}
 
-      {result.tables.map((t, ti) => (
-        <section key={ti} className="rounded-control border border-line">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas px-3 py-2">
-            <h4 className="text-sm font-semibold text-ink">{t.title}</h4>
-            <div className="flex gap-3">
-              <button type="button" className="inline-flex items-center gap-1 text-xs text-primary hover:underline" onClick={async () => { await copyHtml(tableHtml(t, style), tableToCsv(t)); flash(`t${ti}`); }}><ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />{copied === `t${ti}` ? "Copied" : "Copy for Word or manuscript"}</button>
-              <button type="button" className="inline-flex items-center gap-1 text-xs text-primary hover:underline" onClick={async () => { if (await canExport("csv")) download(`${t.title}.csv`, tableToCsv(t), "text/csv"); }}><Download className="h-3.5 w-3.5" aria-hidden="true" />CSV</button>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead><tr>{t.columns.map((c, k) => <th key={k} scope="col" className={`whitespace-nowrap border-b border-line px-3 py-2 font-medium text-ink-soft ${k === 0 ? "text-left" : "text-right"}`}>{c}</th>)}</tr></thead>
-              <tbody>
-                {t.rows.map((r, i) => (
-                  <tr key={i} className="border-b border-line last:border-0">
-                    {r.map((c, k) => <td key={k} className={`whitespace-nowrap px-3 py-1.5 tabular-nums ${typeof c === "number" || k > 0 ? "text-right" : "text-left"} ${k === 0 ? "text-ink" : "text-ink-soft"}`}>{formatCell(c, t.kinds?.[k], style)}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {t.notes?.length ? <div className="space-y-1 border-t border-line px-3 py-2">{t.notes.map((n, i) => <p key={i} className="type-caption">{n}</p>)}</div> : null}
-        </section>
-      ))}
+      {result.tables.map((t, ti) => <TableBlock key={ti} table={t} style={style} canExport={canExport} copied={copied === `t${ti}`} onCopied={() => flash(`t${ti}`)} />)}
 
       {result.assumptions.length > 0 && (
         <section aria-label="Assumption checks" className="rounded-control border border-line p-3">
@@ -116,6 +94,50 @@ export function ResultView({ result, style, canExport, onExport }: { result: Ana
         <p className="type-caption mt-2">Generated from the analysis settings, not by AI.</p>
       </section>
     </article>
+  );
+}
+
+function TableBlock({ table: t, style, canExport, copied, onCopied }: { table: ResultTable; style: ReportStyle; canExport: (f: "csv" | "svg" | "png") => Promise<boolean>; copied: boolean; onCopied: () => void }) {
+  // On a phone a wide table reads best as one card per row; the full table is one tap away and still scrolls sideways.
+  const [asTable, setAsTable] = useState(false);
+  const fmt = (c: TableCell, kind: string | undefined) => formatCell(c, kind, style);
+  const wide = t.columns.length > 2;
+  return (
+    <section className="rounded-control border border-line">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas px-3 py-2">
+        <h4 className="text-sm font-semibold text-ink">{t.title}</h4>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" className="inline-flex items-center gap-1 py-1 text-xs text-primary hover:underline" onClick={async () => { await copyHtml(tableHtml(t, style), tableText(t, fmt)); onCopied(); }}><ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />{copied ? "Copied" : <><span className="sm:hidden">Copy table</span><span className="hidden sm:inline">Copy for Word or manuscript</span></>}</button>
+          <button type="button" className="inline-flex items-center gap-1 py-1 text-xs text-primary hover:underline" onClick={async () => { if (await canExport("csv")) download(`${t.title}.csv`, tableToCsv(t), "text/csv"); }}><Download className="h-3.5 w-3.5" aria-hidden="true" />CSV</button>
+          {wide && <button type="button" aria-pressed={asTable} className="inline-flex items-center gap-1 py-1 text-xs text-primary hover:underline sm:hidden" onClick={() => setAsTable((v) => !v)}>{asTable ? <><Rows3 className="h-3.5 w-3.5" aria-hidden="true" />Cards</> : <><Table2 className="h-3.5 w-3.5" aria-hidden="true" />Table</>}</button>}
+        </div>
+      </div>
+      {wide && !asTable && (
+        <ul className="divide-y divide-line sm:hidden" aria-label={`${t.title}, one card per row`}>
+          {stackRows(t, fmt).map((r, i) => (
+            <li key={i} className="px-3 py-2">
+              <p className="text-sm font-medium text-ink">{r.heading}</p>
+              <dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 text-sm">
+                {r.items.map((it, k) => <div key={k} className="contents"><dt className="truncate text-ink-soft">{it.label}</dt><dd className="text-right tabular-nums text-ink">{it.value}</dd></div>)}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className={`overflow-x-auto ${wide && !asTable ? "hidden sm:block" : ""}`}>
+        <table className="min-w-full text-sm">
+          <thead><tr>{t.columns.map((c, k) => <th key={k} scope="col" className={`whitespace-nowrap border-b border-line px-3 py-2 font-medium text-ink-soft ${k === 0 ? "sticky left-0 bg-surface text-left" : "text-right"}`}>{c}</th>)}</tr></thead>
+          <tbody>
+            {t.rows.map((r, i) => (
+              <tr key={i} className="border-b border-line last:border-0">
+                {r.map((c, k) => <td key={k} className={`whitespace-nowrap px-3 py-1.5 tabular-nums ${typeof c === "number" || k > 0 ? "text-right" : "text-left"} ${k === 0 ? "sticky left-0 bg-surface text-ink" : "text-ink-soft"}`}>{formatCell(c, t.kinds?.[k], style)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {t.notes?.length ? <div className="space-y-1 border-t border-line px-3 py-2">{t.notes.map((n, i) => <p key={i} className="type-caption">{n}</p>)}</div> : null}
+    </section>
   );
 }
 
