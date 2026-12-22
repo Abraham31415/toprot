@@ -1,5 +1,5 @@
 import {
-  AlignmentType, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, HeadingLevel, ImageRun, LevelFormat, PageBreak, Paragraph, PageNumber,
+  AlignmentType, DeletedTextRun, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, HeadingLevel, ImageRun, InsertedTextRun, LevelFormat, PageBreak, Paragraph, PageNumber,
   ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType,
 } from "docx";
 import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
@@ -62,7 +62,7 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
   const layout = opts.layout ?? DEFAULT_LAYOUT;
   const FONT = layout.font;
   const SIZE = layout.size * 2; // half-points
-  let citeIdx = 0, figN = 0;
+  let citeIdx = 0, figN = 0, changeId = 0;
   const footnotes: Record<number, { children: Paragraph[] }> = {};
   const orderedRefs: string[] = [];
   const images = new Map<string, FigureImage | null>();
@@ -75,7 +75,7 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
     await Promise.all([...new Set(paths)].map(async (p) => { try { images.set(p, await opts.fetchImage!(p)); } catch { images.set(p, null); } }));
   }
 
-  const inline = (n: DocNode, marks: Fmt = {}): (TextRun | ExternalHyperlink | FootnoteReferenceRun)[] => {
+  const inline = (n: DocNode, marks: Fmt = {}): (TextRun | ExternalHyperlink | FootnoteReferenceRun | InsertedTextRun | DeletedTextRun)[] => {
     if (n.type === "text") {
       const f: Fmt = { ...marks };
       let href: string | null = null;
@@ -89,7 +89,14 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
       }
       const strike = n.marks?.some((m) => m.type === "strike");
       const code = n.marks?.some((m) => m.type === "code");
-      const run = new TextRun({ text: n.text ?? "", font: code ? "Consolas" : FONT, bold: f.bold, italics: f.italics, underline: f.underline || href ? {} : undefined, strike, superScript: f.sup, subScript: f.sub, color: href ? "1F4E9E" : undefined });
+      const runOpts = { text: n.text ?? "", font: code ? "Consolas" : FONT, bold: f.bold, italics: f.italics, underline: f.underline || href ? {} : undefined, strike, superScript: f.sup, subScript: f.sub, color: href ? "1F4E9E" : undefined };
+      // Suggested edits go to Word as tracked changes, with who made them and when, so they can be accepted or rejected there.
+      const change = n.marks?.find((m) => m.type === "deletion") ?? n.marks?.find((m) => m.type === "insertion");
+      if (change) {
+        const meta = { id: ++changeId, author: String(change.attrs?.name ?? "ToProt"), date: String(change.attrs?.at ?? new Date().toISOString()) };
+        return [change.type === "deletion" ? new DeletedTextRun({ ...runOpts, ...meta }) : new InsertedTextRun({ ...runOpts, ...meta })];
+      }
+      const run = new TextRun(runOpts);
       return [href ? new ExternalHyperlink({ link: href, children: [run] }) : run];
     }
     if (n.type === "hardBreak") return [new TextRun({ break: 1 })];

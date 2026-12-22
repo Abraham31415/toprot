@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import {
@@ -42,6 +42,7 @@ import { linkCloudCopy } from "@/app/studies/[id]/writing/cloud-actions";
 import { LayoutPanel, loadLayout, saveLayout } from "./layout-panel";
 import { JournalPanel } from "./journal-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
+import { ChangesPanel } from "./changes-panel";
 
 type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; targetJournal: string | null; revision: number; content: Doc };
 type SavedRef = RefRow & { id: string };
@@ -84,8 +85,10 @@ const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 /** A PDF linked to a reference (the user's own, or shared with the project team), with the passages its owner highlighted. */
 export type RefPdf = { id: string; title: string; highlights: { page: number; quote: string; note: string | null }[] };
 
-export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId, myOrcid = null }: {
+export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId, myOrcid = null, myName = "Someone" }: {
   manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; pdfs?: Record<string, RefPdf[]>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string; myOrcid?: string | null;
+  /** Shown beside this person's suggested edits. */
+  myName?: string;
 }) {
   const { id, studyId } = manuscript;
   // References can grow while writing (added by DOI or PubMed ID from the citation dialog).
@@ -194,6 +197,20 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     },
   });
   useEffect(() => { editorRef.current = editor; }, [editor]);
+
+  // ---- Suggest edits (track changes): on or off for this manuscript, remembered in this browser ----
+  const suggestKey = `toprot:suggest:${id}`;
+  const suggesting = useSyncExternalStore(
+    (onChange) => { window.addEventListener("storage", onChange); window.addEventListener("toprot-suggest", onChange); return () => { window.removeEventListener("storage", onChange); window.removeEventListener("toprot-suggest", onChange); }; },
+    () => { try { return localStorage.getItem(suggestKey) === "1"; } catch { return false; } },
+    () => false,
+  );
+  useEffect(() => {
+    if (!editor) return;
+    editor.storage.trackChanges.enabled = suggesting && !readOnly;
+    editor.storage.trackChanges.author = { id: userId, name: myName };
+  }, [editor, suggesting, readOnly, userId, myName]);
+  const toggleSuggesting = () => { try { localStorage.setItem(suggestKey, suggesting ? "0" : "1"); } catch { /* storage unavailable */ } window.dispatchEvent(new Event("toprot-suggest")); };
 
   // Results sent from Data Studio ("Send to Writing"): added once at the end, after a version is saved, so History can undo it.
   const placedQueued = useRef(false);
@@ -501,6 +518,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         </div>
       )}
       {message && status !== "conflict" && <p role="status" className="mt-2 rounded-md bg-soft px-3 py-2 text-sm text-navy">{message}</p>}
+      {suggesting && !readOnly && <p className="mt-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Suggesting: your edits show as changes that can be accepted or rejected, in Comments.</p>}
       {readOnly && <p className="mt-2 rounded-md bg-soft px-3 py-2 text-sm text-navy">You can read this manuscript but not edit it.{canComment ? " Select any words and choose Comment to leave a comment on that passage." : ""}</p>}
       {formatted && formatted.missing.length > 0 && !readOnly && (
         <p role="alert" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -512,6 +530,9 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         <div role="toolbar" aria-label="Formatting" className="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-0.5 rounded-md border border-line bg-white px-2 py-1">
           <Btn label="Undo" onClick={() => editor?.chain().focus().undo().run()} disabled={!tb?.canUndo}><Undo2 className="h-4 w-4" /></Btn>
           <Btn label="Redo" onClick={() => editor?.chain().focus().redo().run()} disabled={!tb?.canRedo}><Redo2 className="h-4 w-4" /></Btn>
+          <Sep />
+          <button type="button" aria-pressed={suggesting} onClick={toggleSuggesting} title="Show your edits as suggestions others can accept or reject"
+            className={`h-8 whitespace-nowrap rounded px-2 text-xs font-medium ${suggesting ? "bg-emerald-700 text-white" : "text-navy hover:bg-soft"}`}>Suggest edits</button>
           <Sep />
           <label htmlFor="ms-block" className="sr-only">Text style</label>
           <select id="ms-block" value={tb?.heading ?? 0} onChange={(e) => { const l = Number(e.target.value); const c = editor?.chain().focus(); if (!c) return; if (l === 0) c.setParagraph().run(); else c.setHeading({ level: l as 1 | 2 | 3 | 4 }).run(); }} className="h-8 rounded border border-navy/25 bg-white px-2 text-sm text-navy">
@@ -701,6 +722,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
               )}
               {tab === "comments" && (
                 <>
+                  <ChangesPanel editor={editor} canResolve={!readOnly} tick={docTick} />
                   <CommentsPanel studyId={studyId} manuscriptId={id} editor={editor} canComment={canComment} draft={commentDraft} onDraftDone={() => setCommentDraft(null)}
                     active={activeThread} setActive={setActiveThread} docTick={docTick} />
                   {canComment && !commentDraft && <button type="button" onClick={() => startComment(true)} className="mt-3 text-xs text-cobalt underline">Comment on the whole manuscript</button>}

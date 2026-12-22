@@ -228,3 +228,7 @@ body {
 .pdf-text-layer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
 .pdf-text-layer.selecting .endOfContent { top: 0; }
 
+
+/* Suggested edits (track changes) in Writing: additions underlined in green, deletions struck through in red. */
+.tc-ins { color: #0f6b4f; text-decoration: underline; text-decoration-color: #2f9e7a; text-decoration-thickness: 2px; background: rgb(47 158 122 / 0.08); }
+.tc-del { color: #a32020; text-decoration: line-through; background: rgb(163 32 32 / 0.06); }
