@@ -77,7 +77,7 @@ export async function updateLinkedTables(studyId: string, editor: Editor): Promi
   });
   if (!found.length) return "This manuscript has no linked tables.";
   const fresh = await Promise.all(found.map((f) => getLinkedTable(studyId, f.analysisId, f.tableIndex)));
-  let tr = editor.state.tr, updated = 0, missing = 0, moved = 0;
+  let tr = editor.state.tr, updated = 0, missing = 0, moved = 0, stale = 0;
   // Replace from the end so earlier positions stay valid.
   for (let k = found.length - 1; k >= 0; k--) {
     const t = fresh[k].table;
@@ -85,10 +85,11 @@ export async function updateLinkedTables(studyId: string, editor: Editor): Promi
     // A table whose analysis was re-run on newer data now points to the newest run.
     const link = { analysisId: t.analysisId ?? found[k].analysisId, tableIndex: t.tableIndex ?? found[k].tableIndex };
     if (link.analysisId !== found[k].analysisId) moved++;
+    if (t.stale) stale++;
     const json = linkedTableNode(t, link, fmt);
     tr = tr.replaceWith(found[k].pos, found[k].pos + found[k].size, editor.schema.nodeFromJSON(json));
     updated++;
   }
   if (updated) editor.view.dispatch(tr);
-  return `${updated} linked table${updated === 1 ? "" : "s"} updated${moved ? ` (${moved} now from a newer run on newer data)` : ""}${missing ? `; ${missing} could not be found in Data Studio any more (left unchanged)` : ""}.`;
+  return `${updated} linked table${updated === 1 ? "" : "s"} updated${moved ? ` (${moved} now from a newer run on newer data)` : ""}${missing ? `; ${missing} could not be found in Data Studio any more (left unchanged)` : ""}.${stale ? ` ${stale} ${stale === 1 ? "comes" : "come"} from results on earlier data: re-run ${stale === 1 ? "it" : "them"} in Data Studio, then update again.` : ""}`;
 }

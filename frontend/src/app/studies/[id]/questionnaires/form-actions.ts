@@ -42,3 +42,16 @@ export async function setPublicLink(studyId: string, formId: string, input: { on
   revalidatePath(`/studies/${studyId}/questionnaires`);
   return { token: (data as { token: string }).token };
 }
+
+/** Sets or clears a form's round label (for example Baseline or 6-month follow-up), used when merging rounds in Data Studio. */
+export async function setFormRound(studyId: string, formId: string, label: string): Promise<{ error?: string }> {
+  if (!isUuid(formId)) return { error: FORM_ERRORS.form_not_found };
+  const access = await requireProject(studyId, "write");
+  if (!access.ok) return { error: access.error };
+  const clean = label.replace(/\s+/g, " ").trim();
+  if (clean.length > 60) return { error: "Keep the round label to 60 characters." };
+  const { error } = await access.supabase.rpc("dc_set_form_round", { p_form: formId, p_label: clean });
+  if (error) return { error: /dc_set_form_round|function/.test(error.message) ? "Round labels need a database update that has not been applied yet." : FORM_ERRORS[error.message] ?? "The round could not be saved. Try again." };
+  revalidatePath(`/studies/${studyId}/questionnaires`);
+  return {};
+}

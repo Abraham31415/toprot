@@ -5,7 +5,8 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { questionsOf } from "@/lib/data-collection/entry";
 import { responsesToDataset, type ResponseRow } from "@/lib/data-collection/to-dataset";
-import { admin, audit, getVersion, projectLimits, writeVersion } from "@/lib/datastudio/server";
+import { admin, audit, getVersion, loadVersionData, projectLimits, writeVersion, type VersionRow } from "@/lib/datastudio/server";
+import { replayCleaning, stepsSinceBase } from "@/lib/datastudio/replay";
 import { DataError } from "@/lib/datastudio/types";
 
 const PAGE = 1000;
@@ -14,8 +15,13 @@ const PAGE = 1000;
  * Converts a form's responses (not the voided ones) into its Data Studio dataset (PR 23): the first time a new dataset, then a new
  * version of the same dataset each time, so analyses keep the data they used. Protocol variables with exactly the same name as a
  * column, and no link yet, are linked to it, since the questionnaire made both.
+ *
+ * Updating keeps the cleaning: the responses are saved as a new base version, and the cleaning steps saved since the last update are
+ * applied again on top of it as one more version (lib/datastudio/replay.ts). When they cannot be applied again (a restore or a
+ * combine came between, or a step no longer fits), nothing is saved and the reason is returned with `cleaningBlocked`; `fresh`
+ * saves only the responses, without the earlier cleaning.
  */
-export async function responsesToDatasetAction(studyId: string, formId: string): Promise<{ datasetId?: string; rows?: number; linked?: number; error?: string }> {
+export async function responsesToDatasetAction(studyId: string, formId: string, opts: { fresh?: boolean } = {}): Promise<{ datasetId?: string; rows?: number; linked?: number; reapplied?: number; staleResults?: number; error?: string; cleaningBlocked?: boolean }> {
   try {
     if (!isUuid(formId)) throw new DataError("That form was not found.");
     const a = await requireProject(studyId, "write");
@@ -37,20 +43,37 @@ export async function responsesToDatasetAction(studyId: string, formId: string):
     if (!rows.length) throw new DataError("There are no responses to convert yet.");
     const { dataset, extraColumns } = responsesToDataset(qs, rows);
     const limits = await projectLimits(studyId);
-    const description = `${rows.length} response${rows.length === 1 ? "" : "s"} from the form "${form.title}" (questionnaire version ${version?.version_number ?? "?"})${extraColumns.length ? `; ${extraColumns.length} column${extraColumns.length === 1 ? "" : "s"} from earlier versions` : ""}`;
+    const description = `${rows.length} response${rows.length === 1 ? "" : "s"} from the form "${form.title}" (questionnaire version ${version?.version_number ?? "?"})${extraColumns.length ? `; ${extraColumns.length} column${extraColumns.length === 1 ? "" : "s"} from older questionnaire versions kept` : ""}.`;
+    const importReport = { source: "form", form_id: formId, ...(await responseMark(formId)) };
+    let reapplied = 0, staleResults = 0;
 
     let datasetId = form.dataset_id as string | null;
     const existing = datasetId ? await db.from("ds_datasets").select("id, deleted_at").eq("id", datasetId).maybeSingle() : { data: null };
     if (datasetId && existing.data && !existing.data.deleted_at) {
       const parent = await getVersion(studyId, datasetId);
-      await writeVersion({ studyId, datasetId, userId: a.userId, data: dataset, parent, operations: [], description, limits });
+      const { base, steps } = stepsSinceBase(await versionChain(datasetId, parent));
+      let cleaned: ReturnType<typeof replayCleaning> | null = null;
+      if (!opts.fresh && steps === null) {
+        return { cleaningBlocked: true, error: "This dataset was restored or combined since the last update, so its cleaning steps cannot be applied again by themselves. Update with the responses only, then redo the cleaning, or keep the dataset as it is." };
+      }
+      if (!opts.fresh && base && steps && steps.length) {
+        try { cleaned = replayCleaning(await loadVersionData(base), dataset, steps); }
+        catch (e) { if (e instanceof DataError) return { cleaningBlocked: true, error: `${e.message} Nothing was changed. You can update with the responses only, then redo the cleaning.` }; throw e; }
+      }
+      const raw = await writeVersion({ studyId, datasetId, userId: a.userId, data: dataset, parent, operations: [], description, importReport, limits });
+      if (cleaned) {
+        await writeVersion({ studyId, datasetId, userId: a.userId, data: cleaned.dataset, parent: raw, operations: cleaned.operations, description: `Cleaning applied again to the updated responses (${cleaned.operations.length} step${cleaned.operations.length === 1 ? "" : "s"}).`, limits });
+        reapplied = cleaned.operations.length;
+      }
+      const { count } = await db.from("ds_analyses").select("id", { count: "exact", head: true }).eq("dataset_id", datasetId).eq("status", "completed");
+      staleResults = count ?? 0;
     } else {
       const { data: ds, error } = await db.from("ds_datasets").insert({
         study_id: studyId, name: `${form.title} responses`.slice(0, 120), description: `Responses collected with the form "${form.title}". Converted again from Questionnaires to add new responses.`.slice(0, 2000),
         source_filename: null, source_format: "form", created_by: a.userId,
       }).select("id").single();
       if (error || !ds) throw new DataError(error?.message.includes("ds_dataset_limit") ? `This project has reached its plan's limit of ${limits.max_datasets_per_project} datasets. Delete one or upgrade.` : "The dataset could not be created.");
-      try { await writeVersion({ studyId, datasetId: ds.id, userId: a.userId, data: dataset, parent: null, operations: [], description, limits }); }
+      try { await writeVersion({ studyId, datasetId: ds.id, userId: a.userId, data: dataset, parent: null, operations: [], description, importReport, limits }); }
       catch (e) { await db.from("ds_datasets").delete().eq("id", ds.id); throw e; }
       datasetId = ds.id as string;
       await db.from("dc_forms").update({ dataset_id: datasetId, updated_at: new Date().toISOString() }).eq("id", formId);
@@ -73,13 +96,56 @@ export async function responsesToDatasetAction(studyId: string, formId: string):
         if (!error) linked = toLink.length;
       }
     }
-    await audit(studyId, a.userId, "dc_to_dataset", { form: formId, dataset: datasetId, rows: rows.length, linked });
+    await audit(studyId, a.userId, "dc_to_dataset", { form: formId, dataset: datasetId, rows: rows.length, linked, reapplied, fresh: !!opts.fresh });
     revalidatePath(`/studies/${studyId}/questionnaires`);
     revalidatePath(`/studies/${studyId}/data`);
-    return { datasetId: datasetId!, rows: rows.length, linked };
+    return { datasetId: datasetId!, rows: rows.length, linked, reapplied, staleResults };
   } catch (e) {
     if (e instanceof DataError) return { error: e.message };
     console.error(JSON.stringify({ evt: "dc_to_dataset_error", message: (e as Error)?.message }));
     return { error: "Something went wrong. Nothing was changed. Try again." };
   }
+}
+
+/** What the form's responses looked like at an update: how many (not voided) and when the last one was added or changed. */
+async function responseMark(formId: string): Promise<{ responses: number; latest: string | null }> {
+  const db = admin();
+  const [{ count }, { data: last }] = await Promise.all([
+    db.from("dc_responses").select("id", { count: "exact", head: true }).eq("form_id", formId).neq("status", "void"),
+    db.from("dc_responses").select("updated_at").eq("form_id", formId).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  return { responses: count ?? 0, latest: (last?.updated_at as string | undefined) ?? null };
+}
+
+/** The current version and its ancestors, newest first (at most 200). */
+async function versionChain(datasetId: string, current: VersionRow): Promise<VersionRow[]> {
+  const { data } = await admin().from("ds_versions").select("*").eq("dataset_id", datasetId).order("version_no", { ascending: false }).limit(1000);
+  const byId = new Map(((data ?? []) as VersionRow[]).map((v) => [v.id, v]));
+  const out: VersionRow[] = [];
+  for (let v: VersionRow | undefined = current; v && out.length < 200; v = v.parent_version_id ? byId.get(v.parent_version_id) : undefined) out.push(v);
+  return out;
+}
+
+export type FormSync = { formId: string; title: string; newResponses: number; changed: boolean; live: boolean };
+
+/**
+ * Whether a form's dataset is behind its responses: new, edited or voided responses since the last update. `live` is the plan's
+ * live datasets allowance, under which Data Studio updates the dataset by itself when it is opened. Read access is enough to see it.
+ */
+export async function formSyncState(studyId: string, datasetId: string): Promise<FormSync | null> {
+  if (!isUuid(studyId) || !isUuid(datasetId)) return null;
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return null;
+  const db = admin();
+  const { data: form } = await db.from("dc_forms").select("id, title").eq("study_id", studyId).eq("dataset_id", datasetId).maybeSingle();
+  if (!form) return null;
+  const current = await getVersion(studyId, datasetId).catch(() => null);
+  if (!current) return null;
+  const { base } = stepsSinceBase(await versionChain(datasetId, current));
+  const now = await responseMark(form.id as string);
+  const mark = (base?.import_report ?? null) as { responses?: number; latest?: string | null } | null;
+  const before = typeof mark?.responses === "number" ? mark.responses : base?.n_rows ?? 0;
+  const changed = now.responses !== before || (!!now.latest && !!mark?.latest && now.latest > mark.latest);
+  const { data: usage } = await a.supabase.rpc("dc_usage", { p_study: studyId });
+  return { formId: form.id as string, title: form.title as string, newResponses: Math.max(now.responses - before, 0), changed, live: !!(usage as { live_datasets?: boolean } | null)?.live_datasets };
 }

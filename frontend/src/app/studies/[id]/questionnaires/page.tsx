@@ -11,6 +11,7 @@ import { UsageMeter } from "@/components/ds/usage-meter";
 import { FormControls } from "./form-controls";
 import { PublicLinkPanel } from "./public-link-panel";
 import { ToDatasetButton } from "./to-dataset-button";
+import { RoundLabel } from "./round-label";
 import { MoveQuestionnaire } from "./move-questionnaire";
 import { listWritableStudies } from "@/lib/collab/access";
 import { defaultConsent } from "@/lib/data-collection/public-link";
@@ -106,6 +107,7 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                 <span className="min-w-0 flex-1 text-sm text-navy">
                   <span className="block font-medium">{q.title}</span>
                   <span className="block text-xs text-navy/60">Version {q.version} · {q.count} question{q.count === 1 ? "" : "s"} · {new Date(q.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                  {q.form && <RoundLabel studyId={studyId} formId={q.form.id} label={(q.form as { round_label?: string | null }).round_label ?? null} canWrite={canWrite} />}
                   <span className={`block text-xs ${q.tie.kind === "approved" ? "text-green-800" : q.tie.kind === "locked" ? "text-navy/60" : "text-amber-800"}`}>{q.tie.text}</span>
                   {allowance && <span className={`block text-xs ${q.form?.status === "open" ? "font-medium text-cobalt" : "text-navy/60"}`}>{q.state.label}{q.form ? ` · ${responseCounts.get(q.form.id) ?? 0} response${responseCounts.get(q.form.id) === 1 ? "" : "s"}` : ""}{q.state.newer ? "; a newer version is saved" : ""}</span>}
                 </span>
