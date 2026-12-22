@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart3, Database, FileCode2, FlaskConical, History, Loader2, Pin, Redo2, RotateCcw, Save, Sparkles, Table2, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ds";
-import { applyAll, OP_LABEL, type Operation } from "@/lib/datastudio/transform";
+import { applyAll, OP_LABEL, roundSuffix, type Operation } from "@/lib/datastudio/transform";
 import { pythonScript, datasetToCsv } from "@/lib/datastudio/export";
 import { METHOD_BY_ID } from "@/lib/datastudio/engine/registry";
 import { normalizeTier } from "@/lib/datastudio/entitlements";
@@ -17,6 +17,7 @@ import {
 } from "@/app/studies/[id]/data/actions";
 import { AnalysisPanel, type AnalysisPreset } from "./analysis-panel";
 import { PlannedList } from "./planned-list";
+import { FormSyncBanner } from "./form-sync";
 import { plannedItems, prefillParams, type PlannedItem } from "@/lib/datastudio/planned";
 import { Analyst } from "./analyst";
 import { CleanPanel } from "./clean-panel";
@@ -43,6 +44,8 @@ export function DataStudio(props: {
   objectives?: ObjectiveOption[];
   /** The protocol's planned analyses, with protocol variable names and this dataset's links to them. */
   plan?: { rows: PlannedAnalysis[]; variableNames: Record<string, string>; mappings: { slug: string; column: string }[] };
+  /** Round labels of the forms behind datasets, by dataset id (Baseline, Follow-up). */
+  rounds?: Record<string, string>;
 }) {
   const { studyId, datasetId } = props;
   const router = useRouter();
@@ -188,6 +191,8 @@ export function DataStudio(props: {
           {editable && <Button size="sm" onClick={save} loading={saving} disabled={!ops.length}><Save className="h-4 w-4" aria-hidden="true" />Save version</Button>}
         </div>
       </div>
+      <FormSyncBanner studyId={studyId} datasetId={datasetId} canWrite={props.canWrite} busy={ops.length > 0 || viewingOld}
+        onUpdated={async (text) => { setMsg({ kind: "ok", text }); router.refresh(); await load(); }} />
       {viewingOld && <p className="rounded-control border border-info-line bg-info-bg p-2 text-sm text-info-ink">You are viewing version {meta?.version_no}, an earlier version. It is read-only; restore it from History to continue from it.</p>}
       {msg && <p role={msg.kind === "error" ? "alert" : "status"} className={`rounded-control border p-2 text-sm ${msg.kind === "error" ? "border-danger-line bg-danger-bg text-danger-ink" : "border-success-line bg-success-bg text-success-ink"}`}>{msg.text}</p>}
       {working.error && <p role="alert" className="rounded-control border border-danger-line bg-danger-bg p-2 text-sm text-danger-ink">{working.error} Undo the last step.</p>}
@@ -217,7 +222,7 @@ export function DataStudio(props: {
               {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} />}
               {view === "variables" && <VariableView key={`${versionId}-${ops.length}`} dataset={data} editable={editable} onOps={addOps} />}
               {view === "profile" && <ProfileView dataset={data} datasetName={props.datasetName} canExport={(f) => canExport(f, "dictionary")} />}
-              {view === "clean" && (editable ? <CleanPanel dataset={data} onAdd={(o) => addOps([o])} combine={limits && !limits.can_combine ? <p className="type-caption rounded-control border border-line p-2">Merging and appending datasets is part of Pro and above.</p> : <Combine studyId={studyId} datasetId={datasetId} datasets={props.datasets} busy={!!ops.length} onDone={async (t) => { setMsg({ kind: "ok", text: t }); router.refresh(); await load(); }} onError={(t) => setMsg({ kind: "error", text: t })} />} /> : <p className="type-support">Cleaning needs editor access to the current version.</p>)}
+              {view === "clean" && (editable ? <CleanPanel dataset={data} onAdd={(o) => addOps([o])} combine={limits && !limits.can_combine ? <p className="type-caption rounded-control border border-line p-2">Merging and appending datasets is part of Pro and above.</p> : <Combine studyId={studyId} datasetId={datasetId} datasets={props.datasets} rounds={props.rounds ?? {}} busy={!!ops.length} onDone={async (t) => { setMsg({ kind: "ok", text: t }); router.refresh(); await load(); }} onError={(t) => setMsg({ kind: "error", text: t })} />} /> : <p className="type-support">Cleaning needs editor access to the current version.</p>)}
               {view === "history" && (
                 <div className="space-y-4">
                   {ops.length > 0 && (
@@ -351,12 +356,15 @@ function Results(p: {
   );
 }
 
-function Combine({ studyId, datasetId, datasets, busy, onDone, onError }: { studyId: string; datasetId: string; datasets: { id: string; name: string }[]; busy: boolean; onDone: (t: string) => void; onError: (t: string) => void }) {
+function Combine({ studyId, datasetId, datasets, rounds, busy, onDone, onError }: { studyId: string; datasetId: string; datasets: { id: string; name: string }[]; rounds: Record<string, string>; busy: boolean; onDone: (t: string) => void; onError: (t: string) => void }) {
   const others = datasets.filter((d) => d.id !== datasetId);
   const [src, setSrc] = useState(others[0]?.id ?? "");
   const [how, setHow] = useState<"append" | "left" | "inner">("left");
   const [keys, setKeys] = useState("");
   const [working, setWorking] = useState(false);
+  const [byRound, setByRound] = useState(true);
+  // Both datasets came from forms with round labels: rounds can be kept apart by name.
+  const roundPair = rounds[datasetId] && rounds[src] ? { here: rounds[datasetId], there: rounds[src] } : null;
   if (!others.length) return null;
   return (
     <div className="rounded-control border border-line p-2">
@@ -364,8 +372,12 @@ function Combine({ studyId, datasetId, datasets, busy, onDone, onError }: { stud
       <div className="mt-1 space-y-2 text-sm">
         <select value={src} onChange={(e) => setSrc(e.target.value)} aria-label="Dataset to combine" className="w-full rounded border border-line-strong px-1 py-1">{others.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
         <select value={how} onChange={(e) => setHow(e.target.value as typeof how)} aria-label="How to combine" className="w-full rounded border border-line-strong px-1 py-1"><option value="left">Merge (keep all rows here)</option><option value="inner">Merge (matching rows only)</option><option value="append">Append rows</option></select>
-        {how !== "append" && <input value={keys} onChange={(e) => setKeys(e.target.value)} placeholder="Key variables, e.g. id" aria-label="Key variables" className="w-full rounded border border-line-strong px-1 py-1" />}
-        <Button size="sm" variant="secondary" loading={working} disabled={busy} onClick={async () => { setWorking(true); const r = await combineDatasets(studyId, datasetId, src, how, keys.split(",").map((k) => k.trim()).filter(Boolean)); setWorking(false); if (r.ok) onDone(`Saved as version ${r.data.versionNo}. ${r.data.summary}`); else onError(r.error); }}>Combine and save</Button>
+        {how !== "append" && <input value={keys} onChange={(e) => setKeys(e.target.value)} placeholder={roundPair ? "Participant ID, e.g. participant_id" : "Key variables, e.g. id"} aria-label="Key variables" className="w-full rounded border border-line-strong px-1 py-1" />}
+        {roundPair && (
+          <label className="flex items-start gap-2 text-xs text-ink-soft"><input type="checkbox" checked={byRound} onChange={(e) => setByRound(e.target.checked)} className="mt-0.5" />
+            <span>{how === "append" ? `Add a "round" variable (${roundPair.here}, ${roundPair.there})` : `Name ${roundPair.there} variables with "${roundSuffix(roundPair.there)}" where both rounds have them`}</span></label>
+        )}
+        <Button size="sm" variant="secondary" loading={working} disabled={busy} onClick={async () => { setWorking(true); const r = await combineDatasets(studyId, datasetId, src, how, keys.split(",").map((k) => k.trim()).filter(Boolean), !!roundPair && byRound); setWorking(false); if (r.ok) onDone(`Saved as version ${r.data.versionNo}. ${r.data.summary}`); else onError(r.error); }}>Combine and save</Button>
         {busy && <p className="type-caption">Save your unsaved steps first.</p>}
       </div>
     </div>

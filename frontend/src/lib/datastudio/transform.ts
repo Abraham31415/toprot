@@ -439,8 +439,24 @@ export function applyAll(d: Dataset, ops: Operation[]): { dataset: Dataset; summ
   return { dataset: cur, summaries };
 }
 
-/** Appends rows of b to a. Variables are matched by name; a variable present in only one dataset is filled with missing. */
-export function appendDatasets(a: Dataset, b: Dataset): { dataset: Dataset; summary: string } {
+/** Adds a text variable holding one value on every row, first in the dataset (the round a form's rows came from). */
+function withRound(d: Dataset, name: string, value: string): Dataset {
+  if (d.variables.some((v) => v.name === name)) throw new DataError(`Both datasets need a variable "${name}" for the round, but it is already used. Rename it first.`);
+  return { variables: [{ name, label: "Data collection round", type: "string", measure: "nominal", role: "none" }, ...d.variables], columns: [Array<Cell>(nRows(d)).fill(value), ...d.columns] };
+}
+
+/** A round label as a variable-name suffix: "6-month follow-up" becomes "_6_month_follow_up". */
+export function roundSuffix(label: string): string {
+  const s = label.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30);
+  return s ? `_${s}` : "_round2";
+}
+
+/**
+ * Appends rows of b to a. Variables are matched by name; a variable present in only one dataset is filled with missing.
+ * With `rounds`, a "round" variable names each row's data collection round, so rounds stacked in one dataset stay apart.
+ */
+export function appendDatasets(a: Dataset, b: Dataset, rounds?: { a: string; b: string }): { dataset: Dataset; summary: string } {
+  if (rounds) { a = withRound(a, "round", rounds.a); b = withRound(b, "round", rounds.b); }
   const vars: Variable[] = a.variables.map((v) => ({ ...v }));
   for (const v of b.variables) if (!vars.some((x) => x.name === v.name)) vars.push({ ...v });
   const cols: Cell[][] = vars.map((v) => {
@@ -451,8 +467,20 @@ export function appendDatasets(a: Dataset, b: Dataset): { dataset: Dataset; summ
   return { dataset: { variables: vars, columns: cols }, summary: `Appended ${nRows(b)} row(s); ${vars.length - a.variables.length} new variable(s).` };
 }
 
-/** Merges b into a on key variables. how: left keeps every row of a; inner keeps matches only. A key repeated in b is refused (many-to-many). */
-export function mergeDatasets(a: Dataset, b: Dataset, keys: string[], how: "left" | "inner"): { dataset: Dataset; summary: string } {
+/**
+ * Merges b into a on key variables. how: left keeps every row of a; inner keeps matches only. A key repeated in b is refused (many-to-many).
+ * With `suffix` (a later round's name), b's variables that a already has are added with the suffix, so one row holds both rounds.
+ */
+export function mergeDatasets(a: Dataset, b: Dataset, keys: string[], how: "left" | "inner", suffix?: string): { dataset: Dataset; summary: string } {
+  if (suffix) {
+    const taken = new Set(a.variables.map((v) => v.name));
+    b = { ...b, variables: b.variables.map((v) => {
+      if (keys.includes(v.name) || !taken.has(v.name)) return v;
+      const to = `${v.name}${suffix}`.slice(0, 64);
+      if (taken.has(to) || b.variables.some((x) => x.name === to)) throw new DataError(`"${v.name}" would become "${to}", which is already used. Rename one first.`);
+      return { ...v, name: to, label: v.label ? `${v.label} (${suffix.slice(1).replace(/_/g, " ")})` : v.label };
+    }) };
+  }
   const ka = keys.map((k) => colIndex(a, k)), kb = keys.map((k) => colIndex(b, k));
   const keyOf = (d: Dataset, js: number[], i: number) => JSON.stringify(js.map((j) => (d.columns[j][i] === null ? null : String(d.columns[j][i]))));
   const index = new Map<string, number>();

@@ -31,6 +31,9 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
     protocol ? db.from("protocol_variables").select("variable_slug, variable_name").eq("protocol_version_id", protocol.id) : Promise.resolve({ data: [] }),
     db.from("ds_variable_mappings").select("variable_slug, column_name").eq("study_id", id).eq("dataset_id", datasetId),
   ]);
+  // Round labels of the forms behind the project's datasets, so rounds can be combined by name. "*" so this works before the update.
+  const { data: formRows } = await db.from("dc_forms").select("*").eq("study_id", id);
+  const rounds = Object.fromEntries(((formRows ?? []) as { dataset_id: string | null; round_label?: string | null }[]).filter((f) => f.dataset_id && f.round_label).map((f) => [f.dataset_id!, f.round_label!]));
   // The protocol's planned analyses, so Data Studio can list them by objective and run each with its variables filled in.
   const plan = {
     rows: cleanAnalysisPlan((protocol as { analysis_plan?: unknown } | null)?.analysis_plan),
@@ -49,7 +52,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
         <StudyNav studyId={id} active="data" />
         <p className="mb-3 text-sm"><Link href={`/studies/${id}/data`} className="text-primary hover:underline">All datasets</Link> / <span className="text-ink">{ds.name}</span> · <Link href={`/studies/${id}/data/${datasetId}/lineage`} className="text-primary hover:underline">Compare, validate and lineage</Link></p>
         <DataStudio studyId={id} datasetId={datasetId} datasetName={ds.name} datasets={(all ?? []) as { id: string; name: string }[]} versions={list}
-          canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} plan={plan} />
+          canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} plan={plan} rounds={rounds} />
         <p className="type-caption mt-4 lg:hidden">Data Studio works best on a larger screen; on a phone you can browse data and results.</p>
       </main>
     </div>

@@ -224,6 +224,8 @@ export type LinkedTableData = {
   title: string; columns: string[]; rows: (string | number | null)[][]; kinds?: string[]; notes?: string[]; analysisTitle: string; version: number;
   /** The saved result the table came from, and its position there: the newest re-run of the analysis that was linked. */
   analysisId?: string; tableIndex?: number;
+  /** The dataset has a newer version than the one the result was computed on. */
+  stale?: boolean;
 };
 
 /** Saved analyses of this study whose result tables can be placed in a manuscript. Read access is enough. */
@@ -283,7 +285,7 @@ export async function getLinkedTable(studyId: string, analysisId: string, tableI
   if (!isUuid(studyId) || !isUuid(analysisId) || !Number.isInteger(tableIndex) || tableIndex < 0 || tableIndex > 50) return { error: "Unknown table." };
   const a = await requireProject(studyId, "read");
   if (!a.ok) return { error: a.error };
-  const cols = "id, title, result, status, dataset_id, method, config, created_at, ds_versions!inner(version_no)";
+  const cols = "id, title, result, status, dataset_id, method, config, created_at, version_id, ds_versions!inner(version_no), ds_datasets!inner(current_version_id)";
   const { data: linked } = await a.supabase.from("ds_analyses").select(cols).eq("id", analysisId).eq("study_id", studyId).maybeSingle();
   let data = linked;
   if (linked) {
@@ -298,7 +300,8 @@ export async function getLinkedTable(studyId: string, analysisId: string, tableI
   const index = tables[tableIndex]?.title === wanted || wanted === undefined ? tableIndex : Math.max(tables.findIndex((t) => t.title === wanted), 0);
   const t = tables[index];
   if (!data || data.status !== "completed" || !t) return { error: "That analysis or table no longer exists in Data Studio." };
-  return { table: { title: t.title, columns: t.columns, rows: t.rows, kinds: t.kinds, notes: t.notes, analysisTitle: data.title as string, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0, analysisId: data.id as string, tableIndex: index } };
+  return { table: { title: t.title, columns: t.columns, rows: t.rows, kinds: t.kinds, notes: t.notes, analysisTitle: data.title as string, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0, analysisId: data.id as string, tableIndex: index,
+    stale: (data.ds_datasets as unknown as { current_version_id: string | null })?.current_version_id !== data.version_id } };
 }
 
 type AnalysisKey = { dataset_id: string; method: string; config: unknown };

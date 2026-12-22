@@ -9,7 +9,7 @@ import { AnalysisError, type AnalysisResult } from "@/lib/datastudio/engine/comm
 import { checkMethodAccess } from "@/lib/datastudio/entitlements";
 import { runAnalysis } from "@/lib/datastudio/engine/run";
 import { parseFile, formatOf, type ImportOptions } from "@/lib/datastudio/parse";
-import { applyAll, appendDatasets, mergeDatasets, OperationSchema, type Operation } from "@/lib/datastudio/transform";
+import { applyAll, appendDatasets, roundSuffix, mergeDatasets, OperationSchema, type Operation } from "@/lib/datastudio/transform";
 import { admin, audit, getVersion, loadVersionData, projectLimits, storageUsage, storageVerdict, usage, writeVersion, type Limits, type VersionRow } from "@/lib/datastudio/server";
 import { ENGINE_VERSION, DataError, type Dataset } from "@/lib/datastudio/types";
 import { recordExport } from "@/lib/analytics/export-event";
@@ -183,7 +183,17 @@ export async function restoreVersion(studyId: string, datasetId: string, version
   } catch (e) { return fail(e); }
 }
 
-export async function combineDatasets(studyId: string, targetId: string, sourceId: string, how: "append" | "left" | "inner", keys: string[]): Promise<Result<{ versionNo: number; summary: string }>> {
+/** The round labels of the forms that made these datasets (dc_forms.round_label), by dataset id. Empty before the rounds update. */
+async function roundLabels(studyId: string, ids: string[]): Promise<Map<string, string>> {
+  const { data } = await admin().from("dc_forms").select("*").eq("study_id", studyId).in("dataset_id", ids);
+  return new Map(((data ?? []) as { dataset_id: string | null; round_label?: string | null }[]).filter((f) => f.dataset_id && f.round_label).map((f) => [f.dataset_id!, f.round_label!]));
+}
+
+/**
+ * Appends or merges another dataset into this one. With `byRound`, and both datasets made by forms that have round labels, rounds stay
+ * apart: appended rows get a "round" variable, and merged-in variables this dataset already has are named with the round (wt_followup).
+ */
+export async function combineDatasets(studyId: string, targetId: string, sourceId: string, how: "append" | "left" | "inner", keys: string[], byRound = false): Promise<Result<{ versionNo: number; summary: string }>> {
   try {
     const a = await writer(studyId);
     if (targetId === sourceId) throw new DataError("Choose a different dataset to combine with.");
@@ -191,7 +201,10 @@ export async function combineDatasets(studyId: string, targetId: string, sourceI
     if (!limits.can_combine) throw new DataError("Merging and appending datasets is part of Pro and above. Upgrade this project's plan to combine datasets.");
     const tv = await getVersion(studyId, targetId), sv = await getVersion(studyId, sourceId);
     const [td, sd] = await Promise.all([loadVersionData(tv), loadVersionData(sv)]);
-    const r = how === "append" ? appendDatasets(td, sd) : mergeDatasets(td, sd, keys, how);
+    const rounds = byRound ? await roundLabels(studyId, [targetId, sourceId]) : new Map<string, string>();
+    const ra = rounds.get(targetId), rb = rounds.get(sourceId);
+    if (byRound && (!ra || !rb)) throw new DataError("Both datasets must come from forms with a round label. Set the rounds in Questionnaires first.");
+    const r = how === "append" ? appendDatasets(td, sd, ra && rb ? { a: ra, b: rb } : undefined) : mergeDatasets(td, sd, keys, how, ra && rb ? roundSuffix(rb) : undefined);
     const { data: src } = await admin().from("ds_datasets").select("name").eq("id", sourceId).single();
     const v = await writeVersion({ studyId, datasetId: targetId, userId: a.userId, data: r.dataset, parent: tv, operations: [], description: `${how === "append" ? "Appended" : "Merged"} "${src?.name ?? "dataset"}" version ${sv.version_no}. ${r.summary}`, limits });
     await audit(studyId, a.userId, "ds_combine", { target: targetId, source: sourceId, sourceVersion: sv.id, how });
