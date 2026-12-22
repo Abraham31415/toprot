@@ -64,6 +64,7 @@ export function prefillParams(methodId: string, outcome: string | null, exposure
     case "roc": set("reference", o); set("score", e); break;
     case "kaplan_meier": set("event", o); set("group", e); break;
     case "cox": set("event", o); set("predictors", e ? [e] : []); break;
+    case "multiple_imputation": set("outcome", o); set("predictors", e ? [e] : []); break;
     default: break;
   }
   return p;

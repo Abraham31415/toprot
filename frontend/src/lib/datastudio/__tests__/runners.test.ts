@@ -33,6 +33,8 @@ const rater1 = sex.map((s, i) => (i % 7 === 0 ? 1 - s : s));
 const count = age.map((a, i) => { const m = Math.exp(-1 + 0.03 * a + 0.4 * sex[i]); return Math.floor(Math.log(1 - r()) / Math.log(m / (1 + m))); });
 const grade = y.map((v) => (v < 18 ? 1 : v < 23 ? 2 : 3));
 const base = make({ group, sex, age, y, event, time, pre, rater1, count, grade }, ["sex", "event", "rater1"]);
+// The same data with gaps in y and age, for methods that need something missing.
+const withGaps = make({ group, sex, age: age.map((a, i) => (i % 11 === 0 ? null : a)), y: y.map((v, i) => (i % 7 === 0 ? null : v)), event, time, pre, rater1, count, grade }, ["sex", "event", "rater1"]);
 
 describe("every registered method runs on suitable data", () => {
   const cases: Record<string, Record<string, unknown>> = {
@@ -56,12 +58,13 @@ describe("every registered method runs on suitable data", () => {
     permutation_test: { outcome: "y", group: "sex", permutations: 2000, seed: 3 },
     standardization: { events: "event", population: "time", stratum: "group", group: "sex" },
     meta_analysis: { study: "group", input: "generic", model: "DL", yi: "y", se: "age" },
+    multiple_imputation: { analysis: "linear_regression", outcome: "y", predictors: ["age", "sex"], auxiliary: ["pre"], m: 5, iterations: 3, seed: 1 },
   };
   for (const m of METHODS) {
     it(m.id, () => {
       const params = cases[m.id];
       expect(params, `add a test case for ${m.id}`).toBeDefined();
-      const { result } = runAnalysis(m.id, params, base);
+      const { result } = runAnalysis(m.id, params, m.id === "multiple_imputation" ? withGaps : base);
       expect(result.tables.length).toBeGreaterThan(0);
       expect(result.methodsText.length).toBeGreaterThan(20);
       expect(result.n.used).toBeGreaterThan(0);
