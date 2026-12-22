@@ -34,7 +34,7 @@ const KIND: Record<string, string> = { team_subscription: "Teams plan", team_sea
 
 export function BillingPanel({ teamId, userId, bill, ai, paymentsReady, paymentsMessage }: { teamId: string; userId: string; bill: BillingOverview; ai: AiOverview; paymentsReady: boolean; paymentsMessage: string | null }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [transitioning, start] = useTransition();
   const [notice, setNotice] = useState<{ error?: string; message?: string } | null>(null);
   const ids = { seats: useId(), add: useId(), teamLimit: useId(), memberLimit: useId(), req: useId(), reason: useId() };
   const isOwner = bill.your_role === "owner";
@@ -47,8 +47,11 @@ export function BillingPanel({ teamId, userId, bill, ai, paymentsReady, payments
   const [reqCredits, setReqCredits] = useState("20");
   const [reason, setReason] = useState("");
 
+  // Once checkout is ready, the buttons stay busy while the browser opens it, so the page never looks idle in between.
+  const [leaving, setLeaving] = useState(false);
   const act = (fn: () => Promise<{ error?: string; message?: string; url?: string }>) =>
-    start(async () => { const r = await fn(); if (r.url) { window.location.assign(r.url); return; } setNotice(r); if (!r.error) router.refresh(); });
+    start(async () => { const r = await fn(); if (r.url) { setLeaving(true); window.location.assign(r.url); return; } setNotice(r); if (!r.error) router.refresh(); });
+  const pending = transitioning || leaving;
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
   const seatTotal = (n: number) => bill.prices.base !== null && bill.prices.seat !== null ? bill.prices.base + Math.max(n - bill.prices.base_seats, 0) * bill.prices.seat : null;
   const active = e.state === "active";
