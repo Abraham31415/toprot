@@ -14,13 +14,13 @@ const ROWS: Record<string, unknown[]> = {
 };
 
 /** A stand-in for the Supabase client whose reads of `failing` tables fail the first `failures` times. */
-function fakeDb(failing: string[], failures: number) {
+function fakeDb(failing: string[], failures: number, error: { message: string; code?: string } = { message: "fetch failed", code: "" }) {
   const calls: Record<string, number> = {};
   const db = {
     from(table: string) {
       calls[table] = (calls[table] ?? 0) + 1;
       const fail = failing.includes(table) && calls[table] <= failures;
-      const result: Result = fail ? { data: null, error: { message: "fetch failed", code: "" }, status: 0 } : { data: ROWS[table], error: null, status: 200 };
+      const result: Result = fail ? { data: null, error, status: 0 } : { data: ROWS[table], error: null, status: 200 };
       const builder = { select: () => builder, order: () => builder, eq: () => builder, then: (ok: (r: Result) => unknown) => Promise.resolve(result).then(ok) };
       return builder;
     },
@@ -48,5 +48,19 @@ describe("loadCatalog", () => {
     const { db, calls } = fakeDb(["billing_prices"], 2);
     await expect(loadCatalog(db)).rejects.toThrow(/billing_prices failed twice.*fetch failed/);
     expect(calls.billing_prices).toBe(2);
+  });
+
+  const skew = { message: "JWT issued at future", code: "PGRST303" };
+  it("waits and tries again up to three more times when the database clock is behind (JWT issued at future)", async () => {
+    const { db, calls } = fakeDb(["plans"], 3, skew);
+    const catalog = await loadCatalog(db, { retryDelaysMs: [1, 1, 1] });
+    expect(catalog.plans[0].key).toBe("pro");
+    expect(calls.plans).toBe(4);
+  });
+
+  it("still throws if the clock error does not clear", async () => {
+    const { db, calls } = fakeDb(["plans"], 9, skew);
+    await expect(loadCatalog(db, { retryDelaysMs: [1, 1, 1] })).rejects.toThrow(/plans failed 4 times \(PGRST303\)/);
+    expect(calls.plans).toBe(4);
   });
 });
