@@ -5,6 +5,7 @@
     { "path": "/api/collab/dispatch", "schedule": "47 4 * * *" },
     { "path": "/api/email/broadcasts", "schedule": "23 0 * * *" },
     { "path": "/api/email/lifecycle", "schedule": "13 7 * * *" },
-    { "path": "/api/email/outreach", "schedule": "37 8 * * *" }
+    { "path": "/api/email/outreach", "schedule": "37 8 * * *" },
+    { "path": "/api/references/zotero", "schedule": "53 5 * * *" }
   ]
 }

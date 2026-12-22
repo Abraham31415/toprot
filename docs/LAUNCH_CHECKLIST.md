@@ -76,6 +76,7 @@ and start time.
 | `ANTHROPIC_API_KEY` | AI provider key | Server only. |
 | `DOC_SERVICE_URL` | Address of the document service on Render | **New.** Server only. |
 | `ORCID_CLIENT_ID`, `ORCID_CLIENT_SECRET` | From ORCID developer tools (public API) | **New, optional.** Server only. Turns on "Link with ORCID" in account settings and "Sign in with ORCID" on the log-in page. Redirect URI: `<site>/auth/orcid/callback`. |
+| `SECRETS_KEY` | `openssl rand -base64 32` | **New.** Server only. Seals stored Zotero keys and cloud storage tokens. Keep it the same across deploys; changing it means everyone reconnects. Turns on Zotero sync. |
 | `DOC_SERVICE_SECRET` | Shared secret sent as `X-Toprot-Service-Key` | **New.** Same value as on Render; at least 16 characters. |
 | `CRON_SECRET` | Protects `/api/billing/maintenance` and `/api/collab/dispatch` | Vercel cron sends it automatically once set. |
 | `DODO_PAYMENTS_API_KEY` | Dodo key (test first, then live) | See section 3. |

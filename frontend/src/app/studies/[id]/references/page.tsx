@@ -4,6 +4,7 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
 import { ReferenceManager, type StudyRefRow } from "./reference-manager";
+import { zoteroStatus } from "./zotero-actions";
 import { LinkedReferences, type LinkedRef } from "./linked-references";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
@@ -63,7 +64,7 @@ export default async function ReferencesPage({ params }: { params: Promise<{ id:
         )}
 
         <div className="mt-6">
-          <ReferenceManager studyId={study.id} references={(references ?? []) as StudyRefRow[]} collections={(collections ?? []) as { id: string; name: string }[]} readOnly={!isOwner} proxyPrefix={(access?.proxy_prefix as string | undefined) ?? null} pdfIds={pdfIds} />
+          <ReferenceManager studyId={study.id} references={(references ?? []) as StudyRefRow[]} collections={(collections ?? []) as { id: string; name: string }[]} readOnly={!isOwner} proxyPrefix={(access?.proxy_prefix as string | undefined) ?? null} pdfIds={pdfIds} zotero={await zoteroStatus(study.id)} />
         </div>
         <LinkedReferences studyId={study.id} refs={(linked ?? []) as LinkedRef[]} canEdit={isOwner} />
       </main>
