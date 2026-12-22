@@ -79,6 +79,28 @@ export async function createManuscript(
   return { id: data.id as string };
 }
 
+/** A new manuscript from a Word file that the browser has already turned into a document (lib/writing/docx-import.ts). */
+export async function createManuscriptFromWord(studyId: string, title: string, content: unknown): Promise<{ id?: string; error?: string }> {
+  const s = await student(studyId);
+  if ("error" in s) return s;
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const t = cleanTitle(title);
+  if (!t) return { error: "Give the document a title (up to 200 characters)." };
+  let doc: Doc;
+  try { doc = validateDoc(content); } catch (e) {
+    return { error: e instanceof DocError ? "That Word file is too large or too complex to bring in. Split it into chapters and try again." : "That Word file could not be read." };
+  }
+  const { data, error } = await s.supabase
+    .from("manuscripts")
+    .insert({ study_id: studyId, title: t, template: "blank", style_id: "apa", content: doc, word_count: countWords(doc), created_by: s.userId })
+    .select("id")
+    .single();
+  if (error || !data) return { error: error?.message.includes("content_size") ? "That Word file is too large to bring in. Split it into chapters and try again." : "Could not create the document. Check that you can edit this project." };
+  revalidatePath(`/studies/${studyId}/writing`);
+  revalidatePath("/writing");
+  return { id: data.id as string };
+}
+
 export async function saveManuscript(
   studyId: string, id: string, baseRevision: number, title: string, content: unknown,
   opts: { snapshot?: boolean; label?: string } = {},
