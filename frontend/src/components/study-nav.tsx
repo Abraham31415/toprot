@@ -2,7 +2,7 @@ import Link from "next/link";
 import { NavigationDropdown, type NavItem } from "@/components/ds/nav";
 import { createClient } from "@/lib/supabase/server";
 import { STAGE_LABEL, effectiveStage, resolvePathway, stagePosition, stagePurpose } from "@/lib/protocol/pathways";
-import { stageHref, stageOfTab, stageTabs, tabHref, toolTabs, type TabSlug } from "@/lib/protocol/stage-tabs";
+import { TAB_LABEL, stageHref, stageOfTab, stageTabs, tabHref, toolTabs, type TabSlug } from "@/lib/protocol/stage-tabs";
 import { recNotice, type RecState } from "@/lib/protocol/rec";
 
 // The project's navigation, grouped into the five stages of a study (Research Project, Full protocol builder, Research execution,
@@ -12,7 +12,7 @@ import { recNotice, type RecState } from "@/lib/protocol/rec";
 // (studies.stage) are only drawn lighter and marked not started.
 
 /** The design of the project's working protocol version (the newest draft or registered one) and its stored stage. */
-async function projectInfo(studyId: string): Promise<{ studyDesign: string | null; storedStage: string | null; pathway: string | null; stageSettings: unknown; recState: RecState }> {
+async function projectInfo(studyId: string): Promise<{ studyDesign: string | null; storedStage: string | null; pathway: string | null; stageSettings: unknown; recState: RecState; kind: string }> {
   const supabase = await createClient();
   const [{ data: version }, { data: study }, registered] = await Promise.all([
     supabase
@@ -33,18 +33,43 @@ async function projectInfo(studyId: string): Promise<{ studyDesign: string | nul
     : !registered.data?.rec_approved_on
       ? "not_approved"
       : version?.status === "draft" ? "amendment_pending" : "approved";
-  const row = (study ?? {}) as { stage?: string | null; pathway?: string | null; stage_settings?: unknown };
+  const row = (study ?? {}) as { stage?: string | null; pathway?: string | null; stage_settings?: unknown; kind?: string };
   return {
     studyDesign: (version?.study_design as string | null | undefined) ?? null,
     storedStage: row.stage ?? null,
     pathway: row.pathway ?? null,
     stageSettings: row.stage_settings,
     recState,
+    kind: row.kind ?? "study",
   };
 }
 
 export async function StudyNav({ studyId, active }: { studyId: string; active: TabSlug }) {
-  return <StageNavView studyId={studyId} active={active} {...await projectInfo(studyId)} />;
+  const { kind, ...info } = await projectInfo(studyId);
+  if (kind === "collection") return <CollectionNav studyId={studyId} active={active} />;
+  return <StageNavView studyId={studyId} active={active} {...info} />;
+}
+
+/** A data collection project's navigation (PR 25): no stages, only its questionnaires and Data Studio, and the tools. */
+export function CollectionNav({ studyId, active }: { studyId: string; active: TabSlug }) {
+  const tabs: TabSlug[] = ["questionnaires", "data"];
+  const tools: NavItem[] = toolTabs().filter((t) => t.slug !== "references").map((t) => ({ href: tabHref(studyId, t.slug), label: t.label, current: t.slug === active }));
+  return (
+    <div className="mb-6">
+      <p className="text-xs font-medium uppercase tracking-wide text-navy/55">Data collection project</p>
+      <div className="mt-2 flex items-end gap-2 border-b border-line">
+        <nav aria-label="Data collection tabs" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+          {tabs.map((slug) => (
+            <Link key={slug} href={tabHref(studyId, slug)} aria-current={active === slug ? "page" : undefined}
+              className={`whitespace-nowrap px-3 py-2 text-sm font-medium ${active === slug ? "border-b-2 border-cobalt text-teal-ink" : "text-navy/65 hover:text-navy"}`}>
+              {TAB_LABEL[slug]}
+            </Link>
+          ))}
+        </nav>
+        <div className="shrink-0 pb-1"><NavigationDropdown label="Tools" items={tools} /></div>
+      </div>
+    </div>
+  );
 }
 
 /** The navigation itself. Kept apart from the lookup so it can be rendered in tests. */

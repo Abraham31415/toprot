@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/studies/s1/protocol" }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-import { StageNavView } from "../study-nav";
+import { CollectionNav, StageNavView } from "../study-nav";
 
 const render = (studyDesign: string | null, active: Parameters<typeof StageNavView>[0]["active"], storedStage: string | null = null) =>
   renderToStaticMarkup(createElement(StageNavView, { studyId: "s1", active, studyDesign, storedStage }));
@@ -61,5 +61,13 @@ describe("study stage navigation", () => {
     expect(view("Analytical cross-sectional study", null)).not.toContain("REC approved");
     expect(view("Systematic review", "not_approved")).not.toContain("REC approved");
     expect(renderToStaticMarkup(createElement(StageNavView, { studyId: "s1", active: "protocol", studyDesign: "Analytical cross-sectional study", recState: "not_approved" }))).not.toContain("not marked REC approved");
+  });
+
+  it("gives a data collection project only its questionnaires and Data Studio, with no stages", () => {
+    const out = renderToStaticMarkup(createElement(CollectionNav, { studyId: "s1", active: "questionnaires" }));
+    expect(out).toContain("Data collection project");
+    expect(out).toContain('href="/studies/s1/questionnaires"');
+    expect(out).toContain('href="/studies/s1/data"');
+    expect(out).not.toContain("Full protocol builder");
   });
 });

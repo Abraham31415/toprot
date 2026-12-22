@@ -10,6 +10,8 @@ import { formAllowance, formState, type DcForm, type DcUsage } from "@/lib/data-
 import { FormControls } from "./form-controls";
 import { PublicLinkPanel } from "./public-link-panel";
 import { ToDatasetButton } from "./to-dataset-button";
+import { MoveQuestionnaire } from "./move-questionnaire";
+import { listWritableStudies } from "@/lib/collab/access";
 import { defaultConsent } from "@/lib/data-collection/public-link";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
@@ -20,7 +22,7 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
   const supabase = await createClient();
   const [profile, { data: study }, versionsRes, { data: qs }] = await Promise.all([
     getCurrentProfile(),
-    supabase.from("studies").select("id, title").eq("id", studyId).maybeSingle(),
+    supabase.from("studies").select("*").eq("id", studyId).maybeSingle(),
     // "*" so the page opens before the REC mark columns exist.
     supabase.from("protocol_versions").select("*").eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }),
     supabase
@@ -32,7 +34,17 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
   ]);
   if (!profile) redirect("/login");
   if (!study) notFound();
-  const canWrite = can(await roleOf(supabase, studyId), "write");
+  const role = await roleOf(supabase, studyId);
+  const canWrite = can(role, "write");
+  // A data collection project (PR 25) can move its questionnaires into a research project the user can edit.
+  const isCollection = (study as { kind?: string }).kind === "collection";
+  let moveTargets: { id: string; title: string }[] = [];
+  if (isCollection && role === "owner") {
+    const writable = (await listWritableStudies()).filter((s) => s.id !== studyId);
+    const { data: kinds } = writable.length ? await supabase.from("studies").select("id, kind").in("id", writable.map((s) => s.id)) : { data: [] };
+    const research = new Set((kinds ?? []).filter((k) => k.kind === "study").map((k) => k.id as string));
+    moveTargets = writable.filter((s) => research.has(s.id));
+  }
   // Published forms and the plan's allowance (PR 19). Errors (the tables not in the database yet) leave both empty.
   const [{ data: formRows }, usageRes] = await Promise.all([
     // "*" so the page still opens before the public link columns (PR 22) exist.
@@ -107,6 +119,7 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                     <FormControls studyId={studyId} questionnaireId={q.id} formId={q.form?.id ?? null} status={q.form?.status ?? null} newer={q.state.newer} full={!!allowance.full} />
                   )}
                 </span>
+                {moveTargets.length > 0 && <MoveQuestionnaire studyId={studyId} questionnaireId={q.id} targets={moveTargets} />}
                 {canWrite && q.form?.status === "open" && q.form.public_on !== undefined && (
                   <PublicLinkPanel studyId={studyId} formId={q.form.id} token={q.form.public_token ?? null} on={!!q.form.public_on} consent={q.form.consent_text ?? ""}
                     maxResponses={q.form.max_responses ?? null} closesOn={q.form.closes_on ?? null} defaultConsentText={defaultConsent(q.title)} />
