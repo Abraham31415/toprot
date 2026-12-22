@@ -14,7 +14,7 @@ import { blocksForSections } from "./protocol-template";
 export type TemplateId =
   | "blank" | "research_proposal" | "original_article" | "observational_article" | "trial_article" | "diagnostic_accuracy_article"
   | "qualitative_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract" | "literature_review" | "protocol"
-  | "review_report" | "study_report";
+  | "review_report" | "study_report" | "narrative_review";
 
 export type Section = { title: string; level: 1 | 2 | 3; hint?: string; wordLimit?: number };
 export type Template = {
@@ -432,6 +432,21 @@ export const TEMPLATES: Template[] = [
     ],
   },
   {
+    id: "narrative_review",
+    name: "Narrative review",
+    description: "A review of the literature on a topic for a journal, organised by theme, without the formal methods of a systematic review.",
+    sections: [
+      { title: "Abstract", level: 1, hint: "Most journals ask for an unstructured abstract of about 250 words." },
+      { title: "Introduction", level: 1, hint: "Why the topic matters now and what the review covers." },
+      { title: "Methods", level: 1, hint: "Where and how you searched, the years covered and how you chose what to include. Brief, but enough to judge the coverage." },
+      { title: "Theme 1", level: 1, hint: "One heading per theme. Rename these, and add or remove themes." },
+      { title: "Theme 2", level: 1 },
+      { title: "Theme 3", level: 1 },
+      { title: "Discussion", level: 1, hint: "What the literature shows together, where it disagrees, and the gaps." },
+      { title: "Conclusion", level: 1 },
+    ],
+  },
+  {
     id: "conference_abstract",
     name: "Conference abstract",
     description: "A short structured abstract. Check the call for abstracts for the exact word limit.",
@@ -504,6 +519,7 @@ const TEMPLATE_FOR_CHECKLIST: Record<string, TemplateId> = {
  * with the SRQR headings; mixed-methods studies stay on the general article. Only a starting choice.
  */
 export function templateForStudy(studyDesign: string | null | undefined, protocolStatus: string | null | undefined): TemplateId {
+  if (/narrative review/i.test(studyDesign ?? "")) return "narrative_review";
   const checklist = suggestChecklist(studyDesign);
   if (checklist === "prisma" || checklist === "care") return TEMPLATE_FOR_CHECKLIST[checklist];
   if (protocolStatus !== "registered") return "research_proposal";

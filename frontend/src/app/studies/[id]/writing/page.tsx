@@ -4,11 +4,12 @@ import { FileText } from "lucide-react";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
-import { TEMPLATES, getTemplate, templateForStudy, type TemplateId } from "@/lib/writing/templates";
+import { TEMPLATES, getTemplate, isReportTemplate, templateForStudy, type TemplateId } from "@/lib/writing/templates";
 import { protocolFillPlan, type FillPlanItem } from "@/lib/writing/protocol-template";
 import { loadProtocolSnapshot, loadReportProtocol } from "@/lib/writing/protocol-snapshot";
 import { effectiveStage, resolvePathway } from "@/lib/protocol/pathways";
 import { NewManuscriptForm } from "./new-manuscript-form";
+import { CaseConsent, CutFromReport } from "./manuscript-builder";
 import { DeleteManuscriptButton } from "./delete-button";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
@@ -35,7 +36,10 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
   const resolved = st.stage ? resolvePathway({ studyDesign: protocol?.study_design ?? null, pathway: st.pathway, stageSettings: st.stage_settings }) : null;
   const stageNow = resolved ? effectiveStage(st.stage!, resolved.stages) : null;
   const reportTemplate = resolved?.report ?? null;
-  const suggestedTemplate: TemplateId = reportTemplate && stageNow === "dissertation" ? reportTemplate : templateForStudy(protocol?.study_design, protocol?.status);
+  // In the Manuscript builder the suggestion is the journal article for the design, written up as finished work.
+  const suggestedTemplate: TemplateId = reportTemplate && stageNow === "dissertation" ? reportTemplate
+    : stageNow === "manuscript" ? templateForStudy(protocol?.study_design, "registered") : templateForStudy(protocol?.study_design, protocol?.status);
+  const reports = (manuscripts ?? []).filter((m) => isReportTemplate(m.template as TemplateId)).map((m) => ({ id: m.id as string, title: m.title as string }));
   const suggestedTitle = (protocol?.study_title as string | null)?.trim() || study.title;
   const isOwner = can(await roleOf(supabase, study.id), "write"); // may edit: owner or editor
   // Which headings of each template the protocol can fill, so the form can list them. Only the headings and block names go to
@@ -64,6 +68,11 @@ export default async function WritingPage({ params }: { params: Promise<{ id: st
           protocolVersion={snapshot?.version ?? null}
           reportBasis={reportBasis}
         /></div>}
+
+        {resolved?.consentCheckbox && <div className="mt-6"><CaseConsent studyId={study.id} confirmedAt={(study as { case_consent_confirmed_at?: string | null }).case_consent_confirmed_at ?? null} canWrite={isOwner} /></div>}
+        {isOwner && reports.length > 0 && (stageNow === "manuscript" || stageNow === "dissertation" || !stageNow) && (
+          <div className="mt-6"><CutFromReport studyId={study.id} reports={reports} defaultTemplate={templateForStudy(protocol?.study_design, "registered")} defaultTitle={suggestedTitle} /></div>
+        )}
 
         <h2 className="mt-8 text-sm font-semibold text-navy">Your manuscripts</h2>
         {(manuscripts ?? []).length === 0 ? (
