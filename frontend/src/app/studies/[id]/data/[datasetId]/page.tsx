@@ -28,17 +28,28 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
   // no ref, so the list is empty and the link control stays hidden.
   const [{ data: objectiveRows }, { data: variableRows }, { data: mappingRows }] = await Promise.all([
     protocol ? db.from("protocol_objectives").select("*").eq("protocol_version_id", protocol.id).order("display_order") : Promise.resolve({ data: [] }),
-    protocol ? db.from("protocol_variables").select("variable_slug, variable_name").eq("protocol_version_id", protocol.id) : Promise.resolve({ data: [] }),
-    db.from("ds_variable_mappings").select("variable_slug, column_name").eq("study_id", id).eq("dataset_id", datasetId),
+    protocol ? db.from("protocol_variables").select("variable_slug, variable_name, variable_type, role, unit, description").eq("protocol_version_id", protocol.id).order("display_order") : Promise.resolve({ data: [] }),
+    db.from("ds_variable_mappings").select("variable_slug, column_name, dataset_id").eq("study_id", id),
   ]);
+  type VarRow = { variable_slug: string; variable_name: string; variable_type: string; role: string; unit: string | null; description: string | null };
+  type MapRow = { variable_slug: string; column_name: string; dataset_id: string };
+  const allMaps = (mappingRows ?? []) as MapRow[];
+  const thisMaps = allMaps.filter((m) => m.dataset_id === datasetId);
   // Round labels of the forms behind the project's datasets, so rounds can be combined by name. "*" so this works before the update.
   const { data: formRows } = await db.from("dc_forms").select("*").eq("study_id", id);
   const rounds = Object.fromEntries(((formRows ?? []) as { dataset_id: string | null; round_label?: string | null }[]).filter((f) => f.dataset_id && f.round_label).map((f) => [f.dataset_id!, f.round_label!]));
   // The protocol's planned analyses, so Data Studio can list them by objective and run each with its variables filled in.
   const plan = {
     rows: cleanAnalysisPlan((protocol as { analysis_plan?: unknown } | null)?.analysis_plan),
-    variableNames: Object.fromEntries(((variableRows ?? []) as { variable_slug: string; variable_name: string }[]).map((v) => [v.variable_slug, v.variable_name])),
-    mappings: ((mappingRows ?? []) as { variable_slug: string; column_name: string }[]).map((m) => ({ slug: m.variable_slug, column: m.column_name })),
+    variableNames: Object.fromEntries(((variableRows ?? []) as VarRow[]).map((v) => [v.variable_slug, v.variable_name])),
+    mappings: thisMaps.map((m) => ({ slug: m.variable_slug, column: m.column_name })),
+  };
+  // The protocol's variables with their roles, linked to this dataset's columns or to another dataset, for the Variables view and
+  // for filling analysis forms from the outcome and exposure.
+  const protocolVars = {
+    vars: ((variableRows ?? []) as VarRow[]).map((v) => ({ slug: v.variable_slug, name: v.variable_name, type: v.variable_type, role: v.role, unit: v.unit, description: v.description })),
+    links: plan.mappings,
+    elsewhere: Object.fromEntries(allMaps.filter((m) => m.dataset_id !== datasetId).map((m) => [m.variable_slug, (all ?? []).find((d) => d.id === m.dataset_id)?.name ?? "another dataset"])),
   };
   const objectives = objectiveOptions((objectiveRows ?? []) as LinkableObjective[], objectiveLabels(protocol?.study_design ?? ""));
   if (!ds) notFound();
@@ -52,7 +63,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
         <StudyNav studyId={id} active="data" />
         <p className="mb-3 text-sm"><Link href={`/studies/${id}/data`} className="text-primary hover:underline">All datasets</Link> / <span className="text-ink">{ds.name}</span> · <Link href={`/studies/${id}/data/${datasetId}/lineage`} className="text-primary hover:underline">Compare, validate and lineage</Link></p>
         <DataStudio studyId={id} datasetId={datasetId} datasetName={ds.name} datasets={(all ?? []) as { id: string; name: string }[]} versions={list}
-          canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} plan={plan} rounds={rounds} />
+          canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} plan={plan} rounds={rounds} protocolVars={protocolVars} />
         <p className="type-caption mt-4 lg:hidden">Data Studio works best on a larger screen; on a phone you can browse data and results.</p>
       </main>
     </div>
