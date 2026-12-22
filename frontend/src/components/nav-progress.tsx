@@ -2,9 +2,10 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { LogoLoader } from "@/components/brand/logo-loader";
 
-// A thin bar along the top of the screen from the moment a link inside the site is pressed until the new page starts to
-// show, on every page. Phones can take a few seconds to open a page that is not cached yet, and without this a tap looks
+// ToProt's looping logo, small at the top of the screen, from the moment a link inside the site is pressed until the new
+// page starts to show, on every page. Button-style links show the logo inside the button instead (data-own-loader). Phones can take a few seconds to open a page that is not cached yet, and without this a tap looks
 // ignored. It reacts only to plain clicks on links to another page of this site, and gives up after 20 seconds.
 function Bar() {
   const pathname = usePathname();
@@ -18,7 +19,7 @@ function Bar() {
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a");
-      if (!a || !a.href || a.target === "_blank" || a.hasAttribute("download")) return;
+      if (!a || !a.href || a.hasAttribute("data-own-loader") || a.target === "_blank" || a.hasAttribute("download")) return;
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname && url.search === location.search) return;
@@ -37,8 +38,10 @@ function Bar() {
 
   if (!active) return null;
   return (
-    <div role="progressbar" aria-label="Opening page" className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-0.5 overflow-hidden bg-primary/20">
-      <div className="nav-progress h-full w-1/3 bg-primary" />
+    <div className="pointer-events-none fixed inset-x-0 top-2 z-[100] flex justify-center">
+      <span className="rounded-full border border-line bg-surface p-1.5 shadow-raised">
+        <LogoLoader size={22} duration={2.4} label="Opening page" />
+      </span>
     </div>
   );
 }
