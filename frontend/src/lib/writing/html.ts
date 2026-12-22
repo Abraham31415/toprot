@@ -1,4 +1,4 @@
-import { safeHref, type Doc, type DocNode } from "./doc";
+import { referencesHeadingIndex, safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
 import { DEFAULT_LAYOUT, MARGINS, type Layout } from "./layout";
 
@@ -76,11 +76,17 @@ export function renderBody(doc: Doc, fmt: FormattedManuscript | null, opts: Rend
       default: return inl();
     }
   };
-  const body = doc.content.map(block).join("\n");
+  const parts = doc.content.map(block);
   const entries = fmt?.bibliographyHtml ?? [];
-  const bib = entries.length ? `<section class="bibliography"><h2>${esc(opts.bibliographyHeading ?? "References")}</h2>${entries.join("\n")}</section>` : "";
   const fn = notes.length ? `<section class="notes"><h2>Notes</h2><ol>${notes.map((x) => `<li>${x}</li>`).join("")}</ol></section>` : "";
-  return `${body}\n${fn}\n${bib}`;
+  // With a References heading of its own (a protocol with appendices after it), the list goes under that heading.
+  const at = referencesHeadingIndex(doc);
+  if (at >= 0) {
+    const list = entries.length ? `<section class="bibliography">${entries.join("\n")}</section>` : "";
+    return `${parts.slice(0, at + 1).join("\n")}\n${list}\n${parts.slice(at + 1).join("\n")}\n${fn}`;
+  }
+  const bib = entries.length ? `<section class="bibliography"><h2>${esc(opts.bibliographyHeading ?? "References")}</h2>${entries.join("\n")}</section>` : "";
+  return `${parts.join("\n")}\n${fn}\n${bib}`;
 }
 
 export const PRINT_CSS = `

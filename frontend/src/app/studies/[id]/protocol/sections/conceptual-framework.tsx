@@ -4,9 +4,10 @@ import { useMemo, useRef, useState } from "react";
 import { Hint } from "@/components/ds/hint";
 import type { ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
 import {
-  BOX_H, BOX_W, CANVAS, GROUPS, arrowLine, cleanFramework, draftFromVariables, frameworkSvg, labelLines, nextSpot, removeBox, toggleArrow,
+  BOX_H, BOX_W, CANVAS, GROUPS, arrowLine, cleanFramework, draftFromVariables, labelLines, nextSpot, removeBox, toggleArrow,
   variablesNotPlaced, withVariableNames, type Framework, type FrameworkBox, type FrameworkGroup,
 } from "@/lib/protocol/framework";
+import { frameworkPng } from "@/lib/protocol/framework-image";
 import { SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 
@@ -83,21 +84,15 @@ export function ConceptualFramework({ version, studyId, readOnly, variables }: {
     setFw((f) => ({ ...f, boxes: [...f.boxes, { id: newId(), label, group: freeGroup, ...nextSpot(f, freeGroup) }] }));
     setFreeLabel("");
   };
-  const download = () => {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement("canvas");
-      c.width = CANVAS.width * 2; c.height = CANVAS.height * 2;
-      const ctx = c.getContext("2d");
-      if (!ctx) return;
-      ctx.scale(2, 2);
-      ctx.drawImage(img, 0, 0);
-      const a = document.createElement("a");
-      a.href = c.toDataURL("image/png");
-      a.download = "conceptual-framework.png";
-      a.click();
-    };
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(frameworkSvg(fw))}`;
+  const download = async () => {
+    const blob = await frameworkPng(fw);
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "conceptual-framework.png";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
   const titleXs = GROUPS.filter((g) => fw.boxes.some((b) => b.group === g)).map((g) => ({ g, x: Math.min(...fw.boxes.filter((b) => b.group === g).map((b) => b.x)) + BOX_W / 2 }));
@@ -190,7 +185,7 @@ export function ConceptualFramework({ version, studyId, readOnly, variables }: {
             </div>
           </details>
           <div className="flex flex-wrap gap-4">
-            <button type="button" className={link} onClick={download}>Download as an image</button>
+            <button type="button" className={link} onClick={() => void download()}>Download as an image</button>
             <button type="button" className={link} onClick={() => { setFw(draftFromVariables(roleVars, fw.titles)); setSelected(null); }}>Start again from my variables</button>
           </div>
         </div>

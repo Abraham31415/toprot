@@ -1,0 +1,82 @@
+"use server";
+
+import { cleanFramework, type Framework } from "@/lib/protocol/framework";
+import { revalidatePath } from "next/cache";
+import { requireProject } from "@/lib/collab/access";
+import { isUuid } from "@/lib/collab/roles";
+import { FIGURE_PATH, countWords, validateDoc, type Doc } from "@/lib/writing/doc";
+import { buildTemplateDoc } from "@/lib/writing/templates";
+import { loadProtocolSnapshot } from "@/lib/writing/protocol-snapshot";
+import { insertChapterTwo, insertFrameworkFigure } from "@/lib/writing/protocol-document";
+
+// The full protocol document (reorganisation plan, PR 14): the last step of the protocol builder fills a Writing document from the
+// protocol, which the researcher edits in their own words and downloads as Word or PDF from Writing. No supervisor is needed.
+
+/**
+ * Builds the protocol document for the draft version and links it. Chapter two comes in from the literature review document, if
+ * there is one. When the version already has a protocol document that still exists, that one is returned instead.
+ * `framework`, when it has boxes, is drawn by the client and added as a picture (addFrameworkFigure); it says whether the client should add the conceptual framework's picture (addFrameworkFigure).
+ */
+export async function buildProtocolDocument(studyId: string, versionId: string): Promise<{ id?: string; framework?: Framework | null; error?: string }> {
+  if (!isUuid(studyId) || !isUuid(versionId)) return { error: "Invalid request." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { error: a.error };
+  const db = a.supabase;
+  const { data: v } = await db.from("protocol_versions").select("*").eq("id", versionId).eq("study_id", studyId).maybeSingle();
+  if (!v) return { error: "That protocol version was not found." };
+  const version = v as { status: string; study_title?: string | null; protocol_document_id?: string | null; literature_review_id?: string | null; conceptual_framework?: { boxes?: unknown[] } | null };
+  if (!("protocol_document_id" in version)) return { error: "The protocol document cannot be built yet: the database update for it has not been applied." };
+  if (version.protocol_document_id) {
+    const { data: existing } = await db.from("manuscripts").select("id").eq("id", version.protocol_document_id).maybeSingle();
+    if (existing) return { id: existing.id as string };
+  }
+  if (version.status !== "draft") return { error: "This version is locked, so it can no longer be edited." };
+
+  const snapshot = await loadProtocolSnapshot(db, studyId);
+  let content: Doc = buildTemplateDoc("protocol", snapshot);
+  if (version.literature_review_id) {
+    const { data: review } = await db.from("manuscripts").select("content").eq("id", version.literature_review_id).eq("study_id", studyId).maybeSingle();
+    if (review?.content) content = insertChapterTwo(content, review.content as Doc);
+  }
+  try { content = validateDoc(content); } catch (e) {
+    console.error("buildProtocolDocument: content did not validate", e);
+    content = buildTemplateDoc("protocol");
+  }
+  const title = `${String(version.study_title ?? "").trim() || "Study"} protocol`.slice(0, 200);
+  const { data: ms, error } = await db.from("manuscripts")
+    .insert({ study_id: studyId, title, template: "protocol", content, word_count: countWords(content), created_by: a.userId })
+    .select("id").single();
+  if (error || !ms) return { error: "Could not create the protocol document. Check that you can edit this project." };
+  const id = ms.id as string;
+  const { data: saved, error: linkError } = await db.rpc("save_protocol_section", {
+    p_version: versionId, p_base: { protocol_document_id: version.protocol_document_id ?? null }, p_patch: { protocol_document_id: id },
+  });
+  if (linkError || (saved as { ok?: boolean } | null)?.ok === false) {
+    await db.from("manuscripts").delete().eq("id", id);
+    return { error: "Someone changed this protocol at the same time. Reload the page and try again." };
+  }
+  revalidatePath(`/studies/${studyId}/protocol`);
+  revalidatePath(`/studies/${studyId}/writing`);
+  const fw = cleanFramework(version.conceptual_framework);
+  return { id, framework: fw.boxes.length ? fw : null };
+}
+
+/** Puts the conceptual framework's picture, already uploaded by the browser into the document's own folder, under its heading. */
+export async function addFrameworkFigure(studyId: string, documentId: string, path: string, width: number, height: number): Promise<{ error?: string }> {
+  if (!isUuid(studyId) || !isUuid(documentId) || typeof path !== "string" || !FIGURE_PATH.test(path)) return { error: "Invalid request." };
+  const [owner, folder] = path.split("/");
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { error: a.error };
+  if (owner !== a.userId || folder !== documentId) return { error: "Invalid request." };
+  const { data: ms } = await a.supabase.from("manuscripts").select("title, content, revision").eq("id", documentId).eq("study_id", studyId).maybeSingle();
+  if (!ms) return { error: "That document was not found." };
+  const w = Math.max(1, Math.min(20000, Math.round(width))), h = Math.max(1, Math.min(20000, Math.round(height)));
+  const next = insertFrameworkFigure(ms.content as Doc, { path, width: w, height: h });
+  if (!next) return {};
+  let doc: Doc;
+  try { doc = validateDoc(next, documentId); } catch { return { error: "The picture could not be added." }; }
+  const { error } = await a.supabase.rpc("save_manuscript", {
+    p_id: documentId, p_base_revision: ms.revision, p_title: ms.title, p_content: doc, p_word_count: countWords(doc), p_snapshot: false, p_label: null,
+  });
+  return error ? { error: "The picture could not be added. Add it from the conceptual framework's Download as an image." } : {};
+}

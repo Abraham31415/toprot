@@ -15,6 +15,7 @@ import { SectionVariables } from "./sections/section-variables";
 import { SectionStatistics } from "./sections/section-statistics";
 import { SectionSampleSize } from "./sections/section-sample-size";
 import { ConceptualFramework } from "./sections/conceptual-framework";
+import { ProtocolDocumentCard, type ProtocolDocumentLink } from "./sections/protocol-document-card";
 import { SectionDataCollection } from "./sections/section-data-collection";
 import { SectionEthics } from "./sections/section-ethics";
 import { SectionDesign } from "./sections/section-design";
@@ -32,6 +33,7 @@ export function ProtocolForm({
   readOnly,
   references = [],
   literatureReview = null,
+  protocolDocument = null,
   rememberedSites = [],
   rememberedEthics = [],
 }: {
@@ -46,6 +48,8 @@ export function ProtocolForm({
   references?: ReferenceOption[];
   /** Chapter two, the literature review document, if this version has one. */
   literatureReview?: LiteratureReviewLink | null;
+  /** The full protocol document in Writing, if this version has one. */
+  protocolDocument?: ProtocolDocumentLink | null;
   /** Sites and ethics committees from the person's own earlier protocols, suggested again. */
   rememberedSites?: StudySite[];
   rememberedEthics?: string[];
@@ -182,6 +186,7 @@ export function ProtocolForm({
             {active === "ethics" && (
               <SectionEthics version={version} studyId={studyId} readOnly={readOnly} rememberedEthics={rememberedEthics} />
             )}
+            {active === "ethics" && <ProtocolDocumentCard studyId={studyId} versionId={version.id} readOnly={readOnly} doc={protocolDocument} />}
             <div className="mt-6 flex justify-between border-t border-line pt-4">
               <button
                 type="button"
