@@ -17,10 +17,12 @@ export type RecentAnalysis = { id: string; title: string; method: string; config
 /** A planned analysis opened from the protocol: the method and inputs to start with, and the objective its result answers. */
 export type AnalysisPreset = { method: string; params: Record<string, unknown>; objectiveRef: string | null; objectiveLabel: string; note: string };
 
-export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, recent = [], preset, onClearPreset }: {
+export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, recent = [], preset, onClearPreset, roleDefaults }: {
   dataset: Dataset; tier: Tier; plan?: string; canRun: boolean; running: boolean; onRun: (method: string, params: Record<string, unknown>, link?: RunLink) => void; recent?: RecentAnalysis[];
   /** Starts the form on a planned analysis. The panel is keyed by the preset, so a new one starts fresh. */
   preset?: AnalysisPreset | null; onClearPreset?: () => void;
+  /** Inputs to start a method with when nothing is filled in yet: the protocol's outcome, exposures and covariates. */
+  roleDefaults?: (method: string) => Record<string, unknown>;
 }) {
   const [method, setMethod] = useState<string>(preset?.method ?? "describe");
   const [params, setParams] = useState<Record<string, Record<string, unknown>>>(preset ? { [preset.method]: preset.params } : {});
@@ -28,8 +30,21 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, rec
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const def = METHOD_BY_ID.get(method)!;
-  const p = params[method] ?? {};
-  const set = (k: string, v: unknown) => { setError(null); setParams((s) => ({ ...s, [method]: { ...(s[method] ?? {}), [k]: v } })); };
+  // Role defaults keep only variables the field accepts, so a categorical outcome never lands in a numeric-only field.
+  const defaultsFor = (m: string): Record<string, unknown> => {
+    const d = roleDefaults?.(m) ?? {}, def = METHOD_BY_ID.get(m);
+    const out: Record<string, unknown> = {};
+    for (const f of def?.fields ?? []) {
+      const v = d[f.key];
+      if (v === undefined) continue;
+      if (f.kind === "variable" && typeof v === "string" && !fitsFilter(dataset, v, f.filter)) out[f.key] = v;
+      if (f.kind === "variables" && Array.isArray(v)) { const ok = (v as string[]).filter((x) => !fitsFilter(dataset, x, f.filter)); if (ok.length) out[f.key] = ok; }
+    }
+    return out;
+  };
+  const fromRoles = !params[method] && Object.keys(defaultsFor(method)).length > 0;
+  const p = params[method] ?? defaultsFor(method);
+  const set = (k: string, v: unknown) => { setError(null); setParams((s) => ({ ...s, [method]: { ...(s[method] ?? defaultsFor(method)), [k]: v } })); };
   const locked = (m: MethodDef) => !canUseMethod(tier, m.id);
   const list = METHODS.filter((m) => !query || `${m.label} ${m.summary} ${m.category}`.toLowerCase().includes(query.toLowerCase()));
 
@@ -122,6 +137,7 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, rec
           <p className="type-support mt-1">{def.summary}</p>
           {locked(def) && <p className="mt-2 flex flex-wrap items-center gap-1 rounded-control bg-warning-bg px-2 py-1 text-sm text-warning-ink"><Lock className="h-3.5 w-3.5 flex-none" aria-hidden="true" /><span>{upgradePrompt(def, plan)}</span> <Link href="/pricing" className="font-medium underline">Compare plans</Link></p>}
         </div>
+        {fromRoles && <p className="type-caption">Filled in from the outcome and exposures in your protocol. Change anything before running.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           {def.fields.map((f) => <FieldInput key={f.key} field={f} value={p[f.key]} params={p} dataset={dataset} onChange={(v) => set(f.key, v)} />)}
         </div>

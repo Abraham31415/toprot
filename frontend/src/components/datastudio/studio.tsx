@@ -18,6 +18,8 @@ import {
 import { AnalysisPanel, type AnalysisPreset } from "./analysis-panel";
 import { PlannedList } from "./planned-list";
 import { FormSyncBanner } from "./form-sync";
+import { ProtocolLinks, type ProtocolVarsProp } from "./protocol-links";
+import { rolePrefill, roleColumns } from "@/lib/datastudio/protocol-vars";
 import { plannedItems, prefillParams, type PlannedItem } from "@/lib/datastudio/planned";
 import { Analyst } from "./analyst";
 import { CleanPanel } from "./clean-panel";
@@ -46,6 +48,8 @@ export function DataStudio(props: {
   plan?: { rows: PlannedAnalysis[]; variableNames: Record<string, string>; mappings: { slug: string; column: string }[] };
   /** Round labels of the forms behind datasets, by dataset id (Baseline, Follow-up). */
   rounds?: Record<string, string>;
+  /** The protocol's variables and their links to this dataset's columns. */
+  protocolVars?: ProtocolVarsProp;
 }) {
   const { studyId, datasetId } = props;
   const router = useRouter();
@@ -68,6 +72,8 @@ export function DataStudio(props: {
   const [preset, setPreset] = useState<AnalysisPreset | null>(null);
   // Bumped when a planned analysis is opened, so the form starts fresh on it; clearing the plan keeps what is filled in.
   const [panelKey, setPanelKey] = useState(0);
+  // This dataset's protocol links, kept here so links made in the Variables view reach planned analyses and form filling at once.
+  const [links, setLinks] = useState(props.protocolVars?.links ?? props.plan?.mappings ?? []);
   const latest = props.versions[0];
   const viewingOld = !!versionId && versionId !== latest?.id;
 
@@ -152,9 +158,10 @@ export function DataStudio(props: {
 
   const objectiveName = (ref: string) => { const o = props.objectives?.find((x) => x.ref === ref); return o ? o.short : "an objective"; };
   const planned = useMemo(() => (data && props.plan?.rows.length ? plannedItems({
-    plan: props.plan.rows, columns: data.variables.map((v) => v.name), mappings: props.plan.mappings, variableNames: props.plan.variableNames,
+    plan: props.plan.rows, columns: data.variables.map((v) => v.name), mappings: links, variableNames: props.plan.variableNames,
     analyses: analyses.filter((a) => a.status === "completed"), currentVersionId: latest?.id ?? null,
-  }) : []), [data, props.plan, analyses, latest?.id]);
+  }) : []), [data, props.plan, analyses, latest?.id, links]);
+  const roles = useMemo(() => (data && props.protocolVars ? roleColumns(props.protocolVars.vars, links, data.variables.map((v) => v.name)) : null), [data, props.protocolVars, links]);
   function runPlanned(it: PlannedItem) {
     if (!it.methodId) return;
     const note = [it.outcomeName && `${it.outcomeName}`, it.exposureName && `by ${it.exposureName}`].filter(Boolean).join(" ");
@@ -220,6 +227,7 @@ export function DataStudio(props: {
                 <SaveToCloud label="Save CSV to cloud" convert="spreadsheet" make={async () => (await canExport("csv", "dataset")) ? { blob: new Blob([datasetToCsv(data)], { type: "text/csv" }), name: `${props.datasetName} v${meta?.version_no}.csv` } : null} />
               </div>
               {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} />}
+              {view === "variables" && props.protocolVars && <ProtocolLinks studyId={studyId} datasetId={datasetId} columns={data.variables.map((v) => v.name)} protocol={{ ...props.protocolVars, links }} canWrite={props.canWrite} onChange={setLinks} />}
               {view === "variables" && <VariableView key={`${versionId}-${ops.length}`} dataset={data} editable={editable} onOps={addOps} />}
               {view === "profile" && <ProfileView dataset={data} datasetName={props.datasetName} canExport={(f) => canExport(f, "dictionary")} />}
               {view === "clean" && (editable ? <CleanPanel dataset={data} onAdd={(o) => addOps([o])} combine={limits && !limits.can_combine ? <p className="type-caption rounded-control border border-line p-2">Merging and appending datasets is part of Pro and above.</p> : <Combine studyId={studyId} datasetId={datasetId} datasets={props.datasets} rounds={props.rounds ?? {}} busy={!!ops.length} onDone={async (t) => { setMsg({ kind: "ok", text: t }); router.refresh(); await load(); }} onError={(t) => setMsg({ kind: "error", text: t })} />} /> : <p className="type-support">Cleaning needs editor access to the current version.</p>)}
@@ -259,7 +267,7 @@ export function DataStudio(props: {
                 onOpen={(it) => { if (it.result) { const a = analyses.find((x) => x.id === it.result!.id); if (a) { setCurrent(a); setSection("results"); } } }}
                 onRerun={(it) => { const a = it.result && analyses.find((x) => x.id === it.result!.id); if (a) void run(a.method, a.config, { replaces: a.id }); }} />
               <AnalysisPanel key={panelKey} dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} running={running} onRun={run}
-                preset={preset} onClearPreset={() => setPreset(null)}
+                preset={preset} onClearPreset={() => setPreset(null)} roleDefaults={roles?.outcome ? (m) => rolePrefill(m, roles) : undefined}
                 recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
             </div>
           ) : section === "visualize" ? (

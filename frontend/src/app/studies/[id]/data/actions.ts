@@ -9,6 +9,7 @@ import { AnalysisError, type AnalysisResult } from "@/lib/datastudio/engine/comm
 import { checkMethodAccess } from "@/lib/datastudio/entitlements";
 import { runAnalysis } from "@/lib/datastudio/engine/run";
 import { parseFile, formatOf, type ImportOptions } from "@/lib/datastudio/parse";
+import { mappingChanges } from "@/lib/datastudio/protocol-vars";
 import { applyAll, appendDatasets, roundSuffix, mergeDatasets, OperationSchema, type Operation } from "@/lib/datastudio/transform";
 import { admin, audit, getVersion, loadVersionData, projectLimits, storageUsage, storageVerdict, usage, writeVersion, type Limits, type VersionRow } from "@/lib/datastudio/server";
 import { ENGINE_VERSION, DataError, type Dataset } from "@/lib/datastudio/types";
@@ -160,6 +161,7 @@ export async function saveVersion(studyId: string, datasetId: string, parentVers
     const v = await writeVersion({ studyId, datasetId, userId: a.userId, data: dataset, parent, operations: parsedOps, description: description.trim() || summaries.join(" ").slice(0, 480), limits });
     await usage(studyId, a.userId, "version", { duration_ms: Date.now() - t0 });
     await audit(studyId, a.userId, "ds_version", { dataset: datasetId, version: v.version_no, steps: parsedOps.map((o) => o.op) });
+    await followRenames(studyId, datasetId, parsedOps);
     revalidatePath(path(studyId));
     return { ok: true, data: { versionId: v.id, versionNo: v.version_no, summaries } };
   } catch (e) {
@@ -169,6 +171,23 @@ export async function saveVersion(studyId: string, datasetId: string, parentVers
 }
 
 /** Restoring never deletes history: it creates a new version whose content equals an older one. */
+/**
+ * Keeps protocol variable links on the right columns after saved steps: a renamed column takes its link along, and a deleted one
+ * drops it. The version is already saved, so a failure here is only logged; the mapping page still flags a broken link.
+ */
+async function followRenames(studyId: string, datasetId: string, ops: Operation[]) {
+  if (!ops.some((o) => o.op === "rename" || o.op === "delete_columns")) return;
+  const db = admin();
+  const { data } = await db.from("ds_variable_mappings").select("variable_slug, column_name").eq("study_id", studyId).eq("dataset_id", datasetId);
+  const { move, remove } = mappingChanges(((data ?? []) as { variable_slug: string; column_name: string }[]).map((m) => ({ slug: m.variable_slug, column: m.column_name })), ops);
+  const now = new Date().toISOString();
+  const results = await Promise.all([
+    ...move.map((m) => db.from("ds_variable_mappings").update({ column_name: m.column, updated_at: now }).eq("study_id", studyId).eq("dataset_id", datasetId).eq("variable_slug", m.slug)),
+    ...(remove.length ? [db.from("ds_variable_mappings").delete().eq("study_id", studyId).eq("dataset_id", datasetId).in("variable_slug", remove)] : []),
+  ]);
+  for (const r of results) if (r.error) console.error(JSON.stringify({ evt: "datastudio_mapping_follow_error", message: r.error.message }));
+}
+
 export async function restoreVersion(studyId: string, datasetId: string, versionId: string): Promise<Result<{ versionNo: number }>> {
   try {
     const a = await writer(studyId);
