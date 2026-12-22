@@ -123,7 +123,7 @@ export function AppShell({ account, children }: { account: AccountPromise; child
           onClick={() => setOpen(false)}
           aria-current={active ? "page" : undefined}
           title={rail && collapsed ? item.label : undefined}
-          className={`type-nav relative flex items-center gap-3 rounded-control px-3 py-1.5 transition-colors short:py-1 rail-collapsed:justify-center rail-collapsed:px-0 ${active ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
+          className={`type-nav relative flex items-center gap-3 rounded-control px-3 transition-colors ${rail ? "py-1.5 short:py-1" : "py-2.5"} rail-collapsed:justify-center rail-collapsed:px-0 ${active ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
         >
           <item.icon className="h-4 w-4 flex-none" aria-hidden="true" />
           <span className="rail-collapsed:sr-only">{item.label}</span>
@@ -136,12 +136,13 @@ export function AppShell({ account, children }: { account: AccountPromise; child
   /** `rail` is the desktop sidebar, which can collapse; the mobile drawer always shows the full list. */
   const navContent = (rail: boolean) => (
     <>
-      <div className="flex items-center justify-between gap-2 rail-collapsed:flex-col rail-collapsed:gap-3">
-        <Link href="/" className="inline-flex items-center gap-2 rounded-control px-3 text-lg font-semibold tracking-tight text-ink rail-collapsed:px-0" onClick={() => setOpen(false)}>
-          <BrandLogo />
-          <span className="rail-collapsed:sr-only">ToProt</span>
-        </Link>
-        {rail && (
+      {/* The phone drawer sits under the top bar, which already shows the logo. */}
+      {rail && (
+        <div className="flex items-center justify-between gap-2 rail-collapsed:flex-col rail-collapsed:gap-3">
+          <Link href="/" className="inline-flex items-center gap-2 rounded-control px-3 text-lg font-semibold tracking-tight text-ink rail-collapsed:px-0" onClick={() => setOpen(false)}>
+            <BrandLogo />
+            <span className="rail-collapsed:sr-only">ToProt</span>
+          </Link>
           <button
             type="button" aria-expanded={!collapsed} aria-controls="app-sidebar" onClick={() => setNavCollapsed(!collapsed)}
             title={collapsed ? "Expand navigation" : "Collapse navigation"}
@@ -151,13 +152,13 @@ export function AppShell({ account, children }: { account: AccountPromise; child
             <PanelLeftOpen className="hidden h-4 w-4 rail-collapsed:block" aria-hidden="true" />
             <span className="sr-only">{collapsed ? "Expand navigation" : "Collapse navigation"}</span>
           </button>
-        )}
-      </div>
-      <nav aria-label="App" className="mt-4 flex flex-col gap-3 short:mt-3 short:gap-2 rail-collapsed:gap-2">
+        </div>
+      )}
+      <nav aria-label="App" className={`flex flex-col rail-collapsed:gap-2 ${rail ? "mt-4 gap-3 short:mt-3 short:gap-2" : "gap-6"}`}>
         {groups.map((g, i) => (
           <div key={g.label} className={i > 0 ? "rail-collapsed:border-t rail-collapsed:border-line rail-collapsed:pt-2" : undefined}>
-            <p aria-hidden="true" className="type-eyebrow px-3 pb-1 rail-collapsed:hidden">{g.label}</p>
-            <ul aria-label={g.label} className="flex flex-col gap-px">
+            <p aria-hidden="true" className={`type-eyebrow px-3 rail-collapsed:hidden ${rail ? "pb-1" : "pb-2"}`}>{g.label}</p>
+            <ul aria-label={g.label} className={`flex flex-col ${rail ? "gap-px" : "gap-1"}`}>
               {g.items.map((item) => item.supervisorsOnly
                 ? <Suspense key={item.href} fallback={null}><SupervisorsOnly account={account}>{navLink(item, rail)}</SupervisorsOnly></Suspense>
                 : navLink(item, rail))}
@@ -165,7 +166,7 @@ export function AppShell({ account, children }: { account: AccountPromise; child
           </div>
         ))}
       </nav>
-      <div className="mt-auto flex items-center gap-1 border-t border-line pt-3 rail-collapsed:flex-col rail-collapsed:gap-2">
+      <div className="mt-auto flex items-center gap-1 border-t border-line pt-3 max-lg:mt-8 max-lg:pt-4 rail-collapsed:flex-col rail-collapsed:gap-2">
         <div className="min-w-0 flex-1 rail-collapsed:flex-none">
           <Suspense fallback={<AccountInfoFallback />}><AccountInfo account={account} railTitle={rail && collapsed} /></Suspense>
         </div>
