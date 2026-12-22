@@ -10,7 +10,7 @@ import { nRows, type Dataset } from "@/lib/datastudio/types";
 type OpKind = Operation["op"];
 const GROUPS: { label: string; ops: OpKind[] }[] = [
   { label: "Create and transform", ops: ["compute", "recode", "bin", "standardize", "math", "flag_outliers"] },
-  { label: "Clean values", ops: ["impute", "replace", "text_clean"] },
+  { label: "Clean values", ops: ["impute", "replace", "text_clean", "split_multi"] },
   { label: "Rows", ops: ["filter_rows", "drop_duplicates", "drop_missing", "sort", "insert_rows"] },
   { label: "Variables and structure", ops: ["insert_column", "delete_columns", "wide_to_long", "long_to_wide"] },
 ];
@@ -41,7 +41,9 @@ export function CleanPanel({ dataset, onAdd, combine }: { dataset: Dataset; onAd
       case "standardize": return { op: "standardize", name: g("name"), target: g("target") || `${g("name")}_${g("method") || "z"}`, method: (g("method") || "z") as "z" | "minmax" | "center" };
       case "math": return { op: "math", name: g("name"), target: g("target") || `${g("fn") || "ln"}_${g("name")}`, fn: (g("fn") || "ln") as "ln" };
       case "flag_outliers": return { op: "flag_outliers", name: g("name"), target: g("target") || `${g("name")}_outlier`, method: (g("method") || "iqr") as "iqr" | "z", k: Number(g("k") || (g("method") === "z" ? 3 : 1.5)) };
-      case "impute": return { op: "impute", name: g("name"), method: (g("method") || "median") as "median", value: g("method") === "constant" ? val(g("value")) : undefined, flag: f.flag !== false };
+      // Filled values are always flagged, so every analysis can tell them apart from observed ones.
+      case "impute": return { op: "impute", name: g("name"), method: (g("method") || "median") as "median", value: g("method") === "constant" ? val(g("value")) : undefined, flag: true, by: g("method") !== "constant" && g("by") ? g("by") : undefined };
+      case "split_multi": return { op: "split_multi", name: g("name"), sep: (g("sep") || "space") as "space", prefix: g("prefix") || undefined };
       case "replace": return { op: "replace", name: g("name"), find: val(g("find")), replace: val(g("replace")) };
       case "text_clean": return { op: "text_clean", name: g("name"), trim: f.trim !== false, case: (g("case") || "none") as "none" };
       case "filter_rows": return { op: "filter_rows", expr: g("expr") };
@@ -78,7 +80,8 @@ export function CleanPanel({ dataset, onAdd, combine }: { dataset: Dataset; onAd
     standardize: <>{pickVar("name", numeric, "Variable")}{txt("target", "New variable")}{sel("method", "Method", [["z", "z-score (mean 0, SD 1)"], ["minmax", "Rescale to 0-1"], ["center", "Centre at the mean"]])}</>,
     math: <>{pickVar("name", numeric, "Variable")}{txt("target", "New variable")}{sel("fn", "Function", [["ln", "Natural log"], ["log10", "Log base 10"], ["log2", "Log base 2"], ["log1p", "log(1 + x)"], ["sqrt", "Square root"], ["square", "Square"], ["inverse", "1 / x"], ["abs", "Absolute value"]])}</>,
     flag_outliers: <>{pickVar("name", numeric, "Variable")}{txt("target", "Flag variable")}{sel("method", "Rule", [["iqr", "Outside Q1 - k·IQR to Q3 + k·IQR"], ["z", "More than k SD from the mean"]])}{txt("k", "k", "1.5 (IQR) or 3 (SD)")}<p className="type-caption sm:col-span-2">Creates a 0/1 flag. No value is changed or removed.</p></>,
-    impute: <>{pickVar("name", names, "Variable")}{sel("method", "Fill with", [["median", "Median"], ["mean", "Mean"], ["mode", "Most common value"], ["constant", "A value"]])}{g("method") === "constant" && txt("value", "Value")}{chk("flag", "Add an indicator of which values were imputed", true)}<p className="type-caption sm:col-span-2">Single imputation understates uncertainty. Multiple imputation is planned.</p></>,
+    impute: <>{pickVar("name", names, "Variable")}{sel("method", "Fill with", [["median", "Median"], ["mean", "Mean"], ["mode", "Most common value"], ["constant", "A value"]])}{g("method") === "constant" ? txt("value", "Value") : pickVar("by", names.filter((n) => n !== g("name")), "Within groups of (optional)")}<p className="type-caption sm:col-span-2">{g("name") ? `${dataset.columns[names.indexOf(g("name"))]?.filter((c) => c === null).length ?? 0} blank value(s) in ${g("name")}. ` : ""}Filled values are marked in a new _imputed variable. Filling with one value makes standard errors and p-values too small; complete-case analysis or multiple imputation is usually safer.</p></>,
+    split_multi: <>{pickVar("name", text.concat(numeric.filter((n) => !text.includes(n))), "Variable with several answers in a cell")}{sel("sep", "Answers separated by", [["space", "Spaces (a b c)"], ["comma", "Commas (a, b, c)"], ["semicolon", "Semicolons (a; b; c)"]])}{txt("prefix", "Name the new variables (blank = same name)")}<p className="type-caption sm:col-span-2">Makes one yes/no variable for each answer, for example symptoms_cough = 1 when cough was chosen.</p></>,
     replace: <>{pickVar("name", names, "Variable")}{txt("find", "Find (blank = missing)")}{txt("replace", "Replace with (blank = missing)")}</>,
     text_clean: <>{pickVar("name", text, "Text variable")}{sel("case", "Case", [["none", "Unchanged"], ["lower", "lower case"], ["upper", "UPPER CASE"], ["title", "Title Case"]])}{chk("trim", "Trim and collapse spaces", true)}</>,
     filter_rows: <><label className="type-label sm:col-span-2">Keep rows where<input value={g("expr")} onChange={(e) => setv("expr", e.target.value)} placeholder='age >= 18 and consent == "yes"' className={`${inp} font-mono`} /></label><p className="type-caption sm:col-span-2">Rows where the condition is false or missing are removed from the new version (the original version is kept).</p></>,

@@ -5,6 +5,7 @@
 import { chi2Sf } from "@/lib/stats/dist";
 import { fisherExact, twoSampleT } from "@/lib/stats/tests";
 import { colIndex, isMissing, nRows } from "../types";
+import { missingReason, missingReasons } from "../missing";
 import { histogram } from "../profile";
 import { AnalysisError, assertMinN, completeRows, excludedNote, fmt, fmtP, groupRows, levelLabel, levels, type TableCell } from "./common";
 import { kruskalWallis, mannWhitney, welchAnova } from "./compare";
@@ -94,7 +95,14 @@ function runTable1(c: Ctx): Out {
       distinct.forEach((l, k) => body.push([`   ${levelLabel(v, l)}`, ...counts.map((x) => (x.valid ? `${x.n[k]} (${f((100 * x.n[k]) / x.valid)}%)` : "-")), ...tail(null, null)]));
     }
     const miss = cols.map((col) => col.rows.length - present(col.rows).length);
-    if (miss[0] > 0) body.push(["   Missing, n", ...miss.map(String), ...tail(null, null)]);
+    if (miss[0] > 0) {
+      body.push(["   Missing, n", ...miss.map(String), ...tail(null, null)]);
+      // Why values are missing, when more than one reason or a coded reason (Don't know, Refused, Not applicable) is behind them.
+      const reasons = missingReasons(v, rows.map((i) => d.columns[j][i]));
+      if (reasons.length > 1 || (reasons.length === 1 && reasons[0].reason !== "Blank")) {
+        for (const r of reasons) body.push([`      ${r.reason}`, ...cols.map((col) => String(col.rows.filter((i) => missingReason(v, d.columns[j][i]) === r.reason).length)), ...tail(null, null)]);
+      }
+    }
   }
   const notes = ["Continuous variables: mean (SD) or median [Q1, Q3] as chosen for each variable. Categorical variables: n (%); percentages exclude missing values, which are counted separately."];
   if (wantP) notes.push(`p-values: ${[...testsUsed].join(", ")} as shown for each row. They are descriptive and unadjusted for multiple testing; in a randomised trial, baseline p-values are not recommended (CONSORT).`);

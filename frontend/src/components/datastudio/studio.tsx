@@ -23,7 +23,12 @@ import { rolePrefill, roleColumns } from "@/lib/datastudio/protocol-vars";
 import { plannedItems, prefillParams, type PlannedItem } from "@/lib/datastudio/planned";
 import { Analyst } from "./analyst";
 import { CleanPanel } from "./clean-panel";
-import { DataGrid, VariableView } from "./data-grid";
+import { DataGrid } from "./data-grid";
+import { VariableView } from "./variables-view";
+import { ChecksPanel } from "./checks-panel";
+import { MissingView } from "./missing-view";
+import type { CheckRule, SkipRule } from "@/lib/datastudio/checks";
+import { cleaningReport } from "@/lib/datastudio/cleaning-report";
 import { ProfileView } from "./profile-view";
 import { DEFAULT_REPORT, ResultView, type ReportStyle } from "./result-view";
 import { Visualize } from "./visualize";
@@ -31,7 +36,7 @@ import { download } from "./chart";
 import { SaveToCloud } from "@/components/cloud/save-to-cloud";
 
 type Section = "data" | "analyze" | "visualize" | "ai" | "results";
-type DataView = "grid" | "variables" | "profile" | "clean" | "history";
+type DataView = "grid" | "variables" | "profile" | "checks" | "missing" | "clean" | "history";
 export type VersionListItem = { id: string; version_no: number; change_description: string; created_at: string; n_rows: number; n_cols: number; checksum: string; creator: string | null; operations: Operation[] };
 
 const SECTIONS: { id: Section; label: string; icon: typeof Database }[] = [
@@ -50,6 +55,8 @@ export function DataStudio(props: {
   rounds?: Record<string, string>;
   /** The protocol's variables and their links to this dataset's columns. */
   protocolVars?: ProtocolVarsProp;
+  /** The dataset's saved checks, and the form's skip logic to suggest checks from. */
+  checks?: { rules: CheckRule[]; skips: SkipRule[] };
 }) {
   const { studyId, datasetId } = props;
   const router = useRouter();
@@ -73,6 +80,9 @@ export function DataStudio(props: {
   // Bumped when a planned analysis is opened, so the form starts fresh on it; clearing the plan keeps what is filled in.
   const [panelKey, setPanelKey] = useState(0);
   // This dataset's protocol links, kept here so links made in the Variables view reach planned analyses and form filling at once.
+  // Rows picked by a check or a quality issue, shown alone in the grid until cleared.
+  const [only, setOnly] = useState<{ label: string; rows: number[] } | null>(null);
+  const showRows = (label: string, rows: number[]) => { setOnly({ label, rows }); setView("grid"); };
   const [links, setLinks] = useState(props.protocolVars?.links ?? props.plan?.mappings ?? []);
   const latest = props.versions[0];
   const viewingOld = !!versionId && versionId !== latest?.id;
@@ -220,16 +230,18 @@ export function DataStudio(props: {
           ) : section === "data" ? (
             <div className="space-y-4">
               <div role="tablist" aria-label="Data views" className="flex flex-wrap gap-1 border-b border-line">
-                {([["grid", "Data"], ["variables", "Variables"], ["profile", "Quality profile"], ["clean", "Clean and transform"], ["history", "History"]] as [DataView, string][]).map(([k, l]) => (
+                {([["grid", "Data"], ["variables", "Variables"], ["profile", "Quality profile"], ["checks", "Checks"], ["missing", "Missing data"], ["clean", "Clean and transform"], ["history", "History"]] as [DataView, string][]).map(([k, l]) => (
                   <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setView(k)} className={`px-3 py-2 text-sm font-medium ${view === k ? "border-b-2 border-primary text-primary-hover" : "text-ink-soft hover:text-ink"}`}>{l}</button>
                 ))}
                 <button type="button" className="ml-auto px-2 text-sm text-primary hover:underline" onClick={async () => { if (await canExport("csv", "dataset")) download(`${props.datasetName} v${meta?.version_no}.csv`, datasetToCsv(data), "text/csv"); }}>Export CSV</button>
                 <SaveToCloud label="Save CSV to cloud" convert="spreadsheet" make={async () => (await canExport("csv", "dataset")) ? { blob: new Blob([datasetToCsv(data)], { type: "text/csv" }), name: `${props.datasetName} v${meta?.version_no}.csv` } : null} />
               </div>
-              {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} />}
+              {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} only={only} onClearOnly={() => setOnly(null)} />}
               {view === "variables" && props.protocolVars && <ProtocolLinks studyId={studyId} datasetId={datasetId} columns={data.variables.map((v) => v.name)} protocol={{ ...props.protocolVars, links }} canWrite={props.canWrite} onChange={setLinks} />}
-              {view === "variables" && <VariableView key={`${versionId}-${ops.length}`} dataset={data} editable={editable} onOps={addOps} />}
-              {view === "profile" && <ProfileView dataset={data} datasetName={props.datasetName} canExport={(f) => canExport(f, "dictionary")} />}
+              {view === "variables" && <VariableView key={`${versionId}-${ops.length}`} studyId={studyId} dataset={data} editable={editable} onOps={addOps} />}
+              {view === "profile" && <ProfileView dataset={data} datasetName={props.datasetName} canExport={(f) => canExport(f, "dictionary")} onShowRows={showRows} />}
+              {view === "checks" && <ChecksPanel studyId={studyId} datasetId={datasetId} dataset={data} initial={props.checks?.rules ?? []} skips={props.checks?.skips ?? []} canWrite={props.canWrite} editable={editable} onShowRows={showRows} onOps={addOps} />}
+              {view === "missing" && <MissingView dataset={data} onShowRows={showRows} />}
               {view === "clean" && (editable ? <CleanPanel dataset={data} onAdd={(o) => addOps([o])} combine={limits && !limits.can_combine ? <p className="type-caption rounded-control border border-line p-2">Merging and appending datasets is part of Pro and above.</p> : <Combine studyId={studyId} datasetId={datasetId} datasets={props.datasets} rounds={props.rounds ?? {}} busy={!!ops.length} onDone={async (t) => { setMsg({ kind: "ok", text: t }); router.refresh(); await load(); }} onError={(t) => setMsg({ kind: "error", text: t })} />} /> : <p className="type-support">Cleaning needs editor access to the current version.</p>)}
               {view === "history" && (
                 <div className="space-y-4">
@@ -238,6 +250,7 @@ export function DataStudio(props: {
                       <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-ink-soft">{ops.map((o, i) => <li key={i}>{OP_LABEL[o.op]} <code className="text-xs text-ink-muted">{JSON.stringify(o).slice(0, 140)}</code></li>)}</ol>
                     </section>
                   )}
+                  <CleaningReport versions={props.versions} data={data} datasetName={props.datasetName} />
                   <section><h3 className="type-card">Saved versions</h3>
                     <ul className="mt-2 divide-y divide-line rounded-control border border-line">
                       {props.versions.map((v) => (
@@ -401,6 +414,23 @@ function DeleteDataset({ studyId, datasetId, name, onError }: { studyId: string;
       <p className="type-caption mt-1">Removes every version and its files. Saved results that used it are deleted too. This cannot be undone. Type the dataset name to confirm.</p>
       <div className="mt-2 flex gap-2"><input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Dataset name to confirm" className="rounded-control border border-line-strong px-2 py-1 text-sm" />
         <Button size="sm" variant="secondary" disabled={typed !== name} onClick={async () => { const r = await deleteDataset(studyId, datasetId, typed); if (!r.ok) onError(r.error); else router.push(`/studies/${studyId}/data`); }}>Delete</Button></div>
+    </section>
+  );
+}
+
+/** The cleaning report for the methods chapter, from the saved versions and the data shown. */
+function CleaningReport({ versions, data, datasetName }: { versions: VersionListItem[]; data: Dataset; datasetName: string }) {
+  const [copied, setCopied] = useState(false);
+  const text = useMemo(() => cleaningReport(versions, data, { datasetName }), [versions, data, datasetName]);
+  if (!text.length) return null;
+  return (
+    <section className="rounded-control border border-line bg-canvas p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="type-card">Cleaning report</h3>
+        <button type="button" className="text-sm text-primary hover:underline" onClick={async () => { await navigator.clipboard.writeText(text.join("\n\n")); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? "Copied" : "Copy for the methods"}</button>
+      </div>
+      <div className="mt-2 space-y-2 text-sm text-ink">{text.map((t, i) => <p key={i}>{t}</p>)}</div>
+      <p className="type-caption mt-2">Written from the saved versions, so it covers saved steps only. Check it against your protocol before using it.</p>
     </section>
   );
 }

@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { AlertTriangle, Download, Info } from "lucide-react";
 import { profileDataset } from "@/lib/datastudio/profile";
+import { issueRows, type IssueKind } from "@/lib/datastudio/checks";
 import { dictionaryRows, toCsv } from "@/lib/datastudio/export";
 import type { Dataset } from "@/lib/datastudio/types";
 import { download } from "./chart";
@@ -16,8 +17,13 @@ function Spark({ bins }: { bins: { count: number }[] }) {
 }
 
 /** Data-quality profile and data dictionary. Computed in the browser from the loaded version; flags problems, never fixes them. */
-export function ProfileView({ dataset, datasetName, canExport }: { dataset: Dataset; datasetName: string; canExport: (f: "csv") => Promise<boolean> }) {
+export function ProfileView({ dataset, datasetName, canExport, onShowRows }: { dataset: Dataset; datasetName: string; canExport: (f: "csv") => Promise<boolean>; onShowRows?: (label: string, rows: number[]) => void }) {
   const p = useMemo(() => profileDataset(dataset), [dataset]);
+  // The rows behind each variable's issues, so each can be opened in the grid.
+  const rowsFor = useMemo(() => {
+    const kinds: [IssueKind, string][] = [["missing", "missing"], ["range", "out of range"], ["future", "future dates"], ["duplicate", "repeated IDs"]];
+    return new Map(dataset.variables.map((v) => [v.name, kinds.map(([k, label]) => ({ label, rows: k === "duplicate" && v.role !== "id" ? [] : issueRows(dataset, v.name, k) })).filter((x) => x.rows.length)]));
+  }, [dataset]);
   const issues = p.issues.length + p.variables.reduce((s, v) => s + v.issues.length, 0);
   return (
     <div className="space-y-5">
@@ -50,7 +56,7 @@ export function ProfileView({ dataset, datasetName, canExport }: { dataset: Data
                   {v.dates && <>From {v.dates.min} to {v.dates.max}</>}
                 </td>
                 <td className="px-3 py-2">{v.numeric && <><Spark bins={v.numeric.histogram} /><span className="type-caption">skew {f(v.numeric.skewness)}</span></>}</td>
-                <td className="px-3 py-2">{v.issues.map((w, i) => <p key={i} className={`flex gap-1 text-xs ${w.level === "warning" ? "text-warning-ink" : "text-info-ink"}`}>{w.level === "warning" ? <AlertTriangle className="mt-0.5 h-3 w-3 flex-none" aria-hidden="true" /> : <Info className="mt-0.5 h-3 w-3 flex-none" aria-hidden="true" />}{w.text}</p>)}</td>
+                <td className="px-3 py-2">{onShowRows && rowsFor.get(v.name)?.map((x) => <button key={x.label} type="button" className="mr-2 block text-xs text-primary hover:underline" onClick={() => onShowRows(`${v.name} ${x.label}`, x.rows)}>Show {x.rows.length} {x.label}</button>)}{v.issues.map((w, i) => <p key={i} className={`flex gap-1 text-xs ${w.level === "warning" ? "text-warning-ink" : "text-info-ink"}`}>{w.level === "warning" ? <AlertTriangle className="mt-0.5 h-3 w-3 flex-none" aria-hidden="true" /> : <Info className="mt-0.5 h-3 w-3 flex-none" aria-hidden="true" />}{w.text}</p>)}</td>
               </tr>
             ))}
           </tbody>

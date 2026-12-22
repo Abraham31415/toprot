@@ -5,6 +5,7 @@ import { chi2Sf, normPpf, zCrit } from "@/lib/stats/dist";
 import { analyzeDiagnostic, analyzeExposure } from "@/lib/stats/epi";
 import { fisherExact, oneSampleT, oneWayAnova, pairedT, pearson, spearman, tukeyHsd, twoSampleT } from "@/lib/stats/tests";
 import { colIndex, isMissing, nRows, type Dataset } from "../types";
+import { missingReasons } from "../missing";
 import { histogram } from "../profile";
 import {
   ADJUST_LABEL, AnalysisError, adjustP, assertMinN, completeRows, excludedNote, fmt, fmtP, groupRows, levelLabel, levels,
@@ -104,7 +105,12 @@ function runFrequencies(c: Ctx): Out {
       const ci = p.ci ? wilsonCi(f, valid) : null;
       return [levelLabel(v, k), k, f, (100 * f) / n, (100 * f) / valid, (100 * cum) / valid, ...(ci ? [100 * ci.lower, 100 * ci.upper] : [])];
     });
-    if (miss) rows.push(["Missing", "", miss, (100 * miss) / n, null, null, ...(p.ci ? [null, null] : [])]);
+    if (miss) {
+      // Each reason for missing on its own row (Don't know, Refused, Not applicable, Blank) when there is more than plain blanks.
+      const reasons = missingReasons(v, d.columns[j]);
+      if (reasons.length > 1 || reasons[0]?.reason !== "Blank") for (const r of reasons) rows.push([`Missing: ${r.reason}`, "", r.count, (100 * r.count) / n, null, null, ...(p.ci ? [null, null] : [])]);
+      else rows.push(["Missing", "", miss, (100 * miss) / n, null, null, ...(p.ci ? [null, null] : [])]);
+    }
     rows.push(["Total", "", n, 100, null, null, ...(p.ci ? [null, null] : [])]);
     c.tables.push({ title: `Frequencies: ${label(d, name)}`, columns: ["Category", "Code", "Frequency", "Percent", "Valid percent", "Cumulative percent", ...(p.ci ? ["95% CI lower (%)", "95% CI upper (%)"] : [])], rows, kinds: ["text", "text", "int", "pct", "pct", "pct", "pct", "pct"] });
     c.charts.push({ kind: "bar", title: name, categories: order.map((k) => levelLabel(v, k)), series: [{ name: "Count", values: order.map((k) => counts.get(k)!) }], yLabel: "Count" });
