@@ -1,5 +1,7 @@
 "use server";
 
+import { paymentsMode } from "@/lib/billing/provider";
+import { markIfTest } from "@/lib/billing/test-mark";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -75,6 +77,7 @@ async function checkout(teamId: string, kind: "team_subscription" | "team_seats"
     ({ data: created } = (await admin.rpc("team_create_pack_payment", { p_actor: user.id, p_team: teamId, p_pack: args.pack, p_currency: "USD", p_tx_ref: txRef, p_provider: "dodo" })) as { data: typeof created });
   }
   if (!created?.ok) return { error: say(created?.code) };
+  await markIfTest(admin, txRef, paymentsMode());
   if (!main) {
     await admin.from("payments").update({ status: "failed", failure_reason: "product_not_configured" }).eq("tx_ref", txRef).eq("status", "pending");
     return { error: "That item is not available for purchase yet." };

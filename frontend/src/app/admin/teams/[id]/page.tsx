@@ -14,7 +14,7 @@ type Detail = {
   subscription: { status: string; paid_seats: number; next_paid_seats: number | null; current_period_end: string; provider: string | null } | null;
   members: { name: string; email: string; role: string; seat: string; joined: string; projects_owned: number }[];
   projects: { ref: string; status: string; people: number; submissions: number; last_activity: string }[];
-  payments: { kind: string; amount: number; currency: string; status: string; at: string }[];
+  payments: { kind: string; amount: number; currency: string; status: string; at: string; is_test?: boolean }[];
   pool: { enabled: boolean; balance: number; reserved: number; team_limit: number | null; member_limit: number | null } | null;
   pool_ledger: { kind: string; credits: number; note: string | null; at: string }[];
   open_reservations: number;
@@ -44,7 +44,7 @@ export default async function AdminTeamPage({ params }: { params: Promise<{ id: 
 
       <Section title="People"><Table caption="Team members" head={["Name", "Email", "Role", "Seat", "Joined", "Projects owned"]} numeric={[5]} rows={d.members.map((m) => [m.name || "Unnamed", m.email, m.role, m.seat, date(m.joined), num(m.projects_owned)])} /></Section>
       <Section title="Projects" lead="Short references only. A team member's access to each one is set by that project's owner."><Table caption="Team projects" head={["Reference", "Status", "People", "Review submissions", "Last activity"]} numeric={[2, 3]} empty="No team projects." rows={d.projects.map((p) => [p.ref, p.status, num(p.people), num(p.submissions), date(p.last_activity)])} /></Section>
-      <Section title="Payments"><Table caption="Team payments" head={["Kind", "Amount", "Status", "Date"]} empty="No payments." rows={d.payments.map((p) => [p.kind.replace("team_", "").replace("_", " "), money(p.amount, p.currency), <Badge key="b" tone={p.status === "succeeded" ? "success" : p.status === "refunded" ? "warning" : "neutral"}>{p.status}</Badge>, date(p.at)])} /></Section>
+      <Section title="Payments"><Table caption="Team payments" head={["Kind", "Amount", "Status", "Date"]} empty="No payments." rows={d.payments.map((p) => [p.kind.replace("team_", "").replace("_", " "), money(p.amount, p.currency), <span key="b" className="inline-flex flex-wrap gap-1"><Badge tone={p.status === "succeeded" ? "success" : p.status === "refunded" ? "warning" : "neutral"}>{p.status}</Badge>{p.is_test && <Badge tone="info">Test</Badge>}</span>, date(p.at)])} /></Section>
 
       <Section title="Shared AI credits" lead={d.pool ? `Balance ${num(d.pool.balance)} credits, ${num(d.pool.reserved)} held for requests in flight (${num(d.open_reservations)} open). Pool is ${d.pool.enabled ? "on" : "off"}.` : "This team has no pool yet."}>
         <Table caption="Pool ledger" head={["Entry", "Credits", "Note", "Date"]} numeric={[1]} empty="No pool entries." rows={d.pool_ledger.map((l) => [l.kind.replace("_", " "), num(l.credits), l.note ?? "", date(l.at)])} />

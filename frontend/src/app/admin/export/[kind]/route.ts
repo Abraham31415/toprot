@@ -47,8 +47,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
   } else if (kind === "payments") {
     const range = parseRange({ range: sp.range, from: sp.from, to: sp.to });
     const data = await allPages<Record<string, any>>((o) => adminRpc(s, "admin_payments_page", { p_from: iso(range.from), p_to: iso(range.to), p_status: sp.status || null, p_limit: 500, p_offset: o }), 500);
-    head = ["id", "created_at", "fulfilled_at", "refunded_at", "email", "provider", "provider_transaction_id", "kind", "product_key", "amount", "currency", "status", "failure_reason"];
-    rows = data.map((p) => [p.id, p.created_at, p.fulfilled_at, p.refunded_at, p.email, p.provider, p.provider_transaction_id, p.kind, p.product_key, p.amount, p.currency, p.status, p.failure_reason]);
+    head = ["id", "created_at", "fulfilled_at", "refunded_at", "email", "provider", "provider_transaction_id", "kind", "product_key", "amount", "currency", "status", "failure_reason", "test"];
+    rows = data.map((p) => [p.id, p.created_at, p.fulfilled_at, p.refunded_at, p.email, p.provider, p.provider_transaction_id, p.kind, p.product_key, p.amount, p.currency, p.status, p.failure_reason, p.is_test === true]);
   } else if (kind === "leads") {
     // Only leads that may be contacted now: lawful basis allowed, not suppressed or excluded, verified and scoring 40 or more.
     const data = await allPages<Record<string, any>>((o) => adminRpc(s, "admin_leads_page", { p_view: "eligible", p_limit: 500, p_offset: o }), 500);

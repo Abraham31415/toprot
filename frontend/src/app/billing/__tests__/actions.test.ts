@@ -12,6 +12,8 @@ type Call = { fn: string; args: Record<string, unknown> };
 let rpcCalls: Call[] = [];
 let rpcData: Record<string, unknown> = {};
 let updates: { table: string; values: Record<string, unknown>; filters: Record<string, unknown> }[] = [];
+// Test-key payments are marked is_test (lib/billing/test-mark.ts); those marks are kept apart so the checks below see the other writes.
+let testMarks: Record<string, unknown>[] = [];
 let subRow: Record<string, unknown> | null = null;
 const ORDER_META = { plan_change: true, from_plan: "pro", provider_subscription_id: "sub_1" };
 
@@ -34,7 +36,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         update: (v: Record<string, unknown>) => { values = v; return q; },
         maybeSingle: async () => ({ data: read(table, filters), error: null }),
         then: (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => {
-          if (values) updates.push({ table, values, filters: { ...filters } });
+          if (values && "is_test" in values) testMarks.push({ ...filters });
+          else if (values) updates.push({ table, values, filters: { ...filters } });
           return Promise.resolve({ data: null, error: null }).then(ok, bad);
         },
       };
@@ -50,7 +53,7 @@ let dodoCalls: { key: string; body: any }[] = [];
 const subscription = (over: Record<string, unknown> = {}) => ({ subscription_id: "sub_1", status: "active", product_id: "pdt_pro", cancel_at_next_billing_date: false, next_billing_date: "2027-01-01T00:00:00Z", ...over });
 
 beforeEach(() => {
-  rpcCalls = []; updates = []; dodoCalls = [];
+  rpcCalls = []; updates = []; dodoCalls = []; testMarks = [];
   rpcData = {};
   subRow = { provider: "dodo", provider_subscription_id: "sub_1", status: "active", current_period_end: new Date(Date.now() + 15 * 86400_000).toISOString(), cancel_at_period_end: false, billing_interval: "month" };
   dodo = {};
@@ -185,6 +188,8 @@ describe("upgradePlan", () => {
       on_payment_failure: "prevent_change", metadata: { toprot_tx_ref: txRef, toprot_kind: "plan_change", toprot_product: "advanced" },
     } });
     expect(updates.find((u) => u.table === "payments")?.values.meta).toMatchObject({ provider_payment_id: "pay_up" });
+    // Dodo test keys: the order is marked as a test payment so admin revenue leaves it out.
+    expect(testMarks).toContainEqual({ tx_ref: txRef });
     expect(rpcCalls[1].args).toMatchObject({ p_tx_ref: txRef, p_provider_txn: "pay_up", p_provider_status: "successful", p_amount: 4.12 });
   });
 
