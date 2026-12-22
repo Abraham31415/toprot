@@ -42,7 +42,8 @@ describe("ORCID sign-in connection", () => {
   it("keeps the return path on this site and rejects a forged state cookie", () => {
     const s = "a".repeat(40);
     expect(decodeState(encodeState(s, "link"))).toEqual({ state: s, purpose: "link", next: "/account" });
-    expect(decodeState(encodeState(s, "signin", "//evil.example"))?.next).toBe("/account");
+    expect(decodeState(encodeState(s, "signin", "//evil.example"))?.next).toBe("/");
+    expect(decodeState(encodeState(s, "link", "//evil.example"))?.next).toBe("/account");
     expect(decodeState(JSON.stringify({ state: "short", purpose: "link" }))).toBeNull();
     expect(decodeState(JSON.stringify({ state: s, purpose: "admin" }))).toBeNull();
     expect(decodeState("not json")).toBeNull();
