@@ -6,47 +6,38 @@ import { FEATURES } from "@/lib/site";
 export const metadata: Metadata = {
   title: "How it works",
   description:
-    "From the first literature search to the publication package: start a project, review the literature, build the protocol, check it, generate documents, run the study and write it up.",
+    "A study moves through five stages: research project, full protocol builder, research execution, dissertation builder and manuscript builder. Your study design sets which stages it needs.",
   alternates: { canonical: "/how-it-works" },
 };
 
 type Step = { title: string; text: string; features: string[] };
 
+// The five stages of a project (reorganisation plan). Each stage's text names only what is built.
 const STEPS: Step[] = [
   {
-    title: "Start a project",
-    text: "Register and create a study with its title, design and research question. Add background in Project context, and invite a supervisor or your team when you are ready.",
-    features: ["teams"],
+    title: "Research project",
+    text: "Create a project with its title and study design. ToProt shows the stages that design needs. Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once, file the papers you keep under the project, and add project documents from your device, Google Drive or OneDrive. Invite your team or a supervisor if you have one; nothing waits on a supervisor.",
+    features: ["literature-explorer", "pdf-library", "reference-manager", "teams"],
   },
   {
-    title: "Find and review the literature",
-    text: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once, with duplicates merged, and follow citations forwards and backwards. Save papers to the project's references, log each search and screen the records for a review, keep notes in an evidence table, and read, annotate and question your PDFs.",
-    features: ["literature-explorer", "reference-manager", "pdf-library"],
+    title: "Full protocol builder",
+    text: "Fill the structured sections once: background, problem and justification, research questions, objectives, a conceptual framework, the literature review chapter and the methods, with a sample size for each objective. Checks flag gaps and contradictions as you go. The protocol document is built in the writing editor, where you edit it in your own words and download it for your ethics committee. When the committee approves it, mark it approved.",
+    features: ["protocol-builder", "sample-size", "methodology-validation", "document-generation"],
   },
   {
-    title: "Build your protocol",
-    text: "Work through guided sections: objectives, population and eligibility, variables, sample size, statistical methods, data collection and ethics. Save sample size results straight into the protocol, and design questionnaires with skip logic.",
-    features: ["protocol-builder", "sample-size", "questionnaire-builder"],
+    title: "Research execution",
+    text: "Build questionnaires and publish them as web forms for your team or as public links for respondents, or export them to REDCap and KoBo. Responses become a dataset traced back to your objectives and variables. Clean and analyse it in Data Studio, which also reads Stata and SPSS files, and log milestones and protocol deviations as they happen.",
+    features: ["questionnaire-builder", "data-studio", "data-linking", "meta-analysis", "study-tracking"],
   },
   {
-    title: "Check it and get it reviewed",
-    text: "Rule-based checks flag inconsistencies, such as a variable whose type does not suit the planned analysis, and the consistency report compares the protocol with your data, manuscripts and checklist. Ask for AI reviewer questions if you want them, then submit the protocol to your supervisor, who comments by section and approves or requests changes.",
-    features: ["methodology-validation", "supervisor-review"],
+    title: "Dissertation builder",
+    text: "Start the dissertation, review report or study report from the protocol version your ethics committee approved. Place your results objective by objective with tables and figures linked to Data Studio, which you update when the data change, and list amendments and deviations from the project.",
+    features: ["academic-editor", "data-studio"],
   },
   {
-    title: "Generate research documents",
-    text: "Create a data dictionary, KoBo and REDCap forms, a Stata skeleton, statistical table shells, a methods paragraph, an ethics package and a consent form from the protocol you entered.",
-    features: ["document-generation"],
-  },
-  {
-    title: "Run the study and analyse the data",
-    text: "Track milestones and log protocol deviations as they happen. Upload your dataset to Data Studio, clean it, link its columns to the protocol's variables, and run descriptive statistics, tests, regression, survival analysis or a meta-analysis.",
-    features: ["study-tracking", "data-studio", "data-linking", "meta-analysis"],
-  },
-  {
-    title: "Write it up and hand it over",
-    text: "Write the manuscript with citations from your references, work through the reporting checklist for your design, produce the final deviation report, and download everything as one publication package.",
-    features: ["academic-editor", "reporting-checklists"],
+    title: "Manuscript builder",
+    text: "Choose a journal article template and fill each heading from the matching chapter of your report, then shorten it. Case reports and narrative reviews start here directly. Work through the reporting checklist for your design, cite from your references, and export to Word or save to Google Drive or OneDrive.",
+    features: ["academic-editor", "reporting-checklists", "reference-manager"],
   },
 ];
 
@@ -57,10 +48,13 @@ export default function HowItWorksPage() {
     <PageShell>
       <PageHeading
         eyebrow="How it works"
-        title="Enter your study once. Generate what follows from it."
-        lead="From the first literature search to the publication package, ToProt keeps your study in one structured place, so everything that depends on it stays consistent."
+        title="Enter your study once. Each stage builds on the last."
+        lead="ToProt keeps your study in one structured place, so the protocol, the data, the dissertation and the paper stay consistent with each other."
       />
       <Container className="pb-16">
+        <p className="mb-10 max-w-3xl text-ink-soft">
+          Your study design sets the path. A primary study goes through all five stages. A systematic review writes its protocol and then a review report. A case report or narrative review goes straight to the manuscript. A secondary analysis of existing data skips data collection. No stage is locked.
+        </p>
         <ol className="max-w-3xl space-y-10">
           {STEPS.map((s, i) => (
             <li key={s.title} className="flex gap-4">

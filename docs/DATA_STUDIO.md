@@ -241,7 +241,7 @@ Legend: **Done** = interface, server logic, validation, persistence and automate
   missing, sort, insert/delete rows and variables, rename, type conversion, wide-to-long, long-to-wide, merge (left/inner, many-to-one) and
   append. Each with preview, confirmation for destructive steps, undo/redo, a description, and a replayable log.
 - Versioning: immutable checksummed versions, history with steps, view any version, restore, concurrent-edit protection.
-- 36 analyses (section 4), with assumption checks, effect sizes, warnings, charts and generated methods text; rules-based test-selection
+- 37 analyses (section 4), with assumption checks, effect sizes, warnings, charts and generated methods text; rules-based test-selection
   guide with design questions and causal caveats.
 - Table 1 builder (`table1`): chosen variables overall and by an optional group; mean (SD) or median [Q1, Q3] chosen per variable; n (%)
   for categorical variables; missing counts; decimal places; optional p-values (off by default) with the test named on each row (Welch t-test
@@ -268,41 +268,44 @@ Legend: **Done** = interface, server logic, validation, persistence and automate
   heatmap; analysis charts add KM curves with CIs and censoring, ROC, forest plots, residual plots, Bland-Altman. Editor for titles, labels,
   fonts, sizes, palettes (colour-blind safe and grayscale), line and marker sizes, axis limits, grid, legend; style templates; SVG and PNG at
   96/300/600 dpi.
+- Stata (.dta, formats 114, 115 and 117 to 119) and SPSS (.sav, plain or bytecode-compressed), read by the app's own readers in
+  lib/datastudio/parse/dta.ts and sav.ts, keeping variable labels, value labels, missing codes, measures and dates. SPSS portable (.por),
+  zlib-compressed SPSS (.zsav), Stata 9 and older, Parquet and .xls are not read; the import screen explains what to do instead.
+- Meta-analysis (`meta_analysis`) of study-level rows: odds ratios, risk ratios and risk differences from counts, mean and standardised mean
+  differences, or estimates with standard errors; common-effect or random-effects (DerSimonian-Laird or REML) models with Q, I², tau², a
+  prediction interval and a forest plot, checked against metafor.
+- Estimated marginal means with Tukey or Bonferroni pairwise comparisons for factorial ANOVA/ANCOVA, and the Cox proportional-hazards test
+  from Schoenfeld residuals (as R cox.zph) with residual plots; both checked against R (scripts/gen_posthoc_cox_reference.R).
+- Phone use: common analyses as quick picks, wide result tables read as stacked cards, and results copied as tab-separated text.
+- Manuscript links: Data Studio result tables and saved charts can be placed in a Writing document as linked tables and figures;
+  "Update linked tables and figures" refreshes them from the saved analysis or chart, and tables and figures are numbered on export.
+- Admin visibility: /admin/data-collection shows Data Studio counts (no data), and /admin/plan-limits sets the storage limits.
 - AI Research Analyst: five tasks, grounded in saved results, credits metered, number verification, "what was sent" disclosure.
 
 ### Partial
-- **Manuscript integration**: tables and methods text are copied as HTML into the editor. There is no live link between a manuscript table and
-  its analysis yet, so outdated tables are flagged only inside Data Studio ("computed on version N"), not inside the manuscript.
 - **Comments on outputs / supervisor feedback**: reviewers can read every dataset, result and chart under existing project permissions; there is
   no comment thread on a result yet (project discussion remains the place for feedback).
 - **Charts**: violin, density, pair plot, bubble, line/longitudinal trend, funnel and calibration plots are not built; multi-panel layouts are not
   built. PDF export is via the SVG (vector) rather than a direct PDF file.
-- **Cox model**: proportional-hazards diagnostics (Schoenfeld residuals) are not computed; the interface says so.
 - **Report generation**: results export as CSV/HTML/Python; a single assembled Word/PDF analysis report is not built.
-- **Admin visibility**: `ds_admin_overview()` exists; it is not yet shown on the `/admin` pages.
 
 ### Deferred (with reason)
-- Stata (.dta, formats 114, 115 and 117 to 119) and SPSS (.sav, plain or bytecode-compressed) are read by the app's own readers in
-  lib/datastudio/parse/dta.ts and sav.ts, keeping variable labels, value labels, missing codes, measures and dates. SPSS portable (.por),
-  zlib-compressed SPSS (.zsav), Stata 9 and older, Parquet and .xls are not read; the import screen explains what to do instead.
 - Repeated-measures ANOVA, MANOVA, mixed models, GEE, time-varying Cox covariates: need validated implementations
   (statsmodels-equivalent) and, for some, a worker (decision D1). The test guide states these are not yet available when it would recommend them.
 - Factor analysis (with rotation), propensity scores, multiple imputation, mediation and moderation, interrupted time series, survey
-  weighting, meta-analysis. Zero-inflated count models. A formal Brant test for the proportional-odds assumption.
+  weighting. Zero-inflated count models. A formal Brant test for the proportional-odds assumption.
 - Analysis pipelines (saved, re-runnable chains across datasets). Today: cleaning logs replay on save, analyses re-run on new versions, and
   settings export as Python.
 - Background job queue, cancellation and progress for long jobs (not needed at current limits; see D1).
 - Arbitrary user code execution (R or Python). Deliberately not built: it needs an isolated sandbox service.
 - Datasets larger than 3 million cells: the whole version is loaded into the browser, so `MAX_CELLS` in `lib/datastudio/server.ts` caps it.
   Server-side paging of the grid would lift this.
-- Mobile: browsing data and results works on small screens; editing and analysis are designed for desktop.
 
 ## 10. Recommended next steps
 
 1. Validate the remaining methods listed as "not externally validated" (and Hosmer-Lemeshow) against R when R is available, and tighten the
    ICC and alpha CI checks from two decimals to full precision.
-2. Manuscript links: store the analysis id and version with an inserted table so the editor can flag outdated content.
-3. Estimated marginal means and post-hoc contrasts for factorial ANOVA/ANCOVA; a Brant test for ordinal models.
-4. When mixed models or multiple imputation are needed: a paid, isolated Python worker (statsmodels) with a queue, called with a dataset
+2. A Brant test for ordinal models.
+3. When mixed models or multiple imputation are needed: a paid, isolated Python worker (statsmodels) with a queue, called with a dataset
    version id and returning a structured result in the same `AnalysisResult` format. Budget: a small always-on instance (Render Starter or
    Fly.io shared CPU, about 7 to 10 USD a month) rather than the free tier.

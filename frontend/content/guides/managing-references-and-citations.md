@@ -5,7 +5,7 @@ summary: A tidy reference library saves hours at submission. Collect references 
 category: data-management
 status: in_review
 author: ToProt editorial team (AI-assisted draft, not yet reviewed)
-updatedOn: 2026-12-10
+updatedOn: 2026-12-22
 featured: false
 keywords: [reference manager, citations, bibliography, Vancouver style, APA style, DOI, duplicate references, thesis references]
 tools: [reference-manager, citation-formatter, literature-explorer, academic-editor]
@@ -137,4 +137,4 @@ Agree on one tool and one shared library at the start. Citations pasted in as pl
 
 ## Use it in ToProt
 
-ToProt's [citation formatter](/citations) formats in-text citations and reference lists in Vancouver, APA and more than 10,000 other Citation Style Language styles, and imports RIS, BibTeX and EndNote XML files from your reference manager. The [literature search](/literature) finds studies in OpenAlex, PubMed and Crossref and saves them to your study, where the reference manager imports, tags, de-duplicates and annotates your sources and keeps their PDFs.
+ToProt's [citation formatter](/citations) formats in-text citations and reference lists in Vancouver, APA and more than 10,000 other Citation Style Language styles, and imports RIS, BibTeX, EndNote XML and EndNote tagged (.enw) files from your reference manager. A project's references can also sync with your Zotero library in both directions. The [literature search](/literature) finds studies in OpenAlex, PubMed and Crossref and saves them to your study, where the reference manager imports, tags, de-duplicates and annotates your sources and keeps their PDFs.

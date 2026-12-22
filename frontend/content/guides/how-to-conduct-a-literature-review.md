@@ -5,7 +5,7 @@ summary: A good literature review answers a defined question with a search that 
 category: literature-reviews
 status: published
 author: ToProt editorial team
-updatedOn: 2026-11-12
+updatedOn: 2026-12-22
 featured: true
 keywords: [literature review, systematic review, scoping review, search strategy, PRISMA, PubMed, screening, risk of bias, reference management]
 tools: [literature-explorer, reference-manager, citation-formatter, research-question-builder, academic-editor]
@@ -146,4 +146,4 @@ Every review has limits, and you should say what yours are.
 
 ## Use it in ToProt
 
-The [Literature Explorer](/literature) searches OpenAlex, PubMed and Crossref in one place and lets you save records to a study. The [reference manager](/features#reference-manager) in ToProt holds the saved records, finds duplicates and exports to RIS, BibTeX, EndNote XML and CSV for a review tool. The [citation formatter](/citations) formats references in common styles, the [research question builder](/tools/research-question-builder) helps you structure the question, and the [writing editor](/features#academic-editor) builds a bibliography from your study's references.
+The [Literature Explorer](/literature) searches PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref in one place and lets you file records under one or more projects. The [reference manager](/features#reference-manager) in ToProt holds the saved records, matches them by DOI and PMID, finds duplicates, syncs with Zotero both ways and exports to RIS, BibTeX, EndNote XML and CSV for a review tool. For a study protocol, the literature review chapter is written in the writing editor and cites only the project's own references. The [citation formatter](/citations) formats references in common styles, the [research question builder](/tools/research-question-builder) helps you structure the question, and the [writing editor](/features#academic-editor) builds a bibliography from your study's references.
