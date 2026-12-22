@@ -35,7 +35,12 @@ export default async function TeamOverviewPage({ params }: { params: Promise<{ i
 
   return (
     <div className="flex flex-col gap-8">
-      {o.entitlements.state !== "active" && (
+      {o.entitlements.needs_plan ? (
+        <p className="rounded-card border border-warning-line bg-warning-bg p-4 text-sm text-warning-ink">
+          This team needs the Team plan before you can add people, projects or documents.{" "}
+          {o.your_role === "owner" ? <Link href={`/teams/${id}/billing`} className="font-medium underline">Choose the Team plan</Link> : "Ask the team owner to subscribe."}
+        </p>
+      ) : o.entitlements.state !== "active" && (
         <p className="rounded-card border border-warning-line bg-warning-bg p-4 text-sm text-warning-ink">
           This team is not on a Team plan. It has {o.entitlements.max_paid_seats} paid seat{o.entitlements.max_paid_seats === 1 ? "" : "s"}, {o.entitlements.max_guests} guest seat{o.entitlements.max_guests === 1 ? "" : "s"} and room for {o.entitlements.max_projects} projects.
         </p>

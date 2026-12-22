@@ -7,7 +7,11 @@ import { makeHelpers } from "./helpers";
 let db: AdminDb;
 const { person, project, join, as, asWrite } = makeHelpers(() => db);
 
-beforeAll(async () => { db = await AdminDb.create(); }, 120_000);
+beforeAll(async () => {
+  db = await AdminDb.create();
+  // Teams made here behave like teams created before the Team plan became required (starter limits); team-plan-required.db.test.ts covers new teams.
+  await db.pool.query("alter table public.teams alter column starter_allowed set default true");
+}, 120_000);
 afterAll(async () => { await db.close(); });
 
 async function setup() {
