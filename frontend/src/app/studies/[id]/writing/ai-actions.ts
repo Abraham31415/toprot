@@ -32,6 +32,7 @@ import {
 import type { Doc } from "@/lib/writing/doc";
 import { checklistsFor, getChecklist, isItemStatus, suggestChecklist, type ChecklistId, type ItemStatus } from "@/lib/checklists/data";
 import { buildReportingUser, REPORTING_SYSTEM, ReportingSchema, reportingText, verifyReporting, type ReportingResult } from "@/lib/writing/reporting";
+import { effortFor, featureFor } from "@/lib/ai/modes";
 
 // AI help in the manuscript editor. Each action: checks the caller's role on the project (through their own session), reads only what
 // row-level security lets them read, sends the user's text wrapped as untrusted data, is metered by the AI credit system (feature keys
@@ -95,7 +96,7 @@ export async function rewritePassage(studyId: string, manuscriptId: string, mode
 
 // ---- 2. Review a section ----
 
-export async function reviewSection(studyId: string, manuscriptId: string, sectionTitle: string, sectionText: string, key: string): Promise<Ok<ReviewComment[]> | Fail> {
+export async function reviewSection(studyId: string, manuscriptId: string, sectionTitle: string, sectionText: string, key: string, mode: unknown = "standard"): Promise<Ok<ReviewComment[]> | Fail> {
   const title = oneLine(sectionTitle, 200);
   const text = String(sectionText ?? "").trim();
   if (text.length < 200) return { error: "This section is too short to review. Write a paragraph or two first." };
@@ -103,7 +104,7 @@ export async function reviewSection(studyId: string, manuscriptId: string, secti
   const g = await gate(studyId, manuscriptId, "comment", key);
   if ("error" in g) return g;
   return metered({
-    userId: g.a.userId, studyId, feature: "writing_review", key, system: REVIEW_SYSTEM, effort: "medium", schema: ReviewSchema, untrusted: text,
+    userId: g.a.userId, studyId, feature: featureFor("writing_review", mode), key, system: REVIEW_SYSTEM, effort: effortFor("medium", mode), schema: ReviewSchema, untrusted: text,
     user: `MANUSCRIPT: ${oneLine(g.ms.title, 200)}\nSECTION: ${title || "(untitled)"}\n\n${wrapUntrusted(text)}`,
     verify: (out) => verifyReview(out, text, g.known),
   });
@@ -210,7 +211,7 @@ export async function findSupportOutside(studyId: string, manuscriptId: string, 
 
 export type ConsistencyOutcome = { items: ConsistencyItem[]; dropped: number };
 
-export async function checkMethodsAgainstProtocol(studyId: string, manuscriptId: string, methodsText: string, key: string): Promise<Ok<ConsistencyOutcome> | Fail> {
+export async function checkMethodsAgainstProtocol(studyId: string, manuscriptId: string, methodsText: string, key: string, mode: unknown = "standard"): Promise<Ok<ConsistencyOutcome> | Fail> {
   const methods = String(methodsText ?? "").trim();
   if (methods.length < 200) return { error: "Write the Methods section first (a few paragraphs), then compare it with the protocol." };
   if (methods.length > MAX_SECTION_CHARS) return { error: `The Methods section is over ${MAX_SECTION_CHARS.toLocaleString("en-GB")} characters. Compare one of its subsections instead.` };
@@ -219,7 +220,7 @@ export async function checkMethodsAgainstProtocol(studyId: string, manuscriptId:
   const protocol = await supabaseProjectData(g.a.supabase).protocolText(studyId);
   if (!protocol) return { error: "This project has no protocol to compare with yet." };
   return metered({
-    userId: g.a.userId, studyId, feature: "writing_consistency", key, system: CONSISTENCY_SYSTEM, effort: "medium", schema: ConsistencySchema,
+    userId: g.a.userId, studyId, feature: featureFor("writing_consistency", mode), key, system: CONSISTENCY_SYSTEM, effort: effortFor("medium", mode), schema: ConsistencySchema,
     untrusted: methods,
     user: `MANUSCRIPT METHODS:\n${wrapUntrusted(methods)}\n\nPROTOCOL:\n${wrapUntrusted(protocol)}`,
     verify: (out) => verifyConsistency(out, methods, protocol, g.known),
@@ -348,7 +349,7 @@ export async function sectionIdeas(studyId: string, manuscriptId: string, sectio
 }
 
 /** A first draft of one section from the project's own material. With an outline (the author's chosen points), it follows that outline. */
-export async function draftSection(studyId: string, manuscriptId: string, sectionTitle: string, instructions: string, key: string, outline?: string[]): Promise<Ok<DraftOutcome> | Fail> {
+export async function draftSection(studyId: string, manuscriptId: string, sectionTitle: string, instructions: string, key: string, outline?: string[], mode: unknown = "standard"): Promise<Ok<DraftOutcome> | Fail> {
   const title = oneLine(sectionTitle, 200);
   if (title.length < 3) return { error: "Choose the section to draft." };
   const brief = String(instructions ?? "").trim().slice(0, MAX_DRAFT_INSTRUCTIONS);
@@ -362,7 +363,7 @@ export async function draftSection(studyId: string, manuscriptId: string, sectio
   const m = await sectionMaterial(g, studyId, `${title}. ${brief}. ${points.join(" ")} ${oneLine(g.ms.title, 200)}`.slice(0, 4000), title);
   if ("error" in m) return m;
   return metered({
-    userId: g.a.userId, studyId, feature: "writing_draft", key, system: DRAFT_SYSTEM, effort: "medium", schema: DraftSchema,
+    userId: g.a.userId, studyId, feature: featureFor("writing_draft", mode), key, system: DRAFT_SYSTEM, effort: effortFor("medium", mode), schema: DraftSchema,
     untrusted: `${brief}\n${points.join("\n")}\n${m.sources.map((s) => s.text).join("\n")}`,
     user: wrapUntrusted(buildDraftUser(review ? litReviewTitle(title) : title, review ? reviewBrief(title, brief) : brief, m.sources, points)),
     verify: (out) => ({ draft: verifyDraft(out, m.sources, m.citable), material: m.material }),
@@ -440,7 +441,7 @@ export async function getReportingSetup(studyId: string): Promise<{ value?: Repo
 }
 
 /** Checks the saved manuscript against one reporting guideline, item by item, with a quote from the manuscript for each item it finds. */
-export async function checkReporting(studyId: string, manuscriptId: string, checklistId: string, key: string): Promise<Ok<ReportingResult> | Fail> {
+export async function checkReporting(studyId: string, manuscriptId: string, checklistId: string, key: string, mode: unknown = "standard"): Promise<Ok<ReportingResult> | Fail> {
   const checklist = getChecklist(String(checklistId ?? ""));
   if (!checklist) return { error: "Choose a reporting guideline." };
   const g = await gate(studyId, manuscriptId, "comment", key);
@@ -448,7 +449,7 @@ export async function checkReporting(studyId: string, manuscriptId: string, chec
   const text = reportingText(g.ms.content);
   if (text.length < 500) return { error: "The manuscript is too short to check yet. Write its main sections first." };
   return metered({
-    userId: g.a.userId, studyId, feature: "writing_reporting", key, system: REPORTING_SYSTEM, effort: "medium", schema: ReportingSchema, untrusted: text,
+    userId: g.a.userId, studyId, feature: featureFor("writing_reporting", mode), key, system: REPORTING_SYSTEM, effort: effortFor("medium", mode), schema: ReportingSchema, untrusted: text,
     user: wrapUntrusted(buildReportingUser(checklist, oneLine(g.ms.title, 200), text)),
     verify: (out) => verifyReporting(out, checklist, g.ms.content),
   });
