@@ -6,7 +6,8 @@ import { Hint } from "@/components/ds/hint";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
 import { tieState, type LinkVersion } from "@/lib/protocol/questionnaire-link";
-import { formAllowance, formState, type DcForm, type DcUsage } from "@/lib/data-collection/forms";
+import { allowanceMeters, formAllowance, formState, type DcForm, type DcUsage } from "@/lib/data-collection/forms";
+import { UsageMeter } from "@/components/ds/usage-meter";
 import { FormControls } from "./form-controls";
 import { PublicLinkPanel } from "./public-link-panel";
 import { ToDatasetButton } from "./to-dataset-button";
@@ -55,7 +56,9 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
   // Responses per form (PR 20), counted from the rows the member can read.
   const counts = forms.size ? await supabase.rpc("dc_form_counts", { p_study: studyId }) : { data: null, error: null };
   const responseCounts = new Map<string, number>(Object.entries((counts.error ? null : (counts.data as Record<string, number> | null)) ?? {}));
-  const allowance = formAllowance(usageRes.error ? null : (usageRes.data as DcUsage));
+  const usage = usageRes.error ? null : (usageRes.data as DcUsage);
+  const allowance = formAllowance(usage);
+  const meters = allowanceMeters(usage);
   const versions = ((versionsRes.data ?? []) as LinkVersion[]).map(({ id, version_number, status, rec_approved_on }) => ({ id, version_number, status, rec_approved_on }));
   const questionnaires = (qs ?? []).map((q) => {
     const vs = (q.study_questionnaire_versions as { id: string; version_number: number; question_count: number; protocol_version_id: string | null }[] | null) ?? [];
@@ -85,7 +88,11 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
           <p>Publish for entry opens a form for data entry on the questionnaire&apos;s latest saved version. Close it to stop new responses; the ones you have stay. Your plan sets how many forms can be open at once and how many responses a month you can collect.</p>
           <p>Send to Data Studio turns the responses into a dataset with the codebook&apos;s labels; Update dataset adds a new version with the latest responses. Protocol variables with the same name are linked to their columns.</p>
         </Hint>
-        {allowance && <p className={`mt-2 text-xs ${allowance.full ? "text-amber-800" : "text-navy/60"}`}>{allowance.text}</p>}
+        {meters.length > 0 && (
+          <div className="mt-3 grid gap-3 rounded-lg border border-line bg-white p-3 sm:grid-cols-2">
+            {meters.map((m) => <UsageMeter key={m.label} {...m} />)}
+          </div>
+        )}
         {questionnaires.length === 0 ? (
           <div className="mt-6 flex flex-col items-center gap-2 rounded-lg border border-dashed border-line p-6 text-center text-sm text-navy/70">
             <ClipboardList className="h-6 w-6 text-navy/40" aria-hidden="true" />

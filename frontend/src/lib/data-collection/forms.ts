@@ -33,3 +33,12 @@ export function formState(form: DcForm | null, latestVersionId: string | null, l
   const v = formVersion ? ` (version ${formVersion})` : "";
   return { label: form.status === "open" ? `Open for entry${v}` : `Closed${v}`, newer: newer && latestVersion > (formVersion ?? 0) };
 }
+
+/** The plan's data collection use as meters (PR 27): label, used, limit (null for no limit) and a message when it is full. */
+export function allowanceMeters(u: DcUsage | null): { label: string; used: number; max: number | null; full: string | null }[] {
+  if (!u) return [];
+  return [
+    { label: "Open forms", used: u.open_forms, max: u.max_open_forms, full: u.max_open_forms !== null && u.open_forms >= u.max_open_forms ? "Close a form to open another, or upgrade for more." : null },
+    { label: "Responses this month", used: u.responses_this_month, max: u.max_responses_per_month, full: u.responses_this_month >= u.max_responses_per_month ? "New responses are paused until next month, or upgrade for more. Nothing collected is lost." : null },
+  ];
+}

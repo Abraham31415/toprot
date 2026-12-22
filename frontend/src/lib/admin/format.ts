@@ -47,6 +47,7 @@ export function adminErrorMessage(raw: string): string {
     ["credits_in_use", "Some of those credits are being used by a running request. Try again shortly."],
     ["setting_not_editable", "That setting cannot be changed here."],
     ["invalid_value", "That value is outside the allowed range."],
+    ["plan_not_found", "That plan has no limits row yet."],
     ["unknown_feature", "That AI feature does not exist."],
     ["unknown_thread", "That conversation does not exist."],
     ["invalid_recipient", "Enter one valid email address."],
