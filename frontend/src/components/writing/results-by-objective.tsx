@@ -49,7 +49,7 @@ export function ResultsByObjectiveDialog({ studyId, userId, manuscriptId, editor
           for (let k = 0; k < a.tables.length; k++) {
             const r = await getLinkedTable(studyId, a.id, k);
             if (!r.table) { failed++; continue; }
-            nodes.push({ type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: r.table.title }] }, linkedTableNode(r.table, { analysisId: a.id, tableIndex: k }, fmt));
+            nodes.push({ type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: r.table.title }] }, linkedTableNode(r.table, { analysisId: r.table.analysisId ?? a.id, tableIndex: r.table.tableIndex ?? k }, fmt));
             if (r.table.notes?.length) nodes.push({ type: "paragraph", content: [{ type: "text", marks: [{ type: "italic" }], text: r.table.notes.join(" ") }] });
             tables++;
           }

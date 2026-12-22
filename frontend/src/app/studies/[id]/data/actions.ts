@@ -242,9 +242,17 @@ export type SavedAnalysis = { id: string; method: string; title: string; config:
   /** The protocol objective this result answers (lib/protocol/objective-links.ts); absent before the research questions migration. */
   objective_ref?: string | null };
 
-export async function runAnalysisAction(studyId: string, datasetId: string, versionId: string, method: string, params: Record<string, unknown>): Promise<Result<SavedAnalysis>> {
+/**
+ * How a new result is tied to earlier work. `objectiveRef`: the protocol objective it answers (a planned analysis run from Data Studio).
+ * `replaces`: an earlier result this one re-runs on newer data; its objective link and pin move to the new result.
+ */
+export type RunLink = { objectiveRef?: string | null; replaces?: string | null };
+
+export async function runAnalysisAction(studyId: string, datasetId: string, versionId: string, method: string, params: Record<string, unknown>, link: RunLink = {}): Promise<Result<SavedAnalysis>> {
   try {
     const a = await writer(studyId);
+    if (link.objectiveRef != null && !isUuid(link.objectiveRef)) throw new DataError("Unknown objective.");
+    if (link.replaces != null && !isUuid(link.replaces)) throw new DataError("Unknown result.");
     const limits = await projectLimits(studyId);
     // Statistical entitlements: the same check the browser uses to show locks (lib/datastudio/entitlements.ts).
     const access = checkMethodAccess(limits, method);
@@ -266,11 +274,18 @@ export async function runAnalysisAction(studyId: string, datasetId: string, vers
     const m = meter.data as { ok: boolean; limit: number } | null;
     if (!m?.ok) throw new DataError(`You have run ${m?.limit ?? "the maximum number of"} analyses in this project today, the limit on its plan. The limit resets at midnight UTC.`);
     if (!result) return { ok: false, error: errorText! };
+    // A re-run keeps what the person set on the result it replaces: the objective it answers and its pin.
+    const prev = link.replaces
+      ? (await admin().from("ds_analyses").select("*").eq("id", link.replaces).eq("study_id", studyId).eq("dataset_id", datasetId).maybeSingle()).data as (SavedAnalysis & { objective_ref?: string | null }) | null
+      : null;
+    const objectiveRef = link.objectiveRef ?? prev?.objective_ref ?? null;
     const { data: row, error } = await admin().from("ds_analyses").insert({
       study_id: studyId, dataset_id: datasetId, version_id: v.id, method, title: result.title.slice(0, 200), config: cleanParams, result, status: "completed",
-      engine_version: ENGINE_VERSION, duration_ms: ms, created_by: a.userId,
-    }).select("id, method, title, config, result, status, error, version_id, created_at, pinned, duration_ms, engine_version").single();
+      engine_version: ENGINE_VERSION, duration_ms: ms, created_by: a.userId, pinned: !!prev?.pinned,
+      ...(objectiveRef ? { objective_ref: objectiveRef } : {}),
+    }).select("*").single();
     if (error || !row) throw new DataError("The result could not be saved.");
+    if (prev?.pinned) await admin().from("ds_analyses").update({ pinned: false }).eq("id", prev.id).eq("study_id", studyId);
     revalidatePath(path(studyId));
     return { ok: true, data: row as SavedAnalysis };
   } catch (e) {

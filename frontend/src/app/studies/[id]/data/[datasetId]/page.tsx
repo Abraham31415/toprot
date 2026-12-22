@@ -6,7 +6,7 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import type { SavedAnalysis } from "../actions";
 import { objectiveLabels } from "@/lib/protocol/options";
-import { objectiveOptions, type LinkableObjective } from "@/lib/protocol/objective-links";
+import { cleanAnalysisPlan, objectiveOptions, type LinkableObjective } from "@/lib/protocol/objective-links";
 
 export const metadata = { title: "Data Studio" };
 
@@ -22,13 +22,21 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
     db.from("ds_versions").select("id, version_no, change_description, created_at, n_rows, n_cols, checksum, operations, created_by").eq("dataset_id", datasetId).order("version_no", { ascending: false }),
     // Every column, so objective_ref comes along once its migration is applied, and nothing breaks before.
     db.from("ds_analyses").select("*").eq("dataset_id", datasetId).order("created_at", { ascending: false }).limit(100),
-    db.from("protocol_versions").select("id, study_design").eq("study_id", id).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle(),
+    db.from("protocol_versions").select("id, study_design, analysis_plan").eq("study_id", id).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle(),
   ]);
   // The current protocol's objectives, which a saved result can be linked to. Before the research questions migration they have
   // no ref, so the list is empty and the link control stays hidden.
-  const { data: objectiveRows } = protocol
-    ? await db.from("protocol_objectives").select("*").eq("protocol_version_id", protocol.id).order("display_order")
-    : { data: [] };
+  const [{ data: objectiveRows }, { data: variableRows }, { data: mappingRows }] = await Promise.all([
+    protocol ? db.from("protocol_objectives").select("*").eq("protocol_version_id", protocol.id).order("display_order") : Promise.resolve({ data: [] }),
+    protocol ? db.from("protocol_variables").select("variable_slug, variable_name").eq("protocol_version_id", protocol.id) : Promise.resolve({ data: [] }),
+    db.from("ds_variable_mappings").select("variable_slug, column_name").eq("study_id", id).eq("dataset_id", datasetId),
+  ]);
+  // The protocol's planned analyses, so Data Studio can list them by objective and run each with its variables filled in.
+  const plan = {
+    rows: cleanAnalysisPlan((protocol as { analysis_plan?: unknown } | null)?.analysis_plan),
+    variableNames: Object.fromEntries(((variableRows ?? []) as { variable_slug: string; variable_name: string }[]).map((v) => [v.variable_slug, v.variable_name])),
+    mappings: ((mappingRows ?? []) as { variable_slug: string; column_name: string }[]).map((m) => ({ slug: m.variable_slug, column: m.column_name })),
+  };
   const objectives = objectiveOptions((objectiveRows ?? []) as LinkableObjective[], objectiveLabels(protocol?.study_design ?? ""));
   if (!ds) notFound();
   const ids = [...new Set((versions ?? []).map((v) => v.created_by).filter(Boolean))] as string[];
@@ -41,7 +49,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
         <StudyNav studyId={id} active="data" />
         <p className="mb-3 text-sm"><Link href={`/studies/${id}/data`} className="text-primary hover:underline">All datasets</Link> / <span className="text-ink">{ds.name}</span> · <Link href={`/studies/${id}/data/${datasetId}/lineage`} className="text-primary hover:underline">Compare, validate and lineage</Link></p>
         <DataStudio studyId={id} datasetId={datasetId} datasetName={ds.name} datasets={(all ?? []) as { id: string; name: string }[]} versions={list}
-          canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} />
+          canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} plan={plan} />
         <p className="type-caption mt-4 lg:hidden">Data Studio works best on a larger screen; on a phone you can browse data and results.</p>
       </main>
     </div>

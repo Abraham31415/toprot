@@ -3,11 +3,15 @@
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
 import { objectiveLabels } from "@/lib/protocol/options";
-import { cleanAnalysisPlan, objectiveOptions, PLANNED_METHODS, type PlannedAnalysis } from "@/lib/protocol/objective-links";
+import { cleanAnalysisPlan, objectiveOptions, type PlannedAnalysis } from "@/lib/protocol/objective-links";
+import { CATEGORIES, METHODS, METHOD_BY_ID } from "@/lib/datastudio/engine/registry";
+import { methodIdOf } from "@/lib/datastudio/planned";
 import { Hint } from "@/components/ds/hint";
 import { SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
+
+const OTHER = "__other";
 
 const emptyRow = (objective_ref = ""): PlannedAnalysis => ({ objective_ref, outcome: "", exposure: "", method: "" });
 
@@ -31,6 +35,13 @@ export function PlannedAnalyses({ version, studyId, readOnly }: { version: Proto
   }, [rows, update]);
 
   const set = (i: number, p: Partial<PlannedAnalysis>) => setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...p } : r)));
+  // Rows where the person chose to type a method Data Studio does not have (for example thematic analysis).
+  const [typed, setTyped] = useState<Set<number>>(() => new Set());
+  const pickMethod = (i: number, value: string) => {
+    if (value === OTHER) { setTyped((t) => new Set(t).add(i)); set(i, { method_id: undefined, method: "" }); return; }
+    setTyped((t) => { const n = new Set(t); n.delete(i); return n; });
+    set(i, value ? { method_id: value, method: METHOD_BY_ID.get(value)?.label ?? "" } : { method_id: undefined, method: "" });
+  };
 
   // A value that no longer matches an objective or variable stays visible, so nothing is lost without the person seeing it.
   const variableChoices = (current: string) => [
@@ -44,7 +55,7 @@ export function PlannedAnalyses({ version, studyId, readOnly }: { version: Proto
         <h3 className="text-sm font-semibold text-navy">Planned analyses</h3>
         <Hint className="mt-1">
           <p>Add one row for each analysis: the objective it answers, the outcome, the exposure or group compared (if any) and the method.</p>
-          <p>Results saved in Data Studio can be linked to the same objectives, so each result traces back to its question.</p>
+          <p>Pick the method from Data Studio&apos;s list and the analysis can be run from Data Studio with its variables filled in. Its result is linked to the objective.</p>
         </Hint>
       </div>
       {!options.length && !rows.length ? (
@@ -73,7 +84,7 @@ export function PlannedAnalyses({ version, studyId, readOnly }: { version: Proto
                   <button
                     type="button"
                     aria-label={`Remove analysis ${i + 1}`}
-                    onClick={() => setRows((prev) => prev.filter((_, idx) => idx !== i))}
+                    onClick={() => { setRows((prev) => prev.filter((_, idx) => idx !== i)); setTyped(new Set()); }}
                     className="shrink-0 rounded-lg border border-line px-2.5 py-2 text-navy/65 hover:bg-navy/5"
                   >
                     ×
@@ -93,23 +104,29 @@ export function PlannedAnalyses({ version, studyId, readOnly }: { version: Proto
                     <option key={v.value} value={v.value}>{v.label}</option>
                   ))}
                 </select>
-                <input
-                  value={r.method}
-                  disabled={readOnly}
-                  list="planned-analysis-methods"
-                  aria-label={`Analysis ${i + 1} method`}
-                  onChange={(e) => set(i, { method: e.target.value })}
-                  placeholder="Method, e.g. Logistic regression"
-                  className={control}
-                />
+                {(() => {
+                  const id = methodIdOf(r);
+                  const other = !id && (!!r.method || typed.has(i));
+                  return (
+                    <div className="flex min-w-0 flex-col gap-2">
+                      <select value={id ?? (other ? OTHER : "")} disabled={readOnly} aria-label={`Analysis ${i + 1} method`} onChange={(e) => pickMethod(i, e.target.value)} className={control}>
+                        <option value="">Method…</option>
+                        {CATEGORIES.map((cat) => (
+                          <optgroup key={cat} label={cat}>
+                            {METHODS.filter((m) => m.category === cat).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                          </optgroup>
+                        ))}
+                        <option value={OTHER}>Other method (type it)</option>
+                      </select>
+                      {other && (
+                        <input value={r.method} disabled={readOnly} aria-label={`Analysis ${i + 1} method name`} onChange={(e) => set(i, { method: e.target.value })} placeholder="For example: Thematic analysis" className={control} />
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           ))}
-          <datalist id="planned-analysis-methods">
-            {PLANNED_METHODS.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
           {!readOnly && (
             <button
               type="button"

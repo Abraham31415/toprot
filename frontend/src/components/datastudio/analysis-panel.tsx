@@ -10,12 +10,20 @@ import { distinctPresent, fitsFilter, validateParams } from "@/lib/datastudio/en
 import { suggest, type WizardAnswers } from "@/lib/datastudio/wizard";
 import type { Dataset } from "@/lib/datastudio/types";
 import { COMMON_METHODS } from "@/lib/datastudio/phone";
+import type { RunLink } from "@/app/studies/[id]/data/actions";
 
 export type RecentAnalysis = { id: string; title: string; method: string; config: Record<string, unknown> };
 
-export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, recent = [] }: { dataset: Dataset; tier: Tier; plan?: string; canRun: boolean; running: boolean; onRun: (method: string, params: Record<string, unknown>) => void; recent?: RecentAnalysis[] }) {
-  const [method, setMethod] = useState<string>("describe");
-  const [params, setParams] = useState<Record<string, Record<string, unknown>>>({});
+/** A planned analysis opened from the protocol: the method and inputs to start with, and the objective its result answers. */
+export type AnalysisPreset = { method: string; params: Record<string, unknown>; objectiveRef: string | null; objectiveLabel: string; note: string };
+
+export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, recent = [], preset, onClearPreset }: {
+  dataset: Dataset; tier: Tier; plan?: string; canRun: boolean; running: boolean; onRun: (method: string, params: Record<string, unknown>, link?: RunLink) => void; recent?: RecentAnalysis[];
+  /** Starts the form on a planned analysis. The panel is keyed by the preset, so a new one starts fresh. */
+  preset?: AnalysisPreset | null; onClearPreset?: () => void;
+}) {
+  const [method, setMethod] = useState<string>(preset?.method ?? "describe");
+  const [params, setParams] = useState<Record<string, Record<string, unknown>>>(preset ? { [preset.method]: preset.params } : {});
   const [wizard, setWizard] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -28,9 +36,11 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, rec
   const pick = (id: string) => { setMethod(id); setError(null); };
   const again = recent.filter((a) => METHOD_BY_ID.has(a.method)).slice(0, 3);
 
+  // The objective link of a planned analysis goes with its own method only; another method picked here is an ordinary analysis.
+  const planned = preset && preset.method === method ? preset : null;
   function run() {
     try { validateParams(method, p, dataset); } catch (e) { setError((e as Error).message); return; }
-    onRun(method, p);
+    onRun(method, p, planned ? { objectiveRef: planned.objectiveRef } : undefined);
   }
 
   return (
@@ -42,7 +52,7 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, rec
             <p className="type-eyebrow">Run again on the current version</p>
             <ul className="mt-1 space-y-1">
               {again.map((a) => (
-                <li key={a.id}><button type="button" disabled={!canRun || running || locked(METHOD_BY_ID.get(a.method)!)} onClick={() => onRun(a.method, a.config)}
+                <li key={a.id}><button type="button" disabled={!canRun || running || locked(METHOD_BY_ID.get(a.method)!)} onClick={() => onRun(a.method, a.config, { replaces: a.id })}
                   className="flex w-full items-center gap-2 rounded-control border border-line px-3 py-2 text-left text-sm text-ink hover:border-primary disabled:opacity-50">
                   <RotateCcw className="h-4 w-4 flex-none text-primary" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{a.title}</span>
                 </button></li>
@@ -101,6 +111,12 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, rec
 
       <section aria-labelledby="method-h" className="min-w-0 space-y-4" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); if (canRun && !locked(def) && !running) run(); } }}>
         {wizard && <Wizard onClose={() => setWizard(false)} onPick={(m) => { setMethod(m); setWizard(false); }} />}
+        {planned && (
+          <p className="flex items-start gap-2 rounded-control border border-info-line bg-info-bg px-2 py-1.5 text-sm text-info-ink">
+            <span className="min-w-0 flex-1">Planned for {planned.objectiveLabel}{planned.note ? `: ${planned.note}` : ""}. The result will be linked to this objective.</span>
+            {onClearPreset && <button type="button" onClick={onClearPreset} aria-label="Stop using the planned analysis" className="flex-none"><X className="h-4 w-4" aria-hidden="true" /></button>}
+          </p>
+        )}
         <div>
           <h3 id="method-h" className="type-card">{def.label}</h3>
           <p className="type-support mt-1">{def.summary}</p>

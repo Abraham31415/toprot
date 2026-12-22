@@ -26,7 +26,7 @@ export function LinkedTableDialog({ studyId, editor, onClose, onMessage }: { stu
     const r = await getLinkedTable(studyId, a.id, tableIndex);
     setBusy(false);
     if (!r.table) { setError(r.error ?? "Could not load that table."); return; }
-    const node = linkedTableNode(r.table, { analysisId: a.id, tableIndex }, fmt);
+    const node = linkedTableNode(r.table, { analysisId: r.table.analysisId ?? a.id, tableIndex: r.table.tableIndex ?? tableIndex }, fmt);
     editor.chain().focus().insertContent([
       { type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: r.table.title }] },
       node,
@@ -77,15 +77,18 @@ export async function updateLinkedTables(studyId: string, editor: Editor): Promi
   });
   if (!found.length) return "This manuscript has no linked tables.";
   const fresh = await Promise.all(found.map((f) => getLinkedTable(studyId, f.analysisId, f.tableIndex)));
-  let tr = editor.state.tr, updated = 0, missing = 0;
+  let tr = editor.state.tr, updated = 0, missing = 0, moved = 0;
   // Replace from the end so earlier positions stay valid.
   for (let k = found.length - 1; k >= 0; k--) {
     const t = fresh[k].table;
     if (!t) { missing++; continue; }
-    const json = linkedTableNode(t, { analysisId: found[k].analysisId, tableIndex: found[k].tableIndex }, fmt);
+    // A table whose analysis was re-run on newer data now points to the newest run.
+    const link = { analysisId: t.analysisId ?? found[k].analysisId, tableIndex: t.tableIndex ?? found[k].tableIndex };
+    if (link.analysisId !== found[k].analysisId) moved++;
+    const json = linkedTableNode(t, link, fmt);
     tr = tr.replaceWith(found[k].pos, found[k].pos + found[k].size, editor.schema.nodeFromJSON(json));
     updated++;
   }
   if (updated) editor.view.dispatch(tr);
-  return `${updated} linked table${updated === 1 ? "" : "s"} updated${missing ? `; ${missing} could not be found in Data Studio any more (left unchanged)` : ""}.`;
+  return `${updated} linked table${updated === 1 ? "" : "s"} updated${moved ? ` (${moved} now from a newer run on newer data)` : ""}${missing ? `; ${missing} could not be found in Data Studio any more (left unchanged)` : ""}.`;
 }

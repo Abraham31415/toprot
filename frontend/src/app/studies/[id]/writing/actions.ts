@@ -19,6 +19,7 @@ import { objectiveLabels } from "@/lib/protocol/options";
 import { amendmentsAndDeviations as buildAmendments } from "@/lib/writing/report-sections";
 import type { DocNode } from "@/lib/writing/doc";
 import { normalizeDoi } from "@/lib/refs/model";
+import { newestOfEach, sameAnalysis } from "@/lib/datastudio/planned";
 
 // Every write goes through row-level security (owners and editors can write) and the Postgres functions
 // save_manuscript / restore_manuscript_version, which refuse a stale revision. Content is validated here first,
@@ -219,7 +220,11 @@ export async function deleteManuscript(studyId: string, id: string): Promise<{ e
 // --- Linked tables from Data Studio -----------------------------------------------------------------------------------------------
 
 export type LinkableAnalysis = { id: string; title: string; method: string; dataset: string; version: number; createdAt: string; tables: string[] };
-export type LinkedTableData = { title: string; columns: string[]; rows: (string | number | null)[][]; kinds?: string[]; notes?: string[]; analysisTitle: string; version: number };
+export type LinkedTableData = {
+  title: string; columns: string[]; rows: (string | number | null)[][]; kinds?: string[]; notes?: string[]; analysisTitle: string; version: number;
+  /** The saved result the table came from, and its position there: the newest re-run of the analysis that was linked. */
+  analysisId?: string; tableIndex?: number;
+};
 
 /** Saved analyses of this study whose result tables can be placed in a manuscript. Read access is enough. */
 export async function listLinkableTables(studyId: string): Promise<{ analyses?: LinkableAnalysis[]; error?: string }> {
@@ -227,11 +232,12 @@ export async function listLinkableTables(studyId: string): Promise<{ analyses?: 
   const a = await requireProject(studyId, "read");
   if (!a.ok) return { error: a.error };
   const { data, error } = await a.supabase.from("ds_analyses")
-    .select("id, title, method, created_at, result, dataset_id, ds_datasets!inner(name, deleted_at), ds_versions!inner(version_no)")
+    .select("id, title, method, config, created_at, result, dataset_id, ds_datasets!inner(name, deleted_at), ds_versions!inner(version_no)")
     .eq("study_id", studyId).eq("status", "completed").is("ds_datasets.deleted_at", null).order("created_at", { ascending: false }).limit(200);
   if (error) return { error: "Could not load saved analyses." };
   return {
-    analyses: (data ?? []).map((r) => {
+    // Re-runs of one analysis on newer data are listed once, as the newest run.
+    analyses: newestOfEach(data ?? []).map((r) => {
       const res = r.result as { tables?: { title: string }[] } | null;
       const ds = r.ds_datasets as unknown as { name: string }, v = r.ds_versions as unknown as { version_no: number };
       return { id: r.id as string, title: r.title as string, method: r.method as string, dataset: ds?.name ?? "", version: v?.version_no ?? 0, createdAt: r.created_at as string, tables: (res?.tables ?? []).map((t) => t.title) };
@@ -268,16 +274,34 @@ export async function getChartSource(studyId: string, chartId: string): Promise<
   return { chart: { title: data.title as string, spec: data.spec, datasetId: data.dataset_id as string } };
 }
 
-/** One result table of a saved analysis, exactly as stored. Formatting happens in the editor with the chosen reporting style. */
+/**
+ * One result table of a saved analysis, exactly as stored. Formatting happens in the editor with the chosen reporting style.
+ * When the analysis was re-run later on newer data (same dataset, method and settings), the newest run's table is returned instead,
+ * with its id, so a linked table follows its analysis as linked figures follow their chart.
+ */
 export async function getLinkedTable(studyId: string, analysisId: string, tableIndex: number): Promise<{ table?: LinkedTableData; error?: string }> {
   if (!isUuid(studyId) || !isUuid(analysisId) || !Number.isInteger(tableIndex) || tableIndex < 0 || tableIndex > 50) return { error: "Unknown table." };
   const a = await requireProject(studyId, "read");
   if (!a.ok) return { error: a.error };
-  const { data } = await a.supabase.from("ds_analyses").select("title, result, status, ds_versions!inner(version_no)").eq("id", analysisId).eq("study_id", studyId).maybeSingle();
-  const t = (data?.result as { tables?: LinkedTableData[] } | null)?.tables?.[tableIndex];
+  const cols = "id, title, result, status, dataset_id, method, config, created_at, ds_versions!inner(version_no)";
+  const { data: linked } = await a.supabase.from("ds_analyses").select(cols).eq("id", analysisId).eq("study_id", studyId).maybeSingle();
+  let data = linked;
+  if (linked) {
+    const { data: later } = await a.supabase.from("ds_analyses").select(cols).eq("study_id", studyId).eq("dataset_id", linked.dataset_id).eq("method", linked.method)
+      .eq("status", "completed").gt("created_at", linked.created_at).order("created_at", { ascending: false }).limit(50);
+    const newer = (later ?? []).find((r) => sameAnalysis(r as AnalysisKey, linked as AnalysisKey));
+    if (newer) data = newer;
+  }
+  const tables = (data?.result as { tables?: LinkedTableData[] } | null)?.tables ?? [];
+  // The same table of the newer run: same position when the title matches, otherwise the table with that title.
+  const wanted = ((linked?.result as { tables?: { title: string }[] } | null)?.tables ?? [])[tableIndex]?.title;
+  const index = tables[tableIndex]?.title === wanted || wanted === undefined ? tableIndex : Math.max(tables.findIndex((t) => t.title === wanted), 0);
+  const t = tables[index];
   if (!data || data.status !== "completed" || !t) return { error: "That analysis or table no longer exists in Data Studio." };
-  return { table: { title: t.title, columns: t.columns, rows: t.rows, kinds: t.kinds, notes: t.notes, analysisTitle: data.title as string, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0 } };
+  return { table: { title: t.title, columns: t.columns, rows: t.rows, kinds: t.kinds, notes: t.notes, analysisTitle: data.title as string, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0, analysisId: data.id as string, tableIndex: index } };
 }
+
+type AnalysisKey = { dataset_id: string; method: string; config: unknown };
 
 // --- Protocol blocks ----------------------------------------------------------------------------------------------------------------
 
@@ -409,7 +433,8 @@ export async function resultsByObjective(studyId: string): Promise<ObjectiveResu
   return {
     objectives,
     basis: report ? { version: report.snapshot.version, basis: report.basis } : null,
-    analyses: (analyses.data ?? []).map((r) => ({
+    // A result re-run on newer data replaces the older run here, so each objective lists each analysis once.
+    analyses: newestOfEach((analyses.data ?? []) as (Record<string, unknown> & { id: string; dataset_id: string; method: string; config: unknown; created_at: string })[]).map((r) => ({
       id: r.id as string, title: r.title as string, objectiveRef: (r as { objective_ref?: string | null }).objective_ref ?? null,
       tables: (((r.result as { tables?: { title: string }[] } | null)?.tables) ?? []).map((t) => t.title),
     })).filter((x) => x.tables.length),
