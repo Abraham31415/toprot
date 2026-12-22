@@ -21,7 +21,7 @@ describe("responses dataset", () => {
     await db.pool.query("update public.dc_forms set dataset_id = $2 where id = $1", [f.id, ds]);
     await db.pool.query("delete from public.ds_datasets where id = $1", [ds]);
     expect((await db.pool.query("select dataset_id from public.dc_forms where id = $1", [f.id])).rows[0].dataset_id).toBeNull();
-    await expect(db.pool.query("insert into public.ds_datasets (study_id, name, source_format) values ($1, 'x', 'sav')", [study])).rejects.toThrow(/source_format/);
+    await expect(db.pool.query("insert into public.ds_datasets (study_id, name, source_format) values ($1, 'x', 'por')", [study])).rejects.toThrow(/source_format/);
   });
 
   it("runs again safely", async () => {

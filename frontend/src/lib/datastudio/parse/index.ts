@@ -6,15 +6,16 @@ import { validateDataset } from "../codec";
 import { inferDataset, type ColumnReport, type DateOrder } from "./infer";
 import { decodeText, detectDelimiter, parseDelimited, type Delimiter, type Encoding } from "./text";
 import { readXlsx } from "./xlsx";
+import { readDta } from "./dta";
+import { readSav } from "./sav";
 
-export type ImportFormat = "csv" | "tsv" | "txt" | "xlsx" | "json";
-export const SUPPORTED_EXTENSIONS: Record<string, ImportFormat> = { csv: "csv", tsv: "tsv", tab: "tsv", txt: "txt", xlsx: "xlsx", json: "json" };
+export type ImportFormat = "csv" | "tsv" | "txt" | "xlsx" | "json" | "dta" | "sav";
+export const SUPPORTED_EXTENSIONS: Record<string, ImportFormat> = { csv: "csv", tsv: "tsv", tab: "tsv", txt: "txt", xlsx: "xlsx", json: "json", dta: "dta", sav: "sav" };
 /** Formats researchers often have that are not read yet, with what to do instead. */
 export const UNSUPPORTED_HELP: Record<string, string> = {
   xls: "Older Excel (.xls) files are not supported. In Excel choose File > Save As > Excel Workbook (.xlsx) or CSV, then import that.",
-  sav: "SPSS .sav files are not supported yet. In SPSS choose File > Export > CSV (tick 'Save value labels where defined' if you want labels as text), then import the CSV.",
-  por: "SPSS portable files are not supported yet. Export to CSV from SPSS, then import the CSV.",
-  dta: "Stata .dta files are not supported yet. In Stata run: export delimited using \"file.csv\", nolabel  (or with labels), then import the CSV.",
+  por: "SPSS portable files are not supported. In SPSS save the data as a .sav file, then import that.",
+  zsav: "Zlib-compressed SPSS files are not supported. In SPSS choose File > Save As, untick 'Compress with ZLIB', then import the .sav file.",
   parquet: "Parquet files are not supported yet. Convert to CSV (for example with pandas: pd.read_parquet(f).to_csv(...)) and import that.",
   ods: "OpenDocument spreadsheets are not supported. Save as .xlsx or CSV first.",
 };
@@ -50,7 +51,7 @@ export function formatOf(filename: string): ImportFormat {
   const f = SUPPORTED_EXTENSIONS[ext];
   if (f) return f;
   if (UNSUPPORTED_HELP[ext]) throw new DataError(UNSUPPORTED_HELP[ext]);
-  throw new DataError("Unsupported file type. Import a CSV, TSV, TXT, XLSX or JSON file.");
+  throw new DataError("Unsupported file type. Import a CSV, TSV, TXT, XLSX, JSON, Stata (.dta) or SPSS (.sav) file.");
 }
 
 /** Checks magic bytes so a renamed binary is never parsed as text (and a text file is never fed to the zip reader). */
@@ -58,6 +59,7 @@ function sniff(bytes: Uint8Array, format: ImportFormat): void {
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
   const isOle = bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0;
   if (format === "xlsx" && !isZip) throw new DataError(isOle ? UNSUPPORTED_HELP.xls : "This file does not look like an .xlsx workbook.");
+  if (format === "dta" || format === "sav") return;
   if (format !== "xlsx") {
     if (isZip || isOle) throw new DataError("This file is a binary spreadsheet, not text. Rename it with the right extension (.xlsx) or export it as CSV.");
     const head = bytes.subarray(0, 8000);
@@ -96,6 +98,24 @@ export async function parseFile(bytes: Uint8Array, filename: string, options: Im
   if (bytes.length === 0) throw new DataError("The file is empty.");
   if (limits && bytes.length > limits.maxBytes) throw new DataError(`The file is ${(bytes.length / 1048576).toFixed(1)} MB; your plan allows up to ${(limits.maxBytes / 1048576).toFixed(0)} MB per file.`);
   sniff(bytes, format);
+
+  // Stata and SPSS files carry their own variable types, labels and missing values, so they skip type guessing (PR 28).
+  if (format === "dta" || format === "sav") {
+    const read = format === "dta" ? readDta(bytes, limits) : readSav(bytes, limits);
+    validateDataset(read.dataset);
+    const rows = read.dataset.columns[0]?.length ?? 0;
+    if (rows === 0) read.warnings.push({ level: "warning", text: "The file has no data rows." });
+    const labelled = read.dataset.variables.filter((v) => v.valueLabels).length;
+    if (labelled) read.warnings.push({ level: "note", text: `Value labels were kept for ${labelled} variable(s); the stored codes are the data.` });
+    return {
+      dataset: read.dataset, warnings: read.warnings, report: { format, rows, columns: read.dataset.variables.length },
+      columns: read.dataset.variables.map((v, index): ColumnReport => {
+        const col = read.dataset.columns[index];
+        const present = col.filter((c) => c !== null);
+        return { index, name: v.name, original: v.label ?? v.name, inferred: v.type, missing: col.length - present.length, distinct: new Set(present).size, examples: [...new Set(present)].slice(0, 3).map(String) };
+      }),
+    };
+  }
 
   const rowCap = limits ? limits.maxRows + (options.header === false ? 0 : 1) + (options.skipRows ?? 0) + 1 : Infinity;
   let grid: (string | number | null)[][];
