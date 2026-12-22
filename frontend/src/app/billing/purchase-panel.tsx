@@ -6,10 +6,11 @@ import { formatMoney, type Catalog } from "@/lib/billing/catalog";
 import { RECOMMENDED_PLAN, type PlanCard } from "@/lib/billing/plan-display";
 import { PLAN_KEYS, type PlanKey } from "@/lib/datastudio/entitlements";
 import { Hint } from "@/components/ds/hint";
+import { ButtonLogo } from "@/components/brand/button-logo";
 import { cancelRenewal, previewUpgrade, resumeRenewal, startCheckout, upgradePlan, type UpgradeQuote } from "./actions";
 
-const primary = "inline-flex items-center justify-center rounded-md bg-cobalt px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-cobalt-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-cobalt focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
-const secondary = "inline-flex items-center justify-center rounded-md border border-navy/25 bg-white px-4 py-2.5 text-sm font-medium text-navy hover:border-cobalt focus:outline-none focus-visible:ring-2 focus-visible:ring-cobalt focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
+const primary = "inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-cobalt-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-cobalt focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
+const secondary = "inline-flex items-center justify-center gap-2 rounded-md border border-navy/25 bg-white px-4 py-2.5 text-sm font-medium text-navy hover:border-cobalt focus:outline-none focus-visible:ring-2 focus-visible:ring-cobalt focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
 
 function Check() {
   return (
@@ -58,44 +59,55 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
   const perK = catalog.packs.map((k) => { const p = priceIn(k.prices); return { key: k.key, per: p ? p.amount / (k.credits / 1000) : null, currency: p?.currency }; });
   const bestKey = perK.filter((x) => x.per !== null).sort((a, b) => (a.per ?? 0) - (b.per ?? 0))[0]?.key;
 
-  const cancel = () => start(async () => {
+  // Busy states are set before the transition starts: an update made inside it is not drawn until the server answers, so the button would look idle.
+  const cancel = () => {
     reset(); setBusy("cancel");
-    const r = await cancelRenewal();
-    setBusy(null); setConfirm(null);
-    if (r.error) setError({ at: currentPlanKey, text: r.error });
-    else setNotice({ at: currentPlanKey, text: `Renewal cancelled. You keep your plan until ${nextRenewal ?? "the end of the period you paid for"}, and nothing more is charged.` });
-  });
+    start(async () => {
+      const r = await cancelRenewal();
+      setBusy(null); setConfirm(null);
+      if (r.error) setError({ at: currentPlanKey, text: r.error });
+      else setNotice({ at: currentPlanKey, text: `Renewal cancelled. You keep your plan until ${nextRenewal ?? "the end of the period you paid for"}, and nothing more is charged.` });
+    });
+  };
 
-  const resume = () => start(async () => {
+  const resume = () => {
     reset(); setBusy("resume");
-    const r = await resumeRenewal();
-    setBusy(null);
-    if (r.error) setError({ at: currentPlanKey, text: r.error });
-    else setNotice({ at: currentPlanKey, text: "Renewal turned back on. Your plan renews automatically again." });
-  });
+    start(async () => {
+      const r = await resumeRenewal();
+      setBusy(null);
+      if (r.error) setError({ at: currentPlanKey, text: r.error });
+      else setNotice({ at: currentPlanKey, text: "Renewal turned back on. Your plan renews automatically again." });
+    });
+  };
 
   // An upgrade in place: first show what it costs now, then charge only once the person confirms.
-  const askUpgrade = (key: string) => start(async () => {
+  const askUpgrade = (key: string) => {
     reset(); setConfirm(null); setBusy(`preview:${key}`);
-    const r = await previewUpgrade(key);
-    setBusy(null);
-    if (r.quote) setConfirm({ kind: "upgrade", quote: r.quote }); else setError({ at: key, text: r.error ?? "Something went wrong." });
-  });
-  const upgrade = (q: UpgradeQuote) => start(async () => {
+    start(async () => {
+      const r = await previewUpgrade(key);
+      setBusy(null);
+      if (r.quote) setConfirm({ kind: "upgrade", quote: r.quote }); else setError({ at: key, text: r.error ?? "Something went wrong." });
+    });
+  };
+  const upgrade = (q: UpgradeQuote) => {
     reset(); setBusy(`upgrade:${q.planKey}`);
-    const r = await upgradePlan(q.planKey);
-    setBusy(null); setConfirm(null);
-    if (r.error) setError({ at: q.planKey, text: r.error });
-    else setNotice({ at: q.planKey, text: r.status === "upgraded" ? `You are now on ${short(q.planName)}. Your extra credits for this month are ready to use.` : `Your payment is being confirmed. You move to ${short(q.planName)} as soon as it is, usually within a minute; refresh this page to see it.` });
-  });
+    start(async () => {
+      const r = await upgradePlan(q.planKey);
+      setBusy(null); setConfirm(null);
+      if (r.error) setError({ at: q.planKey, text: r.error });
+      else setNotice({ at: q.planKey, text: r.status === "upgraded" ? `You are now on ${short(q.planName)}. Your extra credits for this month are ready to use.` : `Your payment is being confirmed. You move to ${short(q.planName)} as soon as it is, usually within a minute; refresh this page to see it.` });
+    });
+  };
 
-  const go = (kind: "subscription" | "pack", key: string) => start(async () => {
+  const go = (kind: "subscription" | "pack", key: string) => {
     reset(); setBusy(`${kind}:${key}`);
-    const r = await startCheckout(kind, key, currency, kind === "pack" ? "month" : interval);
-    if (r.url) { window.location.assign(r.url); return; }
-    setBusy(null);
-    setError({ at: kind === "pack" ? `pack:${key}` : key, text: r.error ?? "Something went wrong." });
-  });
+    start(async () => {
+      const r = await startCheckout(kind, key, currency, kind === "pack" ? "month" : interval);
+      if (r.url) { window.location.assign(r.url); return; }
+      setBusy(null);
+      setError({ at: kind === "pack" ? `pack:${key}` : key, text: r.error ?? "Something went wrong." });
+    });
+  };
 
   /** Why a plan cannot be bought right now, or null when it can. The database applies the same rules (billing_create_payment, billing_plan_change_quote). */
   const blocker = (c: PlanCard): string | null => {
@@ -170,10 +182,10 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
                 <div className="mt-auto pt-4">
                   <div className="flex flex-wrap items-center gap-3">
                     {mine && renewalCancelled ? (
-                      <button type="button" className={primary} disabled={!ready || !!busy} onClick={resume}>{busy === "resume" ? "Resuming..." : "Resume renewal"}</button>
+                      <button type="button" className={primary} disabled={!ready || !!busy} onClick={resume}>{busy === "resume" ? <><ButtonLogo variant="dark" />Resuming...</> : "Resume renewal"}</button>
                     ) : (
                       <button type="button" className={mine || up ? primary : secondary} disabled={!ready || !price || !!why || !!busy || confirmingHere} onClick={() => (managed && up ? askUpgrade(c.key) : go("subscription", c.key))}>
-                        {busy === `subscription:${c.key}` ? "Opening checkout..." : busy === `preview:${c.key}` ? "Checking the price..." : mine ? (managed ? "Your current plan" : autoRenews ? "Resubscribe" : yearly ? "Renew for one year" : "Renew for one month") : up ? `${onPaid ? "Upgrade to" : "Subscribe to"} ${short(c.name)}` : `Switch to ${short(c.name)}`}
+                        {busy === `subscription:${c.key}` ? <><ButtonLogo variant={mine || up ? "dark" : "light"} />Opening checkout...</> : busy === `preview:${c.key}` ? <><ButtonLogo variant={mine || up ? "dark" : "light"} />Checking the price...</> : mine ? (managed ? "Your current plan" : autoRenews ? "Resubscribe" : yearly ? "Renew for one year" : "Renew for one month") : up ? `${onPaid ? "Upgrade to" : "Subscribe to"} ${short(c.name)}` : `Switch to ${short(c.name)}`}
                       </button>
                     )}
                     {mine && canCancel && !confirmingHere && <button type="button" className={secondary} disabled={!!busy} onClick={() => { reset(); setConfirm({ kind: "cancel" }); }}>Cancel renewal</button>}
@@ -185,7 +197,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
                     <div role="group" aria-label="Confirm cancelling the renewal" className="mt-3 rounded-lg border border-line bg-paper p-3 text-sm text-navy">
                       <p>Stop the automatic renewal? You keep {short(c.name)} until {nextRenewal ?? "the end of the period you paid for"}, and nothing more is charged. You can turn the renewal back on until then.</p>
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" className={primary} disabled={!!busy} onClick={cancel}>{busy === "cancel" ? "Cancelling..." : "Yes, stop the renewal"}</button>
+                        <button type="button" className={primary} disabled={!!busy} onClick={cancel}>{busy === "cancel" ? <><ButtonLogo variant="dark" />Cancelling...</> : "Yes, stop the renewal"}</button>
                         <button type="button" className={secondary} disabled={!!busy} onClick={() => setConfirm(null)}>Keep my plan renewing</button>
                       </div>
                     </div>
@@ -199,7 +211,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
                         {" "}After that it renews at {formatMoney(quote.newPrice, quote.currency)} {per(quote.interval)}{nextRenewal ? ` from ${nextRenewal}` : ""}. Your billing date stays the same.
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" className={primary} disabled={!!busy} onClick={() => upgrade(quote)}>{busy === `upgrade:${c.key}` ? "Upgrading..." : `Confirm and pay`}</button>
+                        <button type="button" className={primary} disabled={!!busy} onClick={() => upgrade(quote)}>{busy === `upgrade:${c.key}` ? <><ButtonLogo variant="dark" />Upgrading...</> : `Confirm and pay`}</button>
                         <button type="button" className={secondary} disabled={!!busy} onClick={() => setConfirm(null)}>Not now</button>
                       </div>
                     </div>
@@ -263,7 +275,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
                 {p && per?.per != null && per.currency && <p className="text-xs text-navy/60">{formatMoney(per.per, per.currency)} per 1,000 credits</p>}
                 <p className="mt-2 text-xs text-navy/60">Expire {k.expiryDays} days after purchase.</p>
                 <button type="button" className={`${secondary} mt-3 w-full`} disabled={!ready || !p || locked || !!busy} onClick={() => go("pack", k.key)}>
-                  {busy === `pack:${k.key}` ? "Opening..." : locked ? "Subscription required" : "Buy credits"}
+                  {busy === `pack:${k.key}` ? <><ButtonLogo />Opening checkout...</> : locked ? "Subscription required" : "Buy credits"}
                 </button>
               </li>
             );

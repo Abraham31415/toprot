@@ -38,16 +38,19 @@ function mapCreateError(created: { code?: string; renew_from?: string; renews_on
 export async function startCheckout(kind: "subscription" | "pack", productKey: string, currency: string, interval: "month" | "year" = "month"): Promise<{ url?: string; error?: string }> {
   const ready = providerReady();
   if (!ready.ok) return { error: ready.message };
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user?.email) return { error: "Sign in to continue." };
   if (!["subscription", "pack"].includes(kind) || !/^[a-z][a-z0-9_]{1,30}$/.test(productKey) || !/^[A-Z]{3}$/.test(currency) || !["month", "year"].includes(interval) || (kind === "pack" && interval !== "month")) return { error: MESSAGES.invalid_request };
+  const supabase = await createClient();
   const admin = createAdminClient();
+  // The sign-in check and the product lookup don't depend on each other, so they run together to open checkout sooner.
+  const productRead = ready.provider === "dodo" && currency === "USD"
+    ? Promise.resolve(admin.from("billing_provider_products").select("product_id").eq("provider", "dodo").eq("kind", kind === "pack" ? "pack" : interval === "year" ? "plan_annual" : "plan").eq("product_key", productKey).maybeSingle())
+    : Promise.resolve({ data: null });
+  const [{ data: { user } }, { data: prod }] = await Promise.all([supabase.auth.getUser(), productRead]);
+  if (!user?.email) return { error: "Sign in to continue." };
 
   if (ready.provider === "dodo") {
     const cfg = loadDodoConfig()!;
     if (currency !== "USD") return { error: "Payments are in US dollars." };
-    const { data: prod } = await admin.from("billing_provider_products").select("product_id").eq("provider", "dodo").eq("kind", kind === "pack" ? "pack" : interval === "year" ? "plan_annual" : "plan").eq("product_key", productKey).maybeSingle();
     if (!prod?.product_id) return { error: "That item is not available for purchase yet." };
     const txRef = newDodoTxRef();
     const { data, error } = await admin.rpc("billing_create_payment", { p_user: user.id, p_kind: kind, p_product: productKey, p_currency: currency, p_tx_ref: txRef, p_provider: "dodo", p_interval: interval });
