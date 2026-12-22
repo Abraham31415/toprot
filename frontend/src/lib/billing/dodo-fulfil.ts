@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { markIfTest } from "./test-mark";
 import { addonQuantity, DodoError, getPayment, getSubscription, type DodoConfig, type SubscriptionInfo, type VerifiedPayment } from "./dodo";
 import { syncDueTeamSeats } from "./team-seats";
 
@@ -108,6 +109,7 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
     }
   }
 
+  await markIfTest(db, txRef, cfg.mode);
   const { data, error } = await db.rpc("billing_fulfill_payment", {
     p_tx_ref: txRef, p_provider_txn: p.paymentId, p_provider_status: p.status === "succeeded" ? "successful" : p.status,
     p_amount: p.preTaxAmount, p_currency: p.currency, p_method: p.method, p_event_key: input.eventKey ?? null,

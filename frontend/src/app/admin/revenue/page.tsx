@@ -15,7 +15,7 @@ type Revenue = {
   by_plan: { plan: string; currency: string; amount: number; payments: number }[];
   series: { day: string; subscription_usd: number; topups_usd: number; ai_cost_usd: number; cumulative_subscribers: number }[];
 };
-type Payments = { total: number; rows: { id: string; created_at: string; email: string | null; provider: string; kind: string; product_key: string; amount: number; currency: string; status: string; failure_reason: string | null }[] };
+type Payments = { total: number; rows: { id: string; created_at: string; email: string | null; provider: string; kind: string; product_key: string; amount: number; currency: string; status: string; failure_reason: string | null; is_test?: boolean }[] };
 const STATUS = ["succeeded", "refunded", "failed", "pending"] as const;
 
 export default async function RevenuePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -73,14 +73,14 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
           </>
         );
       })()}
-      <Section title="Payments" lead="Newest first. Amounts and statuses come from the payment provider's verified events and cannot be edited here.">
+      <Section title="Payments" lead="Newest first. Amounts and statuses come from the payment provider's verified events and cannot be edited here. Payments tagged Test ran on the provider's test keys and are left out of every figure above.">
         <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Filter by status">
           {[undefined, ...STATUS].map((k) => <Link key={k ?? "all"} href={`/admin/revenue?${new URLSearchParams({ ...(range.key !== "30d" ? { range: range.key } : {}), ...(range.key === "custom" ? { from: range.fromDay, to: range.toDay } : {}), ...(k ? { status: k } : {}) }).toString()}`} aria-current={status === k ? "true" : undefined} className={`rounded-full border px-3 py-1 text-xs font-medium ${status === k ? "border-primary bg-primary text-white" : "border-line-strong bg-surface text-ink hover:border-primary"}`}>{k ?? "All"}</Link>)}
           <Link href={`/admin/export/payments?${new URLSearchParams({ range: range.key, from: range.fromDay, to: range.toDay, ...(status ? { status } : {}) }).toString()}`} className="ml-auto text-xs font-medium text-primary hover:underline">Export CSV</Link>
         </div>
         {pay.error && <Notice tone="danger">{pay.error}</Notice>}
         {pay.data && <><Table caption="Payments" numeric={[4]} empty="No payments in this period." head={["Created", "User", "Item", "Provider", "Amount", "Status", "Detail"]}
-          rows={pay.data.rows.map((p) => [dateTime(p.created_at, range.tz), p.email ?? "(deleted account)", `${p.kind}: ${p.product_key}`, p.provider, money(p.amount, p.currency), <Badge key="s" tone={p.status === "succeeded" ? "success" : p.status === "failed" ? "danger" : p.status === "refunded" ? "warning" : "neutral"}>{p.status}</Badge>, p.failure_reason ?? "-"])} />
+          rows={pay.data.rows.map((p) => [dateTime(p.created_at, range.tz), p.email ?? "(deleted account)", `${p.kind}: ${p.product_key}`, p.provider, money(p.amount, p.currency), <span key="s" className="inline-flex flex-wrap gap-1"><Badge tone={p.status === "succeeded" ? "success" : p.status === "failed" ? "danger" : p.status === "refunded" ? "warning" : "neutral"}>{p.status}</Badge>{p.is_test && <Badge tone="info">Test</Badge>}</span>, p.failure_reason ?? "-"])} />
           <Pager total={pay.data.total} page={page} pageSize={PAGE} hrefFor={href} /></>}
       </Section>
     </>

@@ -1,5 +1,6 @@
 "use server";
 
+import { markIfTest } from "@/lib/billing/test-mark";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -53,6 +54,7 @@ export async function startCheckout(kind: "subscription" | "pack", productKey: s
     if (error) return { error: "Could not start the payment. Please try again." };
     const created = data as { ok: boolean; code?: string; renew_from?: string; renews_on?: string; available_from?: string };
     if (!created.ok) return { error: mapCreateError(created) };
+    await markIfTest(admin, txRef, cfg.mode);
     try {
       const { link, sessionId } = await dodoCreateCheckout(cfg, {
         productId: prod.product_id as string, returnUrl: `${SITE_URL}/billing/return?tx_ref=${txRef}`, email: user.email,
@@ -78,6 +80,7 @@ export async function startCheckout(kind: "subscription" | "pack", productKey: s
   if (error) return { error: "Could not start the payment. Please try again." };
   const created = data as { ok: boolean; code?: string; amount?: number; renew_from?: string; renews_on?: string; available_from?: string };
   if (!created.ok) return { error: mapCreateError(created) };
+  await markIfTest(admin, txRef, cfg.mode);
   let title = "Toprot";
   const term = interval === "year" ? "one year" : "one month";
   let description = kind === "subscription" ? `Toprot subscription, ${term}` : "Toprot AI credits";
@@ -243,6 +246,7 @@ export async function upgradePlan(productKey: string): Promise<{ status?: "upgra
   if (error) return { error: "Could not start the upgrade. Please try again." };
   const started = data as { ok: boolean; code?: string; available_from?: string };
   if (!started.ok) return { error: mapCreateError(started) };
+  await markIfTest(m.admin, txRef, m.cfg.mode);
 
   let paymentId: string | null;
   try {

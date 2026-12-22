@@ -16,7 +16,7 @@ type Detail = {
   suspension: { reason: string; suspended_at: string } | null;
   plan: string;
   subscription: { plan: string; status: string; current_period_start: string | null; current_period_end: string | null; provider: string | null; provider_subscription_id: string | null; cancel_at_period_end: boolean } | null;
-  payments: { id: string; created_at: string; provider: string; kind: string; product_key: string; amount: number; currency: string; status: string; method: string | null; failure_reason: string | null }[];
+  payments: { id: string; created_at: string; provider: string; kind: string; product_key: string; amount: number; currency: string; status: string; method: string | null; failure_reason: string | null; is_test?: boolean }[];
   headroom: { plan_key: string; allowance_mcr: number; used_mcr: number; reserved_mcr: number; subscription_available_mcr: number; purchased_available_mcr: number; available_mcr: number; period_end: string | null };
   lots: { id: string; source: string; credits: number; used: number; reserved: number; granted_at: string; expires_at: string; expired_at: string | null; note: string | null }[];
   transactions: { id: number; created_at: string; kind: string; pool: string; credits: number; note: string | null; feature_key: string | null; model_id: string | null }[];
@@ -67,7 +67,7 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
 
       <Section title="Payments" lead="Only a payment confirmed by the provider counts as verified. These records cannot be edited here.">
         <Table caption="Payments" numeric={[3]} head={["When", "Item", "Provider", "Amount", "Status", "Detail"]} empty="No payments."
-          rows={d.payments.map((p) => [dateTime(p.created_at, tz), `${p.kind}: ${p.product_key}`, p.provider, money(p.amount, p.currency), <Badge key="s" tone={p.status === "succeeded" ? "success" : p.status === "failed" ? "danger" : p.status === "refunded" ? "warning" : "neutral"}>{p.status}</Badge>, p.failure_reason ?? p.method ?? "-"])} />
+          rows={d.payments.map((p) => [dateTime(p.created_at, tz), `${p.kind}: ${p.product_key}`, p.provider, money(p.amount, p.currency), <span key="s" className="inline-flex flex-wrap gap-1"><Badge tone={p.status === "succeeded" ? "success" : p.status === "failed" ? "danger" : p.status === "refunded" ? "warning" : "neutral"}>{p.status}</Badge>{p.is_test && <Badge tone="info">Test</Badge>}</span>, p.failure_reason ?? p.method ?? "-"])} />
       </Section>
 
       <Section title="AI credits" lead="Subscription credits are used first, then purchased or promotional credits, which are kept separately.">

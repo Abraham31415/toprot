@@ -1,4 +1,5 @@
 import type { RpcClient } from "@/lib/ai/types";
+import { markIfTest } from "./test-mark";
 import { FlwError, verifyById, verifyByReference, type FlwConfig, type VerifiedTransaction } from "./flutterwave";
 
 // The only route by which a payment turns into a subscription or credits. The browser redirect and the webhook body are
@@ -33,6 +34,7 @@ export async function verifyAndFulfil(
   }
   if (txn.status === "pending") return { outcome: "pending" };
 
+  await markIfTest(db, input.txRef, cfg.mode);
   const { data, error } = await db.rpc("billing_fulfill_payment", {
     p_tx_ref: input.txRef, p_provider_txn: txn.id, p_provider_status: txn.status, p_amount: txn.amount,
     p_currency: txn.currency, p_method: txn.paymentType, p_event_key: input.eventKey ?? null,
