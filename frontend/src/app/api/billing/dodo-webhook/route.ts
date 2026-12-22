@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DodoError, loadDodoConfig, verifyDodoWebhook } from "@/lib/billing/dodo";
 import { fulfilDodoPayment, syncDodoSubscription } from "@/lib/billing/dodo-fulfil";
+import { sendDueEmailsSoon } from "@/lib/lifecycle/kick";
 
 // Dodo Payments webhook (Standard Webhooks). Authenticated by the signature over the RAW body, with a five minute timestamp
 // window. The body is only a hint: the payment is re-fetched from Dodo and verified before anything is granted. Returns 2xx
@@ -31,6 +32,9 @@ export async function POST(req: Request) {
       const paymentId = body.data?.payment_id;
       if (typeof paymentId !== "string" || !ID.test(paymentId)) return NextResponse.json({ ok: true, ignored: true });
       const r = await fulfilDodoPayment(db, cfg, { paymentId, eventKey });
+      // Send the buyer's receipt (or plan welcome) now, even if they never come back from checkout. After the response, so Dodo
+      // gets its answer at once; the daily run is still the backstop.
+      if (r.outcome === "fulfilled" && r.userId) sendDueEmailsSoon(r.userId);
       return NextResponse.json({ ok: true, outcome: r.outcome });
     }
     if (type.startsWith("subscription.")) {
