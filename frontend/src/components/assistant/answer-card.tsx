@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, BadgeCheck, BookMarked, Copy, FileText, Info, Sparkles } from "lucide-react";
+import { AlertTriangle, BadgeCheck, BookMarked, Copy, FileText, Info } from "lucide-react";
+import { AiLabel } from "@/components/ai";
 import type { VerifiedSource } from "@/lib/assistant/answer";
 import { STOP_NOTICE, type AssistantAnswerMessage } from "@/lib/assistant/types";
 import { getTask } from "@/lib/assistant/tasks";
 
-const TIER_LABEL = { light: "Light", standard: "Standard", deep: "Deep" } as const;
 
 function href(s: VerifiedSource, studyId: string | null): string | null {
   switch (s.type) {
@@ -43,8 +43,8 @@ export function AnswerCard({ m, studyId }: { m: AssistantAnswerMessage; studyId:
   return (
     <article className="rounded-md border border-line bg-white" aria-label="AI answer">
       <header className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs">
-        <span className="inline-flex items-center gap-1 rounded-full bg-soft px-2 py-0.5 font-semibold text-cobalt"><Sparkles className="h-3 w-3" aria-hidden="true" /> AI-generated</span>
-        <span className="text-navy/60">{getTask(m.task)?.label ?? "Assistant"} · {TIER_LABEL[m.tier]} tier{m.chargedCredits ? ` · ${m.chargedCredits.toFixed(m.chargedCredits < 10 ? 1 : 0)} credits` : ""}</span>
+        <AiLabel />
+        <span className="text-navy/60">{getTask(m.task)?.label ?? "Assistant"}{m.tier === "deep" ? " · Deep" : ""}{m.chargedCredits ? ` · ${m.chargedCredits.toFixed(m.chargedCredits < 10 ? 1 : 0)} credits` : ""}</span>
       </header>
       <div className="space-y-3 p-3">
         {a.summary && <p className="text-sm font-medium text-navy">{a.summary}</p>}

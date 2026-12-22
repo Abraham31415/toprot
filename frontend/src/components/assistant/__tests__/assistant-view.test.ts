@@ -20,3 +20,20 @@ describe("AI assistant: New conversation", () => {
     expect(html).toContain('id="as-text"');
   });
 });
+
+describe("AI assistant: one look with the rest of ToProt", () => {
+  const html = renderToStaticMarkup(createElement(AssistantView, { initialThreads: threads, options }));
+  it("offers Standard or Deep instead of a thorough checkbox and a tier name", () => {
+    expect(html).toContain('aria-label="AI mode"');
+    expect(html).toContain(">Standard<");
+    expect(html).toContain(">Deep<");
+    expect(html).not.toContain("Expected tier");
+    expect(html).not.toContain("Thorough pass");
+    expect(html).toContain("data-ai-button");
+  });
+  it("shows tap-to-ask examples and folds past conversations behind one row on a phone", () => {
+    expect(html).toContain("What would an ethics committee ask about my sample size and consent?");
+    expect(html).toContain("Past conversations (1)");
+    expect(html).toMatch(/id="past-chats"[^>]*max-lg:hidden/);
+  });
+});

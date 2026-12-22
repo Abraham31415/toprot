@@ -99,3 +99,19 @@ export const TASKS: Task[] = [
 
 export const TASK_IDS = TASKS.map((t) => t.id) as TaskId[];
 export const getTask = (id: string): Task | undefined => TASKS.find((t) => t.id === id);
+
+/** Two or three questions per task that a tap puts in the request box, so a first request is one tap away. */
+export const TASK_EXAMPLES: Record<TaskId, string[]> = {
+  brainstorm: ["What other outcomes could I study in this population?", "Which gaps in my references could become a study?"],
+  refine_question: ["Make my research question more specific and answerable.", "Rewrite my question using PICO."],
+  protocol_review: ["What would an ethics committee ask about my sample size and consent?", "Which parts of my methods are unclear?", "Do my objectives match my research questions?"],
+  methodology_critique: ["What biases could affect my design?", "How should I handle confounding in my analysis?"],
+  literature_summary: ["Summarise what my references say about my main outcome.", "Where do my sources disagree?"],
+  evidence_extraction: ["For each uploaded paper, list design, sample size and main finding.", "Which papers report prevalence, and what did they find?"],
+  writing_help: ["Is the argument in my introduction clear?", "Where does my discussion lose focus?"],
+  manuscript_edit: ["Tighten the Methods section without changing its meaning.", "Make the abstract fit 250 words."],
+  analysis_plan: ["Suggest an analysis plan for my primary outcome.", "Which test fits each of my objectives?"],
+  explain_with_citations: ["What do my references say about the usual screening schedule?", "Explain the main risk factors, citing my sources."],
+  document_review: ["Does my Methods section match my protocol?", "What is missing from my results section?"],
+  questionnaire_review: ["Are any of my questions leading or double-barrelled?", "Does my questionnaire cover every variable in my protocol?"],
+};
