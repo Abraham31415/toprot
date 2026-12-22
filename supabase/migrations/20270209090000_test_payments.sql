@@ -1,7 +1,8 @@
 -- Test payments (Dec 22). Payments made while the payment provider ran on test keys were counted as real revenue in the admin
--- pages. This marks them instead of deleting them: payments.is_test, a payments_live view without them, and the admin figures
--- rebuilt on that view. The admin payment lists still show every payment, with is_test so the page can tag the test ones.
--- Plans and credits that test payments gave to test accounts are left as they are. Safe to run more than once.
+-- pages. This marks them instead of deleting them: payments.is_test, and "live" views that leave out test payments, plans paid only
+-- with test payments, and credits bought with test payments. The admin figures are rebuilt on those views. The admin lists still
+-- show every payment, with is_test so the page can tag the test ones. Nobody's plan, access or credits change.
+-- Safe to run more than once.
 
 alter table public.payments add column if not exists is_test boolean not null default false;
 
@@ -11,10 +12,35 @@ update public.payments set is_test = true where not is_test and created_at < tim
 
 create index if not exists payments_live_idx on public.payments (status, fulfilled_at) where not is_test;
 
--- Real payments only. Read by the admin figures below (security definer functions), never by the browser roles.
+-- Real payments only.
 create or replace view public.payments_live as select * from public.payments where not is_test;
-revoke all on public.payments_live from public, anon, authenticated;
-grant select on public.payments_live to service_role;
+
+-- Plans for the admin figures: a plan whose holder paid for it only with test payments is left out. A plan with no payment at all
+-- (for example one an admin granted) is kept, as before.
+create or replace view public.ai_subscriptions_live as
+  select s.* from public.ai_subscriptions s
+   where not (exists (select 1 from public.payments p where p.user_id = s.user_id and p.kind = 'subscription' and p.is_test)
+              and not exists (select 1 from public.payments p where p.user_id = s.user_id and p.kind = 'subscription' and not p.is_test));
+
+create or replace view public.team_subscriptions_live as
+  select s.* from public.team_subscriptions s
+   where not (exists (select 1 from public.payments p where p.team_id = s.team_id and p.kind in ('team_subscription', 'team_seats') and p.is_test)
+              and not exists (select 1 from public.payments p where p.team_id = s.team_id and p.kind in ('team_subscription', 'team_seats') and not p.is_test));
+
+-- Credit lots for the admin figures: credits bought with a test payment are left out. Granted credits are kept.
+create or replace view public.ai_credit_lots_live as
+  select l.* from public.ai_credit_lots l
+   where l.payment_id is null or not exists (select 1 from public.payments p where p.id = l.payment_id and p.is_test);
+
+-- Read only by the admin functions below (security definer), never by the browser roles.
+do $$
+declare v text;
+begin
+  foreach v in array array['payments_live', 'ai_subscriptions_live', 'team_subscriptions_live', 'ai_credit_lots_live'] loop
+    execute format('revoke all on public.%I from public, anon, authenticated', v);
+    execute format('grant select on public.%I to service_role', v);
+  end loop;
+end $$;
 
 create or replace function public.admin_revenue(p_actor uuid, p_from timestamptz, p_to timestamptz, p_tz text default 'UTC')
 returns jsonb
@@ -89,9 +115,9 @@ begin
       'active_today', (select count(distinct user_id) from public.admin_activity where at >= v_today),
       'active_30d', (select count(distinct user_id) from public.admin_activity where at >= now() - interval '30 days'),
       'active_in_range', (select count(distinct user_id) from public.admin_activity where at >= p_from and at < p_to),
-      'paying', (select count(*) from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and s.status = 'active' and s.current_period_end > now()),
+      'paying', (select count(*) from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and s.status = 'active' and s.current_period_end > now()),
       'paying_by_plan', coalesce((select jsonb_object_agg(plan, n) from (
-          select s.plan, count(*) as n from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan
+          select s.plan, count(*) as n from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan
            where pl.is_paid and s.status = 'active' and s.current_period_end > now() group by s.plan) x), '{}'::jsonb),
       'suspended', (select count(*) from public.account_suspensions)),
     'revenue', jsonb_build_object(
@@ -99,10 +125,10 @@ begin
       'gross_month', coalesce((select jsonb_agg(r) from (select currency, sum(amount) as amount from public.payments_live where status in ('succeeded', 'refunded') and fulfilled_at >= v_month group by currency order by currency) r), '[]'::jsonb),
       'gross_range', coalesce((select jsonb_agg(r) from (select currency, kind, sum(amount) as amount, count(*) as payments from public.payments_live where status in ('succeeded', 'refunded') and fulfilled_at >= p_from and fulfilled_at < p_to group by currency, kind order by currency, kind) r), '[]'::jsonb),
       'refunds_range', coalesce((select jsonb_agg(r) from (select currency, sum(amount) as amount, count(*) as payments from public.payments_live where status = 'refunded' and refunded_at >= p_from and refunded_at < p_to group by currency) r), '[]'::jsonb),
-      'mrr_usd', (select coalesce(sum(bp.amount), 0) from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan
+      'mrr_usd', (select coalesce(sum(bp.amount), 0) from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan
                    join public.billing_prices bp on bp.kind = 'plan' and bp.product_key = s.plan and bp.currency = 'USD' and bp.active
                   where pl.is_paid and s.status = 'active' and s.current_period_end > now()),
-      'mrr_scheduled_to_end_usd', (select coalesce(sum(bp.amount), 0) from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan
+      'mrr_scheduled_to_end_usd', (select coalesce(sum(bp.amount), 0) from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan
                    join public.billing_prices bp on bp.kind = 'plan' and bp.product_key = s.plan and bp.currency = 'USD' and bp.active
                   where pl.is_paid and s.status = 'active' and s.current_period_end > now() and s.cancel_at_period_end),
       'estimated_fees_usd', round(v_usd * v_pct / 100 + v_usd_n * v_fixed, 2),
@@ -117,7 +143,7 @@ begin
       'cost_range_usd', round(v_cost, 4),
       'active_users', (select count(distinct user_id) from public.ai_usage_events where created_at >= p_from and created_at < p_to and status <> 'reserved'),
       'credits_consumed', (select coalesce(sum(charged_mcr), 0) / 1000.0 from public.ai_usage_events where created_at >= p_from and created_at < p_to),
-      'purchased_balance_credits', (select coalesce(sum(credits_mcr - used_mcr), 0) / 1000.0 from public.ai_credit_lots where source = 'purchase' and expired_at is null and expires_at > now()),
+      'purchased_balance_credits', (select coalesce(sum(credits_mcr - used_mcr), 0) / 1000.0 from public.ai_credit_lots_live where source = 'purchase' and expired_at is null and expires_at > now()),
       'credit_value_micro_usd', v_credit_value),
     'research', jsonb_build_object(
       'projects_total', (select count(*) from public.studies),
@@ -141,15 +167,15 @@ begin
   -- Unspent allowance in periods that are still running.
   select coalesce(sum(greatest(allowance_mcr - used_mcr - reserved_mcr, 0)), 0) into v_avail_sub from public.ai_credit_periods
    where period_end is null or period_end > now();
-  select coalesce(sum(greatest(credits_mcr - used_mcr - reserved_mcr, 0)), 0) into v_avail_lots from public.ai_credit_lots where expired_at is null and expires_at > now();
+  select coalesce(sum(greatest(credits_mcr - used_mcr - reserved_mcr, 0)), 0) into v_avail_lots from public.ai_credit_lots_live where expired_at is null and expires_at > now();
   select coalesce((select sum(reserved_mcr) from public.ai_credit_periods where period_end is null or period_end > now()), 0)
-       + coalesce((select sum(reserved_mcr) from public.ai_credit_lots where expired_at is null), 0) into v_reserved;
+       + coalesce((select sum(reserved_mcr) from public.ai_credit_lots_live where expired_at is null), 0) into v_reserved;
   return jsonb_build_object(
     'allocated', jsonb_build_object(
       'subscription_credits', (select coalesce(sum(allowance_mcr), 0) / 1000.0 from public.ai_credit_periods where kind = 'pro'),
       'introductory_credits', (select coalesce(sum(allowance_mcr), 0) / 1000.0 from public.ai_credit_periods where kind = 'intro'),
-      'purchased_credits', (select coalesce(sum(credits_mcr), 0) / 1000.0 from public.ai_credit_lots where source = 'purchase'),
-      'granted_credits', (select coalesce(sum(credits_mcr), 0) / 1000.0 from public.ai_credit_lots where source = 'grant')),
+      'purchased_credits', (select coalesce(sum(credits_mcr), 0) / 1000.0 from public.ai_credit_lots_live where source = 'purchase'),
+      'granted_credits', (select coalesce(sum(credits_mcr), 0) / 1000.0 from public.ai_credit_lots_live where source = 'grant')),
     'consumed', jsonb_build_object(
       'subscription_pool', (select coalesce(sum(used_mcr), 0) / 1000.0 from public.ai_credit_periods),
       'purchased_pool', (select coalesce(-sum(amount_mcr), 0) / 1000.0 from public.ai_credit_transactions where kind = 'usage' and pool = 'purchased')),
@@ -158,7 +184,7 @@ begin
     'available', jsonb_build_object('subscription', v_avail_sub / 1000.0, 'purchased_and_granted', v_avail_lots / 1000.0, 'total', (v_avail_sub + v_avail_lots) / 1000.0),
     'exposure_usd', round((v_avail_sub + v_avail_lots) / 1000.0 * v_cv / 1000000.0, 2),
     'exposure_note', 'Worst case if every available credit were spent: credits times the AI cost one credit stands for. Unspent subscription credits expire at period end.',
-    'deferred_purchase_revenue_usd', (select round(coalesce(sum(p.amount * (l.credits_mcr - l.used_mcr)::numeric / l.credits_mcr), 0), 2) from public.ai_credit_lots l join public.payments_live p on p.id = l.payment_id
+    'deferred_purchase_revenue_usd', (select round(coalesce(sum(p.amount * (l.credits_mcr - l.used_mcr)::numeric / l.credits_mcr), 0), 2) from public.ai_credit_lots_live l join public.payments_live p on p.id = l.payment_id
                                         where l.source = 'purchase' and l.expired_at is null and l.expires_at > now() and p.currency = 'USD' and p.status = 'succeeded'),
     'credit_value_micro_usd', v_cv,
     'top_users', coalesce((select jsonb_agg(r) from (
@@ -166,9 +192,9 @@ begin
           from public.ai_usage_events e join auth.users u on u.id = e.user_id where e.created_at > now() - interval '30 days' and e.status = 'committed'
          group by u.email order by sum(e.charged_mcr) desc limit 10) r), '[]'::jsonb),
     'ledger_check', jsonb_build_object(
-      'lots_overdrawn', (select count(*) from public.ai_credit_lots where used_mcr > credits_mcr),
+      'lots_overdrawn', (select count(*) from public.ai_credit_lots_live where used_mcr > credits_mcr),
       'periods_overdrawn', (select count(*) from public.ai_credit_periods where used_mcr > allowance_mcr + reserved_mcr),
-      'negative_reserved', (select count(*) from public.ai_credit_lots where reserved_mcr < 0) + (select count(*) from public.ai_credit_periods where reserved_mcr < 0)));
+      'negative_reserved', (select count(*) from public.ai_credit_lots_live where reserved_mcr < 0) + (select count(*) from public.ai_credit_periods where reserved_mcr < 0)));
 end $$;
 
 create or replace function public.admin_funnel(p_actor uuid, p_from timestamptz, p_to timestamptz)
@@ -208,7 +234,7 @@ begin
            case when s2.status = 'active' and s2.current_period_end > now() and s2.cancel_at_period_end then 'ending'
                 when s2.status = 'active' and s2.current_period_end > now() then 'active'
                 when s2.status = 'past_due' then 'past_due' else 'expired' end as state
-      from public.ai_subscriptions s2 join public.plans pl on pl.plan_key = s2.plan and pl.is_paid left join auth.users u on u.id = s2.user_id
+      from public.ai_subscriptions_live s2 join public.plans pl on pl.plan_key = s2.plan and pl.is_paid left join auth.users u on u.id = s2.user_id
      where v_like is null or lower(u.email) like v_like escape '\'
   ), picked as (
     select * from s where coalesce(p_filter, 'all') = 'all' or state = p_filter
@@ -224,12 +250,12 @@ begin
     into v_out from picked p;
   v_summary := jsonb_build_object(
       'users_total', (select count(*) from auth.users),
-      'active_paid', (select count(*) from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and s.status = 'active' and s.current_period_end > now()),
-      'active_by_plan', coalesce((select jsonb_object_agg(plan, n) from (select s.plan, count(*) as n from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan
+      'active_paid', (select count(*) from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and s.status = 'active' and s.current_period_end > now()),
+      'active_by_plan', coalesce((select jsonb_object_agg(plan, n) from (select s.plan, count(*) as n from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan
                                     where pl.is_paid and s.status = 'active' and s.current_period_end > now() group by s.plan) x), '{}'::jsonb),
-      'scheduled_to_end', (select count(*) from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and s.status = 'active' and s.current_period_end > now() and s.cancel_at_period_end),
-      'expired', (select count(*) from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and (s.status in ('expired', 'canceled') or (s.status = 'active' and s.current_period_end <= now()))),
-      'past_due', (select count(*) from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and s.status = 'past_due'),
+      'scheduled_to_end', (select count(*) from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and s.status = 'active' and s.current_period_end > now() and s.cancel_at_period_end),
+      'expired', (select count(*) from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and (s.status in ('expired', 'canceled') or (s.status = 'active' and s.current_period_end <= now()))),
+      'past_due', (select count(*) from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan where pl.is_paid and s.status = 'past_due'),
       'new_in_range', (select count(*) from (select user_id, min(fulfilled_at) as first from public.payments_live where kind = 'subscription' and status in ('succeeded', 'refunded') group by user_id) f where f.first >= p_from and f.first < p_to),
       'renewals_in_range', (select count(*) from public.payments_live p where p.kind = 'subscription' and p.status in ('succeeded', 'refunded') and p.fulfilled_at >= p_from and p.fulfilled_at < p_to
                               and exists (select 1 from public.payments_live q where q.user_id = p.user_id and q.kind = 'subscription' and q.status in ('succeeded', 'refunded') and q.fulfilled_at < p.fulfilled_at)),
@@ -360,12 +386,12 @@ begin
   return jsonb_build_object(
     'billing_enabled', public.billing_setting_num('teams_billing_enabled') >= 1,
     'prices', jsonb_build_object('base', v_base, 'seat', v_seat, 'base_seats', v_free),
-    'active_subscriptions', (select count(*) from public.team_subscriptions where status = 'active' and current_period_end > now()),
-    'past_due', (select count(*) from public.team_subscriptions where status = 'past_due'),
-    'cancelling', (select count(*) from public.team_subscriptions where status = 'active' and cancel_at_period_end and current_period_end > now()),
-    'paid_seats', (select coalesce(sum(paid_seats), 0) from public.team_subscriptions where status = 'active' and current_period_end > now()),
+    'active_subscriptions', (select count(*) from public.team_subscriptions_live where status = 'active' and current_period_end > now()),
+    'past_due', (select count(*) from public.team_subscriptions_live where status = 'past_due'),
+    'cancelling', (select count(*) from public.team_subscriptions_live where status = 'active' and cancel_at_period_end and current_period_end > now()),
+    'paid_seats', (select coalesce(sum(paid_seats), 0) from public.team_subscriptions_live where status = 'active' and current_period_end > now()),
     -- Recurring revenue is an ESTIMATE from today's stored prices and the seats currently subscribed. Recorded payments are below.
-    'mrr_estimate_usd', case when v_base is null then null else (select coalesce(sum(v_base + greatest(paid_seats - v_free, 0) * coalesce(v_seat, 0)), 0) from public.team_subscriptions where status = 'active' and current_period_end > now()) end,
+    'mrr_estimate_usd', case when v_base is null then null else (select coalesce(sum(v_base + greatest(paid_seats - v_free, 0) * coalesce(v_seat, 0)), 0) from public.team_subscriptions_live where status = 'active' and current_period_end > now()) end,
     'payments', coalesce((select jsonb_object_agg(kind, jsonb_build_object('count', n, 'usd', total)) from (select kind, count(*) n, sum(amount) total from public.payments_live
         where team_id is not null and status = 'succeeded' and created_at between p_from and p_to group by kind) x), '{}'::jsonb),
     'refunds_usd', (select coalesce(sum(amount), 0) from public.payments_live where team_id is not null and status = 'refunded' and refunded_at between p_from and p_to),
@@ -379,6 +405,48 @@ begin
       'requests', (select count(*) from public.ai_usage_events where funding_source = 'team' and status = 'committed' and created_at between p_from and p_to),
       'provider_cost_usd', (select coalesce(sum(cost_micro_usd), 0) / 1000000.0 from public.ai_usage_events where funding_source = 'team' and status = 'committed' and created_at between p_from and p_to),
       'overrun_credits', (select coalesce(sum(overrun_mcr), 0) / 1000.0 from public.team_ai_reservations where settled_at between p_from and p_to)));
+end $$;
+
+create or replace function public.admin_collab_overview(p_actor uuid, p_from timestamptz, p_to timestamptz)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+declare q jsonb;
+begin
+  perform public.admin_assert(p_actor);
+  q := public.collab_email_quota();
+  return jsonb_build_object(
+    'projects', jsonb_build_object(
+      'shared', (select count(distinct study_id) from public.project_memberships),
+      'team_projects', (select count(*) from public.studies where team_id is not null),
+      'members_by_role', coalesce((select jsonb_object_agg(role, n) from (select role, count(*) n from public.project_memberships group by role) x), '{}'::jsonb),
+      'dormant_memberships', (select count(*) from public.project_memberships m where public.study_role(m.study_id, m.user_id) is null)),
+    'invitations', jsonb_build_object(
+      'sent', (select count(*) from public.project_invitations where created_at between p_from and p_to) + (select count(*) from public.team_invitations where created_at between p_from and p_to),
+      'accepted', (select count(*) from public.project_invitations where status = 'accepted' and responded_at between p_from and p_to) + (select count(*) from public.team_invitations where status = 'accepted' and responded_at between p_from and p_to),
+      'declined', (select count(*) from public.project_invitations where status = 'declined' and responded_at between p_from and p_to) + (select count(*) from public.team_invitations where status = 'declined' and responded_at between p_from and p_to),
+      'revoked', (select count(*) from public.project_invitations where status = 'revoked' and responded_at between p_from and p_to) + (select count(*) from public.team_invitations where status = 'revoked' and responded_at between p_from and p_to),
+      'pending', (select count(*) from public.project_invitations where status = 'pending' and expires_at > now()) + (select count(*) from public.team_invitations where status = 'pending' and expires_at > now()),
+      'expired_unanswered', (select count(*) from public.project_invitations where status = 'pending' and expires_at <= now()) + (select count(*) from public.team_invitations where status = 'pending' and expires_at <= now()),
+      'delivery', coalesce((select jsonb_object_agg(delivery_status, n) from (select delivery_status, count(*) n from (
+          select delivery_status from public.project_invitations where created_at between p_from and p_to
+          union all select delivery_status from public.team_invitations where created_at between p_from and p_to) a group by delivery_status) x), '{}'::jsonb)),
+    'reviews', jsonb_build_object(
+      'submissions', (select count(*) from public.review_submissions where created_at between p_from and p_to),
+      'approvals', (select count(*) from public.review_approvals where approved_at between p_from and p_to),
+      'awaiting_review', (select count(*) from public.review_states where status in ('submitted', 'resubmitted')),
+      'changes_requested', (select count(*) from public.review_states where status = 'changes_requested'),
+      'open_threads', (select count(*) from public.review_threads where status = 'open')),
+    'messages', jsonb_build_object('sent', coalesce((select sum(count) from public.collab_usage where metric = 'messages_sent' and day between p_from::date and p_to::date), 0)),
+    'notifications', jsonb_build_object(
+      'created', (select count(*) from public.notifications where created_at between p_from and p_to),
+      'email_by_status', coalesce((select jsonb_object_agg(email_status, n) from (select email_status, count(*) n from public.notifications where created_at between p_from and p_to and email_status <> 'none' group by email_status) x), '{}'::jsonb)),
+    'email_quota', q,
+    'teams', jsonb_build_object(
+      'total', (select count(*) from public.teams where archived_at is null),
+      'active_plans', (select count(*) from public.team_subscriptions_live where status in ('active', 'past_due') and current_period_end > now()),
+      'members', (select count(*) from public.team_memberships where seat_type = 'paid'),
+      'guests', (select count(*) from public.team_memberships where seat_type = 'guest'),
+      'pools_enabled', (select count(*) from public.team_credit_pools where enabled)));
 end $$;
 
 create or replace function public.billing_admin_overview(p_from timestamptz, p_to timestamptz)
@@ -401,7 +469,7 @@ begin
       'total', (select count(*) from auth.users),
       'new', (select count(*) from auth.users where created_at >= p_from and created_at < p_to),
       'ai_active', (select count(distinct user_id) from public.ai_usage_events where created_at >= p_from and created_at < p_to)),
-    'paying_subscribers', (select count(*) from public.ai_subscriptions s join public.plans pl on pl.plan_key = s.plan
+    'paying_subscribers', (select count(*) from public.ai_subscriptions_live s join public.plans pl on pl.plan_key = s.plan
                             where pl.is_paid and s.status = 'active' and s.current_period_end > now()),
     'revenue', coalesce((select jsonb_agg(r) from (
         select currency, kind,

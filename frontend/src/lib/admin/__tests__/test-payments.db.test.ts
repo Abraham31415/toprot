@@ -54,7 +54,36 @@ describe("test payments", () => {
     expect(detail.payments.find((p: { id: string }) => p.id === testId)?.is_test).toBe(true);
   });
 
+  it("leaves plans paid only with test payments, and credits bought with them, out of the admin figures", async () => {
+    const sub = (user: string) => db.pool.query(
+      `insert into public.ai_subscriptions (user_id, plan, status, current_period_start, current_period_end, provider, provider_subscription_id, cancel_at_period_end)
+       values ($1, 'pro', 'active', now() - interval '5 days', now() + interval '25 days', 'dodo', $2, false)`, [user, `sub_${randomUUID().slice(0, 8)}`]);
+    const before = await db.rpc("admin_overview", { p_actor: owner, ...range });
+    const beforeSubs = await db.rpc("admin_subscriptions", { p_actor: owner, ...range });
+    // A plan paid only with a test payment: left out.
+    const tester = await db.user("tester@test.local");
+    const t = await db.pool.query(
+      `insert into public.payments (user_id, provider, tx_ref, kind, product_key, amount, currency, status, created_at, fulfilled_at, is_test)
+       values ($1, 'dodo', $2, 'subscription', 'pro', 7.99, 'USD', 'succeeded', now(), now(), true) returning id`, [tester, `tx-${randomUUID()}`]);
+    await sub(tester);
+    await db.pool.query("insert into public.ai_credit_lots (user_id, source, payment_id, credits_mcr, expires_at) values ($1, 'purchase', $2, 777000, now() + interval '30 days')", [tester, t.rows[0].id]);
+    // A plan with no payment at all (granted): still counted, as before.
+    const granted = await db.user("granted@test.local");
+    await sub(granted);
+    const after = await db.rpc("admin_overview", { p_actor: owner, ...range });
+    const afterSubs = await db.rpc("admin_subscriptions", { p_actor: owner, ...range });
+    expect(Number(JSON.stringify(after).match(/"paying":(\d+)/)?.[1]) - Number(JSON.stringify(before).match(/"paying":(\d+)/)?.[1])).toBe(1);
+    expect(Number(afterSubs.active_paid ?? afterSubs.summary?.active_paid) - Number(beforeSubs.active_paid ?? beforeSubs.summary?.active_paid)).toBe(1);
+    const credits = await db.rpc("admin_credits", { p_actor: owner });
+    expect(JSON.stringify(credits)).not.toContain("777");
+    // Nobody's plan changes: the test-paid plan is still active.
+    const still = await db.pool.query("select status from public.ai_subscriptions where user_id = $1", [tester]);
+    expect(still.rows[0].status).toBe("active");
+  });
+
   it("keeps the real-payments view away from the browser roles", async () => {
-    await expect(db.asRole("authenticated", buyer, "select count(*) from public.payments_live")).rejects.toThrow(/permission denied/);
+    for (const v of ["payments_live", "ai_subscriptions_live", "team_subscriptions_live", "ai_credit_lots_live"]) {
+      await expect(db.asRole("authenticated", buyer, `select count(*) from public.${v}`)).rejects.toThrow(/permission denied/);
+    }
   });
 });
