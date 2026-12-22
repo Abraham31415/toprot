@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AdminDb } from "./db-harness";
 
-// Migration 20270206090000: test payments are marked, not deleted, and every admin figure leaves them out.
-const MIGRATION = path.resolve(__dirname, "../../../../../supabase/migrations/20270206090000_test_payments.sql");
+// Migration 20270209090000: test payments are marked, not deleted, and every admin figure leaves them out.
+const MIGRATION = path.resolve(__dirname, "../../../../../supabase/migrations/20270209090000_test_payments.sql");
 
 let db: AdminDb;
 let owner: string;

@@ -1,6 +1,6 @@
 // Test payments (Dec 22). A payment made while the provider runs on test keys moves no real money, so it is marked is_test and the
 // admin figures (payments_live in the database) leave it out. The mark is set when the payment is created and again when it is
-// confirmed. A database without migration 20270206090000 has no is_test column: the update then fails quietly and nothing else changes.
+// confirmed. A database without migration 20270209090000 has no is_test column: the update then fails quietly and nothing else changes.
 
 type PaymentsTable = { from: (table: "payments") => { update: (v: { is_test: boolean }) => { eq: (c: "tx_ref", v: string) => PromiseLike<unknown> } } };
 
