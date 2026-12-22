@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { parseFile, SUPPORTED_EXTENSIONS, type ImportOptions, type ImportResult } from "@/lib/datastudio/parse";
 import type { VarType } from "@/lib/datastudio/types";
 import { createBlankDataset, importDataset, prepareUpload } from "@/app/studies/[id]/data/actions";
+import { CloudPickButtons } from "@/components/cloud/cloud-pick";
 
 const PREVIEW_ROWS = 15;
 const accept = Object.keys(SUPPORTED_EXTENSIONS).map((e) => `.${e}`).join(",");
@@ -84,6 +85,7 @@ export function ImportPanel({ studyId, maxBytes, maxRows, maxColumns }: { studyI
           <FileUp className="h-4 w-4" aria-hidden="true" /> Choose file
           <input type="file" accept={accept} className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
         </label>
+        <CloudPickButtons accept={accept} onFiles={(files) => pick(files[0])} />
         <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setBlank((v) => !v)}>{blank ? "Cancel" : "Or start an empty dataset"}</button>
         {file && <span className="type-support">{file.name} ({(file.size / 1024).toFixed(0)} KB)</span>}
       </div>

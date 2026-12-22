@@ -41,8 +41,8 @@ describe("stage tabs", () => {
     }
   });
 
-  it("offers References and Discussion from the tools button", () => {
-    expect(toolTabs().map((t) => t.slug)).toEqual(["references", "discussion"]);
+  it("offers References, Documents and Discussion from the tools button", () => {
+    expect(toolTabs().map((t) => t.slug)).toEqual(["references", "documents", "discussion"]);
   });
 });
 

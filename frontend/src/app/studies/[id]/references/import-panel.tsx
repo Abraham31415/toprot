@@ -11,6 +11,7 @@ import { fetchZoteroItems, ZoteroError, type ZoteroImport } from "@/lib/refs/zot
 import type { Ref } from "@/lib/refs/model";
 import { importReferences } from "./actions";
 import { Hint } from "@/components/ds/hint";
+import { CloudPickButtons } from "@/components/cloud/cloud-pick";
 
 const f = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
@@ -71,6 +72,7 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
         <p className="text-sm font-medium text-navy">Import a file</p>
         <p className="mt-1 text-xs text-navy/65">RIS, BibTeX or EndNote (XML or .enw).</p>
         <label className={`${btn} mt-2 cursor-pointer`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Choose file<input type="file" accept=".ris,.txt,.bib,.xml,.enw" className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        <CloudPickButtons className="mt-2" accept=".ris,.txt,.bib,.xml,.enw" onFiles={(files) => onFile(files[0])} />
       </div>
 
       <details className="rounded-lg border border-line p-3">

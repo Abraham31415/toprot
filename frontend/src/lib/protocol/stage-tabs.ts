@@ -9,6 +9,7 @@ export const TAB_LABEL = {
   overview: "Overview",
   milestones: "Milestones",
   discussion: "Discussion",
+  documents: "Documents",
   protocol: "Protocol",
   context: "Context",
   references: "References",
@@ -40,7 +41,7 @@ export function stageTabs(stage: StageId, pathway: PathwayId | null): StageTab[]
   const review = pathway === "evidence_synthesis";
   switch (stage) {
     case "project":
-      return tabs("overview", "milestones", "discussion");
+      return tabs("overview", "milestones", "discussion", "documents");
     case "protocol":
       return review
         ? tabs("protocol", "context", "references", "calculations", "consistency", "outputs", "review")
@@ -58,7 +59,7 @@ export function stageTabs(stage: StageId, pathway: PathwayId | null): StageTab[]
 
 /** The tools button on every stage. */
 export function toolTabs(): StageTab[] {
-  return tabs("references", "discussion");
+  return tabs("references", "documents", "discussion");
 }
 
 /**
