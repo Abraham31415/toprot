@@ -9,6 +9,8 @@ import { appOrigin } from "@/lib/app-origin";
 import { friendlyAuthError } from "@/lib/auth-errors";
 import { confirmationMatches, deletionBlockers, signedInRecently } from "@/lib/account/deletion";
 import { filesToRemove, loadDeletionFacts, removeFiles } from "@/lib/account/server";
+import { isProvider, PROVIDER_NAME } from "@/lib/cloud/providers";
+import { removeConnection } from "@/lib/cloud/tokens";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -53,6 +55,20 @@ export async function unlinkOrcid(): Promise<FormState> {
   if (error) return { error: "Your ORCID iD could not be removed. Try again." };
   revalidatePath("/", "layout");
   return { ok: "Your ORCID iD is no longer linked." };
+}
+
+/** Disconnects Google Drive or OneDrive. Files already copied into ToProt stay; files in the cloud are not touched. */
+export async function disconnectCloud(provider: string): Promise<FormState> {
+  const { user } = await signedIn();
+  if (!user) return { error: "Sign in again to continue." };
+  if (!isProvider(provider)) return { error: "Unknown connection." };
+  try {
+    await removeConnection(createAdminClient(), user.id, provider);
+  } catch {
+    return { error: `${PROVIDER_NAME[provider]} could not be disconnected. Try again.` };
+  }
+  revalidatePath("/account");
+  return { ok: `${PROVIDER_NAME[provider]} is disconnected.` };
 }
 
 export async function changeEmail(_prev: FormState, form: FormData): Promise<FormState> {
