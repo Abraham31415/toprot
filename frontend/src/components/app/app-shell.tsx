@@ -5,28 +5,48 @@ import { usePathname } from "next/navigation";
 import { Suspense, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BrandLogo } from "@/components/brand";
 import { readNavCollapsed, readNavCollapsedOnServer, setNavCollapsed, subscribeNavCollapsed } from "@/lib/nav-pref";
-import { Bell, BarChart3, BookOpen, Users2, CreditCard, FolderOpen, LayoutDashboard, Library, LogOut, Menu, PanelLeftClose, PanelLeftOpen, PenLine, Quote, Sparkles, UserCog, Users, Wrench, X, type LucideIcon } from "lucide-react";
+import { Bell, BarChart3, BookOpen, Users2, CreditCard, FolderOpen, LayoutDashboard, Library, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, UserCog, Users, Wrench, X, type LucideIcon } from "lucide-react";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; /** Shows the unread count. */ unreadBadge?: boolean; /** Other paths that belong to this item, so it stays highlighted there. */ also?: string[] };
+type NavItem = {
+  href: string; label: string; icon: LucideIcon;
+  /** Shows the unread count. */ unreadBadge?: boolean;
+  /** Other paths that belong to this item, so it stays highlighted there. */ also?: string[];
+  /** Shown only to people who supervise or review a project (supervisors are optional). */ supervisorsOnly?: boolean;
+};
 type NavGroup = { label: string; items: NavItem[] };
 
-// Only routes that exist. A separate projects page is not listed because there is none; projects are on the dashboard.
-function navGroups(): NavGroup[] {
-  const dashboard: NavItem = { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, also: ["/studies"] };
-  const supervision: NavItem = { href: "/supervisor", label: "Supervision", icon: Users };
+// The main menu, outside projects. Each project has its own stage bar, so Writing lives there (its old address still opens the
+// list of all writing, linked from the dashboard). Eleven items (twelve for supervisors), short enough to fit a laptop screen
+// without scrolling.
+export function navGroups(): NavGroup[] {
   return [
-    { label: "Workspace", items: [dashboard, supervision, { href: "/shared", label: "Shared with me", icon: FolderOpen }, { href: "/teams", label: "Teams", icon: Users2 }, { href: "/notifications", label: "Notifications", icon: Bell, unreadBadge: true }, { href: "/writing", label: "Writing", icon: PenLine }, { href: "/library", label: "PDF library", icon: Library }] },
+    {
+      label: "Work",
+      items: [
+        { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, also: ["/studies", "/writing"] },
+        { href: "/supervisor", label: "Supervision", icon: Users, supervisorsOnly: true },
+        { href: "/shared", label: "Shared with me", icon: FolderOpen },
+        { href: "/notifications", label: "Notifications", icon: Bell, unreadBadge: true },
+      ],
+    },
     {
       label: "Research",
       items: [
-        { href: "/data-studio", label: "Data Studio", icon: BarChart3 },
-        { href: "/tools", label: "Research tools", icon: Wrench, also: ["/calculator"] },
         { href: "/literature", label: "Literature", icon: BookOpen },
-        { href: "/citations", label: "Citations", icon: Quote },
+        { href: "/library", label: "PDF library", icon: Library },
+        { href: "/data-studio", label: "Data Studio", icon: BarChart3 },
+        { href: "/tools", label: "Research tools", icon: Wrench, also: ["/calculator", "/citations"] },
         { href: "/assistant", label: "AI assistant", icon: Sparkles },
       ],
     },
-    { label: "Account", items: [{ href: "/account", label: "Account settings", icon: UserCog }, { href: "/billing", label: "Billing and credits", icon: CreditCard }] },
+    {
+      label: "Account",
+      items: [
+        { href: "/account", label: "Account settings", icon: UserCog },
+        { href: "/teams", label: "Teams", icon: Users2 },
+        { href: "/billing", label: "Billing and credits", icon: CreditCard },
+      ],
+    },
   ];
 }
 
@@ -35,13 +55,18 @@ const ROLE_NAME: Record<string, string> = { student: "Researcher", supervisor: "
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 
 /** What the shell shows about the signed-in person. It arrives after the shell has rendered (see AppFrame). */
-export type ShellAccount = { fullName: string; role: string | null; unread: number };
+export type ShellAccount = { fullName: string; role: string | null; unread: number; supervises?: boolean };
 type AccountPromise = Promise<ShellAccount | null>;
 
 function UnreadBadge({ account }: { account: AccountPromise }) {
   const unread = use(account)?.unread ?? 0;
   if (!unread) return null;
   return <span className="ml-auto rounded-full bg-primary px-1.5 text-xs font-semibold text-white rail-collapsed:absolute rail-collapsed:right-0.5 rail-collapsed:top-0 rail-collapsed:ml-0 rail-collapsed:px-1 rail-collapsed:text-[0.625rem] rail-collapsed:leading-4" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>;
+}
+
+/** Renders its child only for people who supervise or review a project. */
+function SupervisorsOnly({ account, children }: { account: AccountPromise; children: ReactNode }) {
+  return use(account)?.supervises ? <>{children}</> : null;
 }
 
 function AccountInfo({ account, railTitle }: { account: AccountPromise; railTitle: boolean }) {
@@ -89,6 +114,25 @@ export function AppShell({ account, children }: { account: AccountPromise; child
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const navLink = (item: NavItem, rail: boolean) => {
+    const active = isActive(item);
+    return (
+      <li key={item.href}>
+        <Link
+          href={item.href}
+          onClick={() => setOpen(false)}
+          aria-current={active ? "page" : undefined}
+          title={rail && collapsed ? item.label : undefined}
+          className={`type-nav relative flex items-center gap-3 rounded-control px-3 py-1.5 transition-colors short:py-1 rail-collapsed:justify-center rail-collapsed:px-0 ${active ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
+        >
+          <item.icon className="h-4 w-4 flex-none" aria-hidden="true" />
+          <span className="rail-collapsed:sr-only">{item.label}</span>
+          {item.unreadBadge && <Suspense fallback={null}><UnreadBadge account={account} /></Suspense>}
+        </Link>
+      </li>
+    );
+  };
+
   /** `rail` is the desktop sidebar, which can collapse; the mobile drawer always shows the full list. */
   const navContent = (rail: boolean) => (
     <>
@@ -109,39 +153,26 @@ export function AppShell({ account, children }: { account: AccountPromise; child
           </button>
         )}
       </div>
-      <nav aria-label="App" className="mt-5 flex flex-col gap-5 rail-collapsed:gap-3">
+      <nav aria-label="App" className="mt-4 flex flex-col gap-3 short:mt-3 short:gap-2 rail-collapsed:gap-2">
         {groups.map((g, i) => (
-          <div key={g.label} className={i > 0 ? "rail-collapsed:border-t rail-collapsed:border-line rail-collapsed:pt-3" : undefined}>
-            <p aria-hidden="true" className="type-eyebrow px-3 pb-1.5 rail-collapsed:hidden">{g.label}</p>
-            <ul aria-label={g.label} className="flex flex-col gap-0.5">
-              {g.items.map((item) => {
-                const active = isActive(item);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={() => setOpen(false)}
-                      aria-current={active ? "page" : undefined}
-                      title={rail && collapsed ? item.label : undefined}
-                      className={`type-nav relative flex items-center gap-3 rounded-control px-3 py-2 transition-colors rail-collapsed:justify-center rail-collapsed:px-0 ${active ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
-                    >
-                      <item.icon className="h-4 w-4 flex-none" aria-hidden="true" />
-                      <span className="rail-collapsed:sr-only">{item.label}</span>
-                      {item.unreadBadge && <Suspense fallback={null}><UnreadBadge account={account} /></Suspense>}
-                    </Link>
-                  </li>
-                );
-              })}
+          <div key={g.label} className={i > 0 ? "rail-collapsed:border-t rail-collapsed:border-line rail-collapsed:pt-2" : undefined}>
+            <p aria-hidden="true" className="type-eyebrow px-3 pb-1 rail-collapsed:hidden">{g.label}</p>
+            <ul aria-label={g.label} className="flex flex-col gap-px">
+              {g.items.map((item) => item.supervisorsOnly
+                ? <Suspense key={item.href} fallback={null}><SupervisorsOnly account={account}>{navLink(item, rail)}</SupervisorsOnly></Suspense>
+                : navLink(item, rail))}
             </ul>
           </div>
         ))}
       </nav>
-      <div className="mt-auto border-t border-line pt-4">
-        <Suspense fallback={<AccountInfoFallback />}><AccountInfo account={account} railTitle={rail && collapsed} /></Suspense>
-        <form action="/logout" method="post" className="mt-3">
-          <button type="submit" title={rail && collapsed ? "Log out" : undefined} className="type-nav flex w-full items-center gap-3 rounded-control px-3 py-2 text-ink-soft hover:bg-hover hover:text-ink rail-collapsed:justify-center rail-collapsed:px-0">
+      <div className="mt-auto flex items-center gap-1 border-t border-line pt-3 rail-collapsed:flex-col rail-collapsed:gap-2">
+        <div className="min-w-0 flex-1 rail-collapsed:flex-none">
+          <Suspense fallback={<AccountInfoFallback />}><AccountInfo account={account} railTitle={rail && collapsed} /></Suspense>
+        </div>
+        <form action="/logout" method="post">
+          <button type="submit" title="Log out" className="flex items-center justify-center rounded-control p-2 text-ink-soft hover:bg-hover hover:text-ink">
             <LogOut className="h-4 w-4 flex-none" aria-hidden="true" />
-            <span className="rail-collapsed:sr-only">Log out</span>
+            <span className="sr-only">Log out</span>
           </button>
         </form>
       </div>
@@ -153,7 +184,7 @@ export function AppShell({ account, children }: { account: AccountPromise; child
       <a href="#app-main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:shadow-raised">
         Skip to content
       </a>
-      <aside id="app-sidebar" data-rail="" className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface p-4 lg:flex rail-collapsed:w-16 rail-collapsed:px-2">{navContent(true)}</aside>
+      <aside id="app-sidebar" data-rail="" className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface p-4 lg:flex short:py-3 rail-collapsed:w-16 rail-collapsed:px-2">{navContent(true)}</aside>
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
         <Link href="/" className="inline-flex items-center gap-2 rounded-control text-lg font-semibold tracking-tight text-ink"><BrandLogo />ToProt</Link>

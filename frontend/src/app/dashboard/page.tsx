@@ -179,7 +179,7 @@ export default async function DashboardPage() {
     { href: "/library", title: "PDF library", note: "Your papers, filed to projects", icon: Library },
     { href: "/data-studio", title: "Data Studio", note: "Datasets and analysis", icon: BarChart3 },
     { href: latestStudy ? `/studies/${latestStudy.id}/questionnaires` : "/data-studio", title: "Questionnaires", note: latestStudy ? "In your latest project" : "Build one without a project", icon: ClipboardList },
-    { href: "/writing", title: "Writing", note: "Protocols, manuscripts and dissertations", icon: PenLine },
+    { href: "/writing", title: "All writing", note: "Every document across your projects", icon: PenLine },
     { href: "/assistant", title: "AI assistant", note: "Uses AI credits", icon: Sparkles },
     { href: "/tools", title: "Research Toolkit", note: "Calculators and statistical tests", icon: Wrench },
   ];

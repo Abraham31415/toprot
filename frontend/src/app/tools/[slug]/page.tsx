@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SignedInFrame } from "@/components/app/signed-in-frame";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { ChevronRight } from "lucide-react";
@@ -61,6 +62,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
   const heading = seo?.h1 ?? TOOL_TITLES[slug]?.h1 ?? tool.name;
 
   return (
+    <SignedInFrame>
     <PageShell>
       <JsonLd
         data={{
@@ -241,5 +243,6 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
         </section>
       </Container>
     </PageShell>
+    </SignedInFrame>
   );
 }
