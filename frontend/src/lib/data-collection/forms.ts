@@ -1,7 +1,11 @@
 // Published forms (reorganisation plan, PR 19): pure helpers shared by the Questionnaires tab, its actions and the tests.
 
 export type FormStatus = "open" | "closed";
-export type DcForm = { id: string; questionnaire_id: string; questionnaire_version_id: string; status: FormStatus; opened_at: string | null; closed_at: string | null };
+export type DcForm = {
+  id: string; questionnaire_id: string; questionnaire_version_id: string; status: FormStatus; opened_at: string | null; closed_at: string | null;
+  /** The public link (PR 22), when the columns exist. */
+  public_token?: string | null; public_on?: boolean; consent_text?: string | null; max_responses?: number | null; closes_on?: string | null;
+};
 export type DcUsage = {
   plan: string; max_open_forms: number | null; open_forms: number; max_responses_per_month: number; responses_this_month: number;
   max_storage_bytes: number; team_tools: boolean; live_datasets: boolean;

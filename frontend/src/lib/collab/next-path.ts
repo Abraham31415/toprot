@@ -8,7 +8,7 @@ export const LOGIN_REQUIRED_SECTIONS = [
 ] as const;
 
 /** Pages a sign-in may return to: the areas above, plus public tools that do more when signed in. Anything else goes to the usual landing page. */
-export const RETURN_SECTIONS = [...LOGIN_REQUIRED_SECTIONS, "calculator", "citations"] as const;
+export const RETURN_SECTIONS = [...LOGIN_REQUIRED_SECTIONS, "calculator", "citations", "tools"] as const;
 
 const SECTIONS = new Set<string>(RETURN_SECTIONS);
 const LOGIN_REQUIRED = new Set<string>(LOGIN_REQUIRED_SECTIONS);

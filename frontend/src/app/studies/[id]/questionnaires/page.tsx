@@ -8,6 +8,8 @@ import { can } from "@/lib/collab/roles";
 import { tieState, type LinkVersion } from "@/lib/protocol/questionnaire-link";
 import { formAllowance, formState, type DcForm, type DcUsage } from "@/lib/data-collection/forms";
 import { FormControls } from "./form-controls";
+import { PublicLinkPanel } from "./public-link-panel";
+import { defaultConsent } from "@/lib/data-collection/public-link";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 
@@ -32,7 +34,8 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
   const canWrite = can(await roleOf(supabase, studyId), "write");
   // Published forms and the plan's allowance (PR 19). Errors (the tables not in the database yet) leave both empty.
   const [{ data: formRows }, usageRes] = await Promise.all([
-    supabase.from("dc_forms").select("id, questionnaire_id, questionnaire_version_id, status, opened_at, closed_at").eq("study_id", studyId),
+    // "*" so the page still opens before the public link columns (PR 22) exist.
+    supabase.from("dc_forms").select("*").eq("study_id", studyId),
     supabase.rpc("dc_usage", { p_study: studyId }),
   ]);
   const forms = new Map(((formRows ?? []) as DcForm[]).map((f) => [f.questionnaire_id, f]));
@@ -99,6 +102,10 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                     <FormControls studyId={studyId} questionnaireId={q.id} formId={q.form?.id ?? null} status={q.form?.status ?? null} newer={q.state.newer} full={!!allowance.full} />
                   )}
                 </span>
+                {canWrite && q.form?.status === "open" && q.form.public_on !== undefined && (
+                  <PublicLinkPanel studyId={studyId} formId={q.form.id} token={q.form.public_token ?? null} on={!!q.form.public_on} consent={q.form.consent_text ?? ""}
+                    maxResponses={q.form.max_responses ?? null} closesOn={q.form.closes_on ?? null} defaultConsentText={defaultConsent(q.title)} />
+                )}
               </li>
             ))}
           </ul>
