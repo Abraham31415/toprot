@@ -10,7 +10,7 @@ import { syncDueTeamSeats } from "./team-seats";
 // re-checks amount and currency itself and is idempotent.
 
 export type DodoOutcome =
-  | { outcome: "fulfilled"; kind?: string }
+  | { outcome: "fulfilled"; kind?: string; userId?: string }
   | { outcome: "duplicate" }
   | { outcome: "failed" }
   | { outcome: "pending" }
@@ -76,7 +76,7 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
     txRef = r.tx_ref;
   }
 
-  const { data: order } = await db.from("payments").select("kind, product_key, billing_interval, meta, team_id").eq("tx_ref", txRef).maybeSingle();
+  const { data: order } = await db.from("payments").select("kind, product_key, billing_interval, meta, team_id, user_id").eq("tx_ref", txRef).maybeSingle();
   if (!order) return { outcome: "ignored" };
   const meta = (order.meta ?? null) as { plan_change?: unknown; provider_subscription_id?: unknown } | null;
   const planChange = order.kind === "subscription" && meta?.plan_change === true;
@@ -131,7 +131,8 @@ export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, inp
       // reached now, the team stays flagged and the daily maintenance job retries.
       await syncDueTeamSeats(db, cfg, { teamId: order.team_id }, f).catch(() => undefined);
     }
-    return { outcome: "fulfilled", kind: r.kind };
+    const userId = typeof order.user_id === "string" ? order.user_id : undefined;
+    return { outcome: "fulfilled", kind: r.kind, ...(userId ? { userId } : {}) };
   }
   if (r.code === "unknown_reference") return { outcome: "ignored" };
   return { outcome: "rejected", code: r.code ?? "rejected" };

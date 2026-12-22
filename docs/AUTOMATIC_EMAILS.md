@@ -9,8 +9,9 @@ recorded in the audit log.
 
 When they go out:
 - **Once a day** at 07:13 UTC (Vercel Cron, `/api/email/lifecycle`), for everyone who qualifies at that moment.
-- **Straight away** for the person concerned right after onboarding (Welcome) and after returning from checkout (Welcome to a paid
-  plan). The daily run catches anything these miss.
+- **Straight away** for the person concerned right after onboarding (Welcome), after returning from checkout and when the payment
+  provider confirms a payment (Welcome to a paid plan, Credits bought), so a buyer who closes the checkout page still gets theirs.
+  The daily run catches anything these miss.
 - **When you press "Send due emails now"** in the console.
 - At most `lifecycle_daily_max` (Settings → Email, default 40) a day, so support replies, invitations and group email keep room in the
   daily Resend allowance.
@@ -176,7 +177,7 @@ ToProt.org
 ### 5b. Credits bought
 
 - **When:** each successful credit pack purchase in the last 3 days, personal or for a team (the buyer gets it). Never for a test
-  payment. Sent straight after checkout and by the daily run, and not held back by the one-email-a-day rule.
+  payment. Sent as soon as the payment is confirmed (or they return from checkout) and by the daily run, and not held back by the one-email-a-day rule.
 - **Kind:** Service. Starts switched on.
 - Added by migration `20270212090000_credits_bought_email.sql`.
 

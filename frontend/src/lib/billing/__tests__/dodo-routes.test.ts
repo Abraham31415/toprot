@@ -17,6 +17,9 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+const kicked: string[] = [];
+vi.mock("@/lib/lifecycle/kick", () => ({ sendDueEmailsSoon: (id: string) => { kicked.push(id); } }));
+
 let recentPayment: { status: string } | null = null;
 let paymentOwner = "user-1";
 let paymentStatus = "pending";
@@ -34,7 +37,7 @@ let fetchImpl: (url: string) => Response = () => new Response(JSON.stringify(pay
 
 beforeEach(() => {
   recentPayment = null; paymentOwner = "user-1"; paymentStatus = "pending";
-  rpcCalls.length = 0;
+  rpcCalls.length = 0; kicked.length = 0;
   fetchImpl = () => new Response(JSON.stringify(payment()), { status: 200 });
   process.env.DODO_PAYMENTS_API_KEY = "dodo_test_abc123";
   process.env.DODO_PAYMENTS_WEBHOOK_SECRET = SECRET;
@@ -75,12 +78,15 @@ describe("POST /api/billing/dodo-webhook", () => {
     expect((await res.json()).outcome).toBe("fulfilled");
     expect((fetch as unknown as { mock: { calls: string[][] } }).mock.calls[0][0]).toBe("https://test.dodopayments.com/payments/pay_1");
     expect(rpcCalls[0].args).toMatchObject({ p_tx_ref: REF, p_amount: 4.99, p_provider_txn: "pay_1", p_event_key: "dodo:msg_abc123" });
+    // The buyer's receipt goes out now, without waiting for them to come back from checkout.
+    expect(kicked).toEqual(["user-1"]);
   });
   it("does not grant when the webhook claims success but Dodo says the payment failed", async () => {
     fetchImpl = () => new Response(JSON.stringify(payment({ status: "failed" })), { status: 200 });
     const { POST } = await import("@/app/api/billing/dodo-webhook/route");
     await POST(signed(evt("payment.succeeded", { payment_id: "pay_1", status: "succeeded" })));
     expect(rpcCalls.every((c) => c.args.p_provider_status !== "successful")).toBe(true);
+    expect(kicked).toEqual([]);
   });
   it("asks Dodo to retry when Dodo is down, and acknowledges payments it cannot verify at all", async () => {
     const { POST } = await import("@/app/api/billing/dodo-webhook/route");
