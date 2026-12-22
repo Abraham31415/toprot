@@ -106,6 +106,23 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       const terms = [...(p.predictors as string[]).map(Q), ...((p.interactions as [string, string][]) ?? []).map(([a, b]) => `${Q(a)}:${Q(b)}`)];
       L.push(`df["_event"] = (df[${s("outcome")}].astype(str) == ${p.event !== undefined ? s("event") : "None"}).astype(float).where(df[${s("outcome")}].notna())`, `m = smf.logit(${py(`_event ~ ${terms.join(" + ")}`)}, data=df).fit()`, `print(m.summary())`, `print(np.exp(m.params), np.exp(m.conf_int(alpha=${(1 - conf).toFixed(3)})))`); break;
     }
+    case "multiple_imputation": {
+      const preds = (p.predictors as string[]) ?? [], aux = (p.auxiliary as string[]) ?? [];
+      const cols = [String(p.outcome), ...(p.time ? [String(p.time)] : []), ...preds, ...aux].filter((v, i, a) => a.indexOf(v) === i);
+      const M = Number(p.m ?? 20), IT = Number(p.iterations ?? 10), SEED = Number(p.seed ?? 1);
+      const rhs = preds.length ? preds.map(Q).join(" + ") : "1";
+      L.push(`# Toprot imputed by chained equations (predictive mean matching for numbers, logistic or multinomial models for categories), m = ${M}, ${IT} iterations, seed ${SEED}, and pooled with Rubin's rules.`,
+        `# Imputed values are random draws, so another program gives close but not identical figures.`,
+        `# In R: imp <- mice::mice(df[, c(${cols.map((c) => JSON.stringify(c)).join(", ")})], m = ${M}, maxit = ${IT}, seed = ${SEED}); summary(mice::pool(with(imp, ...)))`);
+      if (p.analysis === "linear_regression" || p.analysis === "logistic_regression") {
+        const outcome = p.analysis === "logistic_regression" ? "_event" : Q(String(p.outcome));
+        if (p.analysis === "logistic_regression") L.push(`df["_event"] = (df[${s("outcome")}].astype(str) == ${p.event !== undefined ? s("event") : "None"}).astype(float).where(df[${s("outcome")}].notna())`);
+        L.push(`from statsmodels.imputation.mice import MICEData, MICE`, `# statsmodels imputes numeric columns only: code categories as numbers first.`,
+          `imp = MICEData(df[${pyList(cols.map((c) => (c === String(p.outcome) && p.analysis === "logistic_regression" ? "_event" : c)))}].apply(pd.to_numeric, errors="coerce"))`,
+          `res = MICE(${py(`${outcome} ~ ${rhs}`)}, ${p.analysis === "logistic_regression" ? "sm.GLM, imp, init_kwds={\"family\": sm.families.Binomial()}" : "sm.OLS, imp"}).fit(n_burnin=${IT}, n_imputations=${M})`, `print(res.summary())`);
+      }
+      break;
+    }
     case "kaplan_meier": L.push(`from statsmodels.duration.survfunc import SurvfuncRight, survdiff`, dropna([String(p.time), String(p.event), ...(p.group ? [String(p.group)] : [])]), `print(SurvfuncRight(d[${s("time")}], d[${s("event")}]).summary())`, ...(p.group ? [`print(survdiff(d[${s("time")}], d[${s("event")}], d[${s("group")}]))`] : [])); break;
     case "cox": L.push(`from statsmodels.duration.hazard_regression import PHReg`, `m = PHReg.from_formula(${py(`${Q(String(p.time))} ~ ${(p.predictors as string[]).map(Q).join(" + ")}`)}, data=df.dropna(), status=df.dropna()[${s("event")}], ties="breslow").fit()`, `print(m.summary())`, `# Proportional-hazards test: in R, survival::cox.zph(coxph(..., ties = "breslow")) with the default Kaplan-Meier transform.`); break;
     case "kappa": L.push(`from statsmodels.stats.inter_rater import cohens_kappa`, dropna([String(p.a), String(p.b)]), `print(cohens_kappa(pd.crosstab(d[${s("a")}], d[${s("b")}])${p.weights && p.weights !== "none" ? `, wt=${s("weights")}` : ""}))`); break;

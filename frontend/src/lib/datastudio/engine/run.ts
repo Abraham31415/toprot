@@ -23,6 +23,7 @@ import { blandAltman, cronbachAlpha, icc } from "./reliability";
 import { coxPH, coxZph, kaplanMeier, logRank, survAt } from "./survival";
 import { MORE_RUNNERS } from "./run-more";
 import { runMeta } from "./meta-runner";
+import { runMultipleImputation } from "./mi-runner";
 
 export type { Ctx, Out } from "./kit";
 
@@ -780,6 +781,7 @@ const RUNNERS: Record<string, (c: Ctx) => Out> = {
   kaplan_meier: runKM, cox: runCox, mantel_haenszel: runMH, reliability: runReliability, bland_altman: runBlandAltman,
   ...MORE_RUNNERS,
   meta_analysis: runMeta,
+  multiple_imputation: runMultipleImputation,
 };
 
 /** Runs one analysis. Throws AnalysisError (a clear, user-facing reason) instead of ever returning a partial or invalid result. */
