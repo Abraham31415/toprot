@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Loader2 } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { LinkPending } from "./link-pending";
 
 // Buttons and button-links. Variants, not dozens of style props: primary (the one main action), secondary, text (inline, low emphasis).
 // All share focus, hover, disabled and loading behaviour; focus rings come from the global rule in globals.css.
@@ -44,7 +45,7 @@ export function ButtonLink({ href, variant = "primary", size = "md", icon = null
   return external ? (
     <a href={href} className={cls} rel="noopener noreferrer" target="_blank">{content}</a>
   ) : (
-    <Link href={href} className={cls}>{content}</Link>
+    <Link href={href} className={cls}>{content}<LinkPending /></Link>
   );
 }
 
