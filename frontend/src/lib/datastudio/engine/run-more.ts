@@ -11,7 +11,7 @@ import { kruskalWallis, mannWhitney, welchAnova } from "./compare";
 import { pearsonChi2 } from "./categorical";
 import { summarize } from "./describe";
 import { brownForsythe, qqPoints } from "./normality";
-import { factorialAnova } from "./anova2";
+import { factorialAnova, marginalMeans } from "./anova2";
 import { fitGlm, type GlmFamily } from "./glm";
 import { multinomialLogit, ordinalLogit } from "./multicat";
 import { buildDesign, logistic, ols, waldF } from "./regression";
@@ -142,6 +142,23 @@ function runFactorial(c: Ctx): Out {
     } else c.assumptions.push({ name: "Homogeneity of regression slopes", detail: "Could not be tested: too few observations for the model with factor × covariate interactions.", status: "check" });
     c.assumptions.push({ name: "Linearity of the covariate", detail: "The outcome should change linearly with each covariate within each group; check scatter plots.", status: "check" });
   }
+  // Estimated marginal means and adjusted pairwise comparisons for each factor, as R emmeans.
+  const post = p.posthoc === "none" ? null : p.posthoc === "bonferroni" ? "bonferroni" : "tukey";
+  if (post) {
+    for (const f of factors) {
+      const mm = marginalMeans(a, d, f, covs, post, c.conf);
+      if (mm.means.length < 2) continue;
+      const atText = covs.length ? `${covs.join(", ")} held at ${covs.length === 1 ? "its mean" : "their means"}` : "";
+      const others = factors.filter((g) => g !== f);
+      c.tables.push({ title: `Estimated marginal means of ${y} by ${f}`, columns: [f, "Mean", "SE", "df", `${cl(c.conf)} CI lower`, `${cl(c.conf)} CI upper`], rows: mm.means.map((m) => [m.level, m.emm, m.se, m.df, m.lo, m.hi]), kinds: ["text", "num", "num", "int", "num", "num"],
+        notes: [`Predicted from the fitted model${others.length ? `, averaging equally over ${others.join(", ")}` : ""}${atText ? `, with ${atText}` : ""}.`] });
+      if (mm.pairs.length) c.tables.push({ title: `Pairwise comparisons of ${f} (${post === "tukey" ? "Tukey" : "Bonferroni"} adjusted)`, columns: ["Comparison", "Difference", "SE", "df", "t", "Adjusted p", `${cl(c.conf)} CI lower`, `${cl(c.conf)} CI upper`],
+        rows: mm.pairs.map((q) => [`${q.a} − ${q.b}`, q.diff, q.se, q.df, q.t, q.p, q.lo, q.hi]), kinds: ["text", "num", "num", "int", "num", "p", "num", "num"],
+        notes: [post === "tukey" ? `Tukey's method for ${mm.means.length} means: p-values and intervals allow for all ${mm.pairs.length} comparisons.` : `Bonferroni: each p-value is multiplied by ${mm.pairs.length}, and the intervals use the matching ${cl(c.conf)}% family level.`] });
+      const inter = a.rows.find((r) => r.label.split(" × ").includes(f) && r.label.includes(" × ") && r.p < 0.05);
+      if (inter) c.warnings.push({ level: "warning", text: `The ${inter.label} interaction is significant (p ${inter.p < 0.001 ? "< 0.001" : `= ${fmtP(inter.p)}`}), so the comparisons of ${f} average over levels where its effect differs. Compare ${f} within each level of the other factor instead, or report the cell means.` });
+    }
+  }
   const cellKeys = a.design.rows.map((i) => fj.map((j) => String(d.columns[j][i])).join("\u0001"));
   const byCell = new Map<string, number[]>();
   a.resid.forEach((r, k) => { const key = cellKeys[k]; if (!byCell.has(key)) byCell.set(key, []); byCell.get(key)!.push(r); });
@@ -158,7 +175,7 @@ function runFactorial(c: Ctx): Out {
   a.rows.forEach((r) => { c.key[`f_${r.label}`] = r.f; c.key[`p_${r.label}`] = r.p; c.key[`partial_eta2_${r.label}`] = r.partialEta2; });
   Object.assign(c.key, { n: a.n, r2: a.r2, ss_type: ssType === 3 ? "III" : "II" });
   c.warnings.push(...excludedNote(nRows(d), a.n, [y, ...factors, ...covs]));
-  return { title: `${covs.length ? "ANCOVA" : "Factorial ANOVA"}: ${y} by ${factors.join(", ")}`, methodsText: `${y} was analysed with ${covs.length ? `analysis of covariance (factors ${factors.join(", ")}; covariates ${covs.join(", ")})` : `a ${factors.length}-way factorial ANOVA (${factors.join(", ")})`}${p.interactions !== false && factors.length > 1 ? " including all interactions between factors" : ""}, fitted as a linear model with effect-coded factors. Type ${ssType === 3 ? "III" : "II"} sums of squares were used; effect sizes are partial eta-squared.${covs.length ? " The homogeneity of regression slopes was checked by testing factor × covariate interactions." : ""} Residual normality and equality of variances across cells (Levene's test) were checked. Complete-case analysis was used.`, used: a.n, total: nRows(d) };
+  return { title: `${covs.length ? "ANCOVA" : "Factorial ANOVA"}: ${y} by ${factors.join(", ")}`, methodsText: `${y} was analysed with ${covs.length ? `analysis of covariance (factors ${factors.join(", ")}; covariates ${covs.join(", ")})` : `a ${factors.length}-way factorial ANOVA (${factors.join(", ")})`}${p.interactions !== false && factors.length > 1 ? " including all interactions between factors" : ""}, fitted as a linear model with effect-coded factors. Type ${ssType === 3 ? "III" : "II"} sums of squares were used; effect sizes are partial eta-squared.${covs.length ? " The homogeneity of regression slopes was checked by testing factor × covariate interactions." : ""} Residual normality and equality of variances across cells (Levene's test) were checked.${post ? ` Estimated marginal means${covs.length ? " (covariates at their means)" : ""} were compared pairwise with ${post === "tukey" ? "Tukey" : "Bonferroni"} adjustment.` : ""} Complete-case analysis was used.`, used: a.n, total: nRows(d) };
 }
 
 // --- Generalized linear models ------------------------------------------------------------------------------------------------------

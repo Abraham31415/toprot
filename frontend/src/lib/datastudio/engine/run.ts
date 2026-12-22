@@ -19,7 +19,7 @@ import { validateParams, type Params } from "./params";
 import { boxOf, label, normalityAssumption, pct, s, type Ctx, type Out } from "./kit";
 import { breuschPagan, buildDesign, cooksDistance, durbinWatson, hosmerLemeshow, logistic, ols, rocAuc, vif, waldF } from "./regression";
 import { blandAltman, cronbachAlpha, icc } from "./reliability";
-import { coxPH, kaplanMeier, logRank, survAt } from "./survival";
+import { coxPH, coxZph, kaplanMeier, logRank, survAt } from "./survival";
 import { MORE_RUNNERS } from "./run-more";
 import { runMeta } from "./meta-runner";
 
@@ -701,12 +701,20 @@ function runCox(c: Ctx): Out {
   c.tables.push({ title: "Cox proportional hazards model", columns: ["Term", "B", "SE", "z", "p", "Hazard ratio", `${cl}% CI lower`, `${cl}% CI upper`], rows: m.coefs.map((cf, j) => [des.colNames[j + 1], cf.b, cf.se, cf.z, cf.p, cf.hr, cf.lo, cf.hi]), kinds: ["text", "num", "num", "num", "p", "num", "num", "num"], notes: ["Ties handled with the Breslow method.", ...des.references.map((r) => `${r.variable}: reference category is "${r.reference}".`)] });
   c.tables.push({ title: "Model fit", columns: ["N", "Events", "Log partial likelihood", "LR chi-square", "df", "p", "Harrell's C"], rows: [[m.n, m.events, m.logLik, m.lr, m.lrDf, m.lrP, m.cIndex]], kinds: ["int", "int", "num", "num", "int", "p", "num"] });
   const epv = m.events / X[0].length;
-  c.assumptions.push({ name: "Proportional hazards", detail: "Not yet tested automatically. Inspect Kaplan-Meier curves (they should not cross) and consider time interactions.", status: "check" });
+  const terms = des.terms.slice(1).map((t) => ({ label: t.label, columns: t.columns.map((j) => j - 1) }));
+  const zph = coxZph(time, event, X, m.coefs.map((cf) => cf.b), m.cov, terms);
+  c.tables.push({ title: "Proportional-hazards test (Schoenfeld residuals)", columns: ["Term", "Chi-square", "df", "p"], rows: [...zph.rows.map((r) => [r.label, r.chisq, r.df, r.p] as TableCell[]), ["Global", zph.global.chisq, zph.global.df, zph.global.p]], kinds: ["text", "num", "int", "p"],
+    notes: ["Score test that each hazard ratio is constant over time, with time transformed by the Kaplan-Meier estimate (R survival cox.zph defaults). A small p-value means the effect changes over follow-up."] });
+  const drift = zph.rows.filter((r) => r.p < 0.05);
+  c.assumptions.push({ name: "Proportional hazards", detail: drift.length ? `The hazard ratio for ${drift.map((r) => r.label).join(", ")} changes over time (p < 0.05). Consider stratifying on it, adding a time interaction, or reporting hazard ratios for separate periods.` : `No evidence that the hazard ratios change over time (global p = ${fmtP(zph.global.p)}). Also look at the residual plots: a clear trend matters even when p is above 0.05 in a small study.`, status: drift.length ? "violated" : "met" });
+  des.colNames.slice(1).slice(0, 4).forEach((name, j) => {
+    c.charts.push({ kind: "scatter", title: `Scaled Schoenfeld residuals: ${name}`, xLabel: "Time", yLabel: `Beta(t) for ${name}`, points: zph.scaled.map((r) => [r.time, r.values[j]] as [number, number]), refY: m.coefs[j].b });
+  });
   c.assumptions.push({ name: "Events per variable", detail: `${fmt(epv, 1)} events per coefficient.${epv < 10 ? " Fewer than 10: estimates may be unstable." : ""}`, status: epv < 10 ? "violated" : "met" });
   c.charts.push({ kind: "forest", title: "Hazard ratios", rows: m.coefs.map((cf, j) => ({ label: des.colNames[j + 1], est: cf.hr, lo: cf.lo, hi: cf.hi })), ref: 1, log: true, xLabel: `Hazard ratio (${cl}% CI, log scale)` });
   m.coefs.forEach((cf, j) => { c.key[`hr_${des.colNames[j + 1]}`] = cf.hr; c.key[`p_${des.colNames[j + 1]}`] = cf.p; });
   Object.assign(c.key, { n: m.n, events: m.events, c_index: m.cIndex, lr_p: m.lrP });
-  return { title: `Cox regression: time to ${p.event}`, methodsText: `Hazard ratios were estimated with Cox proportional hazards regression (Breslow ties) on ${(p.predictors as string[]).join(", ")}, with Wald ${cl}% confidence intervals; discrimination is Harrell's C.`, used: m.n, total: nRows(d) };
+  return { title: `Cox regression: time to ${p.event}`, methodsText: `Hazard ratios were estimated with Cox proportional hazards regression (Breslow ties) on ${(p.predictors as string[]).join(", ")}, with Wald ${cl}% confidence intervals; discrimination is Harrell's C. The proportional-hazards assumption was tested with Schoenfeld residuals (Kaplan-Meier time transform).`, used: m.n, total: nRows(d) };
 }
 
 function runMH(c: Ctx): Out {

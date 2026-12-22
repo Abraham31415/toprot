@@ -2,8 +2,8 @@
 // of squares test meaningful hypotheses; Type II sums of squares do not depend on the coding. Each sum of squares is the increase in
 // the residual sum of squares when the term's columns are removed from the relevant model, which equals statsmodels anova_lm.
 
-import { fCdf } from "@/lib/stats/dist";
-import { AnalysisError } from "./common";
+import { fCdf, tCdf, tPpf, tukeyCdf, tukeyPpf } from "@/lib/stats/dist";
+import { AnalysisError, levelLabel } from "./common";
 import { aliasedColumns, qrLeastSquares, type Mat } from "./linalg";
 import { buildDesign, type Design } from "./regression";
 import type { Dataset } from "../types";
@@ -95,3 +95,60 @@ export function factorialAnova(d: Dataset, outcome: string, factors: string[], c
   }
   return { rows, error: { ss: sseFull, df: dfE, ms: mse }, total: { ss: sst, df: n - 1 }, r2: 1 - sseFull / sst, n, p, y, X, colNames, design: des, resid, slopes };
 }
+
+// --- Estimated marginal means and adjusted pairwise comparisons --------------------------------------------------------------------
+// As R emmeans with its defaults: each level's mean is predicted from the fitted model with the other factors weighted equally and the
+// covariates held at their means. With sum-to-zero coding that means 1 for the intercept, the level's own coding row for this factor,
+// 0 for every other factor and every interaction, and the mean of each covariate column.
+
+export type MarginalMean = { level: string; emm: number; se: number; df: number; lo: number; hi: number };
+export type Pairwise = { a: string; b: string; diff: number; se: number; df: number; t: number; p: number; lo: number; hi: number };
+
+export function marginalMeans(fit: ReturnType<typeof factorialAnova>, d: Dataset, factor: string, covariates: string[], adjust: "tukey" | "bonferroni", conf: number): { means: MarginalMean[]; pairs: Pairwise[] } {
+  const { X, y, design, error } = fit;
+  const qr = qrLeastSquares(X, y);
+  if (!qr) throw new AnalysisError("The model could not be refitted for marginal means.");
+  const p = X[0].length, df = error.df, mse = error.ms;
+  const term = design.terms.find((t) => t.label === factor);
+  if (!term) throw new AnalysisError(`"${factor}" is not a factor in the model.`);
+  const covCols = design.terms.filter((t) => covariates.includes(t.label)).flatMap((t) => t.columns);
+  const fj = d.variables.findIndex((v) => v.name === factor);
+  const ref = design.references.find((r) => r.variable === factor);
+  // One coding row per level, read from the design itself so the order and coding always match the fit.
+  const levels: { label: string; code: number[] }[] = [];
+  const seen = new Set<string>();
+  design.rows.forEach((i, k) => {
+    const raw = String(d.columns[fj][i]);
+    if (seen.has(raw)) return;
+    seen.add(raw);
+    levels.push({ label: raw, code: term.columns.map((j) => X[k][j]) });
+  });
+  const labelOf = (raw: string) => levelLabel(d.variables[fj], raw);
+  levels.sort((u, v) => (ref?.levels ? ref.levels.indexOf(labelOf(u.label)) - ref.levels.indexOf(labelOf(v.label)) : u.label.localeCompare(v.label, undefined, { numeric: true })));
+  const covMean = new Map<number, number>(covCols.map((j) => [j, X.reduce((s, r) => s + r[j], 0) / X.length]));
+  const Lof = (code: number[]) => {
+    const L = new Array<number>(p).fill(0);
+    L[0] = 1;
+    term.columns.forEach((j, k) => { L[j] = code[k]; });
+    for (const [j, m] of covMean) L[j] = m;
+    return L;
+  };
+  const est = (L: number[]) => L.reduce((s, v, j) => s + v * qr.beta[j], 0);
+  const se = (L: number[]) => Math.sqrt(mse * L.reduce((s, a, i) => s + a * L.reduce((t, b, j) => t + qr.xtxInv[i][j] * b, 0), 0));
+  const tq = tCritical(conf, df);
+  const Ls = levels.map((l) => Lof(l.code));
+  const means = levels.map((l, i) => { const e = est(Ls[i]), s = se(Ls[i]); return { level: labelOf(l.label), emm: e, se: s, df, lo: e - tq * s, hi: e + tq * s }; });
+  const k = levels.length, m = (k * (k - 1)) / 2;
+  const crit = adjust === "tukey" ? tukeyPpf(conf, k, df) / Math.SQRT2 : tCritical(1 - (1 - conf) / m, df);
+  const pairs: Pairwise[] = [];
+  for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) {
+    const L = Ls[i].map((v, c) => v - Ls[j][c]);
+    const diff = est(L), s = se(L), t = diff / s;
+    const p = adjust === "tukey" ? 1 - tukeyCdf(Math.abs(t) * Math.SQRT2, k, df) : Math.min(1, m * 2 * (1 - tCdf(Math.abs(t), df)));
+    pairs.push({ a: means[i].level, b: means[j].level, diff, se: s, df, t, p: Math.min(1, Math.max(0, p)), lo: diff - crit * s, hi: diff + crit * s });
+  }
+  return { means, pairs };
+}
+
+/** Two-sided critical value of t: the quantile at (1 + conf) / 2. */
+function tCritical(conf: number, df: number): number { return tPpf((1 + conf) / 2, df); }

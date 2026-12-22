@@ -159,6 +159,26 @@ describe("edge cases for Table 1, factorial ANOVA, GLMs, multicategory models, P
     expect(res.tables[0].title).toMatch(/Type II sums of squares/);
     expect(res.keyResults.ss_type).toBe("II");
   });
+  it("factorial ANOVA adds marginal means and adjusted pairwise comparisons, and none when asked", () => {
+    const res = runAnalysis("anova_factorial", { outcome: "y", factors: ["group", "sex"], covariates: ["age"] }, base).result;
+    const titles = res.tables.map((t) => t.title);
+    expect(titles).toContain("Estimated marginal means of y by group");
+    expect(titles.some((t) => /Pairwise comparisons of group \(Tukey adjusted\)/.test(t))).toBe(true);
+    expect(res.methodsText).toMatch(/Tukey adjustment/);
+    const bonf = runAnalysis("anova_factorial", { outcome: "y", factors: ["group", "sex"], posthoc: "bonferroni" }, base).result;
+    expect(bonf.tables.some((t) => /Bonferroni adjusted/.test(t.title))).toBe(true);
+    const none = runAnalysis("anova_factorial", { outcome: "y", factors: ["group", "sex"], posthoc: "none" }, base).result;
+    expect(none.tables.some((t) => /marginal means|Pairwise/.test(t.title))).toBe(false);
+  });
+  it("Cox regression reports the proportional-hazards test and residual plots", () => {
+    const n = 40;
+    const d = make({ t: Array.from({ length: n }, (_, i) => 1 + ((i * 7) % 23)), e: Array.from({ length: n }, (_, i) => (i % 4 === 0 ? 0 : 1)), x: Array.from({ length: n }, (_, i) => ((i * 13) % 11) / 3) });
+    const res = runAnalysis("cox", { time: "t", event: "e", predictors: ["x"] }, d).result;
+    const ph = res.tables.find((t) => /Proportional-hazards test/.test(t.title))!;
+    expect(ph.rows.map((r) => r[0])).toEqual(["x", "Global"]);
+    expect(res.assumptions.find((a) => a.name === "Proportional hazards")!.status).not.toBe("check");
+    expect(res.charts.some((c) => c.kind === "scatter" && /Schoenfeld/.test(c.title))).toBe(true);
+  });
   it("GLMs: invalid outcomes and exposures are refused; overdispersion is flagged", () => {
     expect(() => runAnalysis("glm", { outcome: "y", family: "poisson", predictors: ["age"] }, base)).toThrow(/whole numbers/);
     expect(() => runAnalysis("glm", { outcome: "x", family: "gamma", predictors: ["z"] }, make({ x: [0, 1, 2, 3, 4], z: [1, 2, 3, 4, 5] }))).toThrow(/strictly positive/);
