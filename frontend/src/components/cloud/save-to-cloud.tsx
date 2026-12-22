@@ -11,21 +11,24 @@ import { OneDriveDialog } from "./onedrive-dialog";
 // straight to the person's own Google Drive or OneDrive folder. Google users can turn Word and Excel files into Google Docs and Sheets.
 
 type Made = { blob: Blob; name: string };
-type Saved = { provider: "google" | "microsoft"; name: string; url: string | null };
+type Saved = { provider: "google" | "microsoft"; name: string; url: string | null; id: string | null };
 
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50";
 
-export function SaveToCloud({ make, convert, label = "Save to cloud", className = "" }: {
+export function SaveToCloud({ make, convert, label = "Save to cloud", className = "", onLink }: {
   /** Builds the file, as the download would. Return null to stop (the caller shows why). */
   make: () => Promise<Made | null>;
   /** What a Google user may convert the file to. */
   convert?: "document" | "spreadsheet";
   label?: string; className?: string;
+  /** Offers "Keep this copy in step" and is called with the saved file when it is ticked. */
+  onLink?: (file: { provider: "google" | "microsoft"; id: string }) => Promise<string | null>;
 }) {
   const [avail, setAvail] = useState<{ google: boolean; microsoft: boolean } | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toGoogleFormat, setToGoogleFormat] = useState(false);
+  const [keepLinked, setKeepLinked] = useState(true);
   const [folder, setFolder] = useState<{ provider: "google" | "microsoft"; id: string | null; name: string } | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +57,11 @@ export function SaveToCloud({ make, convert, label = "Save to cloud", className 
     } catch { setError("Google Drive could not be opened. Try again."); }
   };
 
+  const done = async (s: Saved) => {
+    setSaved(s);
+    if (onLink && keepLinked && s.id) { const e = await onLink({ provider: s.provider, id: s.id }); if (e) setError(e); }
+  };
+
   const save = async () => {
     setBusy(true); setError(null); setSaved(null);
     try {
@@ -69,8 +77,8 @@ export function SaveToCloud({ make, convert, label = "Save to cloud", className 
         const body = googleMultipart({ name, ...(folder?.provider === "google" && folder.id ? { parents: [folder.id] } : {}), ...(convertTo ? { mimeType: convertTo } : {}) }, made.blob, boundary);
         const res = await fetch(GOOGLE_UPLOAD_URL, { method: "POST", headers: { Authorization: `Bearer ${access.token}`, "Content-Type": body.type }, body });
         if (!res.ok) { setError(res.status === 403 || res.status === 404 ? "Google Drive did not let ToProt save in that folder. Choose the folder again, or save in My Drive." : "Google Drive did not accept the file. Try again."); return; }
-        const j = (await res.json()) as { name?: string; webViewLink?: string };
-        setSaved({ provider, name: j.name ?? name, url: typeof j.webViewLink === "string" && j.webViewLink.startsWith("https://") ? j.webViewLink : null });
+        const j = (await res.json()) as { id?: string; name?: string; webViewLink?: string };
+        await done({ provider, name: j.name ?? name, url: typeof j.webViewLink === "string" && j.webViewLink.startsWith("https://") ? j.webViewLink : null, id: j.id ?? null });
       } else {
         const session = await oneDriveUploadSession(folder?.provider === "microsoft" ? folder.id : null, made.name);
         if ("error" in session) { setError(session.error); return; }
@@ -80,8 +88,8 @@ export function SaveToCloud({ make, convert, label = "Save to cloud", className 
           last = await fetch(session.uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes ${from}-${to}/${size}` }, body: made.blob.slice(from, to + 1) });
           if (!last.ok) { setError("OneDrive did not accept the file. Try again."); return; }
         }
-        const j = last ? ((await last.json().catch(() => ({}))) as { name?: string; webUrl?: string }) : {};
-        setSaved({ provider, name: j.name ?? made.name, url: typeof j.webUrl === "string" && j.webUrl.startsWith("https://") ? j.webUrl : null });
+        const j = last ? ((await last.json().catch(() => ({}))) as { id?: string; name?: string; webUrl?: string }) : {};
+        await done({ provider, name: j.name ?? made.name, url: typeof j.webUrl === "string" && j.webUrl.startsWith("https://") ? j.webUrl : null, id: j.id ?? null });
       }
     } catch { setError("The file could not be saved. Try again."); }
     finally { setBusy(false); }
@@ -108,6 +116,12 @@ export function SaveToCloud({ make, convert, label = "Save to cloud", className 
             <label className="mt-2 flex items-center gap-2 text-xs text-navy">
               <input type="checkbox" checked={toGoogleFormat} onChange={(e) => setToGoogleFormat(e.target.checked)} />
               Convert to {convert === "document" ? "Google Docs" : "Google Sheets"}
+            </label>
+          )}
+          {onLink && (
+            <label className="mt-2 flex items-center gap-2 text-xs text-navy">
+              <input type="checkbox" checked={keepLinked} onChange={(e) => setKeepLinked(e.target.checked)} />
+              Keep this copy in step (ToProt tells you when either side changes)
             </label>
           )}
           <button type="button" disabled={busy} onClick={() => void save()} className="mt-3 w-full rounded-md bg-cobalt px-3 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">{busy ? "Saving..." : "Save"}</button>
