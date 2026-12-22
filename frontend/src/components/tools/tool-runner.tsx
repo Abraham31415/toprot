@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Copy, Download, FilePlus2, FolderPlus, Printer, RotateCcw } from "lucide-react";
-import { applyToolAction, insertMethodsIntoProtocol, listMyStudiesForTools, saveCalculationToStudy } from "@/app/tools/actions";
+import { applyToolAction, insertMethodsIntoProtocol, listMyStudiesForTools, recordToolExport, saveCalculationToStudy } from "@/app/tools/actions";
 import { GridEditor } from "./grid-editor";
 import { QuestionnaireEditor } from "./questionnaire-editor";
 import { QuestionnaireProject } from "./questionnaire-project";
@@ -154,6 +154,7 @@ export function ToolRunner({ slug }: { slug: string }) {
     a.href = URL.createObjectURL(blob);
     a.download = result.xlsx.filename;
     a.click();
+    if (slug === "questionnaire-builder") void recordToolExport(slug, "xlsform").catch(() => {});
     URL.revokeObjectURL(a.href);
   }
 
@@ -164,6 +165,7 @@ export function ToolRunner({ slug }: { slug: string }) {
     a.href = URL.createObjectURL(blob);
     a.download = file.filename;
     a.click();
+    if (slug === "questionnaire-builder") void recordToolExport(slug, file.filename.includes("redcap") ? "redcap" : "codebook").catch(() => {});
     URL.revokeObjectURL(a.href);
   }
 
