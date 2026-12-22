@@ -56,7 +56,9 @@ function opsToPython(ops: Operation[]): string[] {
       case "delete_columns": out.push(`df = df.drop(columns=${pyList(o.names)})`); break;
       case "drop_duplicates": out.push(`df = df.drop_duplicates(${o.by?.length ? `subset=${pyList(o.by)}` : ""}).reset_index(drop=True)`); break;
       case "drop_missing": out.push(`df = df.dropna(subset=${pyList(o.names)}, how=${py(o.how)}).reset_index(drop=True)`); break;
-      case "impute": out.push(o.method === "constant" ? `df[${py(o.name)}] = df[${py(o.name)}].fillna(${JSON.stringify(o.value)})` : `df[${py(o.name)}] = df[${py(o.name)}].fillna(df[${py(o.name)}].${o.method === "mode" ? "mode().iloc[0]" : `${o.method}()`})`); break;
+      case "impute": out.push(o.method === "constant" ? `df[${py(o.name)}] = df[${py(o.name)}].fillna(${JSON.stringify(o.value)})`
+        : o.by ? `df[${py(o.name)}] = df[${py(o.name)}].fillna(df.groupby(${py(o.by)})[${py(o.name)}].transform(${o.method === "mode" ? "lambda s: s.mode().iloc[0] if not s.mode().empty else None" : JSON.stringify(o.method)}))`
+        : `df[${py(o.name)}] = df[${py(o.name)}].fillna(df[${py(o.name)}].${o.method === "mode" ? "mode().iloc[0]" : `${o.method}()`})`); break;
       case "math": out.push(`df[${py(o.target)}] = ${{ ln: "np.log", log10: "np.log10", log2: "np.log2", log1p: "np.log1p", sqrt: "np.sqrt", square: "np.square", inverse: "1 / ", abs: "np.abs" }[o.fn]}(df[${py(o.name)}])`); break;
       case "standardize": out.push(o.method === "z" ? `df[${py(o.target)}] = (df[${py(o.name)}] - df[${py(o.name)}].mean()) / df[${py(o.name)}].std()` : o.method === "center" ? `df[${py(o.target)}] = df[${py(o.name)}] - df[${py(o.name)}].mean()` : `df[${py(o.target)}] = (df[${py(o.name)}] - df[${py(o.name)}].min()) / (df[${py(o.name)}].max() - df[${py(o.name)}].min())`); break;
       case "sort": out.push(`df = df.sort_values(${pyList(o.by.map((b) => b.name))}, ascending=[${o.by.map((b) => (b.desc ? "False" : "True")).join(", ")}], na_position="last").reset_index(drop=True)`); break;

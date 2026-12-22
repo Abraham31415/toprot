@@ -6,6 +6,9 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import type { SavedAnalysis } from "../actions";
 import { objectiveLabels } from "@/lib/protocol/options";
+import { questionsOf } from "@/lib/data-collection/entry";
+import { skipChecks } from "@/lib/data-collection/to-dataset";
+import { cleanRules } from "@/lib/datastudio/checks";
 import { cleanAnalysisPlan, objectiveOptions, type LinkableObjective } from "@/lib/protocol/objective-links";
 
 export const metadata = { title: "Data Studio" };
@@ -17,7 +20,8 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
   if (!a.ok) { if (a.status === 401) redirect("/login"); notFound(); }
   const db = a.supabase;
   const [{ data: ds }, { data: all }, { data: versions }, { data: analyses }, { data: protocol }] = await Promise.all([
-    db.from("ds_datasets").select("id, name").eq("id", datasetId).eq("study_id", id).is("deleted_at", null).maybeSingle(),
+    // "*" so the checks column comes along once its update is applied, and nothing breaks before.
+    db.from("ds_datasets").select("*").eq("id", datasetId).eq("study_id", id).is("deleted_at", null).maybeSingle(),
     db.from("ds_datasets").select("id, name").eq("study_id", id).is("deleted_at", null).order("name"),
     db.from("ds_versions").select("id, version_no, change_description, created_at, n_rows, n_cols, checksum, operations, created_by").eq("dataset_id", datasetId).order("version_no", { ascending: false }),
     // Every column, so objective_ref comes along once its migration is applied, and nothing breaks before.
@@ -37,6 +41,11 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
   const thisMaps = allMaps.filter((m) => m.dataset_id === datasetId);
   // Round labels of the forms behind the project's datasets, so rounds can be combined by name. "*" so this works before the update.
   const { data: formRows } = await db.from("dc_forms").select("*").eq("study_id", id);
+  // A form's skip logic, as suggested checks: each question answered only when the question before it asks for it.
+  const form = ((formRows ?? []) as { dataset_id: string | null; questionnaire_version_id: string }[]).find((f) => f.dataset_id === datasetId);
+  const { data: qv } = form ? await db.from("study_questionnaire_versions").select("definition").eq("id", form.questionnaire_version_id).maybeSingle() : { data: null };
+  const questions = qv ? questionsOf(qv.definition) : null;
+  const skips = questions ? skipChecks(questions) : [];
   const rounds = Object.fromEntries(((formRows ?? []) as { dataset_id: string | null; round_label?: string | null }[]).filter((f) => f.dataset_id && f.round_label).map((f) => [f.dataset_id!, f.round_label!]));
   // The protocol's planned analyses, so Data Studio can list them by objective and run each with its variables filled in.
   const plan = {
@@ -63,7 +72,8 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
         <StudyNav studyId={id} active="data" />
         <p className="mb-3 text-sm"><Link href={`/studies/${id}/data`} className="text-primary hover:underline">All datasets</Link> / <span className="text-ink">{ds.name}</span> · <Link href={`/studies/${id}/data/${datasetId}/lineage`} className="text-primary hover:underline">Compare, validate and lineage</Link></p>
         <DataStudio studyId={id} datasetId={datasetId} datasetName={ds.name} datasets={(all ?? []) as { id: string; name: string }[]} versions={list}
-          canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} plan={plan} rounds={rounds} protocolVars={protocolVars} />
+          canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} plan={plan} rounds={rounds} protocolVars={protocolVars}
+          checks={{ rules: cleanRules((ds as { checks?: unknown }).checks), skips }} />
         <p className="type-caption mt-4 lg:hidden">Data Studio works best on a larger screen; on a phone you can browse data and results.</p>
       </main>
     </div>

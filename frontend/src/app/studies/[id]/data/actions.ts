@@ -10,6 +10,9 @@ import { checkMethodAccess } from "@/lib/datastudio/entitlements";
 import { runAnalysis } from "@/lib/datastudio/engine/run";
 import { parseFile, formatOf, type ImportOptions } from "@/lib/datastudio/parse";
 import { mappingChanges } from "@/lib/datastudio/protocol-vars";
+import { cleanRules, type CheckRule } from "@/lib/datastudio/checks";
+import { codebookFromProtocol, codebookFromQuestions, type Codebook } from "@/lib/datastudio/codebook";
+import { questionsOf } from "@/lib/data-collection/entry";
 import { applyAll, appendDatasets, roundSuffix, mergeDatasets, OperationSchema, type Operation } from "@/lib/datastudio/transform";
 import { admin, audit, getVersion, loadVersionData, projectLimits, storageUsage, storageVerdict, usage, writeVersion, type Limits, type VersionRow } from "@/lib/datastudio/server";
 import { ENGINE_VERSION, DataError, type Dataset } from "@/lib/datastudio/types";
@@ -418,5 +421,45 @@ export async function saveVariableMapping(studyId: string, variableSlug: string,
     if (error) throw new DataError("Could not save the link.");
     revalidatePath(`${path(studyId)}/mapping`);
     return { ok: true, data: null };
+  } catch (e) { return fail(e); }
+}
+
+// --- Data checks ------------------------------------------------------------------------------------------------------------------
+
+/** Saves a dataset's data checks (rules across variables). They belong to the dataset, so every version is checked the same way. */
+export async function saveChecks(studyId: string, datasetId: string, rules: CheckRule[]): Promise<Result<CheckRule[]>> {
+  try {
+    await writer(studyId);
+    if (!isUuid(datasetId)) throw new DataError("Invalid dataset.");
+    const clean = cleanRules(rules);
+    const { error } = await admin().from("ds_datasets").update({ checks: clean }).eq("id", datasetId).eq("study_id", studyId);
+    if (error) throw new DataError(/checks/.test(error.message) ? "Saving checks needs a database update that has not been applied yet." : "The checks could not be saved. Try again.");
+    revalidatePath(path(studyId));
+    return { ok: true, data: clean };
+  } catch (e) { return fail(e); }
+}
+
+/** The project's codebooks, to label a dataset's columns in one step: each saved questionnaire (latest version) and the protocol. */
+export async function listCodebooks(studyId: string): Promise<Result<Codebook[]>> {
+  try {
+    const a = await reader(studyId);
+    const db = a.supabase;
+    const [{ data: qs }, { data: pv }] = await Promise.all([
+      db.from("study_questionnaire_versions").select("questionnaire_id, title, version_number, definition").eq("study_id", studyId).order("version_number", { ascending: false }).limit(200),
+      db.from("protocol_versions").select("id").eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    const out: Codebook[] = [];
+    const seen = new Set<string>();
+    for (const q of (qs ?? []) as { questionnaire_id: string; title: string; version_number: number; definition: unknown }[]) {
+      if (seen.has(q.questionnaire_id)) continue;
+      seen.add(q.questionnaire_id);
+      const questions = questionsOf(q.definition);
+      if (questions) out.push({ id: q.questionnaire_id, title: `${q.title} (questionnaire, version ${q.version_number})`, entries: codebookFromQuestions(questions) });
+    }
+    if (pv) {
+      const { data: vars } = await db.from("protocol_variables").select("variable_slug, variable_name, value_labels").eq("protocol_version_id", pv.id);
+      if (vars?.length) out.push({ id: "protocol", title: "Protocol variables", entries: codebookFromProtocol((vars as { variable_slug: string; variable_name: string; value_labels: unknown }[]).map((v) => ({ slug: v.variable_slug, name: v.variable_name, value_labels: v.value_labels }))) });
+    }
+    return { ok: true, data: out };
   } catch (e) { return fail(e); }
 }

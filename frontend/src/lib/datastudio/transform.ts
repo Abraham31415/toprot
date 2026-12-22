@@ -39,7 +39,8 @@ export const OperationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("set_cells"), edits: z.array(z.object({ row: z.number().int().min(0), name, value: cellValue })).min(1).max(50000) }),
   z.object({ op: z.literal("drop_duplicates"), by: z.array(name).max(2000).optional() }),
   z.object({ op: z.literal("drop_missing"), names: z.array(name).min(1).max(2000), how: z.enum(["any", "all"]) }),
-  z.object({ op: z.literal("impute"), name, method: z.enum(["mean", "median", "mode", "constant"]), value: cellValue.optional(), flag: z.boolean().optional() }),
+  z.object({ op: z.literal("impute"), name, method: z.enum(["mean", "median", "mode", "constant"]), value: cellValue.optional(), flag: z.boolean().optional(), by: name.optional() }),
+  z.object({ op: z.literal("split_multi"), name, sep: z.enum(["space", "comma", "semicolon"]), prefix: z.string().max(40).optional() }),
   z.object({ op: z.literal("standardize"), name, target: name, method: z.enum(["z", "minmax", "center"]) }),
   z.object({ op: z.literal("math"), name, target: name, fn: z.enum(["ln", "log10", "log2", "log1p", "sqrt", "square", "inverse", "abs"]) }),
   z.object({ op: z.literal("text_clean"), name, trim: z.boolean(), case: z.enum(["none", "lower", "upper", "title"]) }),
@@ -56,7 +57,7 @@ export const OP_LABEL: Record<Operation["op"], string> = {
   filter_rows: "Filter rows", delete_rows: "Delete rows", insert_rows: "Insert rows", delete_columns: "Delete variables", insert_column: "Insert variable",
   set_cells: "Edit cells", drop_duplicates: "Remove duplicate rows", drop_missing: "Remove rows with missing values", impute: "Impute missing values",
   standardize: "Standardize or normalize", math: "Mathematical transformation", text_clean: "Clean text", flag_outliers: "Flag outliers", bin: "Group into bands",
-  sort: "Sort rows", wide_to_long: "Reshape wide to long", long_to_wide: "Reshape long to wide",
+  sort: "Sort rows", wide_to_long: "Reshape wide to long", long_to_wide: "Reshape long to wide", split_multi: "Split multiple answers",
 };
 
 /** Operations that remove rows or columns or overwrite values; the interface asks for explicit confirmation before saving them. */
@@ -246,21 +247,50 @@ export function apply(input: Dataset, raw: Operation): { dataset: Dataset; summa
       const removed = keep.filter((k) => !k).length;
       return { dataset: d, summary: `Removed ${removed} row(s) with missing values in ${op.how === "any" ? "any" : "all"} of ${op.names.join(", ")}.` };
     }
+    case "split_multi": {
+      const j = colIndex(d, op.name), v = d.variables[j];
+      const sep = op.sep === "space" ? /\s+/ : op.sep === "comma" ? /\s*,\s*/ : /\s*;\s*/;
+      const parts = d.columns[j].map((c) => (isMissing(v, c) ? null : String(c).trim().split(sep).filter(Boolean)));
+      const options = [...new Set(parts.flatMap((p) => p ?? []))].sort((a, b) => (Number.isFinite(Number(a)) && Number.isFinite(Number(b)) ? Number(a) - Number(b) : a.localeCompare(b)));
+      if (!options.length) throw new DataError(`${op.name} has no answers to split.`);
+      if (options.length > 100) throw new DataError(`${op.name} has ${options.length} different answers; splitting works for up to 100.`);
+      const prefix = (op.prefix?.trim() || op.name).replace(/[^A-Za-z0-9_.]/g, "_");
+      const made: string[] = [];
+      for (const o of options) {
+        const nm = `${prefix}_${o.replace(/[^A-Za-z0-9_.]/g, "_")}`.slice(0, 64);
+        if (!VALID_NAME.test(nm)) throw new DataError(`"${o}" cannot be part of a variable name. Recode the answers first.`);
+        const label = v.valueLabels?.[o] ?? o;
+        upsertColumn(d, nm, { name: nm, label: `${v.label || op.name}: ${label}`, type: "numeric", measure: "nominal", role: "none", valueLabels: { "0": "Not chosen", "1": "Chosen" } }, parts.map((p) => (p === null ? null : p.includes(o) ? 1 : 0)));
+        made.push(nm);
+      }
+      return { dataset: d, summary: `Split ${op.name} into ${made.length} yes/no variable(s): ${made.slice(0, 6).join(", ")}${made.length > 6 ? ", …" : ""}.` };
+    }
     case "impute": {
       const j = colIndex(d, op.name);
       const v = d.variables[j];
+      // Within groups (median age per site), each group's own value fills its rows; a group with nothing observed keeps its gaps.
+      if (op.by) {
+        if (op.method === "constant") throw new DataError("A fixed value is the same in every group; leave the group empty.");
+        if (op.by === op.name) throw new DataError("Choose a different variable to group by.");
+        const gj = colIndex(d, op.by), gv = d.variables[gj];
+        const groups = new Map<string, number[]>();
+        d.columns[gj].forEach((g, i) => { if (!isMissing(gv, g)) { const k = String(g); groups.set(k, [...(groups.get(k) ?? []), i]); } });
+        let k = 0, left = 0;
+        const flag: Cell[] = d.columns[j].map(() => 0);
+        const col = [...d.columns[j]];
+        for (const rows of groups.values()) {
+          const present = rows.map((i) => col[i]).filter((c) => !isMissing(v, c));
+          const fill = fillValue(v, op, present);
+          for (const i of rows) if (isMissing(v, col[i])) { if (fill === null) { left++; continue; } col[i] = fill; flag[i] = 1; k++; }
+        }
+        d.columns[j] = col;
+        upsertColumn(d, `${op.name}_imputed`.slice(0, 64), { name: `${op.name}_imputed`.slice(0, 64), label: `1 = ${op.name} was imputed`, type: "numeric", measure: "nominal", role: "none", valueLabels: { "0": "Observed", "1": "Imputed" } }, flag);
+        return { dataset: d, summary: `Filled ${k} missing value(s) in ${op.name} with the ${op.method} of each ${op.by} group${left ? `; ${left} left missing (no observed value in the group or no group)` : ""}. Single imputation understates uncertainty: standard errors and p-values will be too small.` };
+      }
       const present = d.columns[j].filter((c) => !isMissing(v, c));
       let fill: Cell;
       if (op.method === "constant") { if (op.value === undefined || op.value === null) throw new DataError("Enter the value to fill in."); fill = op.value; }
-      else if (op.method === "mode") {
-        const counts = new Map<string, { v: Cell; c: number }>();
-        for (const c of present) { const k = String(c); const e = counts.get(k) ?? { v: c, c: 0 }; e.c++; counts.set(k, e); }
-        fill = [...counts.values()].sort((a, b) => b.c - a.c || String(a.v).localeCompare(String(b.v)))[0]?.v ?? null;
-      } else {
-        if (v.type !== "numeric") throw new DataError(`Mean or median imputation needs a numeric variable; ${op.name} is ${v.type}.`);
-        const s = summarize(present as number[]);
-        fill = op.method === "mean" ? s.mean : s.median;
-      }
+      else fill = fillValue(v, op, present);
       if (fill === null || (typeof fill === "number" && !Number.isFinite(fill))) throw new DataError(`${op.name} has no observed values to impute from.`);
       if ((v.type === "numeric") !== (typeof fill === "number")) throw new DataError(`The fill value does not match the type of ${op.name}.`);
       let k = 0;
@@ -524,4 +554,17 @@ export function parseRecodeRules(text: string): { from: Cell | { lo: number | nu
     }
     return { from: value(m[1]), to: value(m[2]) };
   });
+}
+
+/** The value that fills a variable's gaps from its observed values: their most common value, mean or median. Null when none is observed. */
+function fillValue(v: Variable, op: { name: string; method: "mean" | "median" | "mode" | "constant" }, present: Cell[]): Cell {
+  if (!present.length) return null;
+  if (op.method === "mode") {
+    const counts = new Map<string, { v: Cell; c: number }>();
+    for (const c of present) { const k = String(c); const e = counts.get(k) ?? { v: c, c: 0 }; e.c++; counts.set(k, e); }
+    return [...counts.values()].sort((a, b) => b.c - a.c || String(a.v).localeCompare(String(b.v)))[0]?.v ?? null;
+  }
+  if (v.type !== "numeric") throw new DataError(`Mean or median imputation needs a numeric variable; ${op.name} is ${v.type}.`);
+  const s = summarize(present as number[]);
+  return op.method === "mean" ? s.mean : s.median;
 }
