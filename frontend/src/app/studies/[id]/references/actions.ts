@@ -8,8 +8,10 @@ import { formatInitials, type ReferenceMetadata } from "@/lib/protocol/reference
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { refToRowFields, rowToRef, type RefRow } from "@/lib/refs/convert";
 import { findDuplicates, mergeInto } from "@/lib/refs/dedupe";
-import { sanitizeRef, type Ref } from "@/lib/refs/model";
+import { normalizeDoi, sanitizeRef, type Ref } from "@/lib/refs/model";
 import { cleanCollectionName, cleanPatch, cleanTags, isUuid } from "@/lib/refs/validate";
+import { repointCitations, type Doc } from "@/lib/writing/doc";
+import { cleanAccepted, proposalFor, sameWork, type IdRow, type Proposal } from "@/lib/refs/identifiers";
 
 export type LookupResult = { found: true; metadata: ReferenceMetadata } | { found: false; error?: string };
 
@@ -344,7 +346,11 @@ export async function addTagsToReferences(studyId: string, ids: string[], tags: 
   return {};
 }
 
-/** Merge duplicates into the reference the user chose to keep: blanks are filled, nothing is overwritten, tags are combined. */
+/**
+ * Merge duplicates into the reference the user chose to keep: blanks are filled, nothing is overwritten, tags are combined. Citations in
+ * Writing documents, linked PDFs, reading notes, screening decisions and team shares move to the kept reference before the duplicates
+ * are deleted (study_references_merge, plan PR 33).
+ */
 export async function mergeReferences(studyId: string, keepId: string, removeIds: string[]): Promise<SaveResult> {
   const w = await writer(studyId);
   if ("error" in w) return { error: w.error };
@@ -360,10 +366,87 @@ export async function mergeReferences(studyId: string, keepId: string, removeIds
   const tags = cleanTags([...(keep.tags ?? []), ...others.flatMap((o) => o.tags ?? [])]);
   const { error } = await w.supabase.from("study_references").update({ ...fields, source: keep.source ?? fields.source, tags, updated_at: new Date().toISOString() }).eq("id", keepId).eq("study_id", studyId);
   if (error) return { error: error.message };
-  const { error: delError } = await w.supabase.from("study_references").delete().in("id", removeIds).eq("study_id", studyId);
-  if (delError) return { error: delError.message };
+  // Writing documents that cite a duplicate, re-pointed here and saved by the merge only if unchanged since this read.
+  const from = new Set(removeIds);
+  const { data: docs, error: docsError } = await w.supabase.from("manuscripts").select("id, content, revision").eq("study_id", studyId);
+  if (docsError) return { error: "Could not read the project's documents, so nothing was merged. Try again." };
+  const documents = ((docs ?? []) as { id: string; content: Doc; revision: number }[])
+    .map((d) => ({ d, r: repointCitations(d.content, from, keepId) }))
+    .filter((x) => x.r.changed > 0)
+    .map((x) => ({ id: x.d.id, revision: x.d.revision, content: x.r.doc }));
+  const { error: mergeError } = await w.supabase.rpc("study_references_merge", { p_study: studyId, p_keep: keepId, p_remove: removeIds, p_documents: documents });
+  if (mergeError) {
+    if (/document_changed/.test(mergeError.message)) return { error: "A document citing these references was saved while merging. Nothing was merged; try again." };
+    if (/function .*study_references_merge|Could not find the function/i.test(mergeError.message)) return { error: "Merging needs a database update first (20270128090000_reference_merge.sql)." };
+    return { error: mergeError.message };
+  }
   touched(studyId);
   return {};
+}
+
+/**
+ * Looks up a missing DOI or PubMed ID for up to 40 of the project's references (plan PR 33). Proposes; changes nothing. A reference
+ * with one identifier gets the other from the same record (basis "identifier"); one with neither is matched by title, year and first
+ * author in Crossref (basis "title"). Read access is enough to look; saving needs write access (addIdentifiers).
+ */
+export async function findMissingIdentifiers(studyId: string): Promise<{ proposals?: Proposal[]; checked?: number; remaining?: number; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown project." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const { data, error } = await a.supabase.from("study_references").select("*").eq("study_id", studyId).or("doi.is.null,pmid.is.null").order("created_at", { ascending: false }).limit(200);
+  if (error) return { error: "Could not read the references." };
+  const all = ((data ?? []) as (RefRow & { id: string })[]).map((row) => { const r = rowToRef(row); return { id: row.id, title: r.title, year: r.year ?? null, authors: r.authors, doi: r.doi ?? null, pmid: r.pmid ?? null } satisfies IdRow; });
+  const batch = all.slice(0, 40);
+  const { fetchVerifiedWork, searchLiterature } = await import("@/lib/literature/search");
+  const lookOne = async (r: IdRow): Promise<Proposal | null> => {
+    try {
+      if (r.doi || r.pmid) {
+        const w = await fetchVerifiedWork(r.doi ? { doi: r.doi } : { pmid: r.pmid!, source: "pubmed" });
+        // Only the same record: its DOI or PMID must be the one the reference already has.
+        if (!w || (r.doi && normalizeDoi(w.doi) !== normalizeDoi(r.doi)) || (!r.doi && w.pmid !== r.pmid)) return null;
+        return proposalFor(r, w, "identifier");
+      }
+      const res = await searchLiterature({ source: "crossref", title: r.title, pageSize: 5 });
+      const w = res.works.find((x) => sameWork(r, x));
+      if (!w) return null;
+      // Crossref seldom carries the PubMed ID; ask for it by the DOI just found.
+      const full = w.doi ? await fetchVerifiedWork({ doi: w.doi }).catch(() => null) : null;
+      return proposalFor(r, full && full.doi === w.doi ? full : w, "title");
+    } catch { return null; }
+  };
+  const proposals: Proposal[] = [];
+  for (let i = 0; i < batch.length; i += 4) {
+    const got = await Promise.all(batch.slice(i, i + 4).map(lookOne));
+    proposals.push(...got.filter((p): p is Proposal => !!p));
+  }
+  return { proposals, checked: batch.length, remaining: Math.max(0, all.length - batch.length) };
+}
+
+/** Saves the identifiers the researcher ticked, into empty fields only. A DOI or PMID already in the project elsewhere is skipped. */
+export async function addIdentifiers(studyId: string, accepted: unknown): Promise<{ saved?: number; skipped?: number; error?: string }> {
+  const w = await writer(studyId);
+  if ("error" in w) return { error: w.error };
+  const items = cleanAccepted(accepted);
+  if (!items.length) return { error: "Tick at least one identifier to add." };
+  const { data, error } = await w.supabase.from("study_references").select("id, doi, pmid").eq("study_id", studyId);
+  if (error) return { error: "Could not read the references." };
+  const rows = (data ?? []) as { id: string; doi: string | null; pmid: string | null }[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const dois = new Set(rows.map((r) => r.doi).filter(Boolean)), pmids = new Set(rows.map((r) => r.pmid).filter(Boolean));
+  let saved = 0, skipped = 0;
+  for (const it of items) {
+    const row = byId.get(it.refId);
+    if (!row) { skipped++; continue; }
+    const patch: Record<string, string> = {};
+    if (it.doi && !row.doi && !dois.has(it.doi)) { patch.doi = it.doi; dois.add(it.doi); }
+    if (it.pmid && !row.pmid && !pmids.has(it.pmid)) { patch.pmid = it.pmid; pmids.add(it.pmid); }
+    if (!Object.keys(patch).length) { skipped++; continue; }
+    const { error: upError } = await w.supabase.from("study_references").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", it.refId).eq("study_id", studyId);
+    if (upError) { skipped++; continue; }
+    saved++;
+  }
+  touched(studyId);
+  return { saved, skipped };
 }
 
 /**

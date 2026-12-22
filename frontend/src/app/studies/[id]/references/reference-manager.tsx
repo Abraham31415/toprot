@@ -15,6 +15,7 @@ import { toCsv } from "@/lib/builders/instruments";
 import { checkRetractions, addTagsToReferences, assignCollection, createCollection, deleteCollection, deleteReferences, importReferences, lookupReference, mergeReferences, renameCollection, updateReference } from "./actions";
 import { RefEditor, authorsFromText, emptyValue, patchFromValue, valueFromRow, type EditorValue } from "./ref-editor";
 import { ImportPanel } from "./import-panel";
+import { IdentifierPanel } from "./identifier-panel";
 import { FullText } from "@/components/literature/full-text";
 
 export type StudyRefRow = RefRow & { id: string; display_order: number; created_at?: string };
@@ -56,6 +57,8 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
   const [showDups, setShowDups] = useState(false);
   const [keep, setKeep] = useState<Record<number, string>>({});
   const [showBib, setShowBib] = useState(false);
+  const [showIds, setShowIds] = useState(false);
+  const [afterImport, setAfterImport] = useState(false);
   const stylePick = useStyle();
 
   const say = (ok: boolean, text: string) => setMsg({ ok, text });
@@ -146,7 +149,7 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
             <div className="mt-3">
               <div className="mt-2 flex gap-2"><label htmlFor="rm-lookup" className="sr-only">DOI, PubMed ID or title</label><input id="rm-lookup" className={f} value={lookup} onChange={(e) => setLookup(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doLookup()} placeholder="e.g. 10.1001/jama.2020.1585, 32167524, or a title" /><button type="button" disabled={pending || !lookup.trim()} onClick={doLookup} className="rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">{pending ? "Looking up..." : "Add"}</button></div></div>
           )}
-          {panel === "import" && <div className="mt-3"><ImportPanel studyId={studyId} existing={references.map(rowToRef)} collections={collections} onDone={(t) => { setPanel(null); done(t); }} /></div>}
+          {panel === "import" && <div className="mt-3"><ImportPanel studyId={studyId} existing={references.map(rowToRef)} collections={collections} onDone={(t) => { setPanel(null); done(t); setAfterImport(true); }} /></div>}
           {editing === "new" && <div className="mt-3"><RefEditor initial={emptyValue()} collections={collections} busy={pending} submitLabel="Add reference" onCancel={() => setEditing(null)} onSave={savingNew} /></div>}
         </section>
       )}
@@ -183,9 +186,18 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
               ? `${r.retracted.length} reference${r.retracted.length === 1 ? " is" : "s are"} recorded as retracted (marked below). Read the retraction notice before citing ${r.retracted.length === 1 ? "it" : "them"}.`
               : `No retractions found among ${r.checked} references with a DOI or PubMed ID.${r.withoutIds ? ` ${r.withoutIds} without either could not be checked.` : ""}` });
           }}>{retraction === "checking" ? "Checking..." : "Check for retractions"}</button>
+          <button type="button" className={btn} onClick={() => setShowIds((v) => !v)}>Find missing DOIs and PMIDs</button>
           <button type="button" className={btn} onClick={() => setShowBib((v) => !v)}>Formatted bibliography</button>
         </div>
       </div>
+
+      {afterImport && !showIds && references.some((r) => !r.doi || !r.pmid) && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-navy/70">Some references have no DOI or PubMed ID.
+          <button type="button" className="text-cobalt underline" onClick={() => { setShowIds(true); setAfterImport(false); }}>Look them up</button>
+          <button type="button" className="text-navy/50 underline" onClick={() => setAfterImport(false)}>Not now</button>
+        </p>
+      )}
+      {showIds && <IdentifierPanel studyId={studyId} readOnly={readOnly} onClose={() => setShowIds(false)} onSaved={(t) => { setShowIds(false); done(t); }} />}
 
       {selected.size > 0 && !readOnly && (
         <section className="rounded-xl border border-cobalt bg-white p-3" aria-label="Selected references">
