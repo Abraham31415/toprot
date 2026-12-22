@@ -129,6 +129,46 @@ describe("plans and credits", () => {
     expect(c.sends[0].kind).toBe("service");
   });
 
+  it("sends a receipt for each real credit pack, straight away, but never for a test payment", async () => {
+    const ann = await person({ ageDays: 40 });
+    const pack = async (isTest = false) => {
+      const pay = (await q(`insert into public.payments (user_id, provider, tx_ref, kind, product_key, amount, currency, status, verified_at, fulfilled_at, is_test)
+             values ($1, 'dodo', $2, 'pack', 'credits_2000', 4.99, 'USD', 'succeeded', now(), now(), $3) returning id`, [ann, `toprot-test-${randomUUID()}`, isTest]))[0].id;
+      await q("insert into public.ai_credit_lots (user_id, source, payment_id, credits_mcr, expires_at) values ($1, 'purchase', $2, 2000000, timestamptz '2027-12-22 14:02:00+00')", [ann, pay]);
+      return pay as string;
+    };
+    await pack(true);
+    expect((await claim(ann)).sends).toEqual([]);
+    const first = await pack();
+    const c = await claim(ann);
+    expect(c.sends).toHaveLength(1);
+    expect(c.sends[0]).toMatchObject({ key: "credits_bought", kind: "service", vars: { credits_place: "your account", billing_path: "/billing" } });
+    const r = renderLifecycle({ ...c.sends[0], globals: c.globals }, "https://toprot.test");
+    expect(r.subject).toBe("Your 2,000 AI credits are ready");
+    expect(r.text).toContain("2,000 AI credits are now in your account.");
+    expect(r.text).toContain("They stay usable until 22 December 2027.");
+    expect(r.text).toContain("https://toprot.test/billing");
+    await finishAll(c.sends);
+    expect((await claim(ann)).sends).toEqual([]);
+    // A second pack the same day still gets its own receipt, despite the one-email-a-day rule.
+    const second = await pack();
+    const again = await claim(ann);
+    expect(again.sends.map((x: any) => [x.key, x.vars.credits_mcr])).toEqual([["credits_bought", 2000000]]);
+    expect(first).not.toBe(second);
+  });
+
+  it("sends a team pack's receipt to the buyer, naming the team and its billing page", async () => {
+    const ann = await person({ ageDays: 40 });
+    const team = (await q("insert into public.teams (name, created_by) values ('Eye Unit', $1) returning id", [ann]))[0].id;
+    await q(`insert into public.payments (user_id, provider, tx_ref, kind, product_key, amount, currency, status, verified_at, fulfilled_at, team_id)
+             values ($1, 'dodo', $2, 'team_pack', 'credits_5000', 9.99, 'USD', 'succeeded', now(), now(), $3)`, [ann, `toprot-test-${randomUUID()}`, team]);
+    const c = await claim(ann);
+    const r = renderLifecycle({ ...c.sends[0], globals: c.globals }, "https://toprot.test");
+    expect(r.text).toContain("5,000 AI credits are now in Eye Unit's shared credits.");
+    expect(r.text).not.toContain("stay usable until");
+    expect(r.text).toContain(`https://toprot.test/teams/${team}/billing`);
+  });
+
   it("warns before purchased credits expire, and when a cancelled plan is about to end", async () => {
     const ann = await person({ ageDays: 40 });
     await q("insert into public.ai_credit_lots (user_id, source, credits_mcr, used_mcr, expires_at) values ($1, 'purchase', 500000, 100000, now() + interval '10 days')", [ann]);
