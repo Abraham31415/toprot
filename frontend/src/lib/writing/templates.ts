@@ -13,7 +13,8 @@ import { blocksForSections } from "./protocol-template";
 
 export type TemplateId =
   | "blank" | "research_proposal" | "original_article" | "observational_article" | "trial_article" | "diagnostic_accuracy_article"
-  | "qualitative_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract" | "literature_review" | "protocol";
+  | "qualitative_article" | "systematic_review" | "case_report" | "thesis" | "dissertation" | "conference_abstract" | "literature_review" | "protocol"
+  | "review_report" | "study_report";
 
 export type Section = { title: string; level: 1 | 2 | 3; hint?: string; wordLimit?: number };
 export type Template = {
@@ -28,6 +29,9 @@ export type Template = {
 
 const LIT_REVIEW_HINT = "What published studies show about your question, organised by theme, ending with the gap your study fills.";
 const FRAMEWORK_HINT = "A diagram and a short explanation of how the exposures, outcomes and other variables are expected to relate.";
+const PAST_TENSE_HINT = "Write what was done, in the past tense. Text placed from the protocol is in the future tense.";
+const AMENDMENTS_HINT = "What changed after approval and what happened differently from the protocol. Use Amendments and deviations in the Data Studio row of the toolbar to place them from the project.";
+const RESULTS_HINT = "One section per specific objective. Use Results by objective in the Data Studio row of the toolbar to place each objective's linked tables and figures.";
 const DEFINITIONS_HINT = "How each key term and variable is defined and measured in this study.";
 // Not an item of STROBE, CONSORT or STARD, but most journals ask for the ethics statement in the Methods.
 const ETHICS_SECTION: Section = { title: "Ethics approval and consent", level: 2, hint: "Approval body and reference number, and how consent was obtained." };
@@ -322,14 +326,15 @@ export const TEMPLATES: Template[] = [
       { title: "Operational definitions", level: 2, hint: DEFINITIONS_HINT },
       { title: "Chapter 2: Literature review", level: 1, hint: LIT_REVIEW_HINT },
       { title: "Conceptual framework", level: 2, hint: FRAMEWORK_HINT },
-      { title: "Chapter 3: Methods", level: 1 },
+      { title: "Chapter 3: Methods", level: 1, hint: PAST_TENSE_HINT },
       { title: "Study design and setting", level: 2 },
       { title: "Population and sampling", level: 2 },
       { title: "Data collection", level: 2 },
       { title: "Quality control", level: 2, hint: "Training, piloting of tools, supervision and checks on data quality." },
       { title: "Data analysis", level: 2 },
       { title: "Ethical considerations", level: 2 },
-      { title: "Chapter 4: Results", level: 1 },
+      { title: "Amendments and deviations", level: 2, hint: AMENDMENTS_HINT },
+      { title: "Chapter 4: Results", level: 1, hint: RESULTS_HINT },
       { title: "Chapter 5: Discussion", level: 1 },
       { title: "Study limitations", level: 2 },
       { title: "Chapter 6: Conclusions and recommendations", level: 1 },
@@ -353,17 +358,76 @@ export const TEMPLATES: Template[] = [
       { title: "Scope and delimitations", level: 2 },
       { title: "Chapter 2: Literature review", level: 1 },
       { title: "Theoretical or conceptual framework", level: 2, hint: FRAMEWORK_HINT },
-      { title: "Chapter 3: Research methodology", level: 1 },
+      { title: "Chapter 3: Research methodology", level: 1, hint: PAST_TENSE_HINT },
       { title: "Research design", level: 2 },
       { title: "Study population and sampling", level: 2 },
       { title: "Instruments and data collection", level: 2 },
       { title: "Validity, reliability and rigour", level: 2 },
       { title: "Data analysis", level: 2 },
       { title: "Ethical considerations", level: 2 },
-      { title: "Chapter 4: Findings", level: 1 },
+      { title: "Amendments and deviations", level: 2, hint: AMENDMENTS_HINT },
+      { title: "Chapter 4: Findings", level: 1, hint: RESULTS_HINT },
       { title: "Chapter 5: Discussion of findings", level: 1 },
       { title: "Chapter 6: Conclusions, implications and recommendations", level: 1 },
       { title: "Limitations and further research", level: 2 },
+      { title: "Appendices", level: 1 },
+    ],
+  },
+  {
+    id: "review_report",
+    name: "Review report",
+    description: "The full report of a systematic or scoping review, for a degree or a funder: PRISMA order, with room for every table and the flow diagram.",
+    guideline: "PRISMA 2020. Use the full checklist to confirm every item is reported.",
+    sections: [
+      { title: "Declaration", level: 1 },
+      { title: "Abstract", level: 1 },
+      { title: "List of abbreviations", level: 1 },
+      { title: "Chapter 1: Introduction", level: 1 },
+      { title: "Rationale", level: 2 },
+      { title: "Objectives", level: 2 },
+      { title: "Chapter 2: Methods", level: 1, hint: PAST_TENSE_HINT },
+      { title: "Protocol and registration", level: 2 },
+      { title: "Eligibility criteria", level: 2 },
+      { title: "Information sources", level: 2 },
+      { title: "Search strategy", level: 2 },
+      { title: "Selection process", level: 2 },
+      { title: "Data collection and items", level: 2 },
+      { title: "Risk of bias assessment", level: 2 },
+      { title: "Synthesis methods", level: 2 },
+      { title: "Amendments to the review protocol", level: 2, hint: AMENDMENTS_HINT },
+      { title: "Chapter 3: Results", level: 1, hint: RESULTS_HINT },
+      { title: "Study selection", level: 2, hint: "Include the flow diagram." },
+      { title: "Study characteristics", level: 2 },
+      { title: "Risk of bias in studies", level: 2 },
+      { title: "Results of syntheses", level: 2 },
+      { title: "Certainty of evidence", level: 2 },
+      { title: "Chapter 4: Discussion", level: 1 },
+      { title: "Limitations", level: 2 },
+      { title: "Chapter 5: Conclusions and recommendations", level: 1 },
+      { title: "Appendices", level: 1, hint: "The full search strategies, the data extraction form and the excluded studies with reasons." },
+    ],
+  },
+  {
+    id: "study_report",
+    name: "Study report",
+    description: "The full report of a secondary analysis of existing data: the analysis plan, the data used, the results by objective and their meaning.",
+    sections: [
+      { title: "Abstract", level: 1 },
+      { title: "List of abbreviations", level: 1 },
+      { title: "Chapter 1: Introduction", level: 1 },
+      { title: "Background", level: 2 },
+      { title: "Objectives", level: 2 },
+      { title: "Chapter 2: Methods", level: 1, hint: PAST_TENSE_HINT },
+      { title: "Data source", level: 2, hint: "Where the data came from, who collected it, when, and how you were given access." },
+      { title: "Study population", level: 2 },
+      { title: "Variables", level: 2 },
+      { title: "Data analysis", level: 2 },
+      { title: "Ethical considerations", level: 2, hint: "Approval or waiver for using existing data, and how confidentiality was kept." },
+      { title: "Changes to the analysis plan", level: 2, hint: AMENDMENTS_HINT },
+      { title: "Chapter 3: Results", level: 1, hint: RESULTS_HINT },
+      { title: "Chapter 4: Discussion", level: 1 },
+      { title: "Limitations", level: 2, hint: "Limits of data collected for another purpose: missing variables, measurement and selection." },
+      { title: "Chapter 5: Conclusions and recommendations", level: 1 },
       { title: "Appendices", level: 1 },
     ],
   },
@@ -392,6 +456,10 @@ export const TEMPLATES: Template[] = [
     sections: PROTOCOL_SECTIONS,
   },
 ];
+
+/** The report documents the Dissertation builder makes (plan PR 43): written from the REC-approved protocol, results by objective. */
+export const REPORT_TEMPLATES = new Set<TemplateId>(["thesis", "dissertation", "review_report", "study_report"]);
+export const isReportTemplate = (id: TemplateId) => REPORT_TEMPLATES.has(id);
 
 export const TEMPLATE_IDS = TEMPLATES.map((t) => t.id) as TemplateId[];
 export const isTemplateId = (v: unknown): v is TemplateId => typeof v === "string" && (TEMPLATE_IDS as string[]).includes(v);

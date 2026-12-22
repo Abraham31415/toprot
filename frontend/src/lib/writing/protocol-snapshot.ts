@@ -13,9 +13,32 @@ const FIELDS = `id, version_number, study_title, principal_investigator_name, re
   inclusion_criteria, exclusion_criteria, calculated_sample_size, sample_size_method, data_collection_methods, data_sources, data_management_plan,
   statistical_methods, primary_analysis, significance_level, analysis_software, ethical_approval_body, consent_process, risks_and_benefits, confidentiality_plan`;
 
+export type ReportBasis = "approved" | "registered" | "draft";
+type Scope = "current" | ReportBasis;
+
 export async function loadProtocolSnapshot(supabase: Client, studyId: string): Promise<ProtocolSnapshot | null> {
-  const latest = (fields: string) => supabase.from("protocol_versions").select(fields)
-    .eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle();
+  return (await loadScoped(supabase, studyId, "current"))?.snapshot ?? null;
+}
+
+/**
+ * The protocol a dissertation or report is written from (plan PR 43): the newest version marked REC-approved; until one is marked,
+ * the newest locked (registered) version, as before; with neither, the newest draft. Says which, so the page can tell the person.
+ */
+export async function loadReportProtocol(supabase: Client, studyId: string): Promise<{ snapshot: ProtocolSnapshot; versionId: string; basis: ReportBasis } | null> {
+  for (const basis of ["approved", "registered", "draft"] as const) {
+    const r = await loadScoped(supabase, studyId, basis);
+    if (r) return { ...r, basis };
+  }
+  return null;
+}
+
+async function loadScoped(supabase: Client, studyId: string, scope: Scope): Promise<{ snapshot: ProtocolSnapshot; versionId: string } | null> {
+  const latest = (fields: string) => {
+    let q = supabase.from("protocol_versions").select(fields).eq("study_id", studyId);
+    q = scope === "current" ? q.in("status", ["draft", "registered"]) : scope === "draft" ? q.eq("status", "draft") : q.in("status", ["registered", "superseded"]);
+    if (scope === "approved") q = q.not("rec_approved_on", "is", null);
+    return q.order("version_number", { ascending: false }).limit(1).maybeSingle();
+  };
   // Columns added by later migrations, oldest first, each read only once it exists: the newest are dropped until a read works.
   const OPTIONAL = [
     "design_details", // 20270101090000
@@ -28,6 +51,8 @@ export async function loadProtocolSnapshot(supabase: Client, studyId: string): P
   let v: unknown = null;
   for (let n = OPTIONAL.length; n >= 0; n--) {
     const r = await latest([FIELDS, ...OPTIONAL.slice(0, n)].join(", "));
+    // Before the REC approval migration there is no approved version to find.
+    if (r.error && scope === "approved" && /rec_approved_on/.test(r.error.message)) return null;
     if (!r.error) { v = r.data; break; }
   }
   if (!v) return null;
@@ -40,7 +65,7 @@ export async function loadProtocolSnapshot(supabase: Client, studyId: string): P
   ]);
   const { id: _id, version_number, ...fields } = v as unknown as Record<string, unknown> & { id: string; version_number: number };
   void _id;
-  return {
+  const snapshot: ProtocolSnapshot = {
     ...(fields as Omit<ProtocolSnapshot, "version" | "objectives" | "variables">),
     version: version_number,
     objectives: ((objectives ?? []) as NonNullable<ProtocolSnapshot["objectives"]>).map((o) => ({
@@ -49,4 +74,5 @@ export async function loadProtocolSnapshot(supabase: Client, studyId: string): P
     variables: (variables ?? []) as ProtocolSnapshot["variables"],
     questionnaires: questionnaireAppendices((qv ?? []) as QuestionnaireVersionRow[]),
   };
+  return { snapshot, versionId: (v as { id: string }).id };
 }

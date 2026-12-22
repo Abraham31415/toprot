@@ -7,11 +7,15 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { countWords, validateDoc, DocError, type Doc } from "@/lib/writing/doc";
 import { isJournalId } from "@/lib/writing/journals";
-import { buildTemplateDoc, isTemplateId } from "@/lib/writing/templates";
+import { buildTemplateDoc, isReportTemplate, isTemplateId } from "@/lib/writing/templates";
 import { isUuid } from "@/lib/refs/validate";
 import type { ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
-import { loadProtocolSnapshot } from "@/lib/writing/protocol-snapshot";
+import { loadProtocolSnapshot, loadReportProtocol } from "@/lib/writing/protocol-snapshot";
 import type { RefRow } from "@/lib/refs/convert";
+import { objectiveOptions, type LinkableObjective, type ObjectiveOption } from "@/lib/protocol/objective-links";
+import { objectiveLabels } from "@/lib/protocol/options";
+import { amendmentsAndDeviations as buildAmendments } from "@/lib/writing/report-sections";
+import type { DocNode } from "@/lib/writing/doc";
 import { normalizeDoi } from "@/lib/refs/model";
 
 // Every write goes through row-level security (owners and editors can write) and the Postgres functions
@@ -62,17 +66,19 @@ export async function createManuscript(
   const t = cleanTitle(title);
   if (!t) return { error: "Give the manuscript a title (up to 200 characters)." };
   const style = STYLE_ID.test(styleId) && styleId.length <= 120 ? styleId : "apa";
-  const protocol = opts?.fromProtocol === true ? await loadProtocolSnapshot(s.supabase, studyId) : null;
+  // A dissertation or report is written from the REC-approved protocol (or, until one is marked, the newest locked version), and
+  // remembers which; other documents use the current protocol, as before.
+  const report = isReportTemplate(template) ? await loadReportProtocol(s.supabase, studyId) : null;
+  const protocol = opts?.fromProtocol === true ? (report?.snapshot ?? await loadProtocolSnapshot(s.supabase, studyId)) : null;
   let content: Doc;
   try { content = validateDoc(buildTemplateDoc(template, protocol)); } catch (e) {
     console.error("createManuscript: template with protocol text did not validate", e);
     content = buildTemplateDoc(template);
   }
-  const { data, error } = await s.supabase
-    .from("manuscripts")
-    .insert({ study_id: studyId, title: t, template, style_id: style, content, word_count: countWords(content), created_by: s.userId })
-    .select("id")
-    .single();
+  const row: Record<string, unknown> = { study_id: studyId, title: t, template, style_id: style, content, word_count: countWords(content), created_by: s.userId };
+  let { data, error } = await s.supabase.from("manuscripts").insert(report ? { ...row, protocol_version_id: report.versionId } : row).select("id").single();
+  // Before the dissertation builder migration there is no protocol_version_id column: create the document without it.
+  if (error && report && /protocol_version_id/.test(error.message)) ({ data, error } = await s.supabase.from("manuscripts").insert(row).select("id").single());
   if (error || !data) return { error: "Could not create the manuscript. Check that you own this study." };
   revalidatePath(`/studies/${studyId}/writing`);
   revalidatePath("/writing");
@@ -378,4 +384,54 @@ export async function fillMissingAbstracts(studyId: string, skipIds: string[] = 
   }
   if (filled) revalidatePath(`/studies/${studyId}/references`);
   return { filled, checked: batch.length, remaining: fetchable.length - batch.length, withoutId, notFound };
+}
+
+export type ObjectiveResults = {
+  objectives: ObjectiveOption[];
+  basis: { version: number; basis: "approved" | "registered" | "draft" } | null;
+  analyses: { id: string; title: string; objectiveRef: string | null; tables: string[] }[];
+  charts: { id: string; title: string; objectiveRef: string | null }[];
+};
+
+/** The protocol's objectives and the saved results linked to each, for placing results by objective (plan PR 43). */
+export async function resultsByObjective(studyId: string): Promise<ObjectiveResults | { error: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const [report, analyses, charts] = await Promise.all([
+    loadReportProtocol(a.supabase, studyId),
+    a.supabase.from("ds_analyses").select("*, ds_datasets!inner(deleted_at)").eq("study_id", studyId).eq("status", "completed").is("ds_datasets.deleted_at", null).order("created_at").limit(300),
+    listLinkableCharts(studyId),
+  ]);
+  const objectives = report ? objectiveOptions((report.snapshot.objectives ?? []) as unknown as LinkableObjective[], objectiveLabels(report.snapshot.study_design ?? "")) : [];
+  return {
+    objectives,
+    basis: report ? { version: report.snapshot.version, basis: report.basis } : null,
+    analyses: (analyses.data ?? []).map((r) => ({
+      id: r.id as string, title: r.title as string, objectiveRef: (r as { objective_ref?: string | null }).objective_ref ?? null,
+      tables: (((r.result as { tables?: { title: string }[] } | null)?.tables) ?? []).map((t) => t.title),
+    })).filter((x) => x.tables.length),
+    charts: (charts.charts ?? []).map((c) => ({ id: c.id, title: c.title, objectiveRef: c.objectiveRef })),
+  };
+}
+
+/** The final report's content, for the Amendments and deviations section (plan PR 43: the Final report folds into the dissertation). */
+export async function amendmentsAndDeviations(studyId: string): Promise<{ nodes?: DocNode[]; error?: string }> {
+  if (!isUuid(studyId)) return { error: "Unknown study." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const [report, { data: study }, { data: amendments }, { data: deviations }] = await Promise.all([
+    loadReportProtocol(a.supabase, studyId),
+    a.supabase.from("studies").select("current_enrollment").eq("id", studyId).maybeSingle(),
+    a.supabase.from("amendments").select("reason, created_at").eq("study_id", studyId).order("created_at"),
+    a.supabase.from("deviations").select("category, description, occurred_at, impact_assessment").eq("study_id", studyId).order("occurred_at"),
+  ]);
+  const planned = Number((report?.snapshot as { calculated_sample_size?: number | null } | undefined)?.calculated_sample_size) || null;
+  return {
+    nodes: buildAmendments({
+      plannedSampleSize: planned, enrolled: Number(study?.current_enrollment) || null, protocolVersion: report?.snapshot.version ?? null,
+      amendments: (amendments ?? []) as { reason: string; created_at: string }[],
+      deviations: (deviations ?? []) as { category: string; description: string; occurred_at: string; impact_assessment: string | null }[],
+    }),
+  };
 }
