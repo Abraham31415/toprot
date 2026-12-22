@@ -76,24 +76,24 @@ export function AdminShell({ email, role, openAlerts, unreadInbox = 0, mfaWarnin
 
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-surface/95 px-4 backdrop-blur-sm">
-          <div className="flex items-center gap-2 lg:hidden">
+          <div className="flex min-w-0 items-center gap-2 lg:hidden">
             <button type="button" onClick={() => setDrawer((v) => !v)} aria-expanded={drawer} aria-controls="admin-drawer" aria-label={drawer ? "Close menu" : "Open menu"} className="rounded-control border border-line-strong p-2">
               {drawer ? <X className="h-4 w-4" aria-hidden="true" /> : <Menu className="h-4 w-4" aria-hidden="true" />}
             </button>
-            <span className="inline-flex items-center gap-2 font-semibold"><BrandLogo size={22} />ToProt Admin</span>
+            <span className="inline-flex items-center gap-2 whitespace-nowrap font-semibold"><BrandLogo size={22} /><span className="max-sm:sr-only">ToProt </span>Admin</span>
           </div>
           <div className="hidden lg:block" />
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
             {openAlerts > 0 && (
-              <Link href="/admin/system" className="inline-flex items-center gap-1.5 rounded-full border border-warning-line bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-ink">
-                <ChartColumn className="h-3.5 w-3.5" aria-hidden="true" />{openAlerts} open {openAlerts === 1 ? "alert" : "alerts"}
+              <Link href="/admin/system" title={`${openAlerts} open ${openAlerts === 1 ? "alert" : "alerts"}`} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-warning-line bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-ink">
+                <ChartColumn className="h-3.5 w-3.5" aria-hidden="true" />{openAlerts}<span className="max-sm:sr-only"> open {openAlerts === 1 ? "alert" : "alerts"}</span>
               </Link>
             )}
-            <Link href="/admin/security" className={`inline-flex items-center gap-1.5 rounded-control px-2 py-1 text-xs ${mfaWarning ? "text-warning-ink" : "text-ink-muted hover:text-ink"}`}>
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />{mfaWarning ? "MFA is off" : "Security"}
+            <Link href="/admin/security" title={mfaWarning ? "MFA is off" : "Security"} className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-control p-2 text-xs sm:px-2 sm:py-1 ${mfaWarning ? "text-warning-ink" : "text-ink-muted hover:text-ink"}`}>
+              <ShieldCheck className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" /><span className="max-sm:sr-only">{mfaWarning ? "MFA is off" : "Security"}</span>
             </Link>
             <span className="hidden text-xs text-ink-muted sm:inline" title={email}>{role}</span>
-            <Link href="/dashboard" className="inline-flex items-center gap-1.5 rounded-control px-2 py-1 text-xs text-ink-muted hover:text-ink"><LogOut className="h-3.5 w-3.5" aria-hidden="true" />Back to app</Link>
+            <Link href="/dashboard" title="Back to app" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-control p-2 text-xs text-ink-muted hover:text-ink sm:px-2 sm:py-1"><LogOut className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" /><span className="max-sm:sr-only">Back to app</span></Link>
           </div>
         </header>
 
