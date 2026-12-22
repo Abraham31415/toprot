@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { formatMoney, type Catalog } from "@/lib/billing/catalog";
 import { RECOMMENDED_PLAN, type PlanCard } from "@/lib/billing/plan-display";
 import { PLAN_KEYS, type PlanKey } from "@/lib/datastudio/entitlements";
+import { Hint } from "@/components/ds/hint";
 import { cancelRenewal, previewUpgrade, resumeRenewal, startCheckout, upgradePlan, type UpgradeQuote } from "./actions";
 
 const primary = "inline-flex items-center justify-center rounded-md bg-cobalt px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-cobalt-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-cobalt focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
@@ -165,7 +166,6 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
               <ul className="mt-4 space-y-2 text-sm text-navy/80">
                 {[c.credits, c.projects, `Data Studio: ${c.statistics.charAt(0).toLowerCase()}${c.statistics.slice(1)}`].map((b) => <li key={b} className="flex gap-2"><Check /><span>{b}</span></li>)}
               </ul>
-              <p className="mt-3 text-xs text-navy/60">{c.renewal}.</p>
               {c.key !== "free" && (
                 <div className="mt-auto pt-4">
                   <div className="flex flex-wrap items-center gap-3">
@@ -213,14 +213,21 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
           );
         })}
       </div>
-      <p className="mt-3 text-xs text-navy/60">{autoRenews ? "Paid plans renew automatically until you cancel. Cancel any time and keep your plan until the end of the period you paid for. Upgrading a plan that renews automatically takes effect at once: you pay the difference for the rest of the current period, and your billing date stays the same." : "Each month is a separate payment. Nothing renews automatically, and you are not charged unless you complete a payment."}</p>
+      <Hint className="mt-3" label="How plans and credits work">
+        {individual.map((c) => <p key={c.key}><span className="font-medium">{c.name}:</span> {c.renewal}.</p>)}
+        <p>{autoRenews ? "Paid plans renew automatically until you cancel. Cancel any time and keep your plan until the end of the period you paid for. Upgrading a plan that renews automatically takes effect at once: you pay the difference for the rest of the current period, and your billing date stays the same." : "Each month is a separate payment. Nothing renews automatically, and you are not charged unless you complete a payment."}</p>
+      </Hint>
 
       {team && (
         <div className="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line bg-white p-5">
           <div className="max-w-2xl">
             <div className="flex items-center gap-2"><h3 className="text-base font-semibold text-navy">{team.name}</h3></div>
-            <p className="mt-1 text-sm text-navy/75">{team.price} {team.period}. {team.seats}. {team.credits}. {team.collaboration}. Every Data Studio method, the same as Advanced.</p>
-            <p className="mt-1 text-xs text-navy/60">A team owner subscribes for the team from the team&apos;s billing page. It does not change your personal plan or your personal credits.</p>
+            <p className="mt-1 text-sm text-navy/75">{team.price} {team.period}, with shared AI credits.</p>
+            <Hint className="mt-2" label="What Teams includes">
+              <p>{team.seats}. {team.credits}.</p>
+              <p>{team.collaboration}. Every Data Studio method, the same as Advanced.</p>
+              <p>A team owner subscribes for the team from the team&apos;s billing page. It does not change your personal plan or your personal credits.</p>
+            </Hint>
           </div>
           <Link href="/teams" className={secondary}>Go to teams</Link>
         </div>
@@ -231,7 +238,8 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
           <h3 className="text-base font-semibold text-navy">Extra AI credits</h3>
           <Badge>Paid subscribers</Badge>
         </div>
-        <p className="mt-1 text-sm text-navy/65">Prepaid top-ups for when your plan credits run out. Plan credits are used first, then purchased credits, earliest expiry first.</p>
+        <p className="mt-1 text-sm text-navy/65">Top-ups for when your plan credits run out.</p>
+        <Hint className="mt-1"><p>Plan credits are used first, then purchased credits, earliest expiry first.</p></Hint>
 
         {!isSubscriber && (
           <div className="mt-3 flex items-start gap-2 rounded-lg border border-gold/50 bg-gold/10 px-3 py-2.5 text-sm text-[#6f4a14]">
