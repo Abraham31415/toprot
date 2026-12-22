@@ -9,6 +9,7 @@ import { ACCEPT_AS, SUGGEST_BATCH, type Criterion, type Suggestion } from "@/lib
 import { deleteSearch, logSearch, saveReviewCollections, saveReviewSettings, setScreening, updateSearch, type Decision, type SearchInput } from "./actions";
 import { Hint } from "@/components/ds/hint";
 import { suggestScreening } from "./ai-actions";
+import { AiButton } from "@/components/ai";
 
 export type ScreenRef = { id: string; label: string; title: string; authors: string; journal: string; abstract: string; collectionId: string | null; link: string };
 export type LoggedSearch = { id: string; source: string; kind: "database" | "register" | "other"; query: string; filters: string; searchedOn: string; resultsCount: number | null; recordsIdentified: number | null; note: string };
@@ -316,9 +317,8 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
             <p className="text-navy/70">AI suggestions are checked against your eligibility criteria. Add inclusion and exclusion criteria to the protocol to use them.</p>
           ) : (
             <>
-              <button type="button" className={btn} disabled={running || unsuggested.length === 0} onClick={() => void suggest()}>
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {unsuggested.length ? `Suggest for ${unsuggested.length} record${unsuggested.length === 1 ? "" : "s"} still to screen` : "Every record to screen has a suggestion"}
-              </button>
+              <AiButton busy={running} busyLabel="Suggesting..." disabled={unsuggested.length === 0} onClick={() => void suggest()}
+                label={unsuggested.length ? `Suggest for ${unsuggested.length} record${unsuggested.length === 1 ? "" : "s"} still to screen` : "Every record to screen has a suggestion"} />
               {running && <button type="button" className={btn} onClick={() => { stop.current = true; }}>Stop</button>}
               <span role="status" className="text-xs text-navy/65">
                 {run ? `${running ? "Suggesting" : "Suggested"} ${run.done} of ${run.total}${run.credits ? ` · ${run.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credits` : ""}` : ""}
@@ -387,7 +387,7 @@ function SuggestionNote({ s, critText, canAccept, busy, onAccept }: { s: Suggest
   return (
     <div className="mt-2 rounded-md border border-dashed border-navy/25 bg-soft/30 p-2 text-xs text-navy/80" aria-label="AI suggestion">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-navy/60">AI suggests</span>
+        <span className="inline-flex items-center gap-1 text-cobalt-dark"><Sparkles className="h-3 w-3" aria-hidden="true" />AI suggests</span>
         <span className={`rounded border px-1.5 py-0.5 font-medium ${tone}`}>{SUGGESTION_LABEL[s.suggestion]}</span>
         {s.criteria.map((c) => <abbr key={c} title={critText.get(c)} className="rounded bg-white px-1 text-navy/70 no-underline">{c}</abbr>)}
         {canAccept && <button type="button" disabled={busy} onClick={onAccept} className="ml-auto rounded-md border border-cobalt px-2 py-0.5 font-medium text-cobalt hover:bg-cobalt hover:text-white disabled:opacity-50">{ACCEPT_LABEL[s.suggestion]}</button>}

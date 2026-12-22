@@ -16,6 +16,8 @@ import { runOcr } from "./run-ocr";
 import { DownloadCsvButton, SaveNoteButton } from "./ai-note-buttons";
 import { formatBytes, limitsLine, uploadVerdict, type LibraryLimits } from "@/lib/pdf/limits";
 import { CloudPickButtons } from "@/components/cloud/cloud-pick";
+import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
+import type { AiMode } from "@/lib/ai/modes";
 
 export type LibraryDoc = {
   id: string; title: string; status: "ready" | "no_text" | "failed"; page_count: number | null; file_size: number;
@@ -26,7 +28,6 @@ export type LibraryDoc = {
 };
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
-const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 const mb = formatBytes;
 
 type Upload = { key: string; name: string; state: "uploading" | "reading" | "ocr" | "done" | "error"; message?: string; id?: string; linkNote?: string; samePaper?: SamePaper[] };
@@ -58,6 +59,8 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false, studi
   const [answer, setAnswer] = useState<{ result: AskResult; usedAi: boolean; question: string } | null>(null);
   const [papers, setPapers] = useState<VerifiedPaper[] | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiMode, setAiMode] = useState<AiMode>("standard");
+  const [which, setWhich] = useState<"ask" | "compare" | null>(null);
   const [pending, start] = useTransition();
   const [drag, setDrag] = useState(false);
 
@@ -149,14 +152,14 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false, studi
     if ("error" in r) setSearchError(r.error); else setHits(r.hits);
   });
   const ask = () => start(async () => {
-    setAiError(null); setAnswer(null); setPapers(null);
+    setWhich("ask"); setAiError(null); setAnswer(null); setPapers(null);
     const asked = question;
-    const r = await askDocuments(asked, chosen, crypto.randomUUID());
+    const r = await askDocuments(asked, chosen, crypto.randomUUID(), aiMode);
     if ("error" in r) setAiError(r.error); else setAnswer({ ...r, question: asked });
   });
   const compare = () => start(async () => {
-    setAiError(null); setAnswer(null); setPapers(null);
-    const r = await compareDocuments(chosen, crypto.randomUUID());
+    setWhich("compare"); setAiError(null); setAnswer(null); setPapers(null);
+    const r = await compareDocuments(chosen, crypto.randomUUID(), aiMode);
     if ("error" in r) setAiError(r.error); else setPapers(r.papers);
   });
 
@@ -277,14 +280,16 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false, studi
 
           <section aria-labelledby="lib-ask-h" className="rounded-md border border-line bg-white p-4">
             <h2 id="lib-ask-h" className="text-sm font-semibold text-navy">Ask your PDFs</h2>
-            <p className="mt-1 text-xs text-navy/65">Uses AI credits. Every quote is checked against the PDF text.</p>
+            <p className="mt-1 text-xs text-navy/65">Every quote is checked against the PDF text.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <label htmlFor="lib-question" className="sr-only">Your question</label>
               <input id="lib-question" className={`${field} flex-1`} value={question} maxLength={1000} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && question.trim().length >= 5 && ask()} placeholder="e.g. What sample size did the authors use, and how did they justify it?" />
-              <button type="button" disabled={pending || question.trim().length < 5} onClick={ask} className="rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">{pending ? "Working..." : "Ask"}</button>
-              <button type="button" disabled={pending || chosen.length < 2 || chosen.length > 4} onClick={compare} title="Select 2 to 4 PDFs" className={btn}>Compare selected ({chosen.length})</button>
+              <AiButton label="Ask" busyLabel="Reading..." busy={pending && which === "ask"} disabled={pending || question.trim().length < 5} onClick={ask} tone="primary" size="md" />
+              <AiButton label={`Compare selected (${chosen.length})`} busyLabel="Comparing..." busy={pending && which === "compare"} disabled={pending || chosen.length < 2 || chosen.length > 4} onClick={compare} title="Select 2 to 4 PDFs" size="md" />
             </div>
-            {aiError && <p role="alert" className="mt-3 text-sm text-red-700">{aiError}</p>}
+            <AiModeSwitch value={aiMode} onChange={setAiMode} disabled={pending} className="mt-2" />
+            <AiError message={aiError} className="mt-3" />
+            {(answer || papers) && <AiLabel className="mt-3" note="Written by AI from your PDFs. Each quote was found in the PDF text, but the wording around it is AI's, so check it before you use it." />}
             {answer && <AnswerView result={answer.result} canSend={canSend} />}
             {answer && answer.result.found && <div className="mt-3"><SaveNoteButton key={answer.question + answer.result.points.length} input={{ kind: "answer", question: answer.question, result: answer.result }} /></div>}
             {papers && <CompareView papers={papers} canSend={canSend} />}
