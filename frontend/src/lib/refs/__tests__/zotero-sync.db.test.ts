@@ -33,3 +33,28 @@ describe("Zotero connections", () => {
     await db.pool.query(sql);
   });
 });
+
+describe("Zotero deletions", () => {
+  it("are noted only for linked references in a connected project, and forgotten on disconnect", async () => {
+    const owner = await h.person("Owner3");
+    const study = await h.project(owner.id);
+    const add = (title: string, key: string | null) => db.pool.query("insert into study_references (study_id, identifier_type, title, zotero_library, zotero_key) values ($1, 'manual', $2, $3, $4) returning id", [study, title, key && "users/42", key]).then((r) => r.rows[0].id as string);
+    const before = await add("Before connecting", "ITEMAAAA");
+    await db.pool.query("delete from study_references where id = $1", [before]);
+    const count = async () => Number((await db.pool.query("select count(*) from zotero_pending_deletions where study_id = $1", [study])).rows[0].count);
+    expect(await count()).toBe(0);
+    await db.pool.query("insert into zotero_connections (study_id, connected_by, library_kind, library_id, api_key_sealed) values ($1, $2, 'user', '42', 'v1.x.y.z')", [study, owner.id]);
+    const linkedId = await add("Linked", "ITEMBBBB");
+    const localId = await add("Only here", null);
+    await db.pool.query("delete from study_references where id = any($1)", [[linkedId, localId]]);
+    expect((await db.pool.query("select zotero_key, title from zotero_pending_deletions where study_id = $1", [study])).rows).toEqual([{ zotero_key: "ITEMBBBB", title: "Linked" }]);
+    expect(await fails(h.as(owner.id, "select * from zotero_pending_deletions"))).toMatch(/permission denied/);
+    await db.pool.query("delete from zotero_connections where study_id = $1", [study]);
+    expect(await count()).toBe(0);
+  });
+  it("can be run twice", async () => {
+    const sql = readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20270130090000_zotero_push.sql"), "utf8");
+    await db.pool.query(sql);
+    await db.pool.query(sql);
+  });
+});

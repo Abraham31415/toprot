@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { Hint } from "@/components/ds";
 import type { PullResult } from "@/lib/refs/zotero-pull";
-import { connectZotero, disconnectZotero, pullZotero, setZoteroAutoPull, type ZoteroStatus } from "./zotero-actions";
+import { chooseZoteroVersion, compareZoteroVersions, connectZotero, disconnectZotero, pullZotero, sendToZotero, setZoteroAutoPull, settleZoteroDeletions, type Side, type ZoteroStatus } from "./zotero-actions";
 
 const f = "w-full rounded-lg border border-navy/20 bg-white px-2 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
 const btn = "inline-flex items-center gap-1.5 rounded-lg border border-navy/20 bg-white px-3 py-1.5 text-sm text-navy hover:border-cobalt disabled:opacity-50";
@@ -46,7 +46,8 @@ export function ZoteroSyncPanel({ studyId, status, collections, readOnly }: { st
               <button type="button" className="text-xs text-navy/60 underline" disabled={busy} onClick={() => { if (window.confirm("Disconnect Zotero? The stored key is deleted. References stay in this project.")) void run(async () => { const r = await disconnectZotero(studyId); return r.error ? r : {}; }); }}>Disconnect</button>
             </div>
           )}
-          <Hint>New and changed Zotero items come into this project. A reference you edited here since the last pull is not overwritten. Sending changes back to Zotero comes next.</Hint>
+          {!readOnly && c.preview && <SendBack studyId={studyId} preview={c.preview} onDone={(t, ok) => { setMsg({ ok, text: t }); router.refresh(); }} />}
+          <Hint>New and changed Zotero items come into this project, and you can send new and edited references back. A reference changed in both places is never overwritten: you see both and choose. A reference deleted here is deleted in Zotero only if you say so.</Hint>
         </div>
       ) : readOnly ? (
         <p className="mt-2 text-sm text-navy/70">An editor of this project can connect a Zotero library.</p>
@@ -63,5 +64,83 @@ export function ZoteroSyncPanel({ studyId, status, collections, readOnly }: { st
         </form>
       )}
     </details>
+  );
+}
+
+function SendBack({ studyId, preview, onDone }: { studyId: string; preview: NonNullable<NonNullable<ZoteroStatus["connection"]>["preview"]>; onDone: (text: string, ok: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<{ id: string; mine: Side; theirs: Side | null } | null>(null);
+  const n = preview.toCreate + preview.toUpdate;
+  const send = async () => {
+    const parts = [preview.toCreate && `${preview.toCreate} new reference${preview.toCreate === 1 ? "" : "s"}`, preview.toUpdate && `${preview.toUpdate} edited reference${preview.toUpdate === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+    if (!window.confirm(`Send ${parts} to Zotero? Zotero is checked for newer changes first.`)) return;
+    setBusy(true);
+    const r = await sendToZotero(studyId);
+    setBusy(false);
+    if (r.error) return onDone(r.error, false);
+    const p = r.pushed!;
+    onDone(`${[p.created && `${p.created} added to Zotero`, p.updated && `${p.updated} updated in Zotero`].filter(Boolean).join(", ") || "Nothing needed sending"}.${p.conflicts ? ` ${p.conflicts} had changed in Zotero too: choose a version below.` : ""}${p.gone ? ` ${p.gone} no longer exist in Zotero.` : ""}`, true);
+  };
+  const choose = async (id: string, choice: "toprot" | "zotero") => {
+    setBusy(true);
+    const r = await chooseZoteroVersion(studyId, id, choice);
+    setBusy(false); setOpen(null);
+    if (r.error) return onDone(r.error, false);
+    onDone(r.outcome === "changed" ? "Zotero changed again meanwhile. Compare once more." : r.outcome === "gone" ? "That item was deleted in Zotero, so the reference is kept here without a Zotero link." : "Both places now have the version you chose.", r.outcome !== "changed");
+  };
+  const settle = async (action: "trash" | "keep") => {
+    if (action === "trash" && !window.confirm(`Move ${preview.deletions.length} item${preview.deletions.length === 1 ? "" : "s"} to Zotero's trash? You can restore ${preview.deletions.length === 1 ? "it" : "them"} from the trash in Zotero.`)) return;
+    setBusy(true);
+    const r = await settleZoteroDeletions(studyId, preview.deletions.map((d) => d.key), action);
+    setBusy(false);
+    onDone(r.error ?? (action === "trash" ? `Moved ${r.count} to Zotero's trash.` : "Kept in Zotero."), !r.error);
+  };
+  return (
+    <div className="space-y-2 border-t border-navy/10 pt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={btn} disabled={busy || n === 0} onClick={send}>{busy ? "Working..." : n ? `Send ${n} to Zotero` : "Nothing to send"}</button>
+        {n > 0 && <span className="text-xs text-navy/60">{preview.toCreate} new, {preview.toUpdate} edited here</span>}
+      </div>
+      {preview.conflicts.length > 0 && (
+        <div>
+          <p className="text-sm font-medium text-navy">Changed in both places ({preview.conflicts.length})</p>
+          <ul className="mt-1 space-y-1">
+            {preview.conflicts.map((cf) => (
+              <li key={cf.id} className="text-sm">
+                <div className="flex flex-wrap items-center gap-2"><span className="min-w-0 flex-1 truncate">{cf.title}</span>
+                  <button type="button" className="text-xs text-cobalt underline" disabled={busy} onClick={async () => { const r = await compareZoteroVersions(studyId, cf.id); if (r.error) onDone(r.error, false); else setOpen({ id: cf.id, mine: r.mine!, theirs: r.theirs ?? null }); }}>Compare</button>
+                </div>
+                {open?.id === cf.id && (
+                  <div className="mt-1 rounded-lg border border-navy/10 p-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {([["In ToProt", open.mine], ["In Zotero", open.theirs]] as [string, Side | null][]).map(([h, side]) => (
+                        <dl key={h} className="space-y-0.5 text-xs">
+                          <dt className="font-semibold text-navy">{h}</dt>
+                          {side ? side.map((f2, i) => { const other = (h === "In ToProt" ? open.theirs : open.mine)?.[i]?.value; return <dd key={f2.label} className={other !== undefined && other !== f2.value ? "rounded bg-amber-50 px-1" : "px-1"}><span className="text-navy/55">{f2.label}: </span>{f2.value || "–"}</dd>; }) : <dd className="text-navy/60">Deleted in Zotero.</dd>}
+                        </dl>
+                      ))}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" className={btn} disabled={busy} onClick={() => choose(cf.id, "toprot")}>Keep ToProt&apos;s</button>
+                      {open.theirs && <button type="button" className={btn} disabled={busy} onClick={() => choose(cf.id, "zotero")}>Use Zotero&apos;s</button>}
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {preview.deletions.length > 0 && (
+        <div>
+          <p className="text-sm font-medium text-navy">Deleted here, still in Zotero ({preview.deletions.length})</p>
+          <ul className="mt-1 max-h-32 overflow-y-auto text-xs text-navy/70">{preview.deletions.slice(0, 50).map((d) => <li key={d.key} className="truncate">{d.title || d.key}</li>)}</ul>
+          <div className="mt-1 flex flex-wrap gap-2">
+            <button type="button" className={btn} disabled={busy} onClick={() => settle("keep")}>Keep in Zotero</button>
+            <button type="button" className={`${btn} text-red-700`} disabled={busy} onClick={() => settle("trash")}>Move to Zotero&apos;s trash</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

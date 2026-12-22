@@ -103,3 +103,62 @@ export function planPull(local: LocalRow[], remote: RemoteItem[]): PullPlan {
   }
   return plan;
 }
+
+// --- Sending back (plan PR 35) --------------------------------------------------------------------------------------------------------
+
+async function write(f: Fetch, url: string, apiKey: string, init: RequestInit & { headers?: Record<string, string> }): Promise<Response> {
+  const res = await f(url, { ...init, headers: { ...headers(apiKey), "Content-Type": "application/json", ...(init.headers ?? {}) } }).catch(() => { throw new ZoteroError("Could not reach Zotero. Try again shortly."); });
+  if (res.status === 403) throw new ZoteroError("Zotero refused the change. The key may no longer have write access.", 403);
+  if (res.status === 429) throw new ZoteroError("Zotero is limiting requests. Try again in a few minutes.", 429);
+  return res;
+}
+
+/** Creates items (up to 50 per request) and returns each one's new key and version, in the same order; null where Zotero refused it. */
+export async function createItems(lib: Library, apiKey: string, items: Record<string, unknown>[], f: Fetch = fetch): Promise<({ key: string; version: number } | null)[]> {
+  const out: ({ key: string; version: number } | null)[] = [];
+  for (let i = 0; i < items.length; i += 50) {
+    const batch = items.slice(i, i + 50);
+    const res = await write(f, `${API}/${libraryPath(lib)}/items`, apiKey, { method: "POST", body: JSON.stringify(batch) });
+    if (!res.ok) throw new ZoteroError(`Zotero did not accept the new items (${res.status}).`, res.status);
+    const body = (await res.json()) as { successful?: Record<string, { key?: string; version?: number }> };
+    for (let j = 0; j < batch.length; j++) {
+      const ok = body.successful?.[String(j)];
+      out.push(ok?.key && ITEM_KEY.test(ok.key) ? { key: ok.key, version: Number(ok.version) || 0 } : null);
+    }
+  }
+  return out;
+}
+
+export async function getItem(lib: Library, apiKey: string, itemKey: string, f: Fetch = fetch): Promise<RemoteItem | null> {
+  if (!ITEM_KEY.test(itemKey)) return null;
+  const res = await f(`${API}/${libraryPath(lib)}/items/${itemKey}?format=json`, { headers: headers(apiKey) }).catch(() => { throw new ZoteroError("Could not reach Zotero. Try again shortly."); });
+  if (res.status === 404 || res.status === 410) return null;
+  if (!res.ok) throw new ZoteroError(`Zotero returned an error (${res.status}).`, res.status);
+  const it = (await res.json()) as { key?: string; version?: number; data?: ZoteroData };
+  return it.key && typeof it.version === "number" && it.data ? { key: it.key, version: it.version, data: it.data } : null;
+}
+
+/** Changes an item only if it is still at `version`. "conflict" when it changed in Zotero meanwhile, "gone" when it was deleted there. */
+export async function patchItem(lib: Library, apiKey: string, itemKey: string, version: number, fields: Record<string, unknown>, f: Fetch = fetch): Promise<{ version: number } | "conflict" | "gone"> {
+  const res = await write(f, `${API}/${libraryPath(lib)}/items/${itemKey}`, apiKey, { method: "PATCH", body: JSON.stringify(fields), headers: { "If-Unmodified-Since-Version": String(version) } });
+  if (res.status === 412) return "conflict";
+  if (res.status === 404 || res.status === 410) return "gone";
+  if (!res.ok) throw new ZoteroError(`Zotero did not accept the change (${res.status}).`, res.status);
+  return { version: Number(res.headers.get("Last-Modified-Version")) || version + 1 };
+}
+
+/** Moves items to Zotero's trash, where they can be restored. Used only after the person asks for it. Returns how many were moved. */
+export async function trashItems(lib: Library, apiKey: string, itemKeys: string[], f: Fetch = fetch): Promise<number> {
+  const keys = itemKeys.filter((k) => ITEM_KEY.test(k));
+  let moved = 0;
+  for (let i = 0; i < keys.length; i += 50) {
+    const res = await call(f, `${API}/${libraryPath(lib)}/items?format=versions&includeTrashed=1&itemKey=${keys.slice(i, i + 50).join(",")}`, apiKey);
+    const versions = (await res.json()) as Record<string, number>;
+    for (const [k, v] of Object.entries(versions)) {
+      if (!ITEM_KEY.test(k)) continue;
+      const r = await patchItem(lib, apiKey, k, v, { deleted: 1 }, f);
+      if (typeof r === "object") moved++;
+    }
+  }
+  return moved;
+}

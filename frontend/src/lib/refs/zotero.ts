@@ -40,7 +40,7 @@ export function zoteroToRef(d: ZoteroData): ZoteroImport | null {
     year: ym ? parseInt(ym[1], 10) : undefined, month: mm ? parseInt(mm, 10) : undefined,
     volume: d.volume || undefined, issue: d.issue || undefined, pages: d.pages || undefined,
     publisher: d.publisher || d.institution || d.university || undefined,
-    doi: normalizeDoi(d.DOI), pmid, url: d.url || undefined, abstract: d.abstractNote || undefined, issn: d.ISSN || undefined, language: d.language || undefined,
+    doi: normalizeDoi(d.DOI) ?? normalizeDoi(/^DOI:\s*(\S+)\s*$/im.exec(extra)?.[1]), pmid, url: d.url || undefined, abstract: d.abstractNote || undefined, issn: d.ISSN || undefined, language: d.language || undefined,
   };
   if (!ref.editors) delete ref.editors;
   return { ref: sanitizeRef(ref), tags: (d.tags ?? []).map((t) => (t.tag ?? "").trim()).filter(Boolean).slice(0, 30) };
