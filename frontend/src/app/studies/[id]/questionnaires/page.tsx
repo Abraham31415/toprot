@@ -89,6 +89,9 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                   <Link href={`${builder}&questionnaire=${q.id}`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                     {canWrite ? "Open and edit" : "Open"}
                   </Link>
+                  {q.form && (responseCounts.get(q.form.id) ?? 0) > 0 && (
+                    <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/responses`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">Responses</Link>
+                  )}
                   {canWrite && q.form?.status === "open" && (
                     <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/enter`} className="rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white">Enter data</Link>
                   )}

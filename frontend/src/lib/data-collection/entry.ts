@@ -16,15 +16,27 @@ export function questionsOf(definition: unknown): Question[] | null {
 
 export type EntryProblem = { questionId: string; n: number; message: string };
 
-/** The first answer that would be refused, among the questions asked. */
-export function entryProblem(qs: Question[], answers: Answers, others: Record<string, string>): EntryProblem | null {
+/** Every answer that would be refused, among the questions asked. */
+export function entryProblems(qs: Question[], answers: Answers, others: Record<string, string>): EntryProblem[] {
   const byId = new Map(qs.map((q) => [q.id, q]));
+  const out: EntryProblem[] = [];
   for (const q of qs) {
     if (!isAsked(q, answers, byId)) continue;
     const p = answerProblem(q, answers[q.id], others[q.id] ?? "");
-    if (p) return { questionId: q.id, n: q.n, message: p };
+    if (p) out.push({ questionId: q.id, n: q.n, message: p });
   }
-  return null;
+  return out;
+}
+
+/** The first answer that would be refused, among the questions asked. */
+export function entryProblem(qs: Question[], answers: Answers, others: Record<string, string>): EntryProblem | null {
+  return entryProblems(qs, answers, others)[0] ?? null;
+}
+
+/** The checks on a stored record (response management's Check): each problem as "Question n: message". */
+export function recordProblems(qs: Question[], record: Record<string, unknown>): string[] {
+  const { answers, others } = fromRecord(qs, record);
+  return entryProblems(qs, answers, others).map((p) => `${p.n ? `Question ${p.n}: ` : ""}${p.message}`);
 }
 
 const MAX_TEXT = 2000;

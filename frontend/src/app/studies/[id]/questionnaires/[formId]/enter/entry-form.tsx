@@ -5,12 +5,20 @@ import { MAIN_LANGUAGE, type Question } from "@/lib/builders/questionnaire";
 import { answerProblem, nextAsked, type Answers } from "@/lib/builders/questionnaire-preview";
 import { QuestionView } from "@/components/tools/question-view";
 import { submitResponse } from "../../entry-actions";
+import { updateResponse } from "../../response-actions";
 
-/** One question per screen with Back and Next, then Save. Works the same as the builder's "Preview as respondent". */
-export function EntryForm({ studyId, formId, questions: qs, language }: { studyId: string; formId: string; questions: Question[]; language: string }) {
+/**
+ * One question per screen with Back and Next, then Save. Works the same as the builder's "Preview as respondent". With `edit`, it opens
+ * on a stored response's answers and saves changes with a reason (response management, PR 21).
+ */
+export function EntryForm({ studyId, formId, questions: qs, language, edit }: {
+  studyId: string; formId: string; questions: Question[]; language: string;
+  edit?: { responseId: string; answers: Answers; others: Record<string, string>; onDone: () => void };
+}) {
   const [inSecond, setInSecond] = useState(false);
-  const [answers, setAnswers] = useState<Answers>({});
-  const [others, setOthers] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<Answers>(edit?.answers ?? {});
+  const [others, setOthers] = useState<Record<string, string>>(edit?.others ?? {});
+  const [reason, setReason] = useState("");
   const [history, setHistory] = useState<number[]>([]);
   const [at, setAt] = useState(() => nextAsked(qs, {}, -1));
   const [problem, setProblem] = useState("");
@@ -33,6 +41,11 @@ export function EntryForm({ studyId, formId, questions: qs, language }: { studyI
   };
   const reset = () => { setAnswers({}); setOthers({}); setHistory([]); setProblem(""); setSaved(null); setAt(nextAsked(qs, {}, -1)); };
   const save = () => start(async () => {
+    if (edit) {
+      const r = await updateResponse(studyId, edit.responseId, answers, others, reason);
+      if (r.error) setProblem(r.error); else edit.onDone();
+      return;
+    }
     const r = await submitResponse(studyId, formId, answers, others);
     if (r.error) setProblem(r.error); else setSaved(r.recordNumber ?? 0);
   });
@@ -63,7 +76,13 @@ export function EntryForm({ studyId, formId, questions: qs, language }: { studyI
         ) : (
           <div className="text-center">
             <p className="text-base font-semibold text-navy">End of the questionnaire</p>
-            <p className="mt-1 text-sm text-navy/70">Save the response, or go back to check the answers.</p>
+            <p className="mt-1 text-sm text-navy/70">{edit ? "Say why you changed the answers, then save." : "Save the response, or go back to check the answers."}</p>
+            {edit && (
+              <label className="mt-3 flex flex-col gap-1 text-left text-xs font-medium text-navy/80">
+                Reason for the change
+                <textarea value={reason} maxLength={500} rows={2} onChange={(e) => { setReason(e.target.value); setProblem(""); }} className="rounded-md border border-navy/25 px-3 py-2 text-sm text-navy" />
+              </label>
+            )}
           </div>
         )}
         {problem && <p role="alert" className="mt-4 text-sm text-red-700">{problem}</p>}
@@ -73,7 +92,7 @@ export function EntryForm({ studyId, formId, questions: qs, language }: { studyI
         {q ? (
           <button type="button" onClick={next} className="rounded-md bg-cobalt px-5 py-2 text-sm font-medium text-white">Next</button>
         ) : (
-          <button type="button" onClick={save} disabled={pending} className="rounded-md bg-cobalt px-5 py-2 text-sm font-medium text-white disabled:opacity-50">{pending ? "Saving..." : "Save response"}</button>
+          <button type="button" onClick={save} disabled={pending} className="rounded-md bg-cobalt px-5 py-2 text-sm font-medium text-white disabled:opacity-50">{pending ? "Saving..." : edit ? "Save changes" : "Save response"}</button>
         )}
       </div>
     </div>
