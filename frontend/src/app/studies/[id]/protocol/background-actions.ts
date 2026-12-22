@@ -23,6 +23,7 @@ import {
 } from "@/lib/protocol/background-ai";
 import { sizedObjectives } from "@/lib/protocol/objective-sample-size";
 import { getDraftingSetting } from "../writing/ai-actions";
+import { effortFor, featureFor } from "@/lib/ai/modes";
 
 // AI help for the protocol's Background, problem statement and justification (reorganisation plan, PR 11). The same model, checks and
 // credits as the Writing editor (feature keys writing_draft and writing_review), but the material is only the papers filed to the
@@ -122,7 +123,7 @@ export type DraftFieldOutcome = FieldDraft & { papers: number };
  * Drafts one field only from the papers filed to the project. Off until at least one is filed. Sentences whose figures cannot be found
  * in the paper they cite are left out, and what is missing comes back as gaps for the author to fill.
  */
-export async function draftBackgroundField(studyId: string, field: string, placeIn: unknown, key: string): Promise<Ok<DraftFieldOutcome> | Fail> {
+export async function draftBackgroundField(studyId: string, field: string, placeIn: unknown, key: string, mode: unknown = "standard"): Promise<Ok<DraftFieldOutcome> | Fail> {
   if (!isUuid(studyId) || !isField(field) || !validKey(key)) return { error: "Invalid request." };
   const a = await requireProject(studyId, "write");
   if (!a.ok) return { error: a.error };
@@ -167,10 +168,10 @@ export async function draftBackgroundField(studyId: string, field: string, place
   const user = wrapUntrusted(buildDraftUser(`Protocol background: ${label}`, brief, sources));
   const client = new Anthropic();
   const outcome = await runAiOperation({
-    db: createAdminClient(), userId: a.userId, feature: "writing_draft", idempotencyKey: key, studyId,
+    db: createAdminClient(), userId: a.userId, feature: featureFor("writing_draft", mode), idempotencyKey: key, studyId,
     inputChars: system.length + user.length, untrustedText: sources.map((s) => s.text).join("\n"),
     call: async ({ model, maxOutputTokens, signal }) => {
-      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: DraftSchema, effort: "medium", signal });
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: DraftSchema, effort: effortFor("medium", mode), signal });
       return { value: { ...draftToField(verifyDraft(r.value, sources, citable), sources), papers }, usage: r.usage };
     },
   });
@@ -182,7 +183,7 @@ export async function draftBackgroundField(studyId: string, field: string, place
 
 export type CheckOutcome = { items: CheckItem[]; dropped: number };
 
-export async function checkBackground(studyId: string, fieldsIn: unknown, key: string): Promise<Ok<CheckOutcome> | Fail> {
+export async function checkBackground(studyId: string, fieldsIn: unknown, key: string, mode: unknown = "standard"): Promise<Ok<CheckOutcome> | Fail> {
   if (!isUuid(studyId) || !validKey(key)) return { error: "Invalid request." };
   const raw = (fieldsIn && typeof fieldsIn === "object" ? fieldsIn : {}) as Record<string, unknown>;
   const fields: CheckInput["fields"] = {};
@@ -198,10 +199,10 @@ export async function checkBackground(studyId: string, fieldsIn: unknown, key: s
   const user = `PROTOCOL:\n${wrapUntrusted(text)}`;
   const client = new Anthropic();
   const outcome = await runAiOperation({
-    db: createAdminClient(), userId: a.userId, feature: "writing_review", idempotencyKey: key, studyId,
+    db: createAdminClient(), userId: a.userId, feature: featureFor("writing_review", mode), idempotencyKey: key, studyId,
     inputChars: system.length + user.length, untrustedText: text,
     call: async ({ model, maxOutputTokens, signal }) => {
-      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: BackgroundCheckSchema, effort: "medium", signal });
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: BackgroundCheckSchema, effort: effortFor("medium", mode), signal });
       return { value: verifyBackgroundCheck(r.value, text), usage: r.usage };
     },
   });

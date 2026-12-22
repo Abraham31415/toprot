@@ -13,6 +13,8 @@ import {
   type SectionStatus,
 } from "@/lib/protocol/quality";
 import { runTier3Review } from "@/lib/protocol/tier3";
+import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
+import type { AiMode } from "@/lib/ai/modes";
 
 export function QualityPanel({
   snapshot,
@@ -32,11 +34,12 @@ export function QualityPanel({
   const [considerations, setConsiderations] = useState<QualityIssue[] | null>(null);
   const [tier3Error, setTier3Error] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [mode, setMode] = useState<AiMode>("standard");
 
   function requestReview() {
     setTier3Error(null);
     startTransition(async () => {
-      const res = await runTier3Review(snapshot, crypto.randomUUID());
+      const res = await runTier3Review(snapshot, crypto.randomUUID(), mode);
       if (res.error) setTier3Error(res.error);
       else setConsiderations(res.issues ?? []);
     });
@@ -91,18 +94,13 @@ export function QualityPanel({
       <div className="mt-4 border-t border-line pt-4">
         <div className="flex items-center justify-between">
           <p className="text-sm font-medium text-navy/85">Reviewer questions (AI)</p>
-          <button
-            type="button"
-            onClick={requestReview}
-            disabled={pending}
-            className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-1 text-xs font-medium text-purple-800 hover:bg-purple-100 disabled:opacity-50"
-          >
-            {pending ? "Thinking..." : considerations ? "Ask again" : "Get reviewer questions"}
-          </button>
+          <AiButton onClick={requestReview} busy={pending} busyLabel="Reviewing..." label={considerations ? "Ask again" : "Ask"} />
         </div>
         <p className="mt-1 text-xs text-navy/65">Questions a reviewer might raise, for your own judgement.</p>
+        <AiModeSwitch value={mode} onChange={setMode} disabled={pending} className="mt-2" />
 
-        {tier3Error && <p className="mt-2 text-xs text-red-600">{tier3Error}</p>}
+        <AiError message={tier3Error} className="mt-2" />
+        {considerations && considerations.length > 0 && <AiLabel className="mt-2" note="These questions come from AI reading your protocol. They are prompts for your own judgement, not a verdict." />}
 
         {considerations && considerations.length === 0 && !tier3Error && (
           <p className="mt-2 text-xs text-navy/65">
@@ -115,12 +113,12 @@ export function QualityPanel({
             {considerations.map((c) => (
               <li
                 key={c.id}
-                className="rounded-lg border border-purple-100 bg-purple-50/60 p-2"
+                className="rounded-lg border border-cobalt/15 bg-soft/50 p-2"
               >
                 <button
                   type="button"
                   onClick={() => onNavigate(c.section)}
-                  className="text-left text-xs text-purple-900 hover:underline"
+                  className="text-left text-xs text-navy hover:underline"
                 >
                   <span className="mr-1 font-medium">{sectionLabelFor(c.section, snapshot.study_design)}:</span>
                   {c.message}

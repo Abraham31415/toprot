@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
+import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
+import type { AiMode } from "@/lib/ai/modes";
 import { FIELD_SCOPE, type BackgroundKey, type PaperScope } from "@/lib/protocol/background";
 import { findQuery, type CheckItem, type FieldDraft, type Place } from "@/lib/protocol/background-ai";
 import { saveFoundWork } from "../../writing/actions";
@@ -191,9 +193,10 @@ function DraftPanel({ studyId, field, place, onUse }: { studyId: string; field: 
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<(FieldDraft & { papers: number }) | null>(null);
   const [used, setUsed] = useState(0);
+  const [mode, setMode] = useState<AiMode>("standard");
   const run = async () => {
     setBusy(true); setError(null); setDraft(null);
-    const r = await draftBackgroundField(studyId, field, place, newKey());
+    const r = await draftBackgroundField(studyId, field, place, newKey(), mode);
     setBusy(false);
     if ("error" in r) { setError(r.error); return; }
     setDraft(r.value); setUsed(r.credits);
@@ -202,13 +205,15 @@ function DraftPanel({ studyId, field, place, onUse }: { studyId: string; field: 
     <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line p-2">
       <p className="text-navy/70">Drafted only from the papers filed to this project. Every figure must be quoted in the paper it cites, or the sentence is left out.</p>
       {!draft && (
-        <button type="button" onClick={() => void run()} disabled={busy} className="inline-flex items-center gap-1.5 self-start rounded-lg bg-cobalt px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{busy ? "Drafting..." : "Draft this part"}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <AiButton label="Draft this part" busyLabel="Drafting..." busy={busy} tone="primary" onClick={() => void run()} />
+          <AiModeSwitch value={mode} onChange={setMode} disabled={busy} />
+        </div>
       )}
-      {error && <p role="alert" className="text-red-700">{error}</p>}
+      <AiError message={error} />
       {draft && (
         <>
+          <AiLabel note="Drafted by AI only from the papers filed to this project. Check each sentence against the paper it cites before you keep it." />
           {draft.text ? <p className="whitespace-pre-line rounded bg-soft/60 p-2 text-sm text-navy">{draft.text}</p> : <p className="text-navy/70">Your filed papers do not give enough for this part yet.</p>}
           {draft.leftOut > 0 && <p className="text-navy/70">{draft.leftOut} sentence{draft.leftOut === 1 ? " was" : "s were"} left out because a figure or claim could not be found in the paper it cites.</p>}
           {draft.gaps.length > 0 && (
@@ -234,10 +239,11 @@ export function BackgroundCheck({ studyId, fields, readOnly }: { studyId: string
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<CheckItem[] | null>(null);
   const [used, setUsed] = useState(0);
+  const [mode, setMode] = useState<AiMode>("standard");
   if (readOnly) return null;
   const run = async () => {
     setBusy(true); setError(null);
-    const r = await checkBackground(studyId, { problem: fields.problem ?? "", gap: fields.gap ?? "", justification: fields.justification ?? "" }, newKey());
+    const r = await checkBackground(studyId, { problem: fields.problem ?? "", gap: fields.gap ?? "", justification: fields.justification ?? "" }, newKey(), mode);
     setBusy(false);
     if ("error" in r) { setError(r.error); return; }
     setItems(r.value.items); setUsed(r.credits);
@@ -246,12 +252,12 @@ export function BackgroundCheck({ studyId, fields, readOnly }: { studyId: string
     <div className="flex flex-col gap-2 rounded-lg border border-line p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium text-navy">Check against your objectives</span>
-        <button type="button" className={`${btn} inline-flex items-center gap-1 text-sm`} onClick={() => void run()} disabled={busy}>
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />{busy ? "Checking..." : items ? "Check again" : "Check"}
-        </button>
+        <AiButton label={items ? "Check again" : "Check"} busyLabel="Checking..." busy={busy} onClick={() => void run()} />
       </div>
       <p className="text-xs text-navy/60">Do the problem, the gap and the justification fit your saved objectives and research questions?</p>
-      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      <AiModeSwitch value={mode} onChange={setMode} disabled={busy} />
+      <AiError message={error} />
+      {items && items.length > 0 && <AiLabel />}
       {items && (items.length === 0
         ? <p className="text-xs text-navy/80">No issues found.{credits(used)}</p>
         : (
