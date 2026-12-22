@@ -29,3 +29,13 @@ describe("REC approval mark", () => {
     expect(recSummary({ rec_approved_on: null })).toBeNull();
   });
 });
+
+describe("Research execution's REC warning", () => {
+  it("is gentle, and only shows while the locked version is unmarked or an amendment waits", async () => {
+    const { recNotice } = await import("../rec");
+    expect(recNotice("not_approved")).toMatch(/not marked REC approved/);
+    expect(recNotice("amendment_pending")).toMatch(/amendment/);
+    expect(recNotice("approved")).toBeNull();
+    expect(recNotice(null)).toBeNull();
+  });
+});

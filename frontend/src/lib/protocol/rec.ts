@@ -33,3 +33,16 @@ export function recSummary(v: { rec_approved_on?: string | null; rec_reference?:
   const date = new Date(`${v.rec_approved_on}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return `REC approved on ${date}${v.rec_reference ? `, reference ${v.rec_reference}` : ""}`;
 }
+
+/** Where the protocol stands with the REC: its locked version marked or not, or marked with an amendment waiting. Null when unknown. */
+export type RecState = "approved" | "not_approved" | "amendment_pending" | null;
+
+/**
+ * Research execution's gentle warning (reorganisation plan, PR 16). It never blocks anything: data collection stays open, because the
+ * REC sits outside ToProt and some studies collect nothing new.
+ */
+export function recNotice(state: RecState): string | null {
+  if (state === "not_approved") return "The protocol is not marked REC approved yet. You can prepare here; start collecting data once the REC approves it.";
+  if (state === "amendment_pending") return "A protocol amendment is not marked REC approved yet. Keep following the approved version until it is.";
+  return null;
+}
