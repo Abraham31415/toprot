@@ -23,6 +23,7 @@ import { ProfileView } from "./profile-view";
 import { DEFAULT_REPORT, ResultView, type ReportStyle } from "./result-view";
 import { Visualize } from "./visualize";
 import { download } from "./chart";
+import { SaveToCloud } from "@/components/cloud/save-to-cloud";
 
 type Section = "data" | "analyze" | "visualize" | "ai" | "results";
 type DataView = "grid" | "variables" | "profile" | "clean" | "history";
@@ -189,6 +190,7 @@ export function DataStudio(props: {
                   <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setView(k)} className={`px-3 py-2 text-sm font-medium ${view === k ? "border-b-2 border-primary text-primary-hover" : "text-ink-soft hover:text-ink"}`}>{l}</button>
                 ))}
                 <button type="button" className="ml-auto px-2 text-sm text-primary hover:underline" onClick={async () => { if (await canExport("csv", "dataset")) download(`${props.datasetName} v${meta?.version_no}.csv`, datasetToCsv(data), "text/csv"); }}>Export CSV</button>
+                <SaveToCloud label="Save CSV to cloud" convert="spreadsheet" make={async () => (await canExport("csv", "dataset")) ? { blob: new Blob([datasetToCsv(data)], { type: "text/csv" }), name: `${props.datasetName} v${meta?.version_no}.csv` } : null} />
               </div>
               {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} />}
               {view === "variables" && <VariableView key={`${versionId}-${ops.length}`} dataset={data} editable={editable} onOps={addOps} />}

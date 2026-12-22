@@ -6,6 +6,7 @@ import { profileDataset } from "@/lib/datastudio/profile";
 import { dictionaryRows, toCsv } from "@/lib/datastudio/export";
 import type { Dataset } from "@/lib/datastudio/types";
 import { download } from "./chart";
+import { SaveToCloud } from "@/components/cloud/save-to-cloud";
 
 const f = (x: number | undefined, d = 2) => (x === undefined || !Number.isFinite(x) ? "–" : Math.abs(x) >= 1e6 ? x.toExponential(2) : x.toFixed(d));
 
@@ -29,6 +30,7 @@ export function ProfileView({ dataset, datasetName, canExport }: { dataset: Data
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="type-card">Variables ({issues} item{issues === 1 ? "" : "s"} to review)</h3>
         <button type="button" className="inline-flex items-center gap-1 text-sm text-primary hover:underline" onClick={async () => { if (await canExport("csv")) { const d = dictionaryRows(dataset); download(`${datasetName} data dictionary.csv`, toCsv(d.header, d.rows), "text/csv"); } }}><Download className="h-4 w-4" aria-hidden="true" />Data dictionary (CSV)</button>
+        <SaveToCloud label="Save to cloud" convert="spreadsheet" make={async () => { if (!(await canExport("csv"))) return null; const d = dictionaryRows(dataset); return { blob: new Blob([toCsv(d.header, d.rows)], { type: "text/csv" }), name: `${datasetName} data dictionary.csv` }; }} />
       </div>
       <div className="overflow-x-auto rounded-control border border-line">
         <table className="min-w-full text-sm">

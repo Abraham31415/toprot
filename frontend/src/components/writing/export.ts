@@ -24,10 +24,15 @@ async function fetchFigure(path: string): Promise<FigureImage | null> {
 
 const safeName = (title: string) => (title.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 80) || "manuscript");
 
-export async function downloadDocx(doc: Doc, fmt: FormattedManuscript | null, title: string, layout?: Layout): Promise<void> {
+/** The Word file, as downloaded: used for the download and for saving a copy to Google Drive or OneDrive. */
+export async function docxFile(doc: Doc, fmt: FormattedManuscript | null, title: string, layout?: Layout): Promise<{ blob: Blob; name: string }> {
   const [{ buildDocx }, { Packer }] = await Promise.all([import("@/lib/writing/docx"), import("docx")]);
   const built = await buildDocx(doc, fmt, { title, fetchImage: fetchFigure, layout });
-  const blob = await Packer.toBlob(built);
+  return { blob: await Packer.toBlob(built), name: `${safeName(title)}.docx` };
+}
+
+export async function downloadDocx(doc: Doc, fmt: FormattedManuscript | null, title: string, layout?: Layout): Promise<void> {
+  const { blob } = await docxFile(doc, fmt, title, layout);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
