@@ -61,3 +61,17 @@ describe("billing page plan cards", () => {
     expect(html).toContain("You can subscribe to Pro once it ends on 1 Jan 2027");
   });
 });
+
+describe("billing page stays uncluttered", () => {
+  it("keeps renewal and credit rules out of the plan cards, behind one hint", () => {
+    const html = render();
+    expect(card(html, "Toprot Pro")).not.toContain("Credits reset each month");
+    expect(html).toContain("How plans and credits work");
+    expect(html.indexOf("<details")).toBeLessThan(html.indexOf("Credits reset each month"));
+  });
+  it("puts the order credits are used in behind a hint under Extra AI credits", () => {
+    const html = render();
+    expect(html).toContain("Top-ups for when your plan credits run out.");
+    expect(html).not.toContain("Prepaid top-ups");
+  });
+});
