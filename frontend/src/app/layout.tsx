@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import { Tracker } from "@/components/analytics/tracker";
+import { NavProgress } from "@/components/nav-progress";
 import { NAV_PREF_SCRIPT } from "@/lib/nav-pref";
 
 const geistSans = Geist({
@@ -41,7 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: NAV_PREF_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col">{children}<Tracker /></body>
+      <body className="min-h-full flex flex-col"><NavProgress />{children}<Tracker /></body>
     </html>
   );
 }
