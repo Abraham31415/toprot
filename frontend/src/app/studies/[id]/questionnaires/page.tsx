@@ -36,6 +36,9 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
     supabase.rpc("dc_usage", { p_study: studyId }),
   ]);
   const forms = new Map(((formRows ?? []) as DcForm[]).map((f) => [f.questionnaire_id, f]));
+  // Responses per form (PR 20), counted from the rows the member can read.
+  const counts = forms.size ? await supabase.rpc("dc_form_counts", { p_study: studyId }) : { data: null, error: null };
+  const responseCounts = new Map<string, number>(Object.entries((counts.error ? null : (counts.data as Record<string, number> | null)) ?? {}));
   const allowance = formAllowance(usageRes.error ? null : (usageRes.data as DcUsage));
   const versions = ((versionsRes.data ?? []) as LinkVersion[]).map(({ id, version_number, status, rec_approved_on }) => ({ id, version_number, status, rec_approved_on }));
   const questionnaires = (qs ?? []).map((q) => {
@@ -80,12 +83,15 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                   <span className="block font-medium">{q.title}</span>
                   <span className="block text-xs text-navy/60">Version {q.version} · {q.count} question{q.count === 1 ? "" : "s"} · {new Date(q.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                   <span className={`block text-xs ${q.tie.kind === "approved" ? "text-green-800" : q.tie.kind === "locked" ? "text-navy/60" : "text-amber-800"}`}>{q.tie.text}</span>
-                  {allowance && <span className={`block text-xs ${q.form?.status === "open" ? "font-medium text-cobalt" : "text-navy/60"}`}>{q.state.label}{q.state.newer ? "; a newer version is saved" : ""}</span>}
+                  {allowance && <span className={`block text-xs ${q.form?.status === "open" ? "font-medium text-cobalt" : "text-navy/60"}`}>{q.state.label}{q.form ? ` · ${responseCounts.get(q.form.id) ?? 0} response${responseCounts.get(q.form.id) === 1 ? "" : "s"}` : ""}{q.state.newer ? "; a newer version is saved" : ""}</span>}
                 </span>
                 <span className="flex flex-col items-end gap-2">
                   <Link href={`${builder}&questionnaire=${q.id}`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                     {canWrite ? "Open and edit" : "Open"}
                   </Link>
+                  {canWrite && q.form?.status === "open" && (
+                    <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/enter`} className="rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white">Enter data</Link>
+                  )}
                   {canWrite && allowance && (
                     <FormControls studyId={studyId} questionnaireId={q.id} formId={q.form?.id ?? null} status={q.form?.status ?? null} newer={q.state.newer} full={!!allowance.full} />
                   )}
