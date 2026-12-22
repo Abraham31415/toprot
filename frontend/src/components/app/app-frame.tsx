@@ -11,13 +11,20 @@ async function unreadFor(userId: string): Promise<number> {
     .catch(() => 0);
 }
 
+/** Whether the person reviews any project, so the menu shows Supervision. A failed lookup shows it rather than hide a page they need. */
+async function reviewsAny(userId: string): Promise<boolean> {
+  return Promise.resolve(createAdminClient().from("project_memberships").select("study_id", { count: "exact", head: true }).eq("user_id", userId).eq("role", "reviewer"))
+    .then((r) => (r.error ? true : (r.count ?? 0) > 0))
+    .catch(() => true);
+}
+
 async function loadAccount(): Promise<(ShellAccount & { hasRole: boolean }) | null> {
   const user = await getSessionUser();
   if (!user) return null;
-  // The profile and the unread count only need the user id, so they are fetched together.
-  const [profile, unread] = await Promise.all([getCurrentProfile(), unreadFor(user.id)]);
+  // The profile, the unread count and the reviewer check only need the user id, so they are fetched together.
+  const [profile, unread, reviewer] = await Promise.all([getCurrentProfile(), unreadFor(user.id), reviewsAny(user.id)]);
   if (!profile) return null;
-  return { fullName: profile.full_name, role: profile.role, unread, hasRole: !!profile.role };
+  return { fullName: profile.full_name, role: profile.role, unread, supervises: profile.role === "supervisor" || reviewer, hasRole: !!profile.role };
 }
 
 /** Sends signed-out people to sign in and new accounts to onboarding, once the account has loaded. */
