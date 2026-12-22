@@ -13,6 +13,8 @@ let feature = ""; let model = ""; let proFeature = ""; let proModel = ""; let un
 
 beforeAll(async () => {
   db = await AdminDb.create();
+  // Teams made here behave like teams created before the Team plan became required (starter limits); team-plan-required.db.test.ts covers new teams.
+  await db.pool.query("alter table public.teams alter column starter_allowed set default true");
   // A feature the Free plan includes, so the default path works for a Free person; and one that only paid plans include.
   feature = (await db.pool.query("select f.feature_key from public.ai_features f join public.plans p on p.plan_key = 'free' and f.feature_key = any (p.ai_features) where f.enabled order by 1 limit 1")).rows[0].feature_key;
   model = (await db.pool.query("select model_chain[1] m from public.ai_features where feature_key = $1", [feature])).rows[0].m;

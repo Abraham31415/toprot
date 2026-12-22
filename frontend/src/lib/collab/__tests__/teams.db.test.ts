@@ -10,6 +10,8 @@ const { person, project, join, as, invite } = makeHelpers(() => db);
 
 beforeAll(async () => {
   db = await AdminDb.create();
+  // Teams made here behave like teams created before the Team plan became required (starter limits); team-plan-required.db.test.ts covers new teams.
+  await db.pool.query("alter table public.teams alter column starter_allowed set default true");
   // Give the unsubscribed team room to test seats; individual tests tighten it again where they need to.
   await db.pool.query("update public.team_limits set value = 6 where plan_key = 'unsubscribed' and limit_key = 'max_paid_seats'");
   await db.pool.query("update public.team_limits set value = 3 where plan_key = 'unsubscribed' and limit_key = 'max_guests'");

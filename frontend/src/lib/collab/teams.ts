@@ -33,7 +33,7 @@ export const isTeamInviteRole = (v: unknown): v is TeamInviteRole => typeof v ==
 export type TeamOverview = {
   team: { id: string; name: string; created_at: string };
   your_role: TeamRole;
-  entitlements: { state: string; max_paid_seats: number; max_guests: number; max_projects: number; max_storage_mb: number };
+  entitlements: { state: string; max_paid_seats: number; max_guests: number; max_projects: number; max_storage_mb: number; needs_plan?: boolean };
   seats: { paid_used: number; paid_invited: number; guests_used: number; guests_invited: number };
   members: { user_id: string; full_name: string; institution: string | null; role: TeamRole; seat_type: "paid" | "guest"; joined_at: string; projects: number }[];
   invitations: { id: string; email: string; role: TeamInviteRole; created_at: string; expires_at: string; delivery_status: string; delivery_error: string | null; expired: boolean }[];
