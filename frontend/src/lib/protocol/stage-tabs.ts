@@ -18,6 +18,7 @@ export const TAB_LABEL = {
   consistency: "Consistency",
   outputs: "Outputs",
   review: "Review",
+  questionnaires: "Questionnaires",
   data: "Data Studio",
   deviations: "Deviations",
   writing: "Writing",
@@ -45,7 +46,7 @@ export function stageTabs(stage: StageId, pathway: PathwayId | null): StageTab[]
         ? tabs("protocol", "context", "references", "calculations", "consistency", "outputs", "review")
         : tabs("protocol", "context", "references", "evidence", "screening", "calculations", "consistency", "outputs", "review");
     case "execution":
-      return review ? tabs("screening", "evidence", "data", "deviations") : tabs("data", "deviations");
+      return review ? tabs("screening", "evidence", "data", "deviations") : tabs("questionnaires", "data", "deviations");
     case "dissertation":
       return tabs("writing", "deviation-report");
     case "manuscript":

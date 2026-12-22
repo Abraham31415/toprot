@@ -6,6 +6,7 @@ import { isUuid } from "@/lib/collab/roles";
 import { MAX_QUESTION_ROWS, QROW_KEYS, buildQuestionnaire, definitionInputs, languageLabel, normalizeRows, questionVariables, type QRow, type QuestionnaireDefinition } from "@/lib/builders/questionnaire";
 import { parseRows } from "@/lib/tools/builders-design";
 import { applyToolAction } from "./actions";
+import { questionnaireTarget, type LinkVersion } from "@/lib/protocol/questionnaire-link";
 
 // Questionnaires saved to a project from the Questionnaire Builder. Every save is a new version (see
 // supabase/migrations/20261229090000_study_questionnaires.sql); members read them and owners and editors save, as for other
@@ -75,10 +76,14 @@ export async function saveProjectQuestionnaire(input: { studyId: string; questio
   const slugs = built.questions.flatMap(questionVariables).map((v) => v.variable);
 
   const { supabase } = access;
-  const { data: pv } = await supabase.from("protocol_versions").select("id").eq("study_id", studyId).order("version_number", { ascending: false }).limit(1).maybeSingle();
+  // Variables are added to the newest (editable) version; the questionnaire is tied to the protocol in force, the locked version
+  // when there is one (reorganisation plan, PR 17), so data collection follows the approved protocol.
+  const { data: versions } = await supabase.from("protocol_versions").select("id, version_number, status").eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false });
+  const pv = versions?.[0] ?? null;
+  const tieTo = questionnaireTarget((versions ?? []) as LinkVersion[]);
   const { data, error } = await supabase.rpc("save_study_questionnaire", {
     p_study: studyId, p_questionnaire: input.questionnaireId || null, p_title: title, p_definition: definition,
-    p_question_count: built.questions.filter((q) => q.n).length, p_protocol_version: pv?.id ?? null, p_variable_slugs: slugs, p_note: (input.note ?? "").slice(0, 500),
+    p_question_count: built.questions.filter((q) => q.n).length, p_protocol_version: tieTo?.id ?? null, p_variable_slugs: slugs, p_note: (input.note ?? "").slice(0, 500),
   });
   if (error) return { error: error.message };
   const saved = data as { questionnaire_id: string; version_number: number };
@@ -97,5 +102,6 @@ export async function saveProjectQuestionnaire(input: { studyId: string; questio
     variables = " The project has no protocol version yet, so no variables were linked.";
   }
   revalidatePath(`/studies/${studyId}/outputs`);
+  revalidatePath(`/studies/${studyId}/questionnaires`);
   return { message: `Saved as version ${saved.version_number} of "${title}".${variables}`.replace(/\s+/g, " ").trim(), questionnaireId: saved.questionnaire_id, version: saved.version_number };
 }
