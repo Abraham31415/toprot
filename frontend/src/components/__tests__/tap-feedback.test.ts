@@ -13,8 +13,9 @@ describe("tap feedback", () => {
     expect(out).toContain('href="/billing"');
     expect(out).toContain("Choose Pro");
     expect(out).not.toContain("Opening");
+    expect(out).toContain("data-own-loader");
   });
-  it("draws no progress bar before any link is pressed", () => {
-    expect(renderToStaticMarkup(createElement(NavProgress))).not.toContain("progressbar");
+  it("shows no loader before any link is pressed", () => {
+    expect(renderToStaticMarkup(createElement(NavProgress))).not.toContain("Opening page");
   });
 });

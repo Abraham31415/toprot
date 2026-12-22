@@ -1,15 +1,16 @@
 "use client";
 
 import { useLinkStatus } from "next/link";
-import { Loader2 } from "lucide-react";
+import { ButtonLogo } from "@/components/brand/button-logo";
+import type { LogoVariant } from "@/components/brand/logo-mark";
 
-/** Inside a <Link>: a spinner from the moment the link is pressed until the next page starts to show, so a tap never looks ignored. */
-export function LinkPending() {
+/** Inside a <Link>: ToProt's looping logo from the moment the link is pressed until the next page starts to show. */
+export function LinkPending({ variant = "light" }: { variant?: LogoVariant }) {
   const { pending } = useLinkStatus();
   if (!pending) return null;
   return (
     <>
-      <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      <ButtonLogo variant={variant} />
       <span className="sr-only">Opening</span>
     </>
   );

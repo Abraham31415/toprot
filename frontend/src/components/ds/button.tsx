@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { ButtonLogo } from "@/components/brand/button-logo";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { LinkPending } from "./link-pending";
 
@@ -30,7 +31,7 @@ type Common = { variant?: ButtonVariant; size?: ButtonSize; icon?: "arrow" | nul
 export function Button({ variant = "primary", size = "md", icon = null, loading = false, className = "", children, disabled, type = "button", ...rest }: Common & { loading?: boolean } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "children">) {
   return (
     <button type={type} disabled={disabled || loading} aria-busy={loading || undefined} className={buttonClass(variant, size, className)} {...rest}>
-      {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+      {loading && <ButtonLogo variant={variant === "primary" ? "dark" : "light"} />}
       {children}
       {icon === "arrow" && !loading && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
     </button>
@@ -45,7 +46,7 @@ export function ButtonLink({ href, variant = "primary", size = "md", icon = null
   return external ? (
     <a href={href} className={cls} rel="noopener noreferrer" target="_blank">{content}</a>
   ) : (
-    <Link href={href} className={cls}>{content}<LinkPending /></Link>
+    <Link href={href} className={cls} data-own-loader="">{content}<LinkPending variant={variant === "primary" ? "dark" : "light"} /></Link>
   );
 }
 
