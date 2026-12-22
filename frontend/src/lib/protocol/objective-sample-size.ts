@@ -178,7 +178,7 @@ export function suggestMethod(input: { objective: string; question?: string | nu
 export function methodsForAnalysis(method: string): SizeMethod[] | null {
   const m = method.toLowerCase();
   if (!m.trim()) return null;
-  if (/sensitivity|specificity|roc/.test(m)) return ["diagnostic"];
+  if (/sensitivity|specificity|roc|diagnostic/.test(m)) return ["diagnostic"];
   if (/cox|kaplan|log-rank|survival/.test(m)) return ["survival"];
   if (/correlat/.test(m)) return ["correlation"];
   if (/logistic|odds|poisson/.test(m)) return ["odds_ratio", "cohort_rr", "two_proportions"];

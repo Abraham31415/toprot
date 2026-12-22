@@ -10,12 +10,14 @@ import { METHOD_BY_ID } from "@/lib/datastudio/engine/registry";
 import { normalizeTier } from "@/lib/datastudio/entitlements";
 import { nRows, type Dataset } from "@/lib/datastudio/types";
 import type { Limits } from "@/lib/datastudio/server";
-import type { ObjectiveOption } from "@/lib/protocol/objective-links";
+import type { ObjectiveOption, PlannedAnalysis } from "@/lib/protocol/objective-links";
 import {
   authorizeExport, combineDatasets, deleteAnalysis, deleteDataset, listAnalyses, loadDataset, restoreVersion, runAnalysisAction, saveChart, saveVersion, updateAnalysis,
-  type SavedAnalysis, type VersionMeta,
+  type RunLink, type SavedAnalysis, type VersionMeta,
 } from "@/app/studies/[id]/data/actions";
-import { AnalysisPanel } from "./analysis-panel";
+import { AnalysisPanel, type AnalysisPreset } from "./analysis-panel";
+import { PlannedList } from "./planned-list";
+import { plannedItems, prefillParams, type PlannedItem } from "@/lib/datastudio/planned";
 import { Analyst } from "./analyst";
 import { CleanPanel } from "./clean-panel";
 import { DataGrid, VariableView } from "./data-grid";
@@ -39,6 +41,8 @@ export function DataStudio(props: {
   canWrite: boolean; isOwner: boolean; initialAnalyses: SavedAnalysis[];
   /** The protocol's objectives a saved result can be linked to (lib/protocol/objective-links.ts). */
   objectives?: ObjectiveOption[];
+  /** The protocol's planned analyses, with protocol variable names and this dataset's links to them. */
+  plan?: { rows: PlannedAnalysis[]; variableNames: Record<string, string>; mappings: { slug: string; column: string }[] };
 }) {
   const { studyId, datasetId } = props;
   const router = useRouter();
@@ -58,6 +62,9 @@ export function DataStudio(props: {
   const [current, setCurrent] = useState<SavedAnalysis | null>(props.initialAnalyses[0] ?? null);
   const [running, setRunning] = useState(false);
   const [report, setReport] = useState<ReportStyle>(DEFAULT_REPORT);
+  const [preset, setPreset] = useState<AnalysisPreset | null>(null);
+  // Bumped when a planned analysis is opened, so the form starts fresh on it; clearing the plan keeps what is filled in.
+  const [panelKey, setPanelKey] = useState(0);
   const latest = props.versions[0];
   const viewingOld = !!versionId && versionId !== latest?.id;
 
@@ -128,14 +135,29 @@ export function DataStudio(props: {
     return r.ok;
   }, [studyId, props.datasetName]);
 
-  async function run(method: string, params: Record<string, unknown>) {
+  async function run(method: string, params: Record<string, unknown>, link?: RunLink) {
     if (!meta) return;
     if (ops.length) { setMsg({ kind: "error", text: "Save or discard your unsaved data changes first. Analyses always run on a saved version, so they can be reproduced." }); return; }
     setRunning(true); setMsg(null);
-    const r = await runAnalysisAction(studyId, datasetId, meta.id, method, params);
+    const r = await runAnalysisAction(studyId, datasetId, meta.id, method, params, link);
     setRunning(false);
     if (!r.ok) { setMsg({ kind: "error", text: r.error }); return; }
-    setAnalyses((a) => [r.data, ...a]); setCurrent(r.data); setSection("results");
+    // A re-run's pin moves to the new result, so the replaced one shows unpinned straight away.
+    setAnalyses((a) => [r.data, ...a.map((x) => (x.id === link?.replaces && r.data.pinned ? { ...x, pinned: false } : x))]); setCurrent(r.data); setSection("results");
+    if (link?.objectiveRef) setPreset(null);
+  }
+
+  const objectiveName = (ref: string) => { const o = props.objectives?.find((x) => x.ref === ref); return o ? o.short : "an objective"; };
+  const planned = useMemo(() => (data && props.plan?.rows.length ? plannedItems({
+    plan: props.plan.rows, columns: data.variables.map((v) => v.name), mappings: props.plan.mappings, variableNames: props.plan.variableNames,
+    analyses: analyses.filter((a) => a.status === "completed"), currentVersionId: latest?.id ?? null,
+  }) : []), [data, props.plan, analyses, latest?.id]);
+  function runPlanned(it: PlannedItem) {
+    if (!it.methodId) return;
+    const note = [it.outcomeName && `${it.outcomeName}`, it.exposureName && `by ${it.exposureName}`].filter(Boolean).join(" ");
+    setPanelKey((k) => k + 1);
+    setPreset({ method: it.methodId, params: prefillParams(it.methodId, it.outcomeColumn, it.exposureColumn), objectiveRef: it.objectiveRef || null, objectiveLabel: objectiveName(it.objectiveRef), note });
+    setSection("analyze");
   }
   async function refreshAnalyses() { const r = await listAnalyses(studyId, datasetId); if (r.ok) setAnalyses(r.data); }
 
@@ -226,8 +248,15 @@ export function DataStudio(props: {
               )}
             </div>
           ) : section === "analyze" ? (
-            <AnalysisPanel dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} running={running} onRun={run}
-              recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
+            <div className="space-y-4">
+              <PlannedList items={planned} objectives={props.objectives ?? []} canRun={props.canWrite && !ops.length && !viewingOld} studyId={studyId}
+                onRun={runPlanned}
+                onOpen={(it) => { if (it.result) { const a = analyses.find((x) => x.id === it.result!.id); if (a) { setCurrent(a); setSection("results"); } } }}
+                onRerun={(it) => { const a = it.result && analyses.find((x) => x.id === it.result!.id); if (a) void run(a.method, a.config, { replaces: a.id }); }} />
+              <AnalysisPanel key={panelKey} dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} running={running} onRun={run}
+                preset={preset} onClearPreset={() => setPreset(null)}
+                recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
+            </div>
           ) : section === "visualize" ? (
             <Visualize dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
               onSave={async (spec, title, objectiveRef) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec, objectiveRef); setMsg(r.ok ? { kind: "ok", text: "Chart saved to the project. In Writing, use Insert Data Studio chart to place it as a linked figure." } : { kind: "error", text: r.error }); }} />
@@ -240,7 +269,7 @@ export function DataStudio(props: {
               objectives={props.objectives ?? []}
               onLink={async (a, ref) => { const r = await updateAnalysis(studyId, a.id, { objective_ref: ref }); if (!r.ok) setMsg({ kind: "error", text: r.error }); await refreshAnalyses(); }}
               onDelete={async (a) => { if (!confirm("Delete this saved result? This cannot be undone.")) return; const r = await deleteAnalysis(studyId, a.id); if (!r.ok) setMsg({ kind: "error", text: r.error }); else { setCurrent(null); await refreshAnalyses(); } }}
-              onRerun={async (a) => { if (!meta) return; setSection("results"); await run(a.method, a.config); }} />
+              onRerun={async (a) => { if (!meta) return; setSection("results"); await run(a.method, a.config, { replaces: a.id }); }} />
           )}
         </main>
       </div>

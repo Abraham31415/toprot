@@ -7,7 +7,11 @@ import type { ObjectiveType } from "./types";
 
 export type LinkableObjective = { ref?: string | null; objective_type: ObjectiveType; description: string; research_question?: string | null };
 
-export type PlannedAnalysis = { objective_ref: string; outcome: string; exposure: string; method: string };
+/**
+ * One planned analysis. `method` is the method as the protocol words it; `method_id` names the matching Data Studio method
+ * (lib/datastudio/engine/registry.ts), so the analysis can be run from Data Studio. Older rows have no method_id.
+ */
+export type PlannedAnalysis = { objective_ref: string; outcome: string; exposure: string; method: string; method_id?: string };
 
 /** Common methods offered while typing a planned analysis; any other method can be typed. */
 export const PLANNED_METHODS = [
@@ -32,6 +36,7 @@ export const PLANNED_METHODS = [
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ROWS = 50;
 const MAX_TEXT = 300;
+const METHOD_ID = /^[a-z][a-z0-9_]{1,40}$/;
 
 export const isRef = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 
@@ -95,7 +100,8 @@ export function cleanAnalysisPlan(raw: unknown): PlannedAnalysis[] {
   for (const r of raw) {
     if (!r || typeof r !== "object" || Array.isArray(r)) continue;
     const x = r as Record<string, unknown>;
-    const row = { objective_ref: isRef(x.objective_ref) ? x.objective_ref : "", outcome: text(x.outcome), exposure: text(x.exposure), method: text(x.method) };
+    const row: PlannedAnalysis = { objective_ref: isRef(x.objective_ref) ? x.objective_ref : "", outcome: text(x.outcome), exposure: text(x.exposure), method: text(x.method) };
+    if (typeof x.method_id === "string" && METHOD_ID.test(x.method_id)) row.method_id = x.method_id;
     if (row.objective_ref || row.outcome || row.exposure || row.method) out.push(row);
     if (out.length >= MAX_ROWS) break;
   }
