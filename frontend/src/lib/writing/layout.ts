@@ -1,3 +1,4 @@
+import { isValidOrcid } from "@/lib/orcid/orcid";
 // Page layout for exported manuscripts. Universities set their own thesis formats, so these are choices, not a house style:
 // the defaults match ToProt's export before these settings existed.
 
@@ -12,6 +13,8 @@ export type TitlePage = {
   institution?: string;
   supervisors?: string;
   date?: string;
+  /** A linked, verified ORCID iD shown under the author's name. */
+  orcid?: string;
 };
 
 export type Layout = {
@@ -43,6 +46,7 @@ export function cleanLayout(input: unknown): Layout {
   const tp = (typeof o.titlePage === "object" && o.titlePage !== null ? o.titlePage : null) as Record<string, unknown> | null;
   const titlePage = tp ? {
     author: str(tp.author, 200), statement: str(tp.statement, 500), institution: str(tp.institution, 300), supervisors: str(tp.supervisors, 500), date: str(tp.date, 60),
+    ...(typeof tp.orcid === "string" && isValidOrcid(tp.orcid) ? { orcid: tp.orcid } : {}),
   } : null;
   return {
     font: (FONTS as readonly string[]).includes(o.font as string) ? (o.font as FontName) : DEFAULT_LAYOUT.font,

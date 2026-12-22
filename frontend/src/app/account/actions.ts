@@ -45,6 +45,16 @@ export async function saveProfile(_prev: FormState, form: FormData): Promise<For
   return { ok: "Saved." };
 }
 
+/** Removes the researcher's own ORCID link. Linking again goes through ORCID's sign-in. */
+export async function unlinkOrcid(): Promise<FormState> {
+  const { supabase, user } = await signedIn();
+  if (!user) return { error: "Sign in again to continue." };
+  const { error } = await supabase.from("profiles").update({ orcid_id: null, orcid_verified_at: null }).eq("id", user.id);
+  if (error) return { error: "Your ORCID iD could not be removed. Try again." };
+  revalidatePath("/", "layout");
+  return { ok: "Your ORCID iD is no longer linked." };
+}
+
 export async function changeEmail(_prev: FormState, form: FormData): Promise<FormState> {
   const { supabase, user } = await signedIn();
   if (!user) return { error: "Sign in again to continue." };

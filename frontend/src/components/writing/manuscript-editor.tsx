@@ -75,8 +75,8 @@ const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 /** A PDF linked to a reference (the user's own, or shared with the project team), with the passages its owner highlighted. */
 export type RefPdf = { id: string; title: string; highlights: { page: number; quote: string; note: string | null }[] };
 
-export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId }: {
-  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; pdfs?: Record<string, RefPdf[]>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string;
+export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId, myOrcid = null }: {
+  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; pdfs?: Record<string, RefPdf[]>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string; myOrcid?: string | null;
 }) {
   const { id, studyId } = manuscript;
   // References can grow while writing (added by DOI or PubMed ID from the citation dialog).
@@ -535,7 +535,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
         <button type="button" onClick={() => setFocus((f) => !f)} aria-pressed={focus} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">{focus ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />} {focus ? "Exit focus (Esc)" : "Focus mode"}</button>
       </div>
 
-      {showLayout && <LayoutPanel manuscriptId={id} layout={layout} setLayout={setLayout} onClose={() => setShowLayout(false)} />}
+      {showLayout && <LayoutPanel manuscriptId={id} layout={layout} setLayout={setLayout} onClose={() => setShowLayout(false)} myOrcid={myOrcid} />}
       {showHistory && (
         <div className="mt-3">
           <HistoryPanel studyId={studyId} manuscriptId={id} readOnly={readOnly} items={items} style={styleState.style} getRevision={() => revision.current} flush={async () => { if (!dirty.current) return true; return doSave(); }} onRestored={restored} onClose={() => setShowHistory(false)} />
