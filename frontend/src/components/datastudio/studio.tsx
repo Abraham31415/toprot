@@ -229,8 +229,8 @@ export function DataStudio(props: {
             <AnalysisPanel dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} running={running} onRun={run}
               recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
           ) : section === "visualize" ? (
-            <Visualize dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta}
-              onSave={async (spec, title) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec); setMsg(r.ok ? { kind: "ok", text: "Chart settings saved to the project." } : { kind: "error", text: r.error }); }} />
+            <Visualize dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
+              onSave={async (spec, title, objectiveRef) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec, objectiveRef); setMsg(r.ok ? { kind: "ok", text: "Chart saved to the project. In Writing, use Insert Data Studio chart to place it as a linked figure." } : { kind: "error", text: r.error }); }} />
           ) : section === "ai" ? (
             <Analyst studyId={studyId} analyses={analyses} canUse={props.canWrite} initialId={current?.id} />
           ) : (
