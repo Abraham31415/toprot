@@ -26,10 +26,15 @@ const prices = (rows: Row[], kind: string, key: string): Price[] =>
  * includeInactive lists plans that are switched off for checkout too, so the pricing and billing pages can show every plan; checkout itself
  * (billing_create_payment) still refuses an inactive plan.
  *
- * A failed read is tried once more after a short pause, since a brief connection problem is the usual cause. If it fails again this throws:
- * a failed read must not pass for an empty table, which once showed every paid plan with no price.
+ * A failed read is tried once more after a short pause, since a brief connection problem is the usual cause. "JWT issued at future"
+ * (PGRST303) means the database's clock is a moment behind the clock that signed the key; it clears within seconds, so that one is tried
+ * up to three more times, waiting longer each time. If the reads still fail this throws: a failed read must not pass for an empty table,
+ * which once showed every paid plan with no price.
  */
-export async function loadCatalog(db: SupabaseClient, opts: { includeInactive?: boolean } = {}): Promise<Catalog> {
+const CLOCK_SKEW_DELAYS_MS = [500, 1500, 3000];
+const isClockSkew = (e: { code?: string; message?: string } | null | undefined) => e?.code === "PGRST303" || /issued at future/i.test(e?.message ?? "");
+
+export async function loadCatalog(db: SupabaseClient, opts: { includeInactive?: boolean; retryDelaysMs?: number[] } = {}): Promise<Catalog> {
   const read = async () => {
     const planQuery = db.from("plans").select("*").order("sort");
     const [plansRes, packsRes, pricesRes] = await Promise.all([
@@ -40,14 +45,17 @@ export async function loadCatalog(db: SupabaseClient, opts: { includeInactive?: 
     const failed = ([["plans", plansRes], ["credit_packs", packsRes], ["billing_prices", pricesRes]] as const).find(([, res]) => res.error);
     return { plansRes, packsRes, pricesRes, failed };
   };
+  const delays = opts.retryDelaysMs ?? CLOCK_SKEW_DELAYS_MS;
   let r = await read();
-  if (r.failed) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
+  let tries = 1;
+  while (r.failed && (tries === 1 || (isClockSkew(r.failed[1].error) && tries <= delays.length))) {
+    await new Promise((resolve) => setTimeout(resolve, delays[Math.min(tries - 1, delays.length - 1)]));
     r = await read();
+    tries += 1;
   }
   if (r.failed) {
     const [table, res] = r.failed;
-    throw new Error(`Billing catalog: reading ${table} failed twice (${res.error?.code ?? res.status}): ${res.error?.message}`, { cause: res.error });
+    throw new Error(`Billing catalog: reading ${table} failed ${tries === 2 ? "twice" : `${tries} times`} (${res.error?.code ?? res.status}): ${res.error?.message}`, { cause: res.error });
   }
   const { plansRes, packsRes, pricesRes } = r;
   const plans = plansRes.data, packs = packsRes.data;
