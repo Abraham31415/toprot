@@ -79,7 +79,8 @@ describe("plan configuration", () => {
     expect(ds.advanced).toMatchObject({ max_datasets_per_project: 50, max_rows: 250000, max_columns: 1000, max_versions_per_dataset: 500, max_analyses_per_day: 1500, method_tier: "advanced" });
     expect(n(ds.advanced.max_upload_bytes)).toBe(50 * 1048576);
     expect(n(ds.advanced.max_project_storage_bytes)).toBe(1024 * 1048576);
-    expect(ds.advanced.exports).toEqual(["csv", "svg", "png", "python"]);
+    // 20270228090000_ds_more_exports.sql adds Excel, Stata, SPSS, R and the do-file to plans that have Python.
+    expect([...ds.advanced.exports].sort()).toEqual(["csv", "do", "dta", "png", "python", "r", "sav", "svg", "xlsx"]);
     expect(ds.team.max_analyses_per_day).toBe(ds.advanced.max_analyses_per_day); // Team limits equal Advanced (20261202090000)
     expect(ds.team).toMatchObject({ max_datasets_per_project: 50, method_tier: "advanced" });
     expect(n(ds.team.max_project_storage_bytes)).toBe(1024 * 1048576);

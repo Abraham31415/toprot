@@ -382,11 +382,17 @@ export async function saveChart(studyId: string, datasetId: string, versionId: s
 }
 
 /** Checks that the plan includes an export format and records it (exports are metered and audited, but contain no research data). */
-export async function authorizeExport(studyId: string, format: "csv" | "svg" | "png" | "python", what: string): Promise<Result<null>> {
+/** Every export the plans can include: ds_plan_limits.exports holds these. */
+export type ExportFormat = "csv" | "svg" | "png" | "python" | "xlsx" | "dta" | "sav" | "r" | "do";
+const EXPORT_FORMATS: ExportFormat[] = ["csv", "svg", "png", "python", "xlsx", "dta", "sav", "r", "do"];
+const EXPORT_LABEL: Record<ExportFormat, string> = { csv: "CSV", svg: "SVG", png: "PNG", python: "Python", xlsx: "Excel", dta: "Stata", sav: "SPSS", r: "R script", do: "Stata do-file" };
+
+export async function authorizeExport(studyId: string, format: ExportFormat, what: string): Promise<Result<null>> {
   try {
     const a = await reader(studyId);
     const limits = await projectLimits(studyId);
-    if (!limits.exports.includes(format)) throw new DataError(`${format.toUpperCase()} export is not included in this project's plan (${limits.plan}).`);
+    if (!EXPORT_FORMATS.includes(format)) throw new DataError("Unknown export format.");
+    if (!limits.exports.includes(format)) throw new DataError(`${EXPORT_LABEL[format]} export is not included in this project's plan (${limits.plan}).`);
     await usage(studyId, a.userId, "export", { method: `${format}:${what}`.slice(0, 60) });
     await audit(studyId, a.userId, "ds_export", { format, what: what.slice(0, 100) });
     await recordExport(a.userId, "data_studio", format);
