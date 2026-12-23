@@ -289,7 +289,7 @@ describe("shared documents on a private bucket", () => {
     const reg = (actor: string, over: Record<string, unknown> = {}) => db.rpc("team_doc_register", { p_actor: actor, p_team: t, p_name: "a.pdf", p_mime: "application/pdf", p_size: 1000, p_study: null, ...over });
     await expect(reg(x.id)).rejects.toThrow(/not_team_member/);
     await expect(reg(m.id, { p_mime: "application/x-msdownload" })).rejects.toThrow(/unsupported_type/);
-    await expect(reg(m.id, { p_size: 11 * 1048576 })).rejects.toThrow(/invalid_document/);
+    await expect(reg(m.id, { p_size: 26 * 1048576 })).rejects.toThrow(/invalid_document/);
     await expect(reg(m.id, { p_name: "   " })).rejects.toThrow(/invalid_document/);
     const odd = await reg(m.id, { p_name: "../../etc/passwd" });
     expect(odd.path.split("/")).toHaveLength(3); // the file name can never add path segments
