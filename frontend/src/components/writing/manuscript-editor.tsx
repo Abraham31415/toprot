@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import {
   ArrowLeft, Bold, BookMarked, Download, History, ImagePlus, Italic, List, ListOrdered, Maximize2, Minimize2, Minus, Printer, Redo2,
@@ -21,15 +22,14 @@ import { takeQueued, textParagraphs } from "@/lib/writing/send-to-writing";
 import { linkedTableNode } from "@/lib/writing/linked-table";
 import { DEFAULT_REPORT, formatCell } from "@/components/datastudio/result-view";
 import { buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
-import { CitationDialog, type PickRef } from "./citation-dialog";
-import { HistoryPanel } from "./history-panel";
+import type { PickRef } from "./citation-dialog";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { LinkedFigureDialog, updateLinkedFigures } from "./linked-figure";
 import { placeAmendments, ResultsByObjectiveDialog } from "./results-by-objective";
 import { isReportTemplate } from "@/lib/writing/templates";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
-import { CommentsPanel, type CommentDraft } from "./comments-panel";
-import { AiPanel, type AiTool } from "./ai-panel";
+import type { CommentDraft } from "./comments-panel";
+import type { AiTool } from "./ai-panel";
 import { ghostKey, setGhost } from "./ghost-text";
 import { suggestContinuation } from "@/app/studies/[id]/writing/ai-actions";
 import { completionNodes, MAX_COMPLETE_BEFORE } from "@/lib/writing/ai";
@@ -40,9 +40,16 @@ import { SaveToCloud } from "@/components/cloud/save-to-cloud";
 import { CloudCopies } from "@/components/cloud/cloud-copies";
 import { linkCloudCopy } from "@/app/studies/[id]/writing/cloud-actions";
 import { LayoutPanel, loadLayout, saveLayout } from "./layout-panel";
-import { JournalPanel } from "./journal-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 import { ChangesPanel } from "./changes-panel";
+
+// Panels that open on demand load their code when first shown, so the editor itself opens sooner on a slow connection.
+const panelLoading = () => <p className="p-3 text-xs text-navy/60">Loading...</p>;
+const AiPanel = dynamic(() => import("./ai-panel").then((m) => m.AiPanel), { loading: panelLoading });
+const HistoryPanel = dynamic(() => import("./history-panel").then((m) => m.HistoryPanel), { loading: panelLoading });
+const CommentsPanel = dynamic(() => import("./comments-panel").then((m) => m.CommentsPanel), { loading: panelLoading });
+const JournalPanel = dynamic(() => import("./journal-panel").then((m) => m.JournalPanel), { loading: panelLoading });
+const CitationDialog = dynamic(() => import("./citation-dialog").then((m) => m.CitationDialog));
 
 type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; targetJournal: string | null; revision: number; content: Doc };
 type SavedRef = RefRow & { id: string };
@@ -91,6 +98,14 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   myName?: string;
 }) {
   const { id, studyId } = manuscript;
+  // Once the editor is open and the connection is idle, fetch the on-demand panels in the background so opening one is instant.
+  useEffect(() => {
+    const warm = () => { void import("./ai-panel"); void import("./comments-panel"); void import("./citation-dialog"); void import("./journal-panel"); void import("./history-panel"); };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (h: number) => void };
+    if (w.requestIdleCallback) { const h = w.requestIdleCallback(warm); return () => w.cancelIdleCallback?.(h); }
+    const t = setTimeout(warm, 3000);
+    return () => clearTimeout(t);
+  }, []);
   // References can grow while writing (added by DOI or PubMed ID from the citation dialog).
   const [references, setReferences] = useState(initialReferences);
   const openCite = useRef<(at?: number) => void>(() => {});
