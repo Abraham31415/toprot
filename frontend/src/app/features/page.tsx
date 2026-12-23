@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
-import { BarChart3, BookOpen, BrainCircuit, Calculator, Calendar, ClipboardCheck, ClipboardList, FilePenLine, FileText, FlaskConical, GitMerge, Library, ListChecks, MessageSquareText, ShieldCheck, Sigma, Users } from "lucide-react";
+import { BarChart3, BookOpen, BrainCircuit, Calculator, Calendar, ClipboardCheck, ClipboardList, FilePenLine, FileText, Files, FlaskConical, GitMerge, Library, ListChecks, ListFilter, MessageSquareText, ShieldCheck, Sigma, Users } from "lucide-react";
 import { PageShell } from "@/components/marketing/ui";
 import { ButtonLink } from "@/components/ds/button";
 import { CTASection, FeatureCard, ResearchModuleCard } from "@/components/ds/card";
 import { Container, PageHeader, Section, SectionHeader } from "@/components/ds/layout";
 import { FeatureShowcase, ProductScreenshot, WorkflowSteps } from "@/components/ds/showcase";
 import { FEATURES } from "@/lib/site";
+import { PROVIDERS, PROVIDER_NAME, providerConfigured } from "@/lib/cloud/providers";
+import { secretsConfigured } from "@/lib/crypto/secrets";
 import { SHOTS, type Shot } from "@/lib/screenshots";
 
 const shot = (s: Shot) => <ProductScreenshot {...s} sizes="(min-width: 1024px) 560px, 100vw" />;
@@ -18,6 +20,20 @@ export const metadata: Metadata = {
 };
 
 const feature = (slug: string) => FEATURES.find((f) => f.slug === slug)!;
+
+// The details of a showcased feature. Integrations that work only once their server settings exist (docs/LAUNCH_CHECKLIST.md) are named
+// only when they are switched on, so the page never offers one that is not.
+function benefitsOf(slug: string): string[] {
+  const { details } = feature(slug);
+  if (!secretsConfigured()) return details;
+  if (slug === "reference-manager") {
+    const sync = "Connect a project to your Zotero library to pull changes in and send references back. Mendeley and EndNote are supported through their file exports.";
+    return [...details.slice(0, 2), sync, ...details.slice(2)];
+  }
+  const drives = PROVIDERS.filter(providerConfigured).map((p) => PROVIDER_NAME[p]);
+  if (slug === "academic-editor" && drives.length > 0) return details.map((d, i) => (i === 1 ? `${d} You can also save documents to ${drives.join(" or ")}.` : d));
+  return details;
+}
 
 // Every feature in FEATURES keeps its anchor (/features#slug), which other pages link to. Some get a full showcase, the rest are listed below them.
 const SHOWCASES = [
@@ -37,11 +53,13 @@ const ALSO = [
   { slug: "data-linking", icon: GitMerge, tone: "ocean" },
   { slug: "reporting-checklists", icon: ListChecks, tone: "terracotta" },
   { slug: "questionnaire-builder", icon: ClipboardList, tone: "gold" },
+  { slug: "data-collection", icon: ClipboardCheck, tone: "teal" },
+  { slug: "screening", icon: ListFilter, tone: "violet" },
   { slug: "supervisor-review", icon: MessageSquareText, tone: "navy" },
   { slug: "teams", icon: Users, tone: "cobalt" },
   { slug: "pdf-library", icon: FileText, tone: "violet" },
   { slug: "ai-assistant", icon: BrainCircuit, tone: "cobalt" },
-  { slug: "document-generation", icon: ClipboardCheck, tone: "terracotta" },
+  { slug: "document-generation", icon: Files, tone: "terracotta" },
   { slug: "study-tracking", icon: Calendar, tone: "gold" },
 ] as const;
 
@@ -49,7 +67,7 @@ const WORKFLOW = [
   { icon: FlaskConical, label: "Design", note: "Protocol and methodology" },
   { icon: BookOpen, label: "Search", note: "Find the literature" },
   { icon: Library, label: "Organise", note: "References and PDFs" },
-  { icon: Calculator, label: "Analyse", note: "Sample size and Data Studio" },
+  { icon: BarChart3, label: "Collect and analyse", note: "Forms and Data Studio" },
   { icon: FilePenLine, label: "Write", note: "Manuscript and citations" },
   { icon: ClipboardCheck, label: "Track", note: "Milestones and deviations" },
 ];
@@ -67,11 +85,11 @@ export default function FeaturesPage() {
       <Section spacing="sm">
         <Container>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <FeatureCard icon={FlaskConical} tone="cobalt" title="Design your protocol" description="Guided sections for objectives, population, variables, statistics and ethics." href="#protocol-builder" />
+          <FeatureCard icon={FlaskConical} tone="cobalt" title="Design your protocol" description="Guided sections from background and objectives to ethics, with a document to submit." href="#protocol-builder" />
           <FeatureCard icon={BookOpen} tone="violet" title="Search the literature" description="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, then save records to a study." href="#literature-explorer" />
-          <FeatureCard icon={BarChart3} tone="teal" title="Analyse your data" description="Upload a dataset and run tests, regression, survival analysis and meta-analysis." href="#data-studio" />
+          <FeatureCard icon={BarChart3} tone="teal" title="Collect and analyse data" description="Publish web forms, then run tests, regression, survival analysis and meta-analysis." href="#data-studio" />
           <FeatureCard icon={Library} tone="ocean" title="Manage references and PDFs" description="Import, tag, de-duplicate, annotate and search your sources." href="#reference-manager" />
-          <FeatureCard icon={FilePenLine} tone="terracotta" title="Write and report" description="An editor with a live bibliography, plus CONSORT, STROBE and PRISMA checklists." href="#academic-editor" />
+          <FeatureCard icon={FilePenLine} tone="terracotta" title="Write and report" description="Dissertation and article in one editor, with track changes, live citations and reporting checklists." href="#academic-editor" />
           <FeatureCard icon={MessageSquareText} tone="navy" title="Get supervisor review" description="Comment threads by section, tasks, and a review decision from your supervisor." href="#supervisor-review" />
           <FeatureCard icon={Users} tone="gold" title="Work as a team" description="Shared projects, references, documents and chat for your research group." href="#teams" />
           <FeatureCard icon={BrainCircuit} tone="cobalt" title="Ask the AI assistant" description="Help grounded in your own project. Uses AI credits." href="#ai-assistant" />
@@ -94,7 +112,7 @@ export default function FeaturesPage() {
             return (
               <FeatureShowcase
                 key={s.slug} id={s.slug} icon={s.icon} tone={s.tone} eyebrow={s.eyebrow} title={f.name} description={f.summary}
-                benefits={f.details} reverse={i % 2 === 1} media={s.media}
+                benefits={benefitsOf(s.slug)} reverse={i % 2 === 1} media={s.media}
                 cta={CTA[s.slug]}
               />
             );
