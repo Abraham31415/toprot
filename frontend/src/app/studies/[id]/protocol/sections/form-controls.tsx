@@ -16,6 +16,7 @@ function FieldShell({
   onChange,
   suggest,
   disabled,
+  aiAction,
   children,
 }: {
   label: string;
@@ -24,11 +25,23 @@ function FieldShell({
   onChange: (v: string) => void;
   suggest?: SuggestField;
   disabled?: boolean;
+  /** An AI button of the caller's own, shown at the end of the label row (in place of `suggest`). */
+  aiAction?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5 text-sm">
-      {suggest && !disabled ? (
+      {aiAction && !disabled ? (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor={htmlFor} className="font-medium text-navy/85">
+              {label}
+            </label>
+            {aiAction}
+          </div>
+          {children}
+        </>
+      ) : suggest && !disabled ? (
         <FieldWithSuggest label={label} htmlFor={htmlFor} value={value} onChange={onChange} suggest={suggest}>
           {children}
         </FieldWithSuggest>
@@ -93,6 +106,7 @@ export function TextField({
   placeholder,
   options,
   suggest,
+  aiAction,
 }: {
   label: string;
   value: string;
@@ -103,10 +117,11 @@ export function TextField({
   /** Searchable suggestions; free text is still accepted. */
   options?: readonly OptionGroup[];
   suggest?: SuggestField;
+  aiAction?: ReactNode;
 }) {
   const id = useId();
   return (
-    <FieldShell label={label} htmlFor={id} value={value} onChange={onChange} suggest={suggest} disabled={disabled}>
+    <FieldShell label={label} htmlFor={id} value={value} onChange={onChange} suggest={suggest} disabled={disabled} aiAction={aiAction}>
       {options ? (
         <ComboInput id={id} value={value} onChange={onChange} options={options} placeholder={placeholder} disabled={disabled} />
       ) : (
@@ -132,6 +147,7 @@ export function TextAreaField({
   rows = 4,
   placeholder,
   suggest,
+  aiAction,
 }: {
   label: string;
   value: string;
@@ -140,6 +156,7 @@ export function TextAreaField({
   rows?: number;
   placeholder?: string;
   suggest?: SuggestField;
+  aiAction?: ReactNode;
 }) {
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -151,7 +168,7 @@ export function TextAreaField({
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [value]);
   return (
-    <FieldShell label={label} htmlFor={id} value={value} onChange={onChange} suggest={suggest} disabled={disabled}>
+    <FieldShell label={label} htmlFor={id} value={value} onChange={onChange} suggest={suggest} disabled={disabled} aiAction={aiAction}>
       <textarea
         id={id}
         ref={ref}
