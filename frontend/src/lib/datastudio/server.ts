@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { decodeDataset, encodeDataset } from "./codec";
 import { normalizeTier, type Tier } from "./entitlements";
 import type { Operation } from "./transform";
-import { ENGINE_VERSION, DataError, nRows, type Dataset } from "./types";
+import { ENGINE_VERSION, DataError, cellsProblem, nRows, type Dataset } from "./types";
 
 export type Limits = {
   plan: string; max_datasets_per_project: number; max_rows: number; max_columns: number; max_upload_bytes: number;
@@ -91,15 +91,12 @@ export async function loadVersionData(v: VersionRow): Promise<Dataset> {
   return d;
 }
 
-/**
- * The whole version is sent to the browser for the spreadsheet, profile and previews, so a version may hold at most this many cells
- * whatever the plan says (100,000 rows x 30 variables, or 10,000 x 300). Larger studies need server-side paging, which is not built.
- */
-export const MAX_CELLS = 3_000_000;
+export { MAX_CELLS } from "./types";
 
 /** Checks a dataset against the project's plan limits before it is stored. */
 export async function checkSize(studyId: string, d: Dataset, limits: Limits, extraBytes: number): Promise<void> {
-  if (nRows(d) * d.variables.length > MAX_CELLS) throw new DataError(`The dataset has ${(nRows(d) * d.variables.length).toLocaleString("en-GB")} cells; Data Studio handles up to ${MAX_CELLS.toLocaleString("en-GB")} (rows × variables) per dataset. Keep only the variables you need, or split the data.`);
+  const tooBig = cellsProblem(nRows(d), d.variables.length);
+  if (tooBig) throw new DataError(tooBig);
   if (nRows(d) > limits.max_rows) throw new DataError(`The result has ${nRows(d).toLocaleString("en-GB")} rows; this project's plan allows ${limits.max_rows.toLocaleString("en-GB")}.`);
   if (d.variables.length > limits.max_columns) throw new DataError(`The result has ${d.variables.length} variables; this project's plan allows ${limits.max_columns}.`);
   const why = storageVerdict(await storageUsage(studyId), limits, extraBytes);

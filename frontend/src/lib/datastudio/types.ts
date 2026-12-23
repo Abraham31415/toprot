@@ -57,6 +57,20 @@ export function isMissing(v: Variable, c: Cell): boolean {
 }
 
 /** A user-facing error: bad input or an impossible request. Message is safe to show. */
+/**
+ * The whole version is sent to the browser for the spreadsheet, profile and previews, so one dataset holds at most this many cells
+ * (rows x variables) on every plan: 100,000 rows x 30 variables, or 250,000 x 12. The plans' row and column limits apply within it.
+ */
+export const MAX_CELLS = 3_000_000;
+
+/** The reason a dataset of this shape is too big for Data Studio, or null. */
+export function cellsProblem(rows: number, columns: number): string | null {
+  const cells = rows * columns;
+  if (cells <= MAX_CELLS) return null;
+  const fit = Math.floor(MAX_CELLS / Math.max(columns, 1));
+  return `The data have ${rows.toLocaleString("en-GB")} rows × ${columns.toLocaleString("en-GB")} columns (${cells.toLocaleString("en-GB")} cells). One dataset holds up to ${MAX_CELLS.toLocaleString("en-GB")} cells, so with ${columns.toLocaleString("en-GB")} columns that is ${fit.toLocaleString("en-GB")} rows. Keep only the columns you need, or split the rows into more than one dataset.`;
+}
+
 export class DataError extends Error {
   constructor(message: string) {
     super(message);

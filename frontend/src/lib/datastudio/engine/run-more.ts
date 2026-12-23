@@ -349,14 +349,27 @@ function runPca(c: Ctx): Out {
 
 // --- Bootstrap and permutation ------------------------------------------------------------------------------------------------------
 
+/**
+ * Resampling work is capped so one analysis finishes well inside the server's time limit on any dataset the plans allow: about
+ * 1.2 billion draws (roughly 15 seconds). `perDraw` is the work of one resample or relabelling; the count asked for is lowered to
+ * fit, but never below `floor`.
+ */
+export const RESAMPLE_BUDGET = 1.2e9;
+export function fitWork(asked: number, perDraw: number, floor: number): number {
+  if (asked * perDraw <= RESAMPLE_BUDGET) return asked;
+  return Math.max(Math.min(floor, asked), Math.floor(RESAMPLE_BUDGET / perDraw / 100) * 100);
+}
+
 function runBootstrap(c: Ctx): Out {
   const { d, p, conf } = c;
   const name = s(p.variable);
   const rows = completeRows(d, [name]);
   assertMinN(rows.length, 3, "The bootstrap");
   const x = rows.map((i) => d.columns[colIndex(d, name)][i] as number);
-  const B = Math.round((p.replicates as number) ?? 2000), seed = seedOf(p.seed);
+  const asked = Math.round((p.replicates as number) ?? 2000), seed = seedOf(p.seed);
   const stats: BootStat[] = p.statistic === "mean" ? ["mean"] : p.statistic === "median" ? ["median"] : ["mean", "median"];
+  const B = fitWork(asked, x.length * stats.reduce((w, st) => w + (st === "median" ? 2.7 : 1), 0), 1000);
+  if (B < asked) c.warnings.push({ level: "note", text: `The sample is large, so ${B.toLocaleString("en-GB")} resamples were used instead of ${asked.toLocaleString("en-GB")} to finish in time. With ${x.length.toLocaleString("en-GB")} observations the intervals change very little with more resamples.` });
   const out: TableCell[][] = [];
   let firstReps: number[] | null = null;
   for (const st of stats) {
@@ -389,8 +402,10 @@ function runPermutation(c: Ctx): Out {
   if (!lb) throw new AnalysisError("Two groups are needed.");
   const [ga, gb] = groupRows(d, gj, all, [la, lb]);
   const a = ga.rows.map((i) => d.columns[yj][i] as number), b = gb.rows.map((i) => d.columns[yj][i] as number);
-  const B = Math.round((p.permutations as number) ?? 10000), seed = seedOf(p.seed);
+  const asked = Math.round((p.permutations as number) ?? 10000), seed = seedOf(p.seed);
+  const B = fitWork(asked, a.length + b.length, 1000);
   const r = permutationTest(a, b, B, seed);
+  if (!r.exact && B < asked) c.warnings.push({ level: "note", text: `The groups are large, so ${B.toLocaleString("en-GB")} relabellings were used instead of ${asked.toLocaleString("en-GB")} to finish in time. The Monte Carlo SE of p in the table shows how precise it is; with groups this large the Welch t-test beside it is also reliable.` });
   const A = levelLabel(gv, la), Bl = levelLabel(gv, lb);
   const sa = summarize(a), sb = summarize(b);
   c.tables.push({ title: "Group statistics", columns: [g, "N", "Mean", "SD", "Median"], rows: [[A, sa.n, sa.mean, sa.sd, sa.median], [Bl, sb.n, sb.mean, sb.sd, sb.median]], kinds: ["text", "int", "num", "num", "num"] });

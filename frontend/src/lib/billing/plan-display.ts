@@ -5,6 +5,7 @@
 import { formatMoney, type Catalog, type PlanView } from "./catalog";
 import type { Limits } from "@/lib/datastudio/server";
 import { PLAN_KEYS, PLAN_METHOD_TIER, TIER_HIGHLIGHT, TIER_SUMMARY, methodsForTier, planComparison, type PlanKey } from "@/lib/datastudio/entitlements";
+import { MAX_CELLS } from "@/lib/datastudio/types";
 
 export type TeamTerms = { baseSeats: number; seatCredits: number };
 
@@ -134,6 +135,9 @@ function planFigures(p: PlanView, team: TeamTerms, limits: LimitsByPlan, more: M
   return figures;
 }
 
+/** Every plan's rows and columns sit inside Data Studio's one cell limit, so the figures never promise a shape it cannot open. */
+const CELLS_HINT = `Up to ${(MAX_CELLS / 1e6).toLocaleString("en-GB")} million cells (rows × columns) in one dataset, for example 100,000 rows × 30 columns.`;
+
 export function planCard(p: PlanView, catalog: Catalog, team: TeamTerms, opts: { prev?: PlanView; limits?: LimitsByPlan; more?: MoreLimits } = {}): PlanCard {
   const key = p.key as PlanKey;
   const price = usd(p);
@@ -236,8 +240,8 @@ export function comparisonTable(catalog: Catalog, team: TeamTerms, opts: { hideU
       { group: "Projects and data", label: "Projects", values: pick((c) => { const m = view(c).maxProjects; return m === null ? (c.audience === "team" ? (teamCap ? num(teamCap) : "Unlimited (fair use)") : "Unlimited") : num(m); }) },
       ...(hasLimits ? [
         dataRow("Datasets per project", (l) => num(l.max_datasets_per_project)),
-        dataRow("Rows per dataset", (l) => num(l.max_rows)),
-        dataRow("Columns per dataset", (l) => num(l.max_columns)),
+        dataRow("Rows per dataset", (l) => num(l.max_rows), CELLS_HINT),
+        dataRow("Columns per dataset", (l) => num(l.max_columns), CELLS_HINT),
         dataRow("Upload size", (l) => sizeText(l.max_upload_bytes)),
         dataRow("Storage per project", (l) => sizeText(l.max_project_storage_bytes), "For one project's datasets."),
         dataRow("Storage", (l, c) => shared(c, sizeText(l.max_account_storage_bytes)), "One total for datasets, project documents and collected responses."),

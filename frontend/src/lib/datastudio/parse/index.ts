@@ -1,7 +1,7 @@
 // One entry point for every supported import format. Used twice with the same code: in the browser for the preview,
 // and on the server, which re-parses the stored upload and is the only one whose result is saved.
 
-import { DataError, type Dataset, type VarType, type Warning } from "../types";
+import { DataError, cellsProblem, type Dataset, type VarType, type Warning } from "../types";
 import { validateDataset } from "../codec";
 import { inferDataset, type ColumnReport, type DateOrder } from "./infer";
 import { decodeText, detectDelimiter, parseDelimited, type Delimiter, type Encoding } from "./text";
@@ -104,6 +104,8 @@ export async function parseFile(bytes: Uint8Array, filename: string, options: Im
     const read = format === "dta" ? readDta(bytes, limits) : readSav(bytes, limits);
     validateDataset(read.dataset);
     const rows = read.dataset.columns[0]?.length ?? 0;
+    const tooBig = limits ? cellsProblem(rows, read.dataset.variables.length) : null;
+    if (tooBig) throw new DataError(tooBig);
     if (rows === 0) read.warnings.push({ level: "warning", text: "The file has no data rows." });
     const labelled = read.dataset.variables.filter((v) => v.valueLabels).length;
     if (labelled) read.warnings.push({ level: "note", text: `Value labels were kept for ${labelled} variable(s); the stored codes are the data.` });
@@ -154,6 +156,8 @@ export async function parseFile(bytes: Uint8Array, filename: string, options: Im
   const dataRows = grid.length - (options.header === false ? 0 : 1);
   if (limits && dataRows > limits.maxRows) throw new DataError(`The file has more than ${limits.maxRows.toLocaleString("en-GB")} rows, the most your plan allows in one dataset.`);
   if (limits && lastUsed + 1 > limits.maxColumns) throw new DataError(`The file has ${lastUsed + 1} columns; your plan allows up to ${limits.maxColumns}.`);
+  const tooBig = limits ? cellsProblem(dataRows, lastUsed + 1) : null;
+  if (tooBig) throw new DataError(tooBig);
 
   const inferred = inferDataset(grid, { ...options, dateColumns });
   const rows = inferred.dataset.columns[0]?.length ?? 0;

@@ -6,7 +6,7 @@ import { AlertTriangle, FileUp, Info } from "lucide-react";
 import { Button } from "@/components/ds";
 import { createClient } from "@/lib/supabase/client";
 import { parseFile, SUPPORTED_EXTENSIONS, type ImportOptions, type ImportResult } from "@/lib/datastudio/parse";
-import type { VarType } from "@/lib/datastudio/types";
+import { MAX_CELLS, type VarType } from "@/lib/datastudio/types";
 import { createBlankDataset, importDataset, prepareUpload } from "@/app/studies/[id]/data/actions";
 import { CloudPickButtons } from "@/components/cloud/cloud-pick";
 
@@ -79,7 +79,7 @@ export function ImportPanel({ studyId, maxBytes, maxRows, maxColumns }: { studyI
   return (
     <section aria-labelledby="import-h" className="rounded-card border border-line bg-surface p-5 shadow-card">
       <h2 id="import-h" className="type-card">Add a dataset</h2>
-      <p className="type-support mt-1">CSV, TSV, TXT, XLSX, JSON, Stata (.dta) or SPSS (.sav), up to {(maxBytes / 1048576).toFixed(0)} MB, {maxRows.toLocaleString("en-GB")} rows and {maxColumns} variables on this project&apos;s plan. Stata and SPSS labels and missing values are kept.</p>
+      <p className="type-support mt-1">CSV, TSV, TXT, XLSX, JSON, Stata (.dta) or SPSS (.sav), up to {(maxBytes / 1048576).toFixed(0)} MB, {maxRows.toLocaleString("en-GB")} rows and {maxColumns} variables on this project&apos;s plan, and {(MAX_CELLS / 1e6).toLocaleString("en-GB")} million cells in all. Stata and SPSS labels and missing values are kept.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-control border border-line-strong bg-surface px-4 text-sm font-medium text-ink hover:border-primary hover:text-primary">
           <FileUp className="h-4 w-4" aria-hidden="true" /> Choose file
