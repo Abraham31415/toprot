@@ -25,6 +25,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   const [pending, start] = useTransition();
   const [steps, setSteps] = useState<string[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
 
   const t = getTask(task)!;
   const msOptions = options.manuscripts.filter((m) => m.study_id === studyId);
@@ -52,10 +53,17 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
     const th = threads.find((x) => x.id === id);
     if (th?.studyId) setStudyId(th.studyId);
   });
-  const newThread = () => { setThreadId(null); setMessages([]); setError(null); };
+  // Starts afresh: clears the conversation and the request, then takes the person to the request box (on a phone it is below the
+  // list), so the tap always visibly does something, even when no earlier conversation was open.
+  const newThread = (focus = true) => {
+    setThreadId(null); setMessages([]); setError(null); setSteps([]); setText("");
+    if (!focus) return;
+    const box = textRef.current;
+    if (box) { box.focus({ preventScroll: true }); box.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  };
   const removeThread = (id: string) => {
     if (!window.confirm("Delete this conversation? This cannot be undone.")) return;
-    start(async () => { const r = await deleteThread(id); if (r.error) { setError(r.error); return; } setThreads((l) => l.filter((x) => x.id !== id)); if (threadId === id) newThread(); });
+    start(async () => { const r = await deleteThread(id); if (r.error) { setError(r.error); return; } setThreads((l) => l.filter((x) => x.id !== id)); if (threadId === id) newThread(false); });
   };
 
   const send = () => start(async () => {
@@ -79,7 +87,10 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   return (
     <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
       <aside aria-label="Conversations" className="min-w-0">
-        <button type="button" onClick={newThread} className="mb-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm font-medium text-navy hover:border-cobalt"><Plus className="h-4 w-4" aria-hidden="true" /> New conversation</button>
+        <button type="button" onClick={() => newThread()} disabled={pending} aria-pressed={threadId === null}
+          className={`mb-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium text-navy hover:border-cobalt disabled:opacity-50 ${threadId === null ? "border-cobalt bg-soft" : "border-navy/25 bg-white"}`}>
+          <Plus className="h-4 w-4" aria-hidden="true" /> New conversation
+        </button>
         <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-md border border-line bg-white lg:max-h-[32rem]">
           {threads.length === 0 && <li className="p-3 text-xs text-navy/60">No conversations yet.</li>}
           {threads.map((th) => (
@@ -150,7 +161,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           )}
 
           <label htmlFor="as-text" className="mt-2 block text-xs font-medium text-navy">Your request</label>
-          <textarea id="as-text" className={`${field} mt-1`} rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.placeholder}
+          <textarea id="as-text" ref={textRef} className={`${field} mt-1`} rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.placeholder}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim() && !pending) send(); }} />
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <label className="inline-flex items-center gap-1.5 text-xs text-navy"><input type="checkbox" checked={thorough} onChange={(e) => setThorough(e.target.checked)} /> Thorough pass (stronger model, uses more credits)</label>
