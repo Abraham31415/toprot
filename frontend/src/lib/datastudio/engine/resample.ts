@@ -107,17 +107,23 @@ export function bootstrapCi(x: number[], stat: BootStat, B: number, seed: number
   const fn = statFn(stat);
   const rand = mulberry32(seed);
   const reps = new Array<number>(B);
-  const buf = new Array<number>(n);
-  for (let b = 0; b < B; b++) { for (let i = 0; i < n; i++) buf[i] = x[Math.floor(rand() * n)]; reps[b] = fn(buf); }
+  // Typed buffers and a linear-time median (quickselect) keep large samples fast. The draws and the arithmetic are the same as
+  // computing the statistic on each resample directly, so results match earlier versions and the Python reference exactly.
+  const src = Float64Array.from(x), buf = new Float64Array(n);
+  for (let b = 0; b < B; b++) {
+    if (stat === "mean") { let sum = 0; for (let i = 0; i < n; i++) sum += src[Math.floor(rand() * n)]; reps[b] = sum / n; }
+    else { for (let i = 0; i < n; i++) buf[i] = src[Math.floor(rand() * n)]; reps[b] = medianInPlace(buf); }
+  }
   const est = fn(x);
   const sorted = [...reps].sort((a, b) => a - b);
   const alpha = (1 - conf) / 2;
   const percentile = [quantileSorted(sorted, alpha), quantileSorted(sorted, 1 - alpha)] as [number, number];
   // BCa
   // Proportion below the estimate, counting ties as half (SciPy's percentile-of-score convention).
-  const below = reps.filter((v) => v < est).length + reps.filter((v) => v <= est).length;
+  let below = 0;
+  for (const v of reps) { if (v < est) below += 2; else if (v === est) below += 1; }
   const z0 = normPpf(below / (2 * B));
-  const jack = x.map((_, i) => fn(x.filter((_, k) => k !== i)));
+  const jack = jackknife(x, stat);
   const jm = mean(jack);
   const num = jack.reduce((s, v) => s + (jm - v) ** 3, 0), den = 6 * jack.reduce((s, v) => s + (jm - v) ** 2, 0) ** 1.5;
   const acc = den > 0 ? num / den : 0;
@@ -130,6 +136,52 @@ export function bootstrapCi(x: number[], stat: BootStat, B: number, seed: number
   const bm = mean(reps);
   const se = Math.sqrt(reps.reduce((s, v) => s + (v - bm) ** 2, 0) / (B - 1));
   return { estimate: est, se, bias: bm - est, percentile, bca, z0, acceleration: acc, B, seed, reps };
+}
+
+/** k-th smallest of a[lo..hi] (inclusive), rearranging a. Hoare-style quickselect with a middle pivot. */
+function selectK(a: Float64Array, k: number, lo: number, hi: number): number {
+  while (hi > lo) {
+    const pivot = a[(lo + hi) >>> 1];
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (a[i] < pivot) i++;
+      while (a[j] > pivot) j--;
+      if (i <= j) { const t = a[i]; a[i] = a[j]; a[j] = t; i++; j--; }
+    }
+    if (k <= j) hi = j; else if (k >= i) lo = i; else return a[k];
+  }
+  return a[k];
+}
+
+/** The median (R type 7 at 0.5) of a, in linear time; rearranges a. */
+export function medianInPlace(a: Float64Array): number {
+  const n = a.length, h = (n - 1) / 2, lo = Math.floor(h), hi = Math.ceil(h);
+  const x = selectK(a, lo, 0, n - 1);
+  if (hi === lo) return x;
+  // The next order statistic is the smallest value right of position lo after selection.
+  let y = Infinity;
+  for (let i = lo + 1; i < n; i++) if (a[i] < y) y = a[i];
+  return x + (h - lo) * (y - x);
+}
+
+/**
+ * Leave-one-out values of the statistic, in O(n) for the mean and O(n log n) for the median rather than recomputing it n times.
+ * Same values as dropping each observation in turn.
+ */
+export function jackknife(x: number[], stat: BootStat): number[] {
+  const n = x.length;
+  if (stat === "mean") { const total = x.reduce((s, v) => s + v, 0); return x.map((v) => (total - v) / (n - 1)); }
+  const order = x.map((_, i) => i).sort((a, b) => x[a] - x[b]);
+  const sorted = order.map((i) => x[i]);
+  const m = n - 1, h = (m - 1) / 2, lo = Math.floor(h), hi = Math.ceil(h);
+  const out = new Array<number>(n);
+  order.forEach((orig, r) => {
+    // The k-th smallest once rank r is removed.
+    const at = (k: number) => sorted[k < r ? k : k + 1];
+    const a = at(lo), b = at(hi);
+    out[orig] = a + (h - lo) * (b - a);
+  });
+  return out;
 }
 
 // --- Permutation test ---------------------------------------------------------------------------------------------------------------
@@ -167,13 +219,14 @@ export function permutationTest(a: number[], b: number[], B: number, seed: numbe
     return { observed: obs, p: count / cnt, exact: true, permutations: cnt, count, seed };
   }
   const rand = mulberry32(seed);
-  const perm = all.slice();
+  const perm = Float64Array.from(all);
+  const limit = Math.abs(obs) - tol;
   let count = 0;
   for (let r = 0; r < B; r++) {
     for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
     let s = 0;
     for (let i = 0; i < na; i++) s += perm[i];
-    if (Math.abs(diffOf(s)) >= Math.abs(obs) - tol) count++;
+    if (Math.abs(diffOf(s)) >= limit) count++;
   }
   return { observed: obs, p: (count + 1) / (B + 1), exact: false, permutations: B, count, seed };
 }

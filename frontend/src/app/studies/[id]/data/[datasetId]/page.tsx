@@ -12,6 +12,8 @@ import { cleanRules } from "@/lib/datastudio/checks";
 import { cleanAnalysisPlan, objectiveOptions, type LinkableObjective } from "@/lib/protocol/objective-links";
 
 export const metadata = { title: "Data Studio" };
+// Analyses run as server actions from this page; the heaviest (resampling, multiple imputation) are budgeted to finish well inside this.
+export const maxDuration = 60;
 
 export default async function DatasetPage({ params }: { params: Promise<{ id: string; datasetId: string }> }) {
   const { id, datasetId } = await params;
@@ -74,7 +76,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
         <DataStudio studyId={id} datasetId={datasetId} datasetName={ds.name} datasets={(all ?? []) as { id: string; name: string }[]} versions={list}
           canWrite={a.canWrite} isOwner={a.isOwner} initialAnalyses={(analyses ?? []) as SavedAnalysis[]} objectives={objectives} plan={plan} rounds={rounds} protocolVars={protocolVars}
           checks={{ rules: cleanRules((ds as { checks?: unknown }).checks), skips }} />
-        <p className="type-caption mt-4 lg:hidden">Data Studio works best on a larger screen; on a phone you can browse data and results.</p>
+        <p className="type-caption mt-4 lg:hidden">Everything here works on a phone. Wide tables and charts are easier to read on a larger screen.</p>
       </main>
     </div>
   );
