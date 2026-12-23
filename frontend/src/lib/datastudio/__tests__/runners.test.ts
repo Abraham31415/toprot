@@ -58,6 +58,8 @@ describe("every registered method runs on suitable data", () => {
     permutation_test: { outcome: "y", group: "sex", permutations: 2000, seed: 3 },
     standardization: { events: "event", population: "time", stratum: "group", group: "sex" },
     meta_analysis: { study: "group", input: "generic", model: "DL", yi: "y", se: "age" },
+    gee: { family: "binomial", outcome: "event", event: "1", predictors: ["age", "sex"], cluster: "group", corstr: "exchangeable" },
+    mixed_linear: { outcome: "y", predictors: ["age", "sex"], cluster: "group" },
     multiple_imputation: { analysis: "linear_regression", outcome: "y", predictors: ["age", "sex"], auxiliary: ["pre"], m: 5, iterations: 3, seed: 1 },
   };
   for (const m of METHODS) {

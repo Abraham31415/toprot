@@ -24,6 +24,7 @@ import { coxPH, coxZph, kaplanMeier, logRank, survAt } from "./survival";
 import { MORE_RUNNERS } from "./run-more";
 import { runMeta } from "./meta-runner";
 import { runMultipleImputation } from "./mi-runner";
+import { runGee, runMixedLinear } from "./clustered-runner";
 
 export type { Ctx, Out } from "./kit";
 
@@ -782,6 +783,8 @@ const RUNNERS: Record<string, (c: Ctx) => Out> = {
   ...MORE_RUNNERS,
   meta_analysis: runMeta,
   multiple_imputation: runMultipleImputation,
+  gee: runGee,
+  mixed_linear: runMixedLinear,
 };
 
 /** Runs one analysis. Throws AnalysisError (a clear, user-facing reason) instead of ever returning a partial or invalid result. */
