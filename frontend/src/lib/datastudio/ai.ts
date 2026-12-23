@@ -4,14 +4,42 @@
 
 import { fmt, fmtP, type AnalysisResult, type TableCell } from "./engine/common";
 
-export type AnalystTask = "interpret" | "results" | "methods" | "assumptions" | "next_steps";
+export type AnalystTask = "interpret" | "results" | "methods" | "assumptions" | "caption" | "next_steps";
 export const TASK_LABEL: Record<AnalystTask, string> = {
   interpret: "Explain these results in plain language",
   results: "Draft a results paragraph for a manuscript",
   methods: "Draft the statistical methods text",
   assumptions: "Explain the assumption checks and warnings",
+  caption: "Draft table and figure captions",
   next_steps: "Suggest further analyses or visualisations",
 };
+
+/** What the study is about, so the AI writes for this study without the researcher typing it. Built from the protocol on the server. */
+export type StudyContext = { design?: string | null; objective?: string | null; plannedMethod?: string | null; question?: string | null };
+
+export function studyContextForPrompt(c: StudyContext): string {
+  const lines: string[] = [];
+  if (c.design) lines.push(`Study design: ${oneLine(c.design)}`);
+  if (c.question) lines.push(`Research question: ${oneLine(c.question)}`);
+  if (c.objective) lines.push(`The objective this result answers: ${oneLine(c.objective)}`);
+  if (c.plannedMethod) lines.push(`Analysis planned in the protocol for this objective: ${oneLine(c.plannedMethod)}`);
+  return lines.join("\n");
+}
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 600);
+
+/** The task for a results section that covers every saved result linked to one objective. */
+export const OBJECTIVE_TASK =
+  "Draft the results text for this objective as one or two paragraphs for a manuscript, covering every RESULT below in a logical order. " +
+  "Report each estimate with its confidence interval or p-value exactly as shown. Do not interpret beyond what the results show.";
+
+/** Rewrites a text so that every number in it comes from the RESULT. Used when the number check flags something. */
+export const FIX_SYSTEM = `${"You are correcting a draft written about statistical results that were computed by validated software."}
+
+Rules:
+- Return the same text with the same meaning, structure and length, changing only what is needed.
+- Every number in your text must appear in the RESULT exactly as written there (a proportion may be written as the percentage shown in the RESULT).
+- Where the draft gives a number that is not in the RESULT, replace it with the right number from the RESULT, or, if there is none, remove the number and reword the sentence so it stays true.
+- Do not add new claims, numbers or citations. Plain prose only.`;
 
 export const ANALYST_SYSTEM = `You are a careful biostatistician helping a researcher understand and report an analysis that has ALREADY been computed by validated statistical software. You never compute, re-estimate, round differently, or invent numbers.
 

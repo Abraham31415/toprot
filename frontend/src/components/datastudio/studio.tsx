@@ -21,7 +21,7 @@ import { FormSyncBanner } from "./form-sync";
 import { ProtocolLinks, type ProtocolVarsProp } from "./protocol-links";
 import { rolePrefill, roleColumns } from "@/lib/datastudio/protocol-vars";
 import { plannedItems, prefillParams, type PlannedItem } from "@/lib/datastudio/planned";
-import { Analyst } from "./analyst";
+import { Analyst, ResultAi } from "./analyst";
 import { CleanPanel } from "./clean-panel";
 import { DataGrid } from "./data-grid";
 import { VariableView } from "./variables-view";
@@ -287,9 +287,9 @@ export function DataStudio(props: {
             <Visualize dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
               onSave={async (spec, title, objectiveRef) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec, objectiveRef); setMsg(r.ok ? { kind: "ok", text: "Chart saved to the project. In Writing, use Insert Data Studio chart to place it as a linked figure." } : { kind: "error", text: r.error }); }} />
           ) : section === "ai" ? (
-            <Analyst studyId={studyId} analyses={analyses} canUse={props.canWrite} initialId={current?.id} />
+            <Analyst studyId={studyId} analyses={analyses} canUse={props.canWrite} initialId={current?.id} objectives={props.objectives ?? []} />
           ) : (
-            <Results analyses={analyses} current={current} setCurrent={setCurrent} report={report} setReport={setReport} canWrite={props.canWrite} isOwner={props.isOwner}
+            <Results studyId={studyId} analyses={analyses} current={current} setCurrent={setCurrent} report={report} setReport={setReport} canWrite={props.canWrite} isOwner={props.isOwner}
               versionOf={versionOf} latestId={latest?.id} canExport={canExport} datasetName={props.datasetName}
               onPin={async (a) => { await updateAnalysis(studyId, a.id, { pinned: !a.pinned }); await refreshAnalyses(); }}
               objectives={props.objectives ?? []}
@@ -304,6 +304,7 @@ export function DataStudio(props: {
 }
 
 function Results(p: {
+  studyId: string;
   analyses: SavedAnalysis[]; current: SavedAnalysis | null; setCurrent: (a: SavedAnalysis) => void; report: ReportStyle; setReport: (r: ReportStyle) => void;
   canWrite: boolean; isOwner: boolean; versionOf: (id: string) => VersionListItem | undefined; latestId?: string; datasetName: string;
   canExport: (f: "csv" | "svg" | "png" | "python", what?: string) => Promise<boolean>; onPin: (a: SavedAnalysis) => void; onDelete: (a: SavedAnalysis) => void; onRerun: (a: SavedAnalysis) => void;
@@ -360,6 +361,7 @@ function Results(p: {
             </label>
           )}
           {cur.version_id !== p.latestId && <p className="rounded-control border border-warning-line bg-warning-bg p-2 text-sm text-warning-ink">This result was computed on version {v?.version_no ?? "?"}; the dataset has changed since. Re-run it if the result should reflect the current data.</p>}
+          <ResultAi key={cur.id} studyId={p.studyId} analysisId={cur.id} canUse={p.canWrite} />
           <ResultView result={cur.result} style={p.report} canExport={(f) => p.canExport(f, cur.title)} />
           <details className="rounded-control border border-line p-3 text-xs text-ink-soft">
             <summary className="cursor-pointer font-medium text-ink">Reproducibility record</summary>

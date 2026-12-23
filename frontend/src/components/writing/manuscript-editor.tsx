@@ -12,11 +12,14 @@ import { loadStyle, type LoadedStyle } from "@/lib/csl/client";
 import { StylePicker } from "@/components/citations/style-picker";
 import { rowToRef, toCslItem, type CslItem, type RefRow } from "@/lib/refs/convert";
 import { shortCitation } from "@/lib/literature/convert";
-import { collectCitations, countWords, dropMissingCitations, outline, sectionWordCounts, safeHref, type CitationRef, type Doc } from "@/lib/writing/doc";
+import { collectCitations, countWords, dropMissingCitations, outline, sectionWordCounts, safeHref, type CitationRef, type Doc, type DocNode } from "@/lib/writing/doc";
 import { formatManuscript, type FormattedManuscript } from "@/lib/writing/format";
 import { getTemplate, hintFor, type TemplateId } from "@/lib/writing/templates";
 import { TENSE_NOTE, hasProtocolBlocks, reportsResults } from "@/lib/writing/protocol-template";
-import { addReferenceForCitation, loadLatest, overwriteManuscript, saveManuscript, setManuscriptStyle } from "@/app/studies/[id]/writing/actions";
+import { addReferenceForCitation, getLinkedTable, loadLatest, overwriteManuscript, saveManuscript, setManuscriptStyle } from "@/app/studies/[id]/writing/actions";
+import { takeQueued, textParagraphs } from "@/lib/writing/send-to-writing";
+import { linkedTableNode } from "@/lib/writing/linked-table";
+import { DEFAULT_REPORT, formatCell } from "@/components/datastudio/result-view";
 import { buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
 import { CitationDialog, type PickRef } from "./citation-dialog";
 import { HistoryPanel } from "./history-panel";
@@ -191,6 +194,32 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     },
   });
   useEffect(() => { editorRef.current = editor; }, [editor]);
+
+  // Results sent from Data Studio ("Send to Writing"): added once at the end, after a version is saved, so History can undo it.
+  const placedQueued = useRef(false);
+  useEffect(() => {
+    if (!editor || readOnly || placedQueued.current) return;
+    placedQueued.current = true;
+    const q = takeQueued(id);
+    if (!q) return;
+    void (async () => {
+      await doSave("Before adding Data Studio results");
+      const fmt = (v: string | number | null, kind: string | undefined) => formatCell(v, kind, DEFAULT_REPORT);
+      const nodes: DocNode[] = textParagraphs(q.text).map((t) => ({ type: "paragraph", content: [{ type: "text", text: t }] }));
+      let tables = 0;
+      for (const a of q.analyses) {
+        for (let k = 0; k < a.tables; k++) {
+          const r = await getLinkedTable(studyId, a.id, k);
+          if (!r.table) continue;
+          nodes.push({ type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: r.table.title }] }, linkedTableNode(r.table, { analysisId: r.table.analysisId ?? a.id, tableIndex: r.table.tableIndex ?? k }, fmt));
+          tables++;
+        }
+      }
+      if (!nodes.length) return;
+      editor.chain().insertContentAt(editor.state.doc.content.size, nodes).scrollIntoView().run();
+      setMessage(`Added the Data Studio text${tables ? ` and ${tables} linked table${tables === 1 ? "" : "s"}` : ""} at the end. A version was saved first, in History. The text was drafted by AI: check it before you keep it.`);
+    })();
+  }, [editor, readOnly, id, studyId, doSave]);
 
   const tb = useEditorState({
     editor,
