@@ -107,7 +107,7 @@ export const USER_MESSAGES: Record<AiErrorCode, string> = {
   invalid_request: "That request could not be processed.",
   input_too_large: "This is too long for AI review. Shorten the text and try again.",
   insufficient_credits:
-    "You don't have enough AI credits for this. Free research tools are unaffected. Credits reset with your next billing period.",
+    "You don't have enough AI credits for this. Nothing was charged, and the research tools that don't use AI still work.",
   platform_budget_exceeded: "AI features have reached today's capacity. Please try again tomorrow. Nothing was charged.",
   platform_monthly_budget_exceeded: "AI features have reached this month's capacity. Please try again next month. Nothing was charged.",
   op_cost_too_high: "This request is too large for a single AI operation.",

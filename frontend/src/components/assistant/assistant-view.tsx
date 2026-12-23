@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Plus, Send, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { AiButton, AiError, AiModeSwitch } from "@/components/ai";
+import type { AiMode } from "@/lib/ai/modes";
 import { deleteThread, getThread, listThreads, type ProjectOptions } from "@/app/assistant/actions";
 import { streamAsk } from "@/lib/assistant/progress";
-import { getTask, TASKS, type TaskId } from "@/lib/assistant/tasks";
-import { routeRequest } from "@/lib/assistant/router";
+import { getTask, TASK_EXAMPLES, TASKS, type TaskId } from "@/lib/assistant/tasks";
 import type { AssistantMessage, ThreadSummary } from "@/lib/assistant/types";
 import { AnswerCard } from "./answer-card";
 
@@ -19,7 +20,8 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   const [studyId, setStudyId] = useState<string>(options.studies[0]?.id ?? "");
   const [manuscriptId, setManuscriptId] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [thorough, setThorough] = useState(false);
+  const [mode, setMode] = useState<AiMode>("standard");
+  const [showPast, setShowPast] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -31,10 +33,6 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   const msOptions = options.manuscripts.filter((m) => m.study_id === studyId);
   const pdfOptions = options.pdfs.filter((p) => !studyId || p.study_ids.includes(studyId) || !p.study_ids.length);
   const needsPdfs = t.tools.includes("search_pdfs");
-  const preview = useMemo(() => {
-    try { return routeRequest({ task, messageChars: text.length, contextChars: 600 + text.length, documentCount: picked.size + (manuscriptId ? 1 : 0), thorough, deepAllowed: true }, !!studyId, picked.size > 0 || options.pdfs.some((p) => !!studyId && p.study_ids.includes(studyId)), !!manuscriptId).tier; }
-    catch { return "standard"; }
-  }, [task, text.length, picked.size, manuscriptId, thorough, studyId, options.pdfs]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending]);
   // A new study clears the manuscript (unless it belongs to that study) and the chosen documents. Adjusted while rendering.
@@ -49,7 +47,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
     setError(null);
     const r = await getThread(id);
     if ("error" in r) { setError(r.error); return; }
-    setThreadId(id); setMessages(r.messages);
+    setThreadId(id); setMessages(r.messages); setShowPast(false);
     const th = threads.find((x) => x.id === id);
     if (th?.studyId) setStudyId(th.studyId);
   });
@@ -75,7 +73,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
     setSteps([]);
     // Streamed through the route handler, so each step shows as it happens; the answer arrives once, verified, at the end.
     const r = await streamAsk(
-      { threadId, studyId: studyId || null, task, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough, idempotencyKey: crypto.randomUUID() },
+      { threadId, studyId: studyId || null, task, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough: mode === "deep", idempotencyKey: crypto.randomUUID() },
       (label) => setSteps((s) => (s.at(-1) === label ? s : [...s, label].slice(-5))),
     );
     if ("error" in r) { setError(r.error); setMessages((m) => m.filter((x) => x !== optimistic)); return; }
@@ -91,7 +89,14 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           className={`mb-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium text-navy hover:border-cobalt disabled:opacity-50 ${threadId === null ? "border-cobalt bg-soft" : "border-navy/25 bg-white"}`}>
           <Plus className="h-4 w-4" aria-hidden="true" /> New conversation
         </button>
-        <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-md border border-line bg-white lg:max-h-[32rem]">
+        {threads.length > 0 && (
+          <button type="button" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast} aria-controls="past-chats"
+            className="mb-2 flex w-full items-center justify-between rounded-md border border-line bg-white px-3 py-2 text-sm text-navy lg:hidden">
+            <span>Past conversations ({threads.length})</span>
+            <ChevronDown className={`h-4 w-4 transition-transform ${showPast ? "rotate-180" : ""}`} aria-hidden="true" />
+          </button>
+        )}
+        <ul id="past-chats" className={`max-h-60 divide-y divide-line overflow-y-auto rounded-md border border-line bg-white lg:block lg:max-h-[32rem] ${threads.length > 0 && !showPast ? "max-lg:hidden" : ""}`}>
           {threads.length === 0 && <li className="p-3 text-xs text-navy/60">No conversations yet.</li>}
           {threads.map((th) => (
             <li key={th.id} className={`flex items-center ${th.id === threadId ? "bg-soft" : ""}`}>
@@ -103,11 +108,17 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
       </aside>
 
       <section aria-label="Conversation" className="min-w-0">
-        <div className="min-h-[12rem] space-y-3" aria-live="polite">
+        <div className={`space-y-3 ${messages.length ? "min-h-[12rem]" : ""}`} aria-live="polite">
           {messages.length === 0 && (
             <div className="rounded-md border border-line bg-white p-4 text-sm text-navy/70">
               <p className="font-medium text-navy">What would you like help with?</p>
               <p className="mt-1">Pick a task and a project below. The assistant can read your project but never changes it.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {TASK_EXAMPLES[task].map((ex) => (
+                  <button key={ex} type="button" onClick={() => { setText(ex); textRef.current?.focus(); }}
+                    className="rounded-full border border-cobalt/40 bg-white px-3 py-1 text-left text-xs text-cobalt-dark hover:bg-soft">{ex}</button>
+                ))}
+              </div>
             </div>
           )}
           {messages.map((m, i) => m.role === "user"
@@ -125,7 +136,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           <div ref={endRef} />
         </div>
 
-        <div className="mt-4 rounded-md border border-line bg-white p-3">
+        <div className={`${messages.length ? "mt-4" : "mt-3"} rounded-md border border-line bg-white p-3`}>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block text-xs font-medium text-navy">Task
               <select className={`${field} mt-1`} value={task} onChange={(e) => setTask(e.target.value as TaskId)}>
@@ -164,12 +175,11 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           <textarea id="as-text" ref={textRef} className={`${field} mt-1`} rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.placeholder}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim() && !pending) send(); }} />
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-1.5 text-xs text-navy"><input type="checkbox" checked={thorough} onChange={(e) => setThorough(e.target.checked)} /> Thorough pass (stronger model, uses more credits)</label>
-            <span className="text-xs text-navy/55">Expected tier: {preview}</span>
-            <button type="button" onClick={send} disabled={pending || !text.trim() || (t.needsStudy && !studyId) || (!!t.needsManuscript && !manuscriptId)} className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50"><Send className="h-4 w-4" aria-hidden="true" /> {pending ? "Working..." : "Ask"}</button>
+            <AiModeSwitch value={mode} onChange={setMode} disabled={pending} />
+            <AiButton label="Ask" busyLabel="Working..." busy={pending} tone="primary" size="md" className="ml-auto" onClick={send}
+              disabled={!text.trim() || (t.needsStudy && !studyId) || (!!t.needsManuscript && !manuscriptId)} />
           </div>
-          {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-          <p className="mt-2 text-xs text-navy/55">Uses AI credits. AI can be wrong: check answers against your sources.</p>
+          <AiError message={error} className="mt-2" />
         </div>
       </section>
     </div>

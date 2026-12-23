@@ -16,7 +16,12 @@ export const dynamic = "force-dynamic";
 const FEATURE_LABELS: Record<string, string> = {
   protocol_review: "Protocol reviewer questions", protocol_suggest: "Protocol field suggestions", assistant_light: "AI assistant (light)", assistant_standard: "AI assistant (standard)", assistant_deep: "AI assistant (deep)",
   pdf_qa: "PDF questions", pdf_compare: "PDF comparison", data_analyst: "Data Studio AI analyst",
+  writing_review: "Writing review", writing_draft: "Writing drafts", writing_reporting: "Reporting guideline check", writing_consistency: "Methods and protocol check",
+  writing_rewrite: "Rewrites", writing_support: "Supporting sources", writing_ideas: "Section ideas", writing_complete: "Next sentence",
+  evidence_fill: "Evidence table fill", screening_suggest: "Screening suggestions",
 };
+/** "PDF questions (Deep)" for a Deep request; the feature key itself for anything unnamed. */
+const featureLabel = (k: string) => (k.endsWith("_deep") && FEATURE_LABELS[k.slice(0, -5)] && k !== "assistant_deep" ? `${FEATURE_LABELS[k.slice(0, -5)]} (Deep)` : FEATURE_LABELS[k] ?? k);
 const STATUS: Record<string, string> = { committed: "Completed", failed: "Not charged (error)", released: "Not charged", expired: "Not charged (timed out)", reserved: "In progress" };
 const PAY_STATUS: Record<string, string> = { succeeded: "Paid", pending: "Awaiting payment", failed: "Not completed", refunded: "Refunded" };
 const TX_KIND: Record<string, string> = { subscription_grant: "Plan credits", purchase: "Credits purchased", usage: "AI usage", expiry: "Credits expired", refund: "Refund", adjustment: "Adjustment" };
@@ -127,7 +132,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               {overview.featureUsage.length === 0 ? <p className="mt-2 text-sm text-navy/65">No AI credits used yet{h.planKey !== "free" ? " this period" : ""}. Data Studio analyses and charts never use AI credits.</p> : (
                 <div className="mt-2 overflow-x-auto rounded-lg border border-line bg-white">
                   <table className="w-full text-left text-sm"><thead className="border-b border-line text-xs text-navy/65"><tr><th className="px-3 py-2 font-medium">Feature</th><th className="px-3 py-2 text-right font-medium">Requests</th><th className="px-3 py-2 text-right font-medium">Credits</th></tr></thead>
-                    <tbody>{overview.featureUsage.map((f) => <tr key={f.feature} className="border-b border-line last:border-0"><td className="px-3 py-2 text-navy">{FEATURE_LABELS[f.feature] ?? f.feature}</td><td className="px-3 py-2 text-right tabular-nums text-navy/75">{f.requests}</td><td className="px-3 py-2 text-right tabular-nums text-navy">{credits(f.chargedMcr)}</td></tr>)}</tbody></table>
+                    <tbody>{overview.featureUsage.map((f) => <tr key={f.feature} className="border-b border-line last:border-0"><td className="px-3 py-2 text-navy">{featureLabel(f.feature)}</td><td className="px-3 py-2 text-right tabular-nums text-navy/75">{f.requests}</td><td className="px-3 py-2 text-right tabular-nums text-navy">{credits(f.chargedMcr)}</td></tr>)}</tbody></table>
                 </div>
               )}
             </section>
@@ -168,7 +173,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               {overview.operations.length === 0 ? <p className="mt-2 text-sm text-navy/65">No AI requests yet.</p> : (
                 <div className="mt-2 overflow-x-auto rounded-lg border border-line bg-white">
                   <table className="w-full text-left text-sm"><thead className="border-b border-line text-xs text-navy/65"><tr><th className="px-3 py-2 font-medium">When</th><th className="px-3 py-2 font-medium">Feature</th><th className="px-3 py-2 font-medium">Status</th><th className="px-3 py-2 text-right font-medium">Credits</th></tr></thead>
-                    <tbody>{overview.operations.map((e) => <tr key={e.id} className="border-b border-line last:border-0"><td className="whitespace-nowrap px-3 py-2 text-navy/75">{dateTime(e.createdAt)}</td><td className="px-3 py-2 text-navy">{FEATURE_LABELS[e.feature] ?? e.feature}</td><td className="px-3 py-2 text-navy/75">{STATUS[e.status] ?? e.status}</td><td className="px-3 py-2 text-right tabular-nums text-navy">{e.status === "committed" ? credits(e.chargedMcr) : "0"}</td></tr>)}</tbody></table>
+                    <tbody>{overview.operations.map((e) => <tr key={e.id} className="border-b border-line last:border-0"><td className="whitespace-nowrap px-3 py-2 text-navy/75">{dateTime(e.createdAt)}</td><td className="px-3 py-2 text-navy">{featureLabel(e.feature)}</td><td className="px-3 py-2 text-navy/75">{STATUS[e.status] ?? e.status}</td><td className="px-3 py-2 text-right tabular-nums text-navy">{e.status === "committed" ? credits(e.chargedMcr) : "0"}</td></tr>)}</tbody></table>
                 </div>
               )}
               <p className="mt-2 text-xs text-navy/60">Each request is charged for the processing it actually used, including every model step and any paid tools. Failed requests are not charged. Statistical analyses and charts in Data Studio never use AI credits.</p>

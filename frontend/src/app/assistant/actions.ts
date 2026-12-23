@@ -30,6 +30,13 @@ export type AskInput = {
 };
 export type AskResult = { error: string } | { threadId: string; message: AssistantAnswerMessage };
 
+/** A conversation is named by its task and project ("Review my protocol: Malaria study"), so the list reads at a glance. Without a
+ * project, the start of the question follows the task. */
+function threadTitle(taskLabel: string, studyTitle: string, message: string): string {
+  const rest = studyTitle.trim() || message.replace(/\s+/g, " ").trim();
+  return `${taskLabel}: ${rest}`.slice(0, 120);
+}
+
 /** Effort per tier: the light tier answers short tasks, the deep tier is chosen for thorough multi-document work. */
 const TIER_EFFORT: Record<Tier, Effort> = { light: "low", standard: "medium", deep: "high" };
 
@@ -190,7 +197,7 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
   };
   try {
     if (!threadId) {
-      const { data: t, error } = await admin.from("assistant_threads").insert({ owner_id: user.id, study_id: studyId, title: message.slice(0, 120) }).select("id").single();
+      const { data: t, error } = await admin.from("assistant_threads").insert({ owner_id: user.id, study_id: studyId, title: threadTitle(task.label, studyTitle, message) }).select("id").single();
       if (error || !t) throw new Error("thread");
       threadId = t.id as string;
     }

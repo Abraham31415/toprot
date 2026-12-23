@@ -245,7 +245,7 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
         </div>
       )}
 
-      <div className="mt-8">
+      <div id="credits" className="mt-8 scroll-mt-20">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-semibold text-navy">Extra AI credits</h3>
           <Badge>Paid subscribers</Badge>

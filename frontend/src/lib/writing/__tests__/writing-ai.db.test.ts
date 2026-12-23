@@ -62,7 +62,7 @@ const upsert = (c: PoolClient, study: string, user: string, allowed: boolean) =>
 
 describe("writing AI migration", () => {
   it("adds the metered writing tools with bounded limits", async () => {
-    const r = (await pool.query("select feature_key, model_chain, max_iterations, max_tool_calls, enabled from ai_features where feature_key like 'writing_%' order by feature_key")).rows;
+    const r = (await pool.query("select feature_key, model_chain, max_iterations, max_tool_calls, enabled from ai_features where feature_key like 'writing_%' and feature_key not like '%_deep' order by feature_key")).rows;
     expect(r.map((x) => x.feature_key).sort()).toEqual([...WRITING].sort());
     for (const f of r) {
       expect(f).toMatchObject({ max_iterations: 1, max_tool_calls: 0, enabled: true });
