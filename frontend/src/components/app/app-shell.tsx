@@ -123,7 +123,7 @@ export function AppShell({ account, children }: { account: AccountPromise; child
           onClick={() => setOpen(false)}
           aria-current={active ? "page" : undefined}
           title={rail && collapsed ? item.label : undefined}
-          className={`type-nav relative flex items-center gap-3 rounded-control px-3 transition-colors ${rail ? "py-1.5 short:py-1" : "py-2.5"} rail-collapsed:justify-center rail-collapsed:px-0 ${active ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
+          className={`type-nav relative flex items-center gap-3 rounded-control px-3 transition-colors ${rail ? "py-[clamp(0.25rem,1.1vh,0.625rem)]" : "py-2.5"} rail-collapsed:justify-center rail-collapsed:px-0 ${active ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover hover:text-ink"}`}
         >
           <item.icon className="h-4 w-4 flex-none" aria-hidden="true" />
           <span className="rail-collapsed:sr-only">{item.label}</span>
@@ -154,11 +154,11 @@ export function AppShell({ account, children }: { account: AccountPromise; child
           </button>
         </div>
       )}
-      <nav aria-label="App" className={`flex flex-col rail-collapsed:gap-2 ${rail ? "mt-4 gap-3 short:mt-3 short:gap-2" : "gap-6"}`}>
+      <nav aria-label="App" className={`flex flex-col rail-collapsed:gap-2 ${rail ? "mt-[clamp(0.75rem,2.2vh,1.5rem)] gap-[clamp(0.5rem,2.2vh,1.5rem)]" : "gap-6"}`}>
         {groups.map((g, i) => (
           <div key={g.label} className={i > 0 ? "rail-collapsed:border-t rail-collapsed:border-line rail-collapsed:pt-2" : undefined}>
             <p aria-hidden="true" className={`type-eyebrow px-3 rail-collapsed:hidden ${rail ? "pb-1" : "pb-2"}`}>{g.label}</p>
-            <ul aria-label={g.label} className={`flex flex-col ${rail ? "gap-px" : "gap-1"}`}>
+            <ul aria-label={g.label} className={`flex flex-col ${rail ? "gap-0.5" : "gap-1"}`}>
               {g.items.map((item) => item.supervisorsOnly
                 ? <Suspense key={item.href} fallback={null}><SupervisorsOnly account={account}>{navLink(item, rail)}</SupervisorsOnly></Suspense>
                 : navLink(item, rail))}
@@ -185,7 +185,7 @@ export function AppShell({ account, children }: { account: AccountPromise; child
       <a href="#app-main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:shadow-raised">
         Skip to content
       </a>
-      <aside id="app-sidebar" data-rail="" className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface p-4 lg:flex short:py-3 rail-collapsed:w-16 rail-collapsed:px-2">{navContent(true)}</aside>
+      <aside id="app-sidebar" data-rail="" className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface p-4 lg:flex short:py-3 rail-collapsed:w-16 rail-collapsed:px-2">{navContent(true)}</aside>
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
         <Link href="/" className="inline-flex items-center gap-2 rounded-control text-lg font-semibold tracking-tight text-ink"><BrandLogo />ToProt</Link>
