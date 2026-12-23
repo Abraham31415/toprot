@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { cleanAnswers, cleanStarAnswers, toolById } from "@/lib/review/rob";
+import { sameJson } from "@/lib/review/same-json";
 
 // Risk of bias (20270303090000_review_risk_of_bias.sql). Row level security (members read; owners and editors write) decides what is
 // allowed; these actions check the project role first so the message is clear, and keep only answers the tool knows.
@@ -36,7 +37,7 @@ export async function saveAssessment(studyId: string, input: { id: string | null
     const { data: cur, error } = await a.supabase.from("review_rob_assessments").select("answers, overall, outcome").eq("id", input.id).eq("study_id", studyId).maybeSingle();
     if (error) return { ok: false, error: NOT_READY };
     if (!cur) return { ok: false, error: "That assessment was not found. Reload the page." };
-    const same = JSON.stringify(cur.answers) === JSON.stringify(answers) && (cur.overall ?? null) === overall && cur.outcome === outcome;
+    const same = sameJson(cur.answers, answers) && (cur.overall ?? null) === overall && cur.outcome === outcome;
     res = await a.supabase.from("review_rob_assessments")
       .update({ answers, overall, outcome, updated_by: a.userId, updated_at: now, ...(same ? {} : { checked_by: null, checked_at: null }) })
       .eq("id", input.id).eq("study_id", studyId).select(cols).single();

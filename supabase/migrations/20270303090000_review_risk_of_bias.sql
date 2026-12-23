@@ -5,7 +5,8 @@
 -- overall is the assessor's overall judgement, left empty to use the one the tool's guidance suggests. A second person can mark the
 -- assessment as checked, as reviews usually report.
 --
--- Owners and editors change assessments; every member reads them. Additive and safe to run more than once. Apply before deploying.
+-- Owners and editors change assessments; every member reads them. Needs 20270227090000_faster_access_rules.sql (its my_study_ids)
+-- first. Additive and safe to run more than once. Apply before deploying.
 
 create table if not exists public.review_rob_assessments (
   id uuid primary key default gen_random_uuid(),
@@ -29,14 +30,14 @@ create index if not exists review_rob_assessments_reference_idx on public.review
 
 alter table public.review_rob_assessments enable row level security;
 drop policy if exists review_rob_assessments_read on public.review_rob_assessments;
-create policy review_rob_assessments_read on public.review_rob_assessments for select to authenticated using (public.can_read_study(study_id));
+create policy review_rob_assessments_read on public.review_rob_assessments for select to authenticated using (study_id in (select public.my_study_ids(false)));
 drop policy if exists review_rob_assessments_insert on public.review_rob_assessments;
 create policy review_rob_assessments_insert on public.review_rob_assessments for insert to authenticated
-  with check (public.can_write_study(study_id) and updated_by = (select auth.uid()));
+  with check (study_id in (select public.my_study_ids(true)) and updated_by = (select auth.uid()));
 drop policy if exists review_rob_assessments_update on public.review_rob_assessments;
 create policy review_rob_assessments_update on public.review_rob_assessments for update to authenticated
-  using (public.can_write_study(study_id)) with check (public.can_write_study(study_id) and updated_by = (select auth.uid()));
+  using (study_id in (select public.my_study_ids(true))) with check (study_id in (select public.my_study_ids(true)) and updated_by = (select auth.uid()));
 drop policy if exists review_rob_assessments_delete on public.review_rob_assessments;
-create policy review_rob_assessments_delete on public.review_rob_assessments for delete to authenticated using (public.can_write_study(study_id));
+create policy review_rob_assessments_delete on public.review_rob_assessments for delete to authenticated using (study_id in (select public.my_study_ids(true)));
 grant select, insert, update, delete on public.review_rob_assessments to authenticated;
 revoke all on public.review_rob_assessments from anon;
