@@ -50,6 +50,7 @@ export const NAV_LINKS = [...PRIMARY_NAV, ...MORE_NAV] as const;
 
 export type FeatureStatus = "available" | "planned";
 
+/** The features page shows the first three details of a feature it showcases, so the most useful ones come first. */
 export interface Feature {
   slug: string;
   name: string;
@@ -63,12 +64,12 @@ export const FEATURES: Feature[] = [
     slug: "protocol-builder",
     name: "Research Protocol Builder",
     status: "available",
-    summary: "Structured sections for identity, objectives, population, variables, statistics, data collection and ethics.",
+    summary: "Guided sections from background and objectives to methods and ethics, then a protocol document you edit and download for your ethics committee.",
     details: [
-      "Enter study details once in guided sections instead of free-form documents.",
+      "Enter study details once. Each specific objective links to its own research question, variables, planned analysis and sample size.",
+      "Draft the background from papers you filed under the project, build a conceptual framework from your variables, and start the literature review chapter.",
+      "Lock a version when it is final, with optional supervisor review. Record the ethics committee's approval with its date, reference and letter, and make amendments as new versions.",
       "Text sections save automatically after you stop typing. Objectives and variables save when you select Save, and unsaved changes are flagged.",
-      "A completion tracker shows which sections still need attention.",
-      "Lock a protocol version when it is final, with supervisor review built in.",
     ],
   },
   {
@@ -90,7 +91,7 @@ export const FEATURES: Feature[] = [
     details: [
       "Single proportion, single mean, two proportions, two means, paired means, correlation, sensitivity and specificity, an odds ratio and a cohort relative risk.",
       "Free to use without an account at /calculator.",
-      "Results can be saved straight into a study protocol.",
+      "In a protocol, each objective gets its own calculation. The largest one sets the study's sample size, which can be split across sites.",
     ],
   },
   {
@@ -99,9 +100,9 @@ export const FEATURES: Feature[] = [
     status: "available",
     summary: "Keep a study's references organised: look up, import, tag, group, de-duplicate and export.",
     details: [
-      "Add references by DOI or PubMed ID (details come from Crossref and PubMed), by typing them in, from the Literature Explorer, or by importing RIS, BibTeX or EndNote XML files.",
+      "Add references by DOI or PubMed ID (details come from Crossref and PubMed), by typing them in, from the Literature Explorer, or by importing RIS, BibTeX or EndNote files. Missing DOIs and PubMed IDs can be looked up for you.",
+      "Edit details, add tags and notes, group references into collections, search and filter, find and merge duplicates without losing citations, and export to RIS, BibTeX, EndNote XML or CSV.",
       "Import from your own Zotero library using a read-only key that stays in your browser. Mendeley and EndNote are supported through their file exports. Live Mendeley sync is not available.",
-      "Edit details, add tags and notes, group references into collections, search and filter, find and merge duplicates, and export to RIS, BibTeX, EndNote XML or CSV.",
       "Format a bibliography in any style from the official Citation Style Language repository, or use the Citation Formatter to turn [@key] markers in your text into formatted citations. To cite your references inside a manuscript, use the Academic Writing Editor.",
     ],
   },
@@ -131,12 +132,14 @@ export const FEATURES: Feature[] = [
     slug: "academic-editor",
     name: "Academic Writing Editor",
     status: "available",
-    summary: "Write manuscripts inside a study, with citations from its references, an automatic bibliography, autosave and version history.",
+    summary: "Write your protocol, dissertation and article in one editor, with citations, linked results, track changes and optional AI help.",
     details: [
-      "A rich-text editor (headings, lists, tables, figures with captions) with starting structures for research proposals, original articles, systematic reviews (PRISMA 2020 headings), case reports (CARE headings), theses, dissertations and conference abstracts. Templates add headings only.",
+      "Start the dissertation from your approved protocol and place results objective by objective, with tables and figures linked to Data Studio. Then fill an article template from the matching chapters.",
+      "Suggest edits, then accept or reject them. Suggested edits go to Word as tracked changes.",
+      "On paid plans, AI can rewrite, review, draft a section, find supporting papers and check your reporting. It uses AI credits, and you decide what to keep.",
+      "A rich-text editor (headings, lists, tables, figures with captions) with starting structures for research proposals, original articles, trial, observational, diagnostic and qualitative studies, systematic and narrative reviews, case reports, theses, dissertations and conference abstracts. You can also start from a Word file.",
       "Insert citations from the study's own references. The in-text citations and the reference list update when you change the citation style.",
       "Autosave, named versions and restore. Export to Word (.docx) or to PDF through your browser's print dialog.",
-      "Spelling help comes from your browser. There is no AI writing in the editor, and it does not check or improve your reporting.",
     ],
   },
   {
@@ -168,12 +171,13 @@ export const FEATURES: Feature[] = [
     slug: "data-studio",
     name: "Data Studio",
     status: "available",
-    summary: "Upload a dataset to a study, clean it, and run descriptive statistics, hypothesis tests, regression, ROC curves, survival analysis and more.",
+    summary: "Upload a dataset to a study, clean it, and run descriptive statistics, hypothesis tests, regression, ROC curves, survival analysis, multiple imputation and more.",
     details: [
-      "Import CSV, TSV, Excel (.xlsx) or JSON files. Cleaning steps are previewed first and saved as a new dataset version, and earlier versions stay in the history.",
-      "Each analysis states its assumptions. A test-selection guide works from your research question and design, and AI never chooses the test.",
+      "Import CSV, TSV, Excel (.xlsx), JSON, Stata (.dta) or SPSS (.sav) files, or bring in responses from your own forms. Labels and missing values from Stata and SPSS are kept.",
+      "Cleaning steps are previewed first and saved as a new dataset version. Data checks flag rows that break your rules, and a cleaning report is ready for your methods chapter.",
+      "Run the analyses you planned in the protocol, objective by objective. Each one states its assumptions. A test-selection guide works from your research question and design, and AI never chooses the test.",
       "Export result tables and the data dictionary as CSV, charts as PNG or SVG, and a Python script that reproduces an analysis.",
-      "Which analyses you can run depends on your plan: common tests on every plan, regression and diagnostic accuracy from Pro, survival analysis from Advanced.",
+      "Which analyses you can run depends on your plan: common tests on every plan, regression and diagnostic accuracy from Pro, survival analysis and multiple imputation from Advanced.",
     ],
   },
   {
@@ -213,11 +217,32 @@ export const FEATURES: Feature[] = [
     slug: "questionnaire-builder",
     name: "Questionnaire Builder",
     status: "available",
-    summary: "Write questions, add skip logic, and get a printable questionnaire, a codebook and an XLSForm for KoBoToolbox or ODK.",
+    summary: "Write questions, add skip logic, and get a printable questionnaire, a codebook, a REDCap data dictionary and an XLSForm for KoBoToolbox or ODK.",
     details: [
       "Variable names and answer codes are assigned for you, and wording checks flag double-barrelled or leading questions.",
       "Skip logic asks a question only when an earlier answer matches, and becomes a relevant expression in the XLSForm.",
-      "Free to use in the research tools. Preview the form in KoBoToolbox or ODK before collecting data.",
+      "Free to use with a free account. Preview the form in KoBoToolbox or ODK before collecting data.",
+    ],
+  },
+  {
+    slug: "data-collection",
+    name: "Data Collection Forms",
+    status: "available",
+    summary: "Publish a questionnaire as a web form for your team or a public link for respondents, and turn the responses into a labelled dataset in Data Studio.",
+    details: [
+      "Check, edit, flag or void a response, with its history kept.",
+      "Advanced and Teams add data collectors, who are invited only to collect data, and double entry, which compares two entries of each record.",
+      "Each dataset traces back to the objectives and variables in your protocol.",
+    ],
+  },
+  {
+    slug: "screening",
+    name: "Screening and Evidence Table",
+    status: "available",
+    summary: "Log your searches, record include and exclude decisions, get a PRISMA 2020 flow diagram, and set the included studies side by side in an evidence table.",
+    details: [
+      "Nothing is screened automatically. On paid plans, AI can suggest a decision for you to accept or change.",
+      "On paid plans, AI can propose an evidence table row from a paper's PDF, with a quote checked word for word for each value.",
     ],
   },
   {
@@ -248,9 +273,9 @@ export const FEATURES: Feature[] = [
     status: "available",
     summary: "Ask for help on your own project: brainstorming, protocol and methodology review, literature summaries, writing and analysis planning.",
     details: [
-      "Eleven tasks. The assistant reads your protocol, saved references, uploaded PDFs and manuscripts through limited, read-only tools. It cannot change anything in your project.",
+      "Twelve tasks. The assistant reads your protocol, saved references, uploaded PDFs and manuscripts through limited, read-only tools. It cannot change anything in your project.",
       "Every answer is labelled as AI. Sources it points to are checked against your documents, and quotations are verified word for word. Anything citation-shaped that is not one of your saved references is removed, so it cannot invent a reference.",
-      "A server-side router picks a lighter or stronger model for each request. Each request has hard limits on input, output, steps, document reads, cost and frequency. It uses AI credits and needs the AI service to be switched on.",
+      "Standard mode suits most requests. Deep mode, on paid plans, uses a stronger model that reads and checks more. Each request has hard limits on input, output, steps, document reads, cost and frequency. It uses AI credits and needs the AI service to be switched on.",
       "It is an aid, not an authority. It does not approve, score or replace your supervisor or ethics committee.",
     ],
   },
