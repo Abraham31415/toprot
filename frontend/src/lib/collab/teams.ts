@@ -92,6 +92,8 @@ const MESSAGES: Record<string, string> = {
   team_project_limit: "This team has reached its project limit.",
   team_seat_required: "Only members with a paid team seat can be editors or viewers on a team project. Outside people can be reviewers.",
   guest_reviewer_only: "Guests can only be reviewers.",
+  already_on_project: "That person is already on the project. Its owner can change their role.",
+  cannot_add_self: "You cannot add yourself. Ask the project owner to add you.",
   not_team_project: "That project is not a team project.",
   already_team_project: "This project is already a team project.",
   members_need_seats: "Some editors or viewers on this project, or people invited as editors or viewers, are not paid members of that team. Add them to the team first, or make them reviewers.",
