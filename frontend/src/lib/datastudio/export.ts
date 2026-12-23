@@ -117,6 +117,22 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       const terms = [...(p.predictors as string[]).map(Q), ...((p.interactions as [string, string][]) ?? []).map(([a, b]) => `${Q(a)}:${Q(b)}`)];
       L.push(`df["_event"] = (df[${s("outcome")}].astype(str) == ${p.event !== undefined ? s("event") : "None"}).astype(float).where(df[${s("outcome")}].notna())`, `m = smf.logit(${py(`_event ~ ${terms.join(" + ")}`)}, data=df).fit()`, `print(m.summary())`, `print(np.exp(m.params), np.exp(m.conf_int(alpha=${(1 - conf).toFixed(3)})))`); break;
     }
+    case "gee": {
+      const fam = String(p.family ?? "binomial"), rhs = ((p.predictors as string[]) ?? []).map(Q).join(" + ") || "1";
+      if (fam === "binomial") L.push(`df["_event"] = (df[${s("outcome")}].astype(str) == ${p.event !== undefined ? s("event") : "None"}).astype(float).where(df[${s("outcome")}].notna())`);
+      const lhs = fam === "binomial" ? "_event" : Q(String(p.outcome));
+      L.push(dropna([fam === "binomial" ? "_event" : String(p.outcome), ...((p.predictors as string[]) ?? []), String(p.cluster)]),
+        `m = smf.gee(${py(`${lhs} ~ ${rhs}`)}, groups=${s("cluster")}, data=d, family=sm.families.${fam === "binomial" ? "Binomial" : fam === "poisson" ? "Poisson" : "Gaussian"}(), cov_struct=sm.cov_struct.${p.corstr === "independence" ? "Independence" : "Exchangeable"}()).fit()`,
+        `print(m.summary())  # robust (sandwich) standard errors, as Toprot`, ...(fam !== "gaussian" ? [`print(np.exp(m.params), np.exp(m.conf_int(alpha=${(1 - conf).toFixed(3)})))`] : []), `print("within-cluster correlation", m.model.cov_struct.dep_params)`);
+      break;
+    }
+    case "mixed_linear": {
+      const rhs = ((p.predictors as string[]) ?? []).map(Q).join(" + ") || "1";
+      L.push(dropna([String(p.outcome), ...((p.predictors as string[]) ?? []), String(p.cluster)]), `m = smf.mixedlm(${py(`${Q(String(p.outcome))} ~ ${rhs}`)}, d, groups=d[${s("cluster")}]).fit(reml=True)`, `print(m.summary())`,
+        `tau2 = float(m.cov_re.iloc[0, 0]); print("between-cluster variance", tau2, "residual variance", m.scale, "ICC", tau2 / (tau2 + m.scale))`,
+        `# Toprot's standard errors are lme4's (sigma² (X'V⁻¹X)⁻¹); statsmodels' differ slightly. In R: lme4::lmer(y ~ x + (1 | cluster), REML = TRUE).`);
+      break;
+    }
     case "multiple_imputation": {
       const preds = (p.predictors as string[]) ?? [], aux = (p.auxiliary as string[]) ?? [];
       const cols = [String(p.outcome), ...(p.time ? [String(p.time)] : []), ...preds, ...aux].filter((v, i, a) => a.indexOf(v) === i);

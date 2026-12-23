@@ -50,7 +50,7 @@ export function roleColumns(vars: ProtocolVar[], links: { slug: string; column: 
   return { outcome: outcomes.length === 1 ? outcomes[0] : null, exposures: pick("exposure"), covariates: pick("covariate") };
 }
 
-const MODELS = new Set(["linear_regression", "logistic_regression", "glm", "multinomial_logistic", "ordinal_logistic", "cox", "multiple_imputation"]);
+const MODELS = new Set(["linear_regression", "logistic_regression", "glm", "multinomial_logistic", "ordinal_logistic", "cox", "multiple_imputation", "gee", "mixed_linear"]);
 
 /**
  * An analysis form filled from the protocol's roles, for a method picked with nothing filled in yet. Models take the exposures and
