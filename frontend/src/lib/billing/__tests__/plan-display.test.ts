@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Catalog, PlanView } from "../catalog";
-import { annualSaving, comparisonTable, limitsByPlan, offeredOnPricing, planCards, sizeText, teamTerms, type LimitsByPlan } from "../plan-display";
+import { annualSaving, comparisonTable, limitsByPlan, moreLimits, offeredOnPricing, planCards, sizeText, teamTerms, type LimitsByPlan } from "../plan-display";
 
 // The catalog as the final configuration migration (20261128090000) seeds it. The database test (plans-final.db.test.ts) checks the
 // database holds these values; this test checks what the pricing and billing pages show for them.
@@ -93,7 +93,7 @@ describe("pricing display", () => {
     expect(row("Rows per dataset")).toEqual(["5,000", "100,000", "250,000", "250,000"]);
     expect(row("Upload size")).toEqual(["5 MB", "25 MB", "50 MB", "50 MB"]);
     expect(row("Storage per project")).toEqual(["25 MB", "500 MB", "1 GB", "2 GB"]);
-    expect(row("Total storage")).toEqual(["250 MB", "5 GB", "20 GB", "50 GB, shared"]);
+    expect(row("Storage")).toEqual(["250 MB", "5 GB", "20 GB", "50 GB, shared"]);
     expect(row("Exports")).toEqual(["CSV", "CSV, SVG, PNG, Python", "CSV, SVG, PNG, Python", "CSV, SVG, PNG, Python"]);
     expect(row("Merge and append datasets")).toEqual([false, true, true, true]);
 
@@ -106,7 +106,7 @@ describe("pricing display", () => {
     expect(free.adds).toEqual(["All research calculators", "References, citations and literature search", "AI research assistant and protocol review", "Descriptive statistics, t-tests, chi-square, ANOVA and correlation"]);
     expect(pro.buildsOn).toBe("Free");
     expect(pro.adds).toEqual([
-      "Deep research mode, PDF questions and paper comparison", "AI analyst for Data Studio results", "Regression, ROC, diagnostic accuracy, reliability and agreement",
+      "PDF questions, paper comparison and Deep mode", "AI analyst for Data Studio results", "Regression, ROC, diagnostic accuracy, reliability and agreement",
       "SVG, PNG and Python exports", "Merge and append datasets", "Uploads up to 25 MB and 5 GB of storage", "Top up with extra AI credit packs",
     ]);
     expect(adv.adds).toEqual(["Survival analysis, Cox regression, Mantel-Haenszel and PCA", "Uploads up to 50 MB and 20 GB of storage"]);
@@ -115,6 +115,64 @@ describe("pricing display", () => {
     expect(tm.adds).toContain("50 GB of shared storage");
     // Teams has the same statistics as Advanced, so it does not repeat them.
     expect(tm.adds.some((a) => a.includes("Survival"))).toBe(false);
+  });
+
+  it("shows the library, data collection, people and team limits from their own tables", () => {
+    const more = moreLimits({
+      library: [
+        { plan_key: "free", max_documents: 100, max_storage_bytes: 262144000, max_file_bytes: 20971520 },
+        { plan_key: "pro", max_documents: 1000, max_storage_bytes: 2147483648, max_file_bytes: 52428800 },
+        { plan_key: "advanced", max_documents: 2000, max_storage_bytes: 5368709120, max_file_bytes: 52428800 },
+        { plan_key: "team", max_documents: 5000, max_storage_bytes: "21474836480", max_file_bytes: 52428800 },
+      ],
+      collection: [
+        { plan_key: "free", max_open_forms: 1, max_responses_per_month: 100, team_tools: false, live_datasets: false },
+        { plan_key: "pro", max_open_forms: 5, max_responses_per_month: 1000, team_tools: false, live_datasets: true },
+        { plan_key: "advanced", max_open_forms: 20, max_responses_per_month: 10000, team_tools: true, live_datasets: true },
+        { plan_key: "team", max_open_forms: null, max_responses_per_month: 50000, team_tools: true, live_datasets: true },
+      ],
+      people: [
+        { plan_key: "free", role: "reviewer", max_per_project: 2 }, { plan_key: "free", role: "editor", max_per_project: 0 }, { plan_key: "free", role: "viewer", max_per_project: 0 },
+        ...["pro", "advanced"].flatMap((k) => [{ plan_key: k, role: "reviewer", max_per_project: 5 }, { plan_key: k, role: "editor", max_per_project: 5 }, { plan_key: k, role: "viewer", max_per_project: 10 }]),
+        { plan_key: "team", role: "reviewer", max_per_project: 10 }, { plan_key: "team", role: "editor", max_per_project: 20 }, { plan_key: "team", role: "viewer", max_per_project: 20 },
+      ],
+      team: [{ plan_key: "team", limit_key: "max_projects", value: 200 }, { plan_key: "team", limit_key: "max_guests", value: 15 }, { plan_key: "unsubscribed", limit_key: "max_projects", value: 3 }],
+    });
+    const aiCatalog: Catalog = { ...catalog, plans: catalog.plans.map((p) => (p.isPaid ? { ...p, aiFeatures: [...p.aiFeatures, "protocol_suggest", "writing_rewrite", "evidence_fill", "screening_suggest", "pdf_qa_deep"] } : { ...p, aiFeatures: [...p.aiFeatures, "protocol_suggest"] })) };
+    const t = comparisonTable(aiCatalog, team, { limits: { ...limits, free: { ...limits.free!, max_versions_per_dataset: 20 }, pro: { ...limits.pro!, max_versions_per_dataset: 200 }, advanced: { ...limits.advanced!, max_versions_per_dataset: 500 }, team: { ...limits.team!, max_versions_per_dataset: 500 } }, more });
+    const row = (label: string) => t.rows.find((r) => r.label === label)!.values;
+    expect(row("Projects")).toEqual(["3", "25", "50", "200"]);
+    expect(row("Versions per dataset")).toEqual(["20", "200", "500", "500"]);
+    expect(row("PDFs")).toEqual(["100", "1,000", "2,000", "5,000, shared"]);
+    expect(row("Library storage")).toEqual(["250 MB", "2 GB", "5 GB", "20 GB, shared"]);
+    expect(row("Largest PDF")).toEqual(["20 MB", "50 MB", "50 MB", "50 MB"]);
+    expect(row("Open forms at once")).toEqual(["1", "5", "20", "Unlimited"]);
+    expect(row("Responses a month")).toEqual(["100", "1,000", "10,000", "50,000, shared"]);
+    expect(row("Datasets update from forms")).toEqual([false, true, true, true]);
+    expect(row("Data collectors and double entry")).toEqual([false, false, true, true]);
+    expect(row("Reviewers")).toEqual(["2", "5", "5", "10"]);
+    expect(row("Editors")).toEqual([false, "5", "5", "20"]);
+    expect(row("Team guests")).toEqual([false, false, false, "15"]);
+    expect(row("Writing AI")).toEqual([false, true, true, true]);
+    expect(row("Protocol field suggestions")).toEqual([true, true, true, true]);
+    expect(row("Evidence table fill")).toEqual([false, true, true, true]);
+    expect(row("Deep mode")).toEqual([false, true, true, true]);
+    for (const r of t.rows) expect(r.values).toHaveLength(4);
+
+    const [free, pro, adv, tm] = planCards(aiCatalog, team, { limits, more });
+    expect(free.adds).toContain("A PDF library of 100 papers");
+    expect(free.adds).toContain("1 open form and 100 responses a month");
+    expect(pro.adds).toContain("A PDF library of 1,000 papers");
+    expect(pro.adds).toContain("5 open forms and 1,000 responses a month");
+    expect(adv.adds).toContain("Data collectors and double entry");
+    expect(tm.adds).toContain("A shared PDF library of 5,000 papers");
+    expect(tm.adds).not.toContain("Data collectors and double entry");
+    expect(tm.projects).toBe("Up to 200 team projects");
+    expect(tm.figures[2]).toEqual({ value: "200", label: "team projects" });
+
+    // A table that could not be read leaves its rows out.
+    const partial = comparisonTable(catalog, team, { limits, more: { ...more, library: { free: more.library!.free } } });
+    expect(partial.rows.some((r) => r.label === "PDFs")).toBe(false);
   });
 
   it("builds on the plan before it among the plans shown", () => {

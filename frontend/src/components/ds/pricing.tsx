@@ -1,3 +1,4 @@
+import { Hint } from "./hint";
 import { Check, ChevronDown, Minus } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { Card } from "./card";
@@ -122,8 +123,11 @@ export function FeatureComparison({ columns, columnNotes, rows, caption, highlig
             out.push(
               <tr key={`${r.group}-${r.label}`}>
                 <th scope="row" className="border-b border-line bg-surface px-5 py-3.5 align-top font-normal max-lg:sticky max-lg:left-0 max-lg:z-[1]">
-                  <span className="block text-ink">{r.label}</span>
-                  {r.hint && <span className="type-caption mt-0.5 block">{r.hint}</span>}
+                  {/* The explanation sits behind a small "?" so the table stays light on a phone. */}
+                  <span className="flex flex-wrap items-center gap-x-1.5">
+                    <span className="text-ink">{r.label}</span>
+                    {r.hint && <Hint compact label={`About ${r.label}`} className="[&[open]]:basis-full"><p className="font-normal">{r.hint}</p></Hint>}
+                  </span>
                 </th>
                 {r.values.map((v, i) => (
                   <td key={i} className={`border-b border-line px-4 py-3.5 text-center align-top ${hl(i)}`}>

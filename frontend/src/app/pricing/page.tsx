@@ -8,8 +8,9 @@ import { Accordion, FeatureComparison } from "@/components/ds/pricing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatMoney, loadCatalog, type Catalog } from "@/lib/billing/catalog";
 import {
-  RECOMMENDED_PLAN, annualSaving, comparisonTable, limitsByPlan, offeredOnPricing, planCards, teamTerms, type LimitsByPlan, type PlanCard, type TeamTerms,
+  RECOMMENDED_PLAN, annualSaving, comparisonTable, offeredOnPricing, planCards, teamTerms, type LimitsByPlan, type MoreLimits, type PlanCard, type TeamTerms,
 } from "@/lib/billing/plan-display";
+import { loadPlanLimits } from "@/lib/billing/plan-limits-load";
 import { acceptingRealPayments, providerInfo } from "@/lib/billing/provider";
 import { PlanPicker, type PlanOffer } from "./plan-picker";
 
@@ -20,24 +21,23 @@ export const metadata: Metadata = {
   alternates: { canonical: "/pricing" },
 };
 
-// Prices, plans, packs and Data Studio limits are read from the database, so a change there shows up here within minutes.
+// Prices, plans, packs and every plan limit are read from the database, so a change there (or on the admin Plan limits page) shows up
+// here within minutes.
 export const revalidate = 300;
 
-const LIMIT_COLUMNS = "plan_key, max_datasets_per_project, max_rows, max_columns, max_upload_bytes, max_project_storage_bytes, max_account_storage_bytes, max_analyses_per_day, exports, can_combine";
-
-async function load(): Promise<{ catalog: Catalog; team: TeamTerms; limits: LimitsByPlan } | null> {
+async function load(): Promise<{ catalog: Catalog; team: TeamTerms; limits: LimitsByPlan; more: MoreLimits } | null> {
   try {
     const db = createAdminClient();
-    const [catalog, settings, limits] = await Promise.all([
+    const [catalog, settings, { limits, more }] = await Promise.all([
       loadCatalog(db, { includeInactive: true }),
       db.from("billing_settings").select("key, value_num").in("key", ["team_base_paid_seats", "team_seat_monthly_credits"]),
-      db.from("ds_plan_limits").select(LIMIT_COLUMNS),
+      loadPlanLimits(db),
     ]);
     // A paid plan on offer with no price would show "Price not set": treat that as a failed load, not as something to publish.
     const unpriced = catalog.plans.filter((p) => p.isPaid && offeredOnPricing(p) && !p.prices.some((x) => x.currency === "USD")).map((p) => p.key);
     if (unpriced.length) throw new Error(`no active USD price in billing_prices for: ${unpriced.join(", ")}`);
-    // Without Data Studio limits the page still shows plans and prices; it only leaves out the rows and figures that need them.
-    return { catalog, team: teamTerms(settings.data as { key: string; value_num: number }[] | null), limits: limitsByPlan(limits.data as Record<string, unknown>[] | null) };
+    // Without a limits table the page still shows plans and prices; it only leaves out the rows and figures that need it.
+    return { catalog, team: teamTerms(settings.data as { key: string; value_num: number }[] | null), limits, more };
   } catch (e) {
     console.error("Pricing page: could not load plans and prices", e);
     // At build time there is no earlier page to keep, so the page says pricing is temporarily unavailable. After that, throwing makes Next.js
@@ -72,6 +72,7 @@ const FAQ = [
   { q: "Do unused credits roll over?", a: "No. Plan credits belong to the billing period they were given for and expire when it ends; this includes a team's shared credits. Purchased pack credits are tracked separately and expire after the number of days shown on the pack." },
   { q: "Can I buy extra credits?", a: "Credit packs are for active paid subscribers. Plan credits are used first, then purchased credits. Free accounts keep their introductory credits and can upgrade." },
   { q: "How do Teams credits work?", a: "Each paid Teams period adds the plan's shared credits to the team's pool, plus extra credits for every paid seat beyond the included seats. Members choose whether their AI requests use the pool or their own credits, and owners and administrators can set team and per-member limits." },
+  { q: "What counts toward storage?", a: "Each plan has one storage total for Data Studio datasets, files in your projects' documents and the responses you collect on forms. Your PDF library has its own allowance. When storage is full, nothing is deleted; new uploads and responses wait until you free space or upgrade." },
   { q: "Can I change plans?", a: "You can upgrade at any time; the new plan starts at once and the time you already paid for is kept. A downgrade can be bought once the current paid period ends, so you never lose time you have paid for." },
   { q: "What happens when I cancel?", a: "You keep your plan until the end of the period you paid for. After that your account returns to Free: your studies, references, datasets and documents stay, and AI features run on whatever credits you have left." },
   { q: "What happens when credits run out?", a: "AI features pause. Your studies, calculators, references, literature search, Data Studio analyses, citation formatting and document generation keep working. You can see your balance and usage on the Billing page after signing in." },
@@ -85,8 +86,8 @@ export default async function PricingPage() {
   const onSale = acceptingRealPayments();
   const provider = providerInfo();
   // Plans that cannot be bought yet are not shown on the public page.
-  const cards = loaded ? planCards(loaded.catalog, loaded.team, { limits: loaded.limits, visible: offeredOnPricing }) : [];
-  const table = loaded ? comparisonTable(loaded.catalog, loaded.team, { hideUnavailable: true, limits: loaded.limits }) : null;
+  const cards = loaded ? planCards(loaded.catalog, loaded.team, { limits: loaded.limits, more: loaded.more, visible: offeredOnPricing }) : [];
+  const table = loaded ? comparisonTable(loaded.catalog, loaded.team, { hideUnavailable: true, limits: loaded.limits, more: loaded.more }) : null;
   const catalog = loaded?.catalog;
   const seatPrice = catalog?.seatPrices.find((x) => x.currency === "USD") ?? null;
 
@@ -151,7 +152,7 @@ export default async function PricingPage() {
           {table && (
             <Section id="compare" labelledBy="compare-h">
               <Container>
-                <SectionHeader id="compare-h" align="center" eyebrow="Compare" title="Every plan, side by side" lead="Limits, AI features and statistical methods for each plan. Statistical methods depend on the plan that covers the project." />
+                <SectionHeader id="compare-h" align="center" eyebrow="Compare" title="Every plan, side by side" lead="Limits, AI features and statistical methods for each plan. A project follows the plan of its owner, or of its team." />
                 <FeatureComparison caption="Plans compared" columns={table.columns} columnNotes={table.columnNotes} highlightColumn={cards.findIndex((c) => c.key === RECOMMENDED_PLAN)} rows={table.rows} />
               </Container>
             </Section>
