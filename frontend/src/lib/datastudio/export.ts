@@ -2,7 +2,7 @@
 
 import type { AnalysisResult, ResultTable } from "./engine/common";
 import type { Operation } from "./transform";
-import { nRows, type Dataset } from "./types";
+import { nRows, type Dataset, type Variable } from "./types";
 
 /**
  * One CSV field. Text that a spreadsheet would treat as a formula (starting with = + - @, tab or carriage return) is prefixed with an
@@ -46,6 +46,8 @@ export function resultToCsv(r: AnalysisResult): string {
 
 const py = (s: string) => JSON.stringify(s);
 const pyList = (a: string[]) => `[${a.map(py).join(", ")}]`;
+/** A Python list of codes: numbers stay numbers, text stays text. */
+const pyValues = (a: (string | number)[]) => `[${a.map((c) => (typeof c === "number" && Number.isFinite(c) ? String(c) : py(String(c)))).join(", ")}]`;
 
 /** Python for the data-cleaning log, so the exact steps can be rerun outside Toprot. Steps without a direct equivalent are noted. */
 function opsToPython(ops: Operation[]): string[] {
@@ -68,7 +70,7 @@ function opsToPython(ops: Operation[]): string[] {
   return out;
 }
 
-export function pythonScript(opts: { datasetName: string; versionNo: number; checksum: string; method: string; params: Record<string, unknown>; csvName: string; operations?: Operation[] }): string {
+export function pythonScript(opts: { datasetName: string; versionNo: number; checksum: string; method: string; params: Record<string, unknown>; csvName: string; operations?: Operation[]; variables?: Variable[] }): string {
   const p = opts.params;
   const s = (k: string) => py(String(p[k]));
   const conf = Number(p.conf ?? 0.95);
@@ -80,6 +82,15 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
     `import numpy as np`, `import pandas as pd`, `import scipy.stats as st`, `import statsmodels.api as sm`, `import statsmodels.formula.api as smf`, ``,
     `df = pd.read_csv(${py(opts.csvName)})  # the exported version of the dataset`,
   ];
+  // Missing-value codes (such as 99 or "Not applicable") are stored as data in the CSV; Toprot treats them as missing, so must Python.
+  const coded = (opts.variables ?? []).filter((v) => v.missingCodes?.length);
+  if (coded.length) {
+    L.push(`# Codes that mean "missing" in Toprot become NaN here too, so the counts and results match.`,
+      `MISSING_CODES = {${coded.map((v) => `${py(v.name)}: ${pyValues(v.missingCodes!)}`).join(", ")}}`,
+      `for col, codes in MISSING_CODES.items():`, `    if col not in df: continue`,
+      `    df[col] = df[col].mask(df[col].isin(codes) | df[col].astype(str).isin([str(c) for c in codes]))`,
+      `    try: df[col] = pd.to_numeric(df[col])`, `    except (ValueError, TypeError): pass  # a text column stays text`);
+  }
   if (opts.operations?.length) L.push("", "# Cleaning steps already applied to this version, for the record:", ...opsToPython(opts.operations).map((l) => `# ${l}`));
   L.push("");
   const dropna = (cols: string[]) => `d = df[${pyList(cols)}].dropna()`;
@@ -175,6 +186,63 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
     case "pca": L.push(dropna(p.variables as string[]), `R = np.corrcoef(d.values, rowvar=False)`, `ev, vec = np.linalg.eigh(R)`, `order = np.argsort(ev)[::-1]; ev, vec = ev[order], vec[:, order]`, `print("eigenvalues", ev, "explained", ev / ev.sum())`, `print(pd.DataFrame(vec * np.sqrt(ev), index=d.columns))  # loadings (signs may differ)`); break;
     case "bootstrap_ci": L.push(`x = df[${s("variable")}].dropna().to_numpy()`, `# Toprot draws resamples with the mulberry32 generator (seed ${Number(p.seed ?? 20261124)}); NumPy's generator differs, so intervals agree within Monte Carlo error.`, ...(["mean", "median"].filter((st) => p.statistic === st || !p.statistic || p.statistic === "both").map((st) => `print(${py(st)}, st.bootstrap((x,), np.${st}, n_resamples=${Number(p.replicates ?? 2000)}, confidence_level=${conf}, method="BCa", random_state=${Number(p.seed ?? 20261124)}).confidence_interval)`))); break;
     case "permutation_test": L.push(dropna([String(p.outcome), String(p.group)]), `groups = sorted(d[${s("group")}].unique())`, `a = d.loc[d[${s("group")}].astype(str) == ${p.levelA !== undefined ? s("levelA") : "str(groups[0])"}, ${s("outcome")}]`, `b = d.loc[d[${s("group")}].astype(str) == ${p.levelB !== undefined ? s("levelB") : "str(groups[1])"}, ${s("outcome")}]`, `res = st.permutation_test((a, b), lambda u, v, axis=-1: np.abs(np.mean(u, axis=axis) - np.mean(v, axis=axis)), permutation_type="independent", alternative="greater", n_resamples=${Number(p.permutations ?? 10000)}, vectorized=True, random_state=${Number(p.seed ?? 20261124)})`, `print(res.statistic, res.pvalue)  # exact when n_resamples covers every relabelling`); break;
+    case "mcnemar": L.push(`from statsmodels.stats.contingency_tables import mcnemar`, dropna([String(p.a), String(p.b)]), `tab = pd.crosstab(d[${s("a")}], d[${s("b")}])`, `print(tab)`, `discordant = tab.values[0, 1] + tab.values[1, 0]`, `print(mcnemar(tab.values, exact=bool(discordant < 25), correction=True))  # Toprot: exact binomial below 25 discordant pairs`); break;
+    case "cochran_q": L.push(`from statsmodels.stats.contingency_tables import cochrans_q`, dropna(p.variables as string[]), `# Each column must be coded 0/1 (or two values; the higher one counts as 1).`, `X = d.apply(lambda c: (c == sorted(c.unique())[-1]).astype(int))`, `print(X.mean())`, `print(cochrans_q(X.values))`); break;
+    case "partial_correlation": {
+      const ctrl = p.controls as string[];
+      L.push(dropna([String(p.x), String(p.y), ...ctrl]), `Z = sm.add_constant(d[${pyList(ctrl)}])`, `rx = sm.OLS(d[${s("x")}], Z).fit().resid`, `ry = sm.OLS(d[${s("y")}], Z).fit().resid`,
+        `r = np.corrcoef(rx, ry)[0, 1]; df_ = len(d) - 2 - ${ctrl.length}`, `t = r * np.sqrt(df_ / (1 - r ** 2))`, `print("partial r", r, "df", df_, "p", 2 * st.t.sf(abs(t), df_))`,
+        `z = np.arctanh(r); h = st.norm.ppf(${(1 + conf) / 2}) / np.sqrt(len(d) - 3 - ${ctrl.length})`, `print("CI", np.tanh(z - h), np.tanh(z + h))`);
+      break;
+    }
+    case "risk_2x2": L.push(dropna([String(p.exposure), String(p.outcome)]), `exp_ = d[${s("exposure")}].astype(str) == ${s("exposed")}`, `ev = d[${s("outcome")}].astype(str) == ${s("event")}`,
+      `a, b, c, e = (exp_ & ev).sum(), (exp_ & ~ev).sum(), (~exp_ & ev).sum(), (~exp_ & ~ev).sum()`, `t = sm.stats.Table2x2(np.array([[a, b], [c, e]]))`, `print(t.summary(alpha=${(1 - conf).toFixed(3)}))`,
+      `r1, r0 = a / (a + b), c / (c + e); rd = r1 - r0; se = np.sqrt(r1 * (1 - r1) / (a + b) + r0 * (1 - r0) / (c + e))`, `print("risk difference", rd, rd - st.norm.ppf(${(1 + conf) / 2}) * se, rd + st.norm.ppf(${(1 + conf) / 2}) * se)`); break;
+    case "diagnostic": L.push(`from statsmodels.stats.proportion import proportion_confint`, dropna([String(p.test), String(p.reference)]), `pos = d[${s("test")}].astype(str) == ${s("testPositive")}`, `dis = d[${s("reference")}].astype(str) == ${s("diseased")}`,
+      `tp, fp, fn, tn = (pos & dis).sum(), (pos & ~dis).sum(), (~pos & dis).sum(), (~pos & ~dis).sum()`,
+      `for name, k, n in [("sensitivity", tp, tp + fn), ("specificity", tn, tn + fp), ("PPV", tp, tp + fp), ("NPV", tn, tn + fn)]:`, `    print(name, k / n, proportion_confint(k, n, alpha=${(1 - conf).toFixed(3)}, method="wilson"))`,
+      `sens, spec = tp / (tp + fn), tn / (tn + fp); z = st.norm.ppf(${(1 + conf) / 2})`,
+      `lr_pos = sens / (1 - spec); se = np.sqrt(1 / tp - 1 / (tp + fn) + 1 / fp - 1 / (fp + tn)); print("LR+", lr_pos, np.exp(np.log(lr_pos) - z * se), np.exp(np.log(lr_pos) + z * se))`,
+      `lr_neg = (1 - sens) / spec; se = np.sqrt(1 / fn - 1 / (tp + fn) + 1 / tn - 1 / (fp + tn)); print("LR-", lr_neg, np.exp(np.log(lr_neg) - z * se), np.exp(np.log(lr_neg) + z * se))`); break;
+    case "roc": L.push(dropna([String(p.score), String(p.reference)]), `y = (d[${s("reference")}].astype(str) == ${s("diseased")}).to_numpy()`, `x = ${p.lowerIsPositive ? "-" : ""}d[${s("score")}].to_numpy(dtype=float)  # higher = more likely diseased`,
+      `pos, neg = x[y], x[~y]`, `psi = lambda u, v: (u > v) + 0.5 * (u == v)`, `V10 = np.array([psi(v, neg).mean() for v in pos]); V01 = np.array([psi(pos, v).mean() for v in neg])`,
+      `auc = V10.mean(); se = np.sqrt(V10.var(ddof=1) / len(pos) + V01.var(ddof=1) / len(neg))  # DeLong`, `z = st.norm.ppf(${(1 + conf) / 2}); print("AUC", auc, "CI", max(0, auc - z * se), min(1, auc + z * se))`,
+      `cuts = np.unique(x); youden = [((pos >= c).mean() + (neg < c).mean() - 1, c) for c in cuts]; j, cut = max(youden)`, `print("Youden cutoff", ${p.lowerIsPositive ? "-cut" : "cut"}, "J", j)`); break;
+    case "mantel_haenszel": L.push(dropna([String(p.exposure), String(p.outcome), String(p.stratum)]), `tables = []`, `for _, g in d.groupby(${s("stratum")}):`,
+      `    e = g[${s("exposure")}].astype(str) == ${s("exposed")}; o = g[${s("outcome")}].astype(str) == ${s("event")}`, `    tables.append(np.array([[(e & o).sum(), (e & ~o).sum()], [(~e & o).sum(), (~e & ~o).sum()]]))`,
+      `mh = sm.stats.StratifiedTable(tables)`, `print(mh.summary(alpha=${(1 - conf).toFixed(3)}))  # pooled OR (Robins-Breslow-Greenland CI), test of OR = 1, Breslow-Day test of homogeneity`); break;
+    case "reliability": L.push(dropna(p.variables as string[]), `X = d.to_numpy(dtype=float); n, k = X.shape`,
+      `alpha = k / (k - 1) * (1 - X.var(axis=0, ddof=1).sum() / X.sum(axis=1).var(ddof=1)); print("Cronbach's alpha", alpha)`,
+      `g = X.mean(); msr = k * ((X.mean(1) - g) ** 2).sum() / (n - 1); msc = n * ((X.mean(0) - g) ** 2).sum() / (k - 1)`,
+      `mse = ((X - X.mean(1, keepdims=True) - X.mean(0, keepdims=True) + g) ** 2).sum() / ((n - 1) * (k - 1)); msw = ((X - X.mean(1, keepdims=True)) ** 2).sum() / (n * (k - 1))`,
+      `print("ICC1", (msr - msw) / (msr + (k - 1) * msw)); print("ICC2", (msr - mse) / (msr + (k - 1) * mse + k * (msc - mse) / n)); print("ICC3", (msr - mse) / (msr + (k - 1) * mse))`); break;
+    case "bland_altman": L.push(dropna([String(p.a), String(p.b)]), `diff = d[${s("a")}] - d[${s("b")}]; avg = (d[${s("a")}] + d[${s("b")}]) / 2; n = len(diff)`,
+      `bias, sd = diff.mean(), diff.std(ddof=1); lo, hi = bias - 1.96 * sd, bias + 1.96 * sd; tq = st.t.ppf(${(1 + conf) / 2}, n - 1)`,
+      `print("bias", bias, (bias - tq * sd / np.sqrt(n), bias + tq * sd / np.sqrt(n)))`, `se_loa = sd * np.sqrt(3 / n)  # Bland and Altman (1986)`,
+      `print("limits of agreement", lo, (lo - tq * se_loa, lo + tq * se_loa), hi, (hi - tq * se_loa, hi + tq * se_loa))`, `print(sm.OLS(diff, sm.add_constant(avg)).fit().summary().tables[1])  # proportional bias: slope of difference on mean`); break;
+    case "meta_analysis": {
+      const input = String(p.input ?? "binary"), measure = String(p.measure ?? "OR"), model = String(p.model ?? "REML");
+      const cols = ["e1", "n1", "e2", "n2", "m1", "sd1", "m2", "sd2", "yi", "se"].filter((k) => p[k]);
+      L.push(`d = df.dropna(subset=${pyList(cols.map((k) => String(p[k])))})`, `col = lambda k: d[k].to_numpy(dtype=float)`);
+      if (input === "binary") {
+        L.push(`e1, n1, e2, n2 = col(${s("e1")}), col(${s("n1")}), col(${s("e2")}), col(${s("n2")})`);
+        if (measure === "RD") L.push(`p1, p2 = e1 / n1, e2 / n2; eff = p1 - p2; var = p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2`);
+        else L.push(`z = 0.5 * ((e1 == 0) | (e2 == 0) | (e1 == n1) | (e2 == n2))  # 0.5 added only to studies with a zero cell`, `a, b, c, e = e1 + z, n1 - e1 + z, e2 + z, n2 - e2 + z`,
+          measure === "OR" ? `eff = np.log(a * e / (b * c)); var = 1 / a + 1 / b + 1 / c + 1 / e  # log odds ratio` : `eff = np.log((a / (a + b)) / (c / (c + e))); var = 1 / a - 1 / (a + b) + 1 / c - 1 / (c + e)  # log risk ratio`);
+      } else if (input === "continuous") {
+        L.push(`m1, s1, n1, m2, s2, n2 = col(${s("m1")}), col(${s("sd1")}), col(${s("n1")}), col(${s("m2")}), col(${s("sd2")}), col(${s("n2")})`);
+        if (measure === "SMD") L.push(`sp = np.sqrt(((n1 - 1) * s1 ** 2 + (n2 - 1) * s2 ** 2) / (n1 + n2 - 2)); J = 1 - 3 / (4 * (n1 + n2) - 9)`, `eff = J * (m1 - m2) / sp; var = (n1 + n2) / (n1 * n2) + eff ** 2 / (2 * (n1 + n2))  # Hedges' g`);
+        else L.push(`eff = m1 - m2; var = s1 ** 2 / n1 + s2 ** 2 / n2`);
+      } else L.push(`eff, var = col(${s("yi")}), col(${s("se")}) ** 2`);
+      L.push(`w = 1 / var; k = len(eff); fe = (w * eff).sum() / w.sum(); Q = (w * (eff - fe) ** 2).sum()`,
+        `tau2 = ${model === "EE" ? "0.0  # common-effect model" : "max(0.0, (Q - (k - 1)) / (w.sum() - (w ** 2).sum() / w.sum()))  # DerSimonian-Laird"}`,
+        `wr = 1 / (var + tau2); est = (wr * eff).sum() / wr.sum(); se = np.sqrt(1 / wr.sum()); zq = st.norm.ppf(${(1 + conf) / 2})`,
+        `print("pooled", est, "CI", est - zq * se, est + zq * se, "p", 2 * st.norm.sf(abs(est / se)))`,
+        `print("Q", Q, "df", k - 1, "p", st.chi2.sf(Q, k - 1), "I2", max(0.0, (Q - (k - 1)) / Q) if Q > 0 else 0.0, "tau2", tau2)`);
+      if (model === "REML") L.push(`# Toprot estimated tau² by REML; the DerSimonian-Laird value above is close but not identical. In R: metafor::rma(yi = eff, vi = var, method = "REML") matches Toprot.`);
+      if ((input === "binary" && measure !== "RD") || (input === "generic" && p.logScale)) L.push(`print("as a ratio", np.exp(est), np.exp(est - zq * se), np.exp(est + zq * se))`);
+      break;
+    }
     case "standardization": {
       const pop = p.population ? s("population") : null;
       L.push(`d = df.copy()`, ...(pop ? [] : [`d["_pop"] = 1.0`]), `popcol = ${pop ?? '"_pop"'}`, `keys = [${s("stratum")}]${p.group ? ` + [${s("group")}]` : ""}`,

@@ -8,7 +8,7 @@ import { applyAll, OP_LABEL, roundSuffix, type Operation } from "@/lib/datastudi
 import { pythonScript, datasetToCsv } from "@/lib/datastudio/export";
 import { METHOD_BY_ID } from "@/lib/datastudio/engine/registry";
 import { normalizeTier } from "@/lib/datastudio/entitlements";
-import { nRows, type Dataset } from "@/lib/datastudio/types";
+import { nRows, type Dataset, type Variable } from "@/lib/datastudio/types";
 import type { Limits } from "@/lib/datastudio/server";
 import type { ObjectiveOption, PlannedAnalysis } from "@/lib/protocol/objective-links";
 import {
@@ -290,7 +290,7 @@ export function DataStudio(props: {
             <Analyst studyId={studyId} analyses={analyses} canUse={props.canWrite} initialId={current?.id} objectives={props.objectives ?? []} />
           ) : (
             <Results studyId={studyId} analyses={analyses} current={current} setCurrent={setCurrent} report={report} setReport={setReport} canWrite={props.canWrite} isOwner={props.isOwner}
-              versionOf={versionOf} latestId={latest?.id} canExport={canExport} datasetName={props.datasetName}
+              versionOf={versionOf} latestId={latest?.id} canExport={canExport} datasetName={props.datasetName} variables={data?.variables}
               onPin={async (a) => { await updateAnalysis(studyId, a.id, { pinned: !a.pinned }); await refreshAnalyses(); }}
               objectives={props.objectives ?? []}
               onLink={async (a, ref) => { const r = await updateAnalysis(studyId, a.id, { objective_ref: ref }); if (!r.ok) setMsg({ kind: "error", text: r.error }); await refreshAnalyses(); }}
@@ -309,6 +309,8 @@ function Results(p: {
   canWrite: boolean; isOwner: boolean; versionOf: (id: string) => VersionListItem | undefined; latestId?: string; datasetName: string;
   canExport: (f: "csv" | "svg" | "png" | "python", what?: string) => Promise<boolean>; onPin: (a: SavedAnalysis) => void; onDelete: (a: SavedAnalysis) => void; onRerun: (a: SavedAnalysis) => void;
   objectives: ObjectiveOption[]; onLink: (a: SavedAnalysis, ref: string | null) => void;
+  /** The current version's variables, so the Python script treats missing-value codes as missing. */
+  variables?: Variable[];
 }) {
   const sorted = [...p.analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at));
   if (!sorted.length) return <p className="type-support">No results yet. Run an analysis in the Statistical Laboratory.</p>;
@@ -345,7 +347,7 @@ function Results(p: {
             <div className="ml-auto flex gap-3">
               {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onPin(cur)}>{cur.pinned ? "Unpin" : "Pin"}</button>}
               {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onRerun(cur)} title="Run the same settings on the current version">Re-run on current version</button>}
-              <button type="button" className="inline-flex items-center gap-1 text-primary hover:underline" onClick={async () => { if (await p.canExport("python", cur.method)) download(`${cur.title}.py`, pythonScript({ datasetName: p.datasetName, versionNo: v?.version_no ?? 0, checksum: v?.checksum ?? "", method: cur.method, params: cur.config, csvName: `${p.datasetName} v${v?.version_no ?? 0}.csv`, operations: v?.operations }), "text/x-python"); }}><FileCode2 className="h-4 w-4" aria-hidden="true" />Python script</button>
+              <button type="button" className="inline-flex items-center gap-1 text-primary hover:underline" onClick={async () => { if (await p.canExport("python", cur.method)) download(`${cur.title}.py`, pythonScript({ datasetName: p.datasetName, versionNo: v?.version_no ?? 0, checksum: v?.checksum ?? "", method: cur.method, params: cur.config, csvName: `${p.datasetName} v${v?.version_no ?? 0}.csv`, operations: v?.operations, variables: p.variables }), "text/x-python"); }}><FileCode2 className="h-4 w-4" aria-hidden="true" />Python script</button>
               {p.isOwner && <button type="button" aria-label="Delete result" className="text-danger-ink" onClick={() => p.onDelete(cur)}><Trash2 className="h-4 w-4" /></button>}
             </div>
           </div>
