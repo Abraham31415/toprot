@@ -1,5 +1,6 @@
 "use server";
 
+import { projectIdOrNull } from "@/lib/ai/funding";
 import { protocolSnapshotText as snapshotText } from "./snapshot-text";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
@@ -52,6 +53,7 @@ export async function suggestProtocolField(
   field: SuggestField,
   snapshot: QualitySnapshot,
   idempotencyKey: string,
+  studyId: string | null = null,
 ): Promise<SuggestResult> {
   const spec = SUGGEST_FIELDS[field];
   if (!spec) return { error: "Unknown field." };
@@ -78,6 +80,8 @@ export async function suggestProtocolField(
 
   const outcome = await runAiOperation({
     db: createAdminClient(),
+    // The project, so a team project's shared credits pay for the request (lib/ai/ledger.ts projectFundingTeam).
+    studyId: projectIdOrNull(studyId),
     userId: user.id,
     feature: "protocol_suggest",
     idempotencyKey,

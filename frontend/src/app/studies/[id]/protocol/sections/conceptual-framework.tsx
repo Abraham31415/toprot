@@ -1,5 +1,6 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { Hint } from "@/components/ds/hint";
 import type { ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
@@ -260,6 +261,7 @@ export function ConceptualFramework({ version, studyId, readOnly, variables }: {
 
 /** AI help: a suggested framework to use or ignore, and a check of the framework as drawn. Standard or Deep. */
 function FrameworkAi({ fw, variables, onUse }: { fw: Framework; variables: { variable_slug: string; variable_name: string; role: FrameworkVariable["role"] }[]; onUse: (f: Framework) => void }) {
+  const routeStudyId = useParams<{ id: string }>()?.id ?? null;
   const { snapshot } = useProtocolLive();
   const [mode, setMode] = useState<AiMode>("standard");
   const [which, setWhich] = useState<"suggest" | "check" | null>(null);
@@ -268,8 +270,8 @@ function FrameworkAi({ fw, variables, onUse }: { fw: Framework; variables: { var
   const [check, setCheck] = useState<FrameworkCheckResult | null>(null);
   const [before, setBefore] = useState<Framework | null>(null);
   const busy = (w: "suggest" | "check") => pending && which === w;
-  const runSuggest = () => { setWhich("suggest"); setCheck(null); start(async () => setSuggestion(await suggestFramework(snapshot, variables, fw.titles, crypto.randomUUID(), mode))); };
-  const runCheck = () => { setWhich("check"); setSuggestion(null); start(async () => setCheck(await checkFramework(snapshot, fw, variables, crypto.randomUUID(), mode))); };
+  const runSuggest = () => { setWhich("suggest"); setCheck(null); start(async () => setSuggestion(await suggestFramework(snapshot, variables, fw.titles, crypto.randomUUID(), mode, routeStudyId))); };
+  const runCheck = () => { setWhich("check"); setSuggestion(null); start(async () => setCheck(await checkFramework(snapshot, fw, variables, crypto.randomUUID(), mode, routeStudyId))); };
   const s = suggestion?.framework ? suggestion : null;
   const name = (f: Framework, id: string) => f.boxes.find((b) => b.id === id)?.label ?? "";
   return (

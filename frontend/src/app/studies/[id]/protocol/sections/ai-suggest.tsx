@@ -1,5 +1,6 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import { suggestProtocolField } from "@/lib/protocol/suggest";
 import type { SuggestField, SuggestResult } from "@/lib/protocol/suggest-fields";
@@ -9,6 +10,7 @@ import { AiButton, AiError, AiLabel } from "@/components/ai";
 /** Asks the AI for suggestions for one field, using everything typed so far in the protocol as context. */
 export function useSuggest(field: SuggestField) {
   const { snapshot } = useProtocolLive();
+  const routeStudyId = useParams<{ id: string }>()?.id ?? null;
   const [pending, start] = useTransition();
   const [result, setResult] = useState<SuggestResult | null>(null);
   const [runId, setRunId] = useState(0);
@@ -19,7 +21,7 @@ export function useSuggest(field: SuggestField) {
     runId,
     run: () =>
       start(async () => {
-        const r = await suggestProtocolField(field, snapshot, crypto.randomUUID());
+        const r = await suggestProtocolField(field, snapshot, crypto.randomUUID(), routeStudyId);
         setResult(r);
         setRunId((n) => n + 1);
       }),

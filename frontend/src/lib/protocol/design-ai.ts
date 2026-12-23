@@ -1,5 +1,6 @@
 "use server";
 
+import { projectIdOrNull } from "@/lib/ai/funding";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -58,7 +59,7 @@ async function signedInUser(): Promise<string | null> {
 }
 
 /** Suggestions for one design field, from the protocol so far. Metered as a protocol suggestion ("protocol_suggest"). */
-export async function suggestDesignField(key: string, snapshot: QualitySnapshot, idempotencyKey: string): Promise<DesignSuggestResult> {
+export async function suggestDesignField(key: string, snapshot: QualitySnapshot, idempotencyKey: string, studyId: string | null = null): Promise<DesignSuggestResult> {
   const details = cleanDesignDetails(snapshot.design_details);
   const current = details[key] ?? "";
   const spec = designFieldTask(key, current);
@@ -79,6 +80,8 @@ export async function suggestDesignField(key: string, snapshot: QualitySnapshot,
 
   const outcome = await runAiOperation({
     db: createAdminClient(),
+    // The project, so a team project's shared credits pay for the request (lib/ai/ledger.ts projectFundingTeam).
+    studyId: projectIdOrNull(studyId),
     userId,
     feature: "protocol_suggest",
     idempotencyKey,
@@ -104,7 +107,7 @@ export async function suggestDesignField(key: string, snapshot: QualitySnapshot,
  * Checks the Design details section against the reporting guideline for the design and the rest of the protocol. Metered like
  * the protocol review ("protocol_review", or its Deep row when the person picks Deep).
  */
-export async function checkDesignSection(snapshot: QualitySnapshot, idempotencyKey: string, mode: unknown = "standard"): Promise<DesignCheckResult> {
+export async function checkDesignSection(snapshot: QualitySnapshot, idempotencyKey: string, mode: unknown = "standard", studyId: string | null = null): Promise<DesignCheckResult> {
   const guideline = guidelineFor(snapshot.study_design);
   const fieldLines = designFieldList(snapshot.study_design);
   if (!guideline || !fieldLines.length) return { error: "This study design has no design-specific methods to check." };
@@ -120,6 +123,8 @@ export async function checkDesignSection(snapshot: QualitySnapshot, idempotencyK
 
   const outcome = await runAiOperation({
     db: createAdminClient(),
+    // The project, so a team project's shared credits pay for the request (lib/ai/ledger.ts projectFundingTeam).
+    studyId: projectIdOrNull(studyId),
     userId,
     feature: featureFor("protocol_review", mode),
     idempotencyKey,
