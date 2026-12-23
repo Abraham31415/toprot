@@ -381,6 +381,31 @@ export async function saveChart(studyId: string, datasetId: string, versionId: s
   } catch (e) { return fail(e); }
 }
 
+/**
+ * Saves one chart of a saved analysis (Kaplan-Meier curves, a ROC curve, a forest plot and the like) for Writing, as a linked figure.
+ * Only a reference is stored: Writing draws the chart from the analysis, and from a newer run of the same analysis when there is one.
+ */
+export async function saveResultChart(studyId: string, analysisId: string, chartIndex: number): Promise<Result<{ id: string }>> {
+  try {
+    const a = await writer(studyId);
+    if (!isUuid(analysisId) || !Number.isInteger(chartIndex) || chartIndex < 0 || chartIndex > 50) throw new DataError("Unknown chart.");
+    const { data: an } = await admin().from("ds_analyses").select("id, title, status, dataset_id, version_id, result, objective_ref").eq("id", analysisId).eq("study_id", studyId).maybeSingle();
+    if (!an || an.status !== "completed") throw new DataError("That analysis no longer exists.");
+    const chart = ((an.result as { charts?: { title?: string; kind?: string }[] } | null)?.charts ?? [])[chartIndex];
+    if (!chart) throw new DataError("That chart is not in the analysis.");
+    const title = `${chart.title ?? "Chart"}`.slice(0, 200);
+    const row: Record<string, unknown> = {
+      study_id: studyId, dataset_id: an.dataset_id, version_id: an.version_id, chart_type: "result_chart", title, created_by: a.userId,
+      spec: { result: { analysis_id: an.id, chart_index: chartIndex, chart_title: title, kind: chart.kind ?? null } },
+    };
+    const objectiveRef = (an as { objective_ref?: string | null }).objective_ref ?? null;
+    let { data, error } = await admin().from("ds_charts").insert(objectiveRef ? { ...row, objective_ref: objectiveRef } : row).select("id").single();
+    if (error && objectiveRef && /objective_ref/.test(error.message)) ({ data, error } = await admin().from("ds_charts").insert(row).select("id").single());
+    if (error || !data) throw new DataError("The chart could not be saved.");
+    return { ok: true, data: { id: data.id } };
+  } catch (e) { return fail(e); }
+}
+
 /** Checks that the plan includes an export format and records it (exports are metered and audited, but contain no research data). */
 /** Every export the plans can include: ds_plan_limits.exports holds these. */
 export type ExportFormat = "csv" | "svg" | "png" | "python" | "xlsx" | "dta" | "sav" | "r" | "do";

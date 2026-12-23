@@ -12,7 +12,7 @@ import { nRows, type Dataset, type Variable } from "@/lib/datastudio/types";
 import type { Limits } from "@/lib/datastudio/server";
 import type { ObjectiveOption, PlannedAnalysis } from "@/lib/protocol/objective-links";
 import {
-  authorizeExport, combineDatasets, deleteAnalysis, deleteDataset, listAnalyses, loadDataset, restoreVersion, runAnalysisAction, saveChart, saveVersion, updateAnalysis,
+  authorizeExport, combineDatasets, deleteAnalysis, deleteDataset, listAnalyses, loadDataset, restoreVersion, runAnalysisAction, saveChart, saveResultChart, saveVersion, updateAnalysis,
   type ExportFormat, type RunLink, type SavedAnalysis, type VersionMeta,
 } from "@/app/studies/[id]/data/actions";
 import { AnalysisPanel, type AnalysisPreset } from "./analysis-panel";
@@ -366,7 +366,8 @@ function Results(p: {
           )}
           {cur.version_id !== p.latestId && <p className="rounded-control border border-warning-line bg-warning-bg p-2 text-sm text-warning-ink">This result was computed on version {v?.version_no ?? "?"}; the dataset has changed since. Re-run it if the result should reflect the current data.</p>}
           <ResultAi key={cur.id} studyId={p.studyId} analysisId={cur.id} canUse={p.canWrite} />
-          <ResultView result={cur.result} style={p.report} canExport={(f) => p.canExport(f, cur.title)} />
+          <ResultView result={cur.result} style={p.report} canExport={(f) => p.canExport(f, cur.title)}
+            onSaveChart={p.canWrite ? async (i) => { const r = await saveResultChart(p.studyId, cur.id, i); return r.ok ? null : r.error; } : undefined} />
           <details className="rounded-control border border-line p-3 text-xs text-ink-soft">
             <summary className="cursor-pointer font-medium text-ink">Reproducibility record</summary>
             <dl className="mt-2 grid grid-cols-1 gap-1 break-all sm:grid-cols-[160px_1fr]">
