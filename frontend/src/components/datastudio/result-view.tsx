@@ -46,7 +46,8 @@ const STATUS = {
   info: { icon: Info, cls: "text-info-ink", label: "Note" },
 } as const;
 
-export function ResultView({ result, style, canExport, onExport }: { result: AnalysisResult; style: ReportStyle; canExport: (f: "csv" | "svg" | "png") => Promise<boolean>; onExport?: () => void }) {
+/** onSaveChart, when given, offers each chart for Writing as a linked figure (it saves a reference to this result's chart). */
+export function ResultView({ result, style, canExport, onExport, onSaveChart }: { result: AnalysisResult; style: ReportStyle; canExport: (f: "csv" | "svg" | "png") => Promise<boolean>; onExport?: () => void; onSaveChart?: (index: number) => Promise<string | null> }) {
   const [copied, setCopied] = useState<string | null>(null);
   const flash = (k: string) => { setCopied(k); setTimeout(() => setCopied(null), 1500); };
   return (
@@ -83,7 +84,7 @@ export function ResultView({ result, style, canExport, onExport }: { result: Ana
         </section>
       )}
 
-      {result.charts.length > 0 && <div className="grid gap-4 lg:grid-cols-2">{result.charts.map((c, i) => <ChartCard key={i} chart={c} canExport={canExport} />)}</div>}
+      {result.charts.length > 0 && <div className="grid gap-4 lg:grid-cols-2">{result.charts.map((c, i) => <ChartCard key={i} chart={c} canExport={canExport} onSave={onSaveChart ? () => onSaveChart(i) : undefined} />)}</div>}
 
       <section className="rounded-control border border-line bg-canvas p-3">
         <div className="flex items-center justify-between gap-2">
@@ -141,12 +142,16 @@ function TableBlock({ table: t, style, canExport, copied, onCopied }: { table: R
   );
 }
 
-export function ChartCard({ chart, canExport }: { chart: AnalysisResult["charts"][number]; canExport: (f: "csv" | "svg" | "png") => Promise<boolean> }) {
+export function ChartCard({ chart, canExport, onSave }: { chart: AnalysisResult["charts"][number]; canExport: (f: "csv" | "svg" | "png") => Promise<boolean>; onSave?: () => Promise<string | null> }) {
   const ref = useRef<SVGSVGElement>(null);
+  const [saved, setSaved] = useState<"idle" | "saving" | "saved" | string>("idle");
   return (
     <figure className="rounded-control border border-line bg-surface p-2">
       <Chart ref={ref} chart={chart} />
-      <figcaption className="mt-1 flex flex-wrap justify-end gap-3 text-xs">
+      <figcaption className="mt-1 flex flex-wrap items-center justify-end gap-3 text-xs">
+        {onSave && (saved === "saved" ? <span className="text-ink-soft" role="status">Saved for Writing</span>
+          : <button type="button" disabled={saved === "saving"} className="text-primary hover:underline disabled:opacity-50" onClick={async () => { setSaved("saving"); const err = await onSave(); setSaved(err ?? "saved"); }}>Save for Writing</button>)}
+        {onSave && saved !== "idle" && saved !== "saving" && saved !== "saved" && <span role="alert" className="text-danger-ink">{saved}</span>}
         <button type="button" className="text-primary hover:underline" onClick={async () => { if (ref.current && (await canExport("svg"))) download(`${chart.title}.svg`, svgString(ref.current, 640, 420), "image/svg+xml"); }}>SVG</button>
         <button type="button" className="text-primary hover:underline" onClick={async () => { if (ref.current && (await canExport("png"))) download(`${chart.title}.png`, await pngBlob(ref.current, 640, 420, 3.125)); }}>PNG (300 dpi)</button>
       </figcaption>

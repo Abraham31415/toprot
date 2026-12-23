@@ -306,6 +306,29 @@ export async function getLinkedTable(studyId: string, analysisId: string, tableI
 
 type AnalysisKey = { dataset_id: string; method: string; config: unknown };
 
+/**
+ * One chart of a saved analysis, for a linked figure saved from a result (Kaplan-Meier, ROC, forest plot and so on). Like a linked table,
+ * it follows the newest run of the same analysis on the same dataset, and the chart with the same title in it.
+ */
+export async function getResultChart(studyId: string, analysisId: string, chartIndex: number, chartTitle?: string): Promise<{ chart?: { data: unknown; version: number; analysisTitle: string }; error?: string }> {
+  if (!isUuid(studyId) || !isUuid(analysisId) || !Number.isInteger(chartIndex) || chartIndex < 0 || chartIndex > 50) return { error: "Unknown chart." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  const cols = "id, title, result, status, dataset_id, method, config, created_at, ds_versions!inner(version_no)";
+  const { data: linked } = await a.supabase.from("ds_analyses").select(cols).eq("id", analysisId).eq("study_id", studyId).maybeSingle();
+  if (!linked) return { error: "That analysis is no longer in Data Studio." };
+  let data = linked;
+  const { data: later } = await a.supabase.from("ds_analyses").select(cols).eq("study_id", studyId).eq("dataset_id", linked.dataset_id).eq("method", linked.method)
+    .eq("status", "completed").gt("created_at", linked.created_at).order("created_at", { ascending: false }).limit(50);
+  const newer = (later ?? []).find((r) => sameAnalysis(r as AnalysisKey, linked as AnalysisKey));
+  if (newer) data = newer;
+  const charts = (data.result as { charts?: { title?: string }[] } | null)?.charts ?? [];
+  const index = chartTitle && charts[chartIndex]?.title !== chartTitle ? charts.findIndex((c) => c.title === chartTitle) : chartIndex;
+  const chart = index >= 0 ? charts[index] : undefined;
+  if (data.status !== "completed" || !chart) return { error: "That chart is no longer in the analysis." };
+  return { chart: { data: chart, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0, analysisTitle: data.title as string } };
+}
+
 // --- Protocol blocks ----------------------------------------------------------------------------------------------------------------
 
 /**

@@ -10,7 +10,8 @@ import { Chart, pngBlob } from "@/components/datastudio/chart";
 import { buildChart, type ChartSpec } from "@/lib/datastudio/chart-builder";
 import { DEFAULT_STYLE, type ChartStyle } from "@/lib/datastudio/chart-style";
 import { loadDataset } from "@/app/studies/[id]/data/actions";
-import { getChartSource, listLinkableCharts, type LinkableChart } from "@/app/studies/[id]/writing/actions";
+import { getChartSource, getResultChart, listLinkableCharts, type LinkableChart } from "@/app/studies/[id]/writing/actions";
+import type { ChartData } from "@/lib/datastudio/engine/common";
 
 // Linked figures (plan PR 42): a saved Data Studio chart drawn as a picture, so Word and PDF show exactly what the editor shows, that
 // remembers its chart. "Update linked tables and figures" draws it again on the dataset's current version and keeps the caption.
@@ -22,13 +23,23 @@ export class ChartGone extends Error { name = "ChartGone"; }
 export async function drawLinkedChart(studyId: string, chartId: string, userId: string, manuscriptId: string, skipIfVersion?: number): Promise<Drawn | "unchanged"> {
   const src = await getChartSource(studyId, chartId);
   if (!src.chart) throw new ChartGone(src.error ?? "That chart is no longer in Data Studio.");
-  const loaded = await loadDataset(studyId, src.chart.datasetId);
-  if (!loaded.ok) throw new Error(loaded.error);
-  const version = Number(loaded.data.version.version_no) || 0;
-  if (skipIfVersion && skipIfVersion === version) return "unchanged";
-  const saved = (src.chart.spec ?? {}) as { chart?: ChartSpec; style?: Partial<ChartStyle> };
-  if (!saved.chart) throw new Error("That chart's settings could not be read.");
-  const data = buildChart(saved.chart, loaded.data.dataset);
+  const saved = (src.chart.spec ?? {}) as { chart?: ChartSpec; style?: Partial<ChartStyle>; result?: { analysis_id: string; chart_index: number; chart_title?: string } };
+  let data: ChartData, version: number;
+  if (saved.result) {
+    // A chart saved from an analysis result: drawn from the newest run of that analysis.
+    const r = await getResultChart(studyId, saved.result.analysis_id, saved.result.chart_index, saved.result.chart_title);
+    if (!r.chart) throw new ChartGone(r.error ?? "That analysis is no longer in Data Studio.");
+    version = r.chart.version;
+    if (skipIfVersion && skipIfVersion === version) return "unchanged";
+    data = r.chart.data as ChartData;
+  } else {
+    const loaded = await loadDataset(studyId, src.chart.datasetId);
+    if (!loaded.ok) throw new Error(loaded.error);
+    version = Number(loaded.data.version.version_no) || 0;
+    if (skipIfVersion && skipIfVersion === version) return "unchanged";
+    if (!saved.chart) throw new Error("That chart's settings could not be read.");
+    data = buildChart(saved.chart, loaded.data.dataset);
+  }
   const style = { ...DEFAULT_STYLE, ...(saved.style ?? {}) };
 
   // Draw off screen, take the picture at twice the size for print, then clean up.
@@ -87,13 +98,13 @@ export function LinkedFigureDialog({ studyId, userId, manuscriptId, editor, onCl
         {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
         {busy && <p role="status" className="mt-3 text-sm text-navy/60">Drawing the chart...</p>}
         {!list && !error && <p className="mt-4 text-sm text-navy/60" role="status">Loading saved charts...</p>}
-        {list && !list.length && <p className="mt-4 text-sm text-navy/60">No saved charts yet. In Data Studio, open Visualise, make a chart and choose Save to project.</p>}
+        {list && !list.length && <p className="mt-4 text-sm text-navy/60">No saved charts yet. In Data Studio, make a chart in Visualise and choose Save to project, or choose Save for Writing under a chart in an analysis result.</p>}
         <ul className="mt-3 divide-y divide-line">
           {(list ?? []).map((c) => (
             <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <span className="min-w-0">
                 <span className="block text-sm font-medium text-navy">{c.title}</span>
-                <span className="block text-xs text-navy/60">{c.dataset} · {new Date(c.createdAt).toLocaleDateString("en-GB")}</span>
+                <span className="block text-xs text-navy/60">{c.dataset}{c.kind === "result_chart" ? " · from an analysis" : ""} · {new Date(c.createdAt).toLocaleDateString("en-GB")}</span>
               </span>
               <button type="button" disabled={busy} onClick={() => void insert(c)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt disabled:opacity-50">Insert</button>
             </li>
