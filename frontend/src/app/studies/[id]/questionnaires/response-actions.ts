@@ -13,6 +13,7 @@ const ERRORS: Record<string, string> = {
   not_allowed: "Only the project's owner and editors can change responses.",
   response_not_found: "That response was not found.",
   bad_record: "Some answers could not be saved. Check them and try again.",
+  storage_full: "Your plan's storage is full, so the longer answers were not saved. Delete datasets or documents you no longer need, or upgrade for more.",
 };
 
 async function access(studyId: string, responseId: string) {

@@ -15,10 +15,10 @@ describe("storageVerdict", () => {
   });
   it("refuses when the account total would pass its cap, even with room in the project", () => {
     expect(storageVerdict({ scope: "personal", project_bytes: 1 * MB, account_bytes: 249 * MB }, free, 1 * MB)).toBeNull();
-    expect(storageVerdict({ scope: "personal", project_bytes: 1 * MB, account_bytes: 249 * MB }, free, 1 * MB + 1)).toMatch(/Your account's Data Studio storage is full \(249 MB of 250 MB across all projects\)/);
+    expect(storageVerdict({ scope: "personal", project_bytes: 1 * MB, account_bytes: 249 * MB }, free, 1 * MB + 1)).toMatch(/Your account's storage is full \(249 MB of 250 MB across all projects, counting datasets, documents and collected responses\)/);
   });
   it("names the team's shared total for team projects, in GB", () => {
-    expect(storageVerdict({ scope: "team", project_bytes: 0, account_bytes: 50 * GB - 10 }, team, 11)).toMatch(/Your team's Data Studio storage is full \(50\.0 GB of 50 GB/);
+    expect(storageVerdict({ scope: "team", project_bytes: 0, account_bytes: 50 * GB - 10 }, team, 11)).toMatch(/Your team's storage is full \(50\.0 GB of 50 GB/);
   });
   it("refuses any upload once storage is already full", () => {
     expect(storageVerdict({ scope: "personal", project_bytes: 0, account_bytes: 250 * MB }, free, 1)).toMatch(/account's/);

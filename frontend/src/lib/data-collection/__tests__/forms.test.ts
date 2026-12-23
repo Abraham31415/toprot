@@ -16,3 +16,15 @@ describe("form allowance and state", () => {
     expect(formState({ ...form, status: "closed" }, "v1", 1, 1)).toEqual({ label: "Closed (version 1)", newer: false });
   });
 });
+
+describe("allowanceMeters storage", () => {
+  it("adds a shared storage meter in bytes when the total is known, and says when it is full", async () => {
+    const { allowanceMeters } = await import("../forms");
+    const { bytesText } = await import("@/components/ds/usage-meter");
+    expect(allowanceMeters(usage).map((m) => m.label)).toEqual(["Open forms", "Responses this month"]);
+    const m = allowanceMeters({ ...usage, storage_used: 10 * 1048576, max_storage_bytes: 250 * 1048576 }).at(-1)!;
+    expect(m).toMatchObject({ label: "Storage", unit: "bytes", used: 10 * 1048576, full: null });
+    expect(allowanceMeters({ ...usage, storage_used: 5, max_storage_bytes: 5, storage_scope: "team" }).at(-1)).toMatchObject({ label: "Team storage", full: expect.stringMatching(/paused/) });
+    expect([bytesText(250 * 1048576), bytesText(5 * 1073741824), bytesText(1.5 * 1048576)]).toEqual(["250 MB", "5 GB", "1.5 MB"]);
+  });
+});

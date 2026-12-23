@@ -8,11 +8,14 @@ export type DcForm = {
 };
 export type DcUsage = {
   plan: string; max_open_forms: number | null; open_forms: number; max_responses_per_month: number; responses_this_month: number;
-  max_storage_bytes: number; team_tools: boolean; live_datasets: boolean;
+  /** The plan's one storage total (shared with Data Studio datasets and project documents) and what it holds now. */
+  max_storage_bytes: number; storage_used?: number; storage_scope?: "personal" | "team";
+  team_tools: boolean; live_datasets: boolean;
 };
 
 export const FORM_ERRORS: Record<string, string> = {
   open_form_limit: "Your plan's open forms are all in use. Close another form first, or upgrade for more.",
+  storage_full: "Your plan's storage is full. Delete datasets or documents you no longer need, or upgrade for more.",
   not_allowed: "Only the project's owner and editors can publish forms.",
   questionnaire_not_found: "Save the questionnaire to this project first.",
   form_not_found: "That form was not found.",
@@ -35,10 +38,15 @@ export function formState(form: DcForm | null, latestVersionId: string | null, l
 }
 
 /** The plan's data collection use as meters (PR 27): label, used, limit (null for no limit) and a message when it is full. */
-export function allowanceMeters(u: DcUsage | null): { label: string; used: number; max: number | null; full: string | null }[] {
+export function allowanceMeters(u: DcUsage | null): { label: string; used: number; max: number | null; full: string | null; unit?: "bytes" }[] {
   if (!u) return [];
+  const storage = typeof u.storage_used === "number" ? [{
+    label: u.storage_scope === "team" ? "Team storage" : "Storage", used: u.storage_used, max: u.max_storage_bytes, unit: "bytes" as const,
+    full: u.storage_used >= u.max_storage_bytes ? "Storage is full, so new responses are paused. Delete datasets or documents you no longer need, or upgrade for more." : null,
+  }] : [];
   return [
     { label: "Open forms", used: u.open_forms, max: u.max_open_forms, full: u.max_open_forms !== null && u.open_forms >= u.max_open_forms ? "Close a form to open another, or upgrade for more." : null },
     { label: "Responses this month", used: u.responses_this_month, max: u.max_responses_per_month, full: u.responses_this_month >= u.max_responses_per_month ? "New responses are paused until next month, or upgrade for more. Nothing collected is lost." : null },
+    ...storage,
   ];
 }
