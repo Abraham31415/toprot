@@ -7,7 +7,8 @@
 --    checked it (a second person, as reviews usually report).
 -- 3. ds_datasets.source_format gains 'extraction'.
 --
--- Owners and editors change both; every member reads them. Additive and safe to run more than once. Apply before deploying the code.
+-- Owners and editors change both; every member reads them. Needs 20270227090000_faster_access_rules.sql (its my_study_ids) first.
+-- Additive and safe to run more than once. Apply before deploying the code.
 
 create table if not exists public.review_extraction_forms (
   study_id uuid primary key references public.studies (id) on delete cascade,
@@ -19,13 +20,13 @@ create table if not exists public.review_extraction_forms (
 
 alter table public.review_extraction_forms enable row level security;
 drop policy if exists review_extraction_forms_read on public.review_extraction_forms;
-create policy review_extraction_forms_read on public.review_extraction_forms for select to authenticated using (public.can_read_study(study_id));
+create policy review_extraction_forms_read on public.review_extraction_forms for select to authenticated using (study_id in (select public.my_study_ids(false)));
 drop policy if exists review_extraction_forms_insert on public.review_extraction_forms;
 create policy review_extraction_forms_insert on public.review_extraction_forms for insert to authenticated
-  with check (public.can_write_study(study_id) and updated_by = (select auth.uid()));
+  with check (study_id in (select public.my_study_ids(true)) and updated_by = (select auth.uid()));
 drop policy if exists review_extraction_forms_update on public.review_extraction_forms;
 create policy review_extraction_forms_update on public.review_extraction_forms for update to authenticated
-  using (public.can_write_study(study_id)) with check (public.can_write_study(study_id) and updated_by = (select auth.uid()));
+  using (study_id in (select public.my_study_ids(true))) with check (study_id in (select public.my_study_ids(true)) and updated_by = (select auth.uid()));
 grant select, insert, update on public.review_extraction_forms to authenticated;
 revoke all on public.review_extraction_forms from anon;
 
@@ -47,15 +48,15 @@ create index if not exists review_extraction_records_reference_idx on public.rev
 
 alter table public.review_extraction_records enable row level security;
 drop policy if exists review_extraction_records_read on public.review_extraction_records;
-create policy review_extraction_records_read on public.review_extraction_records for select to authenticated using (public.can_read_study(study_id));
+create policy review_extraction_records_read on public.review_extraction_records for select to authenticated using (study_id in (select public.my_study_ids(false)));
 drop policy if exists review_extraction_records_insert on public.review_extraction_records;
 create policy review_extraction_records_insert on public.review_extraction_records for insert to authenticated
-  with check (public.can_write_study(study_id) and updated_by = (select auth.uid()));
+  with check (study_id in (select public.my_study_ids(true)) and updated_by = (select auth.uid()));
 drop policy if exists review_extraction_records_update on public.review_extraction_records;
 create policy review_extraction_records_update on public.review_extraction_records for update to authenticated
-  using (public.can_write_study(study_id)) with check (public.can_write_study(study_id) and updated_by = (select auth.uid()));
+  using (study_id in (select public.my_study_ids(true))) with check (study_id in (select public.my_study_ids(true)) and updated_by = (select auth.uid()));
 drop policy if exists review_extraction_records_delete on public.review_extraction_records;
-create policy review_extraction_records_delete on public.review_extraction_records for delete to authenticated using (public.can_write_study(study_id));
+create policy review_extraction_records_delete on public.review_extraction_records for delete to authenticated using (study_id in (select public.my_study_ids(true)));
 grant select, insert, update, delete on public.review_extraction_records to authenticated;
 revoke all on public.review_extraction_records from anon;
 

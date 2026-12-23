@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { includedStudies } from "@/lib/review/included";
+import { sameJson } from "@/lib/review/same-json";
 import { cleanFields, cleanValues, extractionDataset, type ExtractedStudy, type ExtractionField, type ExtractionValues } from "@/lib/review/extraction";
 import { admin, audit, getVersion, projectLimits, writeVersion } from "@/lib/datastudio/server";
 import { DataError } from "@/lib/datastudio/types";
@@ -51,10 +52,14 @@ export async function saveExtraction(studyId: string, referenceId: string, value
     a.supabase.from("review_extraction_records").select("values, extracted_by, checked_by").eq("study_id", studyId).eq("reference_id", referenceId).maybeSingle(),
   ]);
   if (incl?.full_text !== "include") return { ok: false, error: "Only studies included at full text can be extracted." };
-  const same = cur && JSON.stringify(cur.values) === JSON.stringify(c.values);
+  // Data under column names that are not on the form now are kept, so a field removed and added back keeps its data.
+  const known = new Set(fields.map((f) => f.key));
+  const kept = Object.fromEntries(Object.entries((cur?.values ?? {}) as ExtractionValues).filter(([k]) => !known.has(k)));
+  const merged: ExtractionValues = { ...kept, ...c.values };
+  const same = !!cur && sameJson(cur.values, merged);
   const now = new Date().toISOString();
   const row = {
-    study_id: studyId, reference_id: referenceId, values: c.values, updated_by: a.userId, updated_at: now,
+    study_id: studyId, reference_id: referenceId, values: merged, updated_by: a.userId, updated_at: now,
     extracted_by: (cur?.extracted_by as string | null) ?? a.userId,
     ...(same ? {} : { checked_by: null, checked_at: null }),
   };
