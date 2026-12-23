@@ -281,4 +281,4 @@ export const FEATURES: Feature[] = [
   },
 ];
 
-export const LEGAL_LAST_UPDATED = "15 December 2026";
+export const LEGAL_LAST_UPDATED = "23 December 2026";
