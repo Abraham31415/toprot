@@ -9,7 +9,8 @@
 --    decision made before dual screening was switched on), so later votes do not change it. reference_screening stays the final
 --    decision that the PRISMA diagram counts.
 --
--- Needs 20261217090000_search_log_and_screening.sql first. Additive and safe to run more than once. Apply before deploying the code.
+-- Needs 20261217090000_search_log_and_screening.sql and 20270227090000_faster_access_rules.sql (its my_study_ids) first. Additive and
+-- safe to run more than once. Apply before deploying the code.
 
 alter table public.study_review_settings add column if not exists dual_screening boolean not null default false;
 
@@ -39,16 +40,16 @@ create index if not exists reference_screening_votes_reference_idx on public.ref
 alter table public.reference_screening_votes enable row level security;
 drop policy if exists reference_screening_votes_read on public.reference_screening_votes;
 create policy reference_screening_votes_read on public.reference_screening_votes for select to authenticated
-  using (public.can_read_study(study_id));
+  using (study_id in (select public.my_study_ids(false)));
 drop policy if exists reference_screening_votes_insert on public.reference_screening_votes;
 create policy reference_screening_votes_insert on public.reference_screening_votes for insert to authenticated
-  with check (public.can_write_study(study_id) and reviewer_id = (select auth.uid()));
+  with check (study_id in (select public.my_study_ids(true)) and reviewer_id = (select auth.uid()));
 drop policy if exists reference_screening_votes_update on public.reference_screening_votes;
 create policy reference_screening_votes_update on public.reference_screening_votes for update to authenticated
-  using (public.can_write_study(study_id) and reviewer_id = (select auth.uid()))
-  with check (public.can_write_study(study_id) and reviewer_id = (select auth.uid()));
+  using (study_id in (select public.my_study_ids(true)) and reviewer_id = (select auth.uid()))
+  with check (study_id in (select public.my_study_ids(true)) and reviewer_id = (select auth.uid()));
 drop policy if exists reference_screening_votes_delete on public.reference_screening_votes;
 create policy reference_screening_votes_delete on public.reference_screening_votes for delete to authenticated
-  using (public.can_write_study(study_id) and reviewer_id = (select auth.uid()));
+  using (study_id in (select public.my_study_ids(true)) and reviewer_id = (select auth.uid()));
 grant select, insert, update, delete on public.reference_screening_votes to authenticated;
 revoke all on public.reference_screening_votes from anon;
