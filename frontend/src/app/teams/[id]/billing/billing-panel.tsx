@@ -4,7 +4,7 @@ import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ds";
 import {
-  chooseFunding, decideRequest, lowerSeats, requestMoreCredits, setMemberLimit, setPool, startAddSeats, startTeamSubscription,
+  decideRequest, lowerSeats, requestMoreCredits, setMemberLimit, setPool, startAddSeats, startTeamSubscription,
 } from "@/app/teams/billing-actions";
 
 export type BillingOverview = {
@@ -132,16 +132,9 @@ export function BillingPanel({ teamId, userId, bill, ai, paymentsReady, payments
           </dl>
         )}
 
-        {ai.pool?.enabled && (
-          <div className="mt-4 rounded-control border border-line p-3">
-            <p className="text-sm font-medium">Pay for my AI requests with</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Button size="sm" variant={ai.you.using_pool ? "secondary" : "primary"} aria-pressed={!ai.you.using_pool} loading={pending} onClick={() => act(() => chooseFunding(null))}>My own credits</Button>
-              <Button size="sm" variant={ai.you.using_pool ? "primary" : "secondary"} aria-pressed={ai.you.using_pool} loading={pending} onClick={() => act(() => chooseFunding(teamId))}>The team pool</Button>
-            </div>
-            <p className="mt-2 text-xs text-ink-soft">If the pool cannot cover a request you are told why; ToProt never switches to your own credits without you choosing it.</p>
-          </div>
-        )}
+        <p className="mt-3 text-xs text-ink-soft">{ai.pool?.enabled
+          ? "The team's shared credits pay for AI requests on the team's projects, for everyone with a paid seat. Your own projects use your own credits."
+          : "Shared credits are off, so AI requests on the team's projects use each person's own credits."}</p>
 
         {isAdmin && (
           <div className="mt-4 flex flex-col gap-3 rounded-control border border-line p-3">

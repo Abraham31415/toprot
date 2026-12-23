@@ -1,5 +1,6 @@
 "use server";
 
+import { projectIdOrNull } from "@/lib/ai/funding";
 import { designDetailLines } from "./design-details";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
@@ -75,7 +76,7 @@ export type Tier3Result = { error?: string; issues?: QualityIssue[] };
 
 // Metered by the AI credit system (src/lib/ai): the caller is authenticated server-side,
 // credits are reserved before the call and settled against actual token usage afterwards.
-export async function runTier3Review(snapshot: QualitySnapshot, idempotencyKey: string, mode: unknown = "standard"): Promise<Tier3Result> {
+export async function runTier3Review(snapshot: QualitySnapshot, idempotencyKey: string, mode: unknown = "standard", studyId: string | null = null): Promise<Tier3Result> {
   if (!process.env.ANTHROPIC_API_KEY) {
     return { error: "AI review isn't configured yet (the ANTHROPIC_API_KEY environment variable is missing)." };
   }
@@ -98,6 +99,8 @@ export async function runTier3Review(snapshot: QualitySnapshot, idempotencyKey: 
 
   const outcome = await runAiOperation({
     db: createAdminClient(),
+    // The project, so a team project's shared credits pay for the request (lib/ai/ledger.ts projectFundingTeam).
+    studyId: projectIdOrNull(studyId),
     userId: user.id,
     feature: featureFor("protocol_review", mode),
     idempotencyKey,

@@ -124,7 +124,7 @@ export async function lowerSeats(teamId: string, seats: number): Promise<Out> {
   return out;
 }
 export async function setPool(teamId: string, enabled: boolean, teamLimitCredits: number | null, memberLimitCredits: number | null): Promise<Out> {
-  return run(teamId, "team_ai_pool_set", (u) => ({ p_actor: u, p_team: teamId, p_enabled: enabled, p_team_limit: teamLimitCredits === null ? null : Math.round(teamLimitCredits * 1000), p_member_limit: memberLimitCredits === null ? null : Math.round(memberLimitCredits * 1000) }), enabled ? "Shared AI credits are on. Members choose whether to use them." : "Shared AI credits are off.");
+  return run(teamId, "team_ai_pool_set", (u) => ({ p_actor: u, p_team: teamId, p_enabled: enabled, p_team_limit: teamLimitCredits === null ? null : Math.round(teamLimitCredits * 1000), p_member_limit: memberLimitCredits === null ? null : Math.round(memberLimitCredits * 1000) }), enabled ? "Shared AI credits are on. They pay for AI requests on the team's projects." : "Shared AI credits are off.");
 }
 export async function setMemberLimit(teamId: string, userId: string, credits: number | null): Promise<Out> {
   return run(teamId, "team_ai_member_limit_set", (u) => ({ p_actor: u, p_team: teamId, p_user: userId, p_limit: credits === null ? null : Math.round(credits * 1000) }), "Limit saved.");
@@ -134,7 +134,4 @@ export async function requestMoreCredits(teamId: string, credits: number, reason
 }
 export async function decideRequest(teamId: string, requestId: string, approve: boolean, grantedCredits: number | null): Promise<Out> {
   return run(teamId, "team_ai_decide", (u) => ({ p_actor: u, p_request: requestId, p_approve: approve, p_granted: grantedCredits === null ? null : Math.round(grantedCredits * 1000) }), approve ? "Approved." : "Declined.");
-}
-export async function chooseFunding(teamId: string | null): Promise<Out> {
-  return run(teamId ?? "none", "team_ai_set_funding", (u) => ({ p_actor: u, p_team: teamId }), teamId ? "Your AI requests now use the team's shared credits." : "Your AI requests use your own credits.");
 }

@@ -78,7 +78,42 @@ export async function reserve(
   return { ok: false, code: (r.code as AiErrorCode) ?? "internal", eventId: r.event_id as string | undefined };
 }
 
-/** The team whose credit pool this person has chosen to fund their AI requests, or null (the default: their own credits). */
+/**
+ * The team whose shared credits pay for an AI request on this project, or null for the person's own credits. A request on a team
+ * project is paid by that team when its Team plan is active, its shared credits are switched on and the person holds a paid seat
+ * (owner, administrator or member); everything else, personal projects and requests with no project included, uses their own credits.
+ * Pure on the rows it is given, so the rule can be tested without a database.
+ */
+export function fundingTeamFor(row: { team_id: string | null } | null, role: string | null, state: string | null, poolEnabled: boolean | null): string | null {
+  if (!row?.team_id) return null;
+  if (!role || !["owner", "administrator", "member"].includes(role)) return null;
+  if (state !== "active" || poolEnabled !== true) return null;
+  return row.team_id;
+}
+
+type TableClient = RpcClient & { from: (t: string) => { select: (c: string) => { eq: (k: string, v: string) => { maybeSingle: () => PromiseLike<{ data: unknown; error: unknown }> } } } };
+
+/** Who pays for an AI request on a project: its team (see fundingTeamFor) or null for the person's own credits. Read with the service role. */
+export async function projectFundingTeam(db: RpcClient, userId: string, studyId: string | null | undefined): Promise<string | null> {
+  if (!studyId) return null;
+  try {
+    const t = db as TableClient;
+    const { data: study } = await t.from("studies").select("team_id").eq("id", studyId).maybeSingle();
+    const teamId = (study as { team_id: string | null } | null)?.team_id ?? null;
+    if (!teamId) return null;
+    const [role, ent, pool] = await Promise.all([
+      db.rpc("team_role_of", { p_team: teamId, p_user: userId }),
+      db.rpc("team_entitlements", { p_team: teamId }),
+      t.from("team_credit_pools").select("enabled").eq("team_id", teamId).maybeSingle(),
+    ]);
+    return fundingTeamFor({ team_id: teamId }, typeof role.data === "string" ? role.data : null,
+      String((ent.data as { state?: string } | null)?.state ?? ""), (pool.data as { enabled?: boolean } | null)?.enabled ?? null);
+  } catch {
+    return null;
+  }
+}
+
+/** The team whose credit pool this person once chose in Billing. No longer used to decide who pays (see projectFundingTeam). */
 export async function userFundingTeam(db: RpcClient, userId: string): Promise<string | null> {
   try {
     const { data, error } = await db.rpc("team_ai_user_funding", { p_user: userId });

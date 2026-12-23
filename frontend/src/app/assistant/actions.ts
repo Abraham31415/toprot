@@ -166,7 +166,7 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
   };
 
   const outcome = await runAiOperation({
-    db: admin, userId: user.id, feature: route.featureKey, idempotencyKey: input.idempotencyKey,
+    db: admin, userId: user.id, feature: route.featureKey, idempotencyKey: input.idempotencyKey, studyId,
     inputChars: reserveChars, untrustedText: message, timeoutMs: 55_000,
     call: async ({ model, maxOutputTokens, signal, guard }) => {
       const run = await runAgent({

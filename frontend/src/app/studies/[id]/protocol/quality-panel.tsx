@@ -1,5 +1,6 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import {
   sectionLabelFor,
@@ -34,12 +35,13 @@ export function QualityPanel({
   const [considerations, setConsiderations] = useState<QualityIssue[] | null>(null);
   const [tier3Error, setTier3Error] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const routeStudyId = useParams<{ id: string }>()?.id ?? null;
   const [mode, setMode] = useState<AiMode>("standard");
 
   function requestReview() {
     setTier3Error(null);
     startTransition(async () => {
-      const res = await runTier3Review(snapshot, crypto.randomUUID(), mode);
+      const res = await runTier3Review(snapshot, crypto.randomUUID(), mode, routeStudyId);
       if (res.error) setTier3Error(res.error);
       else setConsiderations(res.issues ?? []);
     });

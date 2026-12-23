@@ -101,8 +101,9 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
   if (!Number.isFinite(opts.inputChars) || opts.inputChars <= 0) return fail("invalid_request");
   if (opts.inputChars > config.feature.max_input_chars) return fail("input_too_large");
 
-  // Funding: the requester's own credits unless they opted in to a team pool. Looked up once, in the database.
-  const teamId = opts.fundingTeamId !== undefined ? opts.fundingTeamId : await ledger.userFundingTeam(db, userId);
+  // Funding: a team project's shared credits pay for requests on that project (see projectFundingTeam); everything else uses the
+  // requester's own credits. Looked up once, in the database.
+  const teamId = opts.fundingTeamId !== undefined ? opts.fundingTeamId : await ledger.projectFundingTeam(db, userId, opts.studyId);
 
   const candidates = routeCandidates(config, opts.inputChars);
   if (candidates.length === 0) return fail("op_cost_too_high");

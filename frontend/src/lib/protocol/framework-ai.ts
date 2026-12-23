@@ -1,5 +1,6 @@
 "use server";
 
+import { projectIdOrNull } from "@/lib/ai/funding";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -58,7 +59,7 @@ const variableLines = (vs: FrameworkVariable[]) => vs.map((v) => `  - slug "${v.
 
 /** A suggested framework for the study's variables. Nothing changes until the person chooses to use it. */
 export async function suggestFramework(
-  snapshot: QualitySnapshot, variables: FrameworkVariable[], titles: Record<FrameworkGroup, string>, idempotencyKey: string, mode: unknown = "standard",
+  snapshot: QualitySnapshot, variables: FrameworkVariable[], titles: Record<FrameworkGroup, string>, idempotencyKey: string, mode: unknown = "standard", studyId: string | null = null,
 ): Promise<FrameworkSuggestResult> {
   const usable = variables.filter((v) => v.variable_name.trim() && groupOfRole(v.role)).slice(0, 60);
   if (!usable.length) return { error: "Give your variables roles (exposure, covariate or outcome) first." };
@@ -72,6 +73,8 @@ export async function suggestFramework(
   const client = new Anthropic();
   const outcome = await runAiOperation({
     db: createAdminClient(),
+    // The project, so a team project's shared credits pay for the request (lib/ai/ledger.ts projectFundingTeam).
+    studyId: projectIdOrNull(studyId),
     userId,
     feature: featureFor("protocol_review", mode),
     idempotencyKey,
@@ -95,7 +98,7 @@ export async function suggestFramework(
 
 /** A check of the framework as it stands against the objectives, design and variables. */
 export async function checkFramework(
-  snapshot: QualitySnapshot, framework: Framework, variables: FrameworkVariable[], idempotencyKey: string, mode: unknown = "standard",
+  snapshot: QualitySnapshot, framework: Framework, variables: FrameworkVariable[], idempotencyKey: string, mode: unknown = "standard", studyId: string | null = null,
 ): Promise<FrameworkCheckResult> {
   const fw = cleanFramework(framework);
   if (!fw.boxes.length) return { error: "Draw the framework first." };
@@ -108,6 +111,8 @@ export async function checkFramework(
   const client = new Anthropic();
   const outcome = await runAiOperation({
     db: createAdminClient(),
+    // The project, so a team project's shared credits pay for the request (lib/ai/ledger.ts projectFundingTeam).
+    studyId: projectIdOrNull(studyId),
     userId,
     feature: featureFor("protocol_review", mode),
     idempotencyKey,

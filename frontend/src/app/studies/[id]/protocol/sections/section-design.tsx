@@ -1,5 +1,6 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
 import {
@@ -74,13 +75,14 @@ export function SectionDesign({ version, studyId, readOnly }: { version: Protoco
 }
 
 function DesignInput({ field, value, onChange, disabled }: { field: DesignField; value: string; onChange: (v: string) => void; disabled: boolean }) {
+  const routeStudyId = useParams<{ id: string }>()?.id ?? null;
   const label = `${field.label}${field.required ? " *" : ""}`;
   const { snapshot } = useProtocolLive();
   const [pending, start] = useTransition();
   const [result, setResult] = useState<DesignSuggestResult | null>(null);
   const mode = designAiMode(field);
   const words = DESIGN_AI_LABEL[mode];
-  const run = () => start(async () => setResult(await suggestDesignField(field.key, snapshot, crypto.randomUUID())));
+  const run = () => start(async () => setResult(await suggestDesignField(field.key, snapshot, crypto.randomUUID(), routeStudyId)));
   const button = (
     <AiButton onClick={run} busy={pending} label={result && !result.error ? `${words.label} again` : words.label} busyLabel={words.busy}
       aria-label={`${words.label}: ${field.label}`} className="shrink-0" />
@@ -132,13 +134,14 @@ function DesignInput({ field, value, onChange, disabled }: { field: DesignField;
 
 /** One AI check of the whole section against the design's reporting guideline and the rest of the protocol. */
 function SectionCheck() {
+  const routeStudyId = useParams<{ id: string }>()?.id ?? null;
   const { snapshot } = useProtocolLive();
   const [pending, start] = useTransition();
   const [mode, setMode] = useState<AiMode>("standard");
   const [result, setResult] = useState<DesignCheckResult | null>(null);
   const guideline = guidelineFor(snapshot.study_design);
   if (!guideline) return null;
-  const run = () => start(async () => setResult(await checkDesignSection(snapshot, crypto.randomUUID(), mode)));
+  const run = () => start(async () => setResult(await checkDesignSection(snapshot, crypto.randomUUID(), mode, routeStudyId)));
   return (
     <section aria-label="Check this section" className="flex flex-col gap-2 rounded-lg border border-line p-3 sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
