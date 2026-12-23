@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { BarChart3, ClipboardList, FlaskConical, GraduationCap, Newspaper } from "lucide-react";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
+import { ResearchStack } from "@/components/marketing/research-stack";
 import { ButtonLink } from "@/components/ds/button";
 import { CTASection, FeaturedToolCard } from "@/components/ds/card";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
@@ -66,8 +67,8 @@ export default function Home() {
         }}
       />
 
-      <section className="border-b border-line bg-surface">
-        <Container className="grid items-center gap-10 py-14 sm:py-20 lg:grid-cols-2">
+      <section className="bg-soft">
+        <Container className="grid items-center gap-10 py-14 sm:py-20 lg:grid-cols-2 lg:gap-12">
           <div>
             <p className="type-eyebrow mb-4">Free to start</p>
             <h1 className="type-hero">From research idea to publication.</h1>
@@ -79,7 +80,7 @@ export default function Home() {
               <ButtonLink href="/tools" variant="secondary" size="lg">Explore research tools</ButtonLink>
             </div>
           </div>
-          <ProductScreenshot {...SHOTS.protocol} priority />
+          <ResearchStack className="w-full max-w-[560px] lg:justify-self-end" />
         </Container>
       </section>
 
