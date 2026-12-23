@@ -10,6 +10,8 @@ export type CreateStudyOptions = {
   studyDesign?: string | null;
   /** Optional stages switched on or off at creation. Only the switches the design's pathway has are kept. */
   stageSettings?: unknown;
+  /** A team the owner holds a paid seat on: the project is created as a team project (the database checks the seat and the limit). */
+  teamId?: string | null;
 };
 
 const LISTED_DESIGNS = new Set(STUDY_DESIGN_OPTIONS.flatMap((g) => g.options));
@@ -43,10 +45,13 @@ export async function createStudyRecord(supabase: SupabaseClient, ownerId: strin
   const row: Record<string, unknown> = setup.studyDesign
     ? { owner_id: ownerId, title, stage: setup.stage, stage_settings: setup.stageSettings }
     : { owner_id: ownerId, title };
+  if (options.teamId) row.team_id = options.teamId;
   const { data: study, error: studyError } = await supabase.from("studies").insert(row).select("id").single();
   if (studyError?.message?.includes("plan_project_limit")) {
     return { error: `You have reached the project limit for your plan${studyError.details ? ` (${studyError.details})` : ""}. Delete a project you no longer need, or open Billing to see the plans.` };
   }
+  if (studyError?.message?.includes("team_project_limit")) return { error: "The team has reached its project limit. Ask the team owner about it, or delete a team project you no longer need." };
+  if (studyError?.message?.includes("not_team_member")) return { error: "You need a paid seat on this team to create a team project." };
   if (studyError || !study) return { error: studyError?.message ?? "Could not create study." };
 
   const { error: versionError } = await supabase

@@ -211,18 +211,3 @@ export async function documentDownloadUrl(docId: string): Promise<{ error?: stri
 // ---- Team projects ----
 
 /** A normal project owned by the signed-in member, flagged as a team project. The database checks the seat and the team project limit. */
-export async function createTeamProject(teamId: string, title: string): Promise<TeamResult & { studyId?: string }> {
-  const g = await gate(teamId, "create_project");
-  if ("error" in g) return { error: g.error };
-  const t = title.trim();
-  if (t.length < 1 || t.length > 200) return { error: "Give the project a title (up to 200 characters)." };
-  const { supabase, id } = g.me;
-  const { data: study, error } = await supabase.from("studies").insert({ owner_id: id, title: t, team_id: teamId }).select("id").single();
-  if (error || !study) return { error: teamError(error?.message) };
-  const v = await supabase.from("protocol_versions").insert({ study_id: study.id, version_number: 1, status: "draft", study_title: t });
-  if (v.error) return { error: v.error.message };
-  const { MILESTONE_TYPES } = await import("@/lib/protocol/milestones");
-  await supabase.from("milestones").insert(MILESTONE_TYPES.map((milestone_type) => ({ study_id: study.id, milestone_type })));
-  revalidatePath(`/teams/${teamId}`, "layout");
-  return { message: "Project created.", studyId: study.id };
-}

@@ -14,7 +14,7 @@ const initialState: CreateStudyState = undefined;
  * Starting a project. A single "New research project" button opens a small form under the header (one primary action, no competing input).
  * With no projects yet the form is already open and the button reads "Create first project".
  */
-export function NewProjectPanel({ startOpen = false, first = false }: { startOpen?: boolean; first?: boolean }) {
+export function NewProjectPanel({ startOpen = false, first = false, teamId }: { startOpen?: boolean; first?: boolean; teamId?: string }) {
   const [state, formAction, pending] = useActionState(createStudy, initialState);
   const [open, setOpen] = useState(startOpen);
   const input = useRef<HTMLInputElement>(null);
@@ -36,15 +36,16 @@ export function NewProjectPanel({ startOpen = false, first = false }: { startOpe
           className="inline-flex h-11 items-center justify-center gap-2 rounded-control bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          {first ? "Create first project" : "New research project"}
+          {first ? "Create first project" : teamId ? "New team project" : "New research project"}
         </button>
       )}
       {open && (
         <form
-          id="new-project-form" action={formAction} aria-label="New research project"
+          id="new-project-form" action={formAction} aria-label={teamId ? "New team project" : "New research project"}
           onKeyDown={(e) => { if (e.key === "Escape" && !startOpen) setOpen(false); }}
           className="w-full max-w-xl rounded-card border border-line bg-surface p-4 shadow-card"
         >
+          {teamId && <input type="hidden" name="team_id" value={teamId} />}
           <label htmlFor="new-project-title" className="text-sm font-medium text-ink">Project title</label>
           <input
             id="new-project-title" ref={input} name="title" required autoComplete="off"
