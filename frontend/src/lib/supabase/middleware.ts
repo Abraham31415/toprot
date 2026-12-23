@@ -42,11 +42,25 @@ export async function updateSession(request: NextRequest) {
   }
 
   // A suspended account is stopped on every page and action. The row is readable only by its owner, so this uses the signed-in
-  // person's own session, and a lookup failure never locks anyone out. Webhooks, sign-out and the notice page are exempt.
-  if (user && !/^\/(?:suspended|logout|auth|api)(?:\/|$)/.test(request.nextUrl.pathname)) {
-    const { data: suspended } = await supabase.from("account_suspensions").select("user_id").eq("user_id", user.id).maybeSingle();
+  // person's own session, and a lookup failure never locks anyone out. Webhooks, sign-out and the notice page are exempt, and so
+  // are link prefetches: they only warm a page's loading screen, and the real visit that follows is checked.
+  const isPrefetch = request.headers.get("next-router-prefetch") === "1" || /prefetch/i.test(request.headers.get("sec-purpose") ?? request.headers.get("purpose") ?? "");
+  const atHome = request.nextUrl.pathname === "/" && request.method === "GET";
+  if (user && !isPrefetch && !/^\/(?:suspended|logout|auth|api)(?:\/|$)/.test(request.nextUrl.pathname)) {
+    // On the home page a signed-in person is sent to their workspace here, so the home page itself can be served from cache.
+    const [{ data: suspended }, home] = await Promise.all([
+      supabase.from("account_suspensions").select("user_id").eq("user_id", user.id).maybeSingle(),
+      atHome ? supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : Promise.resolve(null),
+    ]);
     if (suspended) {
       const redirect = NextResponse.redirect(new URL("/suspended", request.url), 303);
+      response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
+      return redirect;
+    }
+    const profile = home?.data as { role?: string | null } | null | undefined;
+    if (atHome && profile) {
+      const to = !profile.role ? "/onboarding" : profile.role === "supervisor" ? "/supervisor" : "/dashboard";
+      const redirect = NextResponse.redirect(new URL(to, request.url), 307);
       response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
       return redirect;
     }

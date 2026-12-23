@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { FolderOpen } from "lucide-react";
@@ -18,7 +19,7 @@ const when = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "
 
 export default async function SharedWithMePage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login");
   const db = createAdminClient();
   const [{ data: shared }, { data: invites }, collecting] = await Promise.all([

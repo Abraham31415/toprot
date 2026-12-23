@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTeam, teamRpc } from "@/lib/collab/teams";
 import { providerReady } from "@/lib/billing/provider";
@@ -11,8 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function TeamBillingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login");
   const db = createAdminClient();
   const t = await getTeam(db, user.id, id);

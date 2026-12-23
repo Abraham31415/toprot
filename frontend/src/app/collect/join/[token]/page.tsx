@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import { Container, ButtonLink, PageHeader } from "@/components/ds";
 import { createClient } from "@/lib/supabase/server";
 import { AcceptCollector } from "./accept-collector";
@@ -12,7 +13,7 @@ export default async function JoinAsCollectorPage({ params }: { params: Promise<
   const { token } = await params;
   const valid = /^[0-9a-f]{64}$/.test(token);
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) {
     const next = valid ? `?next=${encodeURIComponent(`/collect/join/${token}`)}` : "";
     return (

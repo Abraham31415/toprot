@@ -1,15 +1,14 @@
 import type { ReactNode } from "react";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTeam, TEAM_ROLE_LABEL, teamCan } from "@/lib/collab/teams";
 import { TeamTabs } from "./team-tabs";
 
 export default async function TeamLayout({ children, params }: { children: ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login");
   const t = await getTeam(createAdminClient(), user.id, id);
   if (!t.ok) notFound();

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Container, PageHeader } from "@/components/ds";
@@ -16,7 +17,7 @@ export default async function SecondEntryPage({ params }: { params: Promise<{ re
   const { responseId } = await params;
   if (!isUuid(responseId)) notFound();
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/collect/second/${responseId}`)}`);
   const { data, error } = await supabase.rpc("dc_second_entry_form", { p_response: responseId });
   const info = data as { form_id: string; title: string; record_number: number; definition: unknown; waiting: boolean } | null;

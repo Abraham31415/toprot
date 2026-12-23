@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Container, PageHeader } from "@/components/ds";
@@ -16,7 +17,7 @@ export default async function CollectorFormPage({ params }: { params: Promise<{ 
   const { formId } = await params;
   if (!isUuid(formId)) notFound();
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/collect/${formId}`)}`);
   const [{ data, error }, queueRes] = await Promise.all([
     supabase.rpc("dc_collector_form", { p_form: formId }),

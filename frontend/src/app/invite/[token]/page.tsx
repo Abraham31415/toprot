@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MailCheck } from "lucide-react";
 import { AppFrame } from "@/components/app/app-frame";
 import { ButtonLink, Container, PageHeader } from "@/components/ds";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ROLE_LABEL, ROLE_SUMMARY, TITLE_TEXT, type MemberRole, type TitleLabel } from "@/lib/collab/roles";
 import { TEAM_ROLE_LABEL, TEAM_ROLE_SUMMARY, type TeamRole } from "@/lib/collab/teams";
@@ -17,8 +17,7 @@ type Preview = { kind?: "project" | "team"; state: "invalid" | "pending" | "acce
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
 
   // Not signed in: the link only works for the invited email, so ask them to sign in first and come back here.
   if (!user) {

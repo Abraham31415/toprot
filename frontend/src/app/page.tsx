@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { BarChart3, ClipboardList, FlaskConical, GraduationCap, Newspaper } from "lucide-react";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
 import { ButtonLink } from "@/components/ds/button";
@@ -10,7 +9,6 @@ import { TOOL_ICONS } from "@/components/tools/tool-icons";
 import { SHOTS } from "@/lib/screenshots";
 import { DIR_CATEGORIES, FEATURED } from "@/lib/tools/directory-core";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, SOCIAL_LINKS } from "@/lib/site";
-import { getCurrentProfile } from "@/lib/supabase/profile";
 
 export const metadata: Metadata = {
   title: { absolute: "ToProt | Research Protocol & Study Design Platform" },
@@ -27,12 +25,9 @@ const STAGES = [
   { n: 5, title: "Manuscript builder", line: "Cut a journal article from your report, check it against a reporting guideline and export it.", icon: Newspaper },
 ];
 
-export default async function Home() {
-  const profile = await getCurrentProfile();
-  if (profile) {
-    if (!profile.role) redirect("/onboarding");
-    redirect(profile.role === "supervisor" ? "/supervisor" : "/dashboard");
-  }
+// Signed-in visitors are sent to their workspace by the request proxy (lib/supabase/middleware.ts), so this page is the same for
+// everyone and is served from cache.
+export default function Home() {
   const toneOf = (id: string) => DIR_CATEGORIES.find((c) => c.id === id)!.tone;
 
   return (

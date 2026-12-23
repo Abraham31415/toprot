@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function DiscussionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login");
   const { data: study } = await supabase.from("studies").select("id, title").eq("id", studyId).single();
   if (!study) notFound();
