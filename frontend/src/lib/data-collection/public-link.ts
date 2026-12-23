@@ -16,6 +16,7 @@ export function addressHash(address: string | null, token: string): string {
 
 export const PUBLIC_ERRORS: Record<string, string> = {
   form_closed: "This survey is closed.",
+  storage_full: "This survey cannot take more answers right now. Please let the research team know.",
   form_full: "This survey has all the responses it needs. Thank you.",
   form_not_found: "This survey link is not active.",
   too_many: "Several answers came from this network in the last hour. Please try again later.",

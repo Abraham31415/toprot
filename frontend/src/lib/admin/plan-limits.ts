@@ -9,7 +9,6 @@ export const LIMIT_AREAS: { area: LimitArea; title: string; fields: LimitField[]
     area: "data_collection", title: "Data collection", fields: [
       { column: "max_open_forms", label: "Open forms at once", unit: "count", nullable: true },
       { column: "max_responses_per_month", label: "Responses a month", unit: "count" },
-      { column: "max_storage_bytes", label: "Storage (MB)", unit: "mb" },
       { column: "team_tools", label: "Team tools (several collectors, assigning, cross-checking)", unit: "bool" },
       { column: "live_datasets", label: "Live datasets and merging rounds", unit: "bool" },
     ],

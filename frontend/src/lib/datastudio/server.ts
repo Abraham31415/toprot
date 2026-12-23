@@ -10,7 +10,7 @@ import { ENGINE_VERSION, DataError, nRows, type Dataset } from "./types";
 export type Limits = {
   plan: string; max_datasets_per_project: number; max_rows: number; max_columns: number; max_upload_bytes: number;
   max_project_storage_bytes: number; max_versions_per_dataset: number; max_analyses_per_day: number; method_tier: Tier; exports: string[];
-  /** Total Data Studio storage for the account that governs the project: the owner's projects, or a team's shared total. */
+  /** The plan's one storage total for the account that governs the project (datasets, project documents and collected responses). */
   max_account_storage_bytes: number;
   /** Merging and appending datasets (Pro and above). */
   can_combine: boolean;
@@ -31,7 +31,7 @@ export function storageVerdict(u: StorageUsage, limits: Pick<Limits, "max_projec
   }
   if (u.account_bytes + extraBytes > limits.max_account_storage_bytes) {
     const whose = u.scope === "team" ? "Your team's" : "Your account's";
-    return `${whose} Data Studio storage is full (${sizeText(u.account_bytes)} of ${sizeText(limits.max_account_storage_bytes)} across all projects). Delete datasets you no longer need, or upgrade the plan.`;
+    return `${whose} storage is full (${sizeText(u.account_bytes)} of ${sizeText(limits.max_account_storage_bytes)} across all projects, counting datasets, documents and collected responses). Delete what you no longer need, or upgrade the plan.`;
   }
   return null;
 }

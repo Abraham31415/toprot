@@ -86,7 +86,7 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
         <Hint className="mt-1">
           <p>Build a questionnaire in the Questionnaire Builder and save it to this project. Every save is a new version, tied to the protocol in force: the locked version once there is one.</p>
           <p>A questionnaire saved against an older protocol version is flagged; open it and save again to tie it to the current one.</p>
-          <p>Publish for entry opens a form for data entry on the questionnaire&apos;s latest saved version. Close it to stop new responses; the ones you have stay. Your plan sets how many forms can be open at once and how many responses a month you can collect.</p>
+          <p>Publish for entry opens a form for data entry on the questionnaire&apos;s latest saved version. Close it to stop new responses; the ones you have stay. Your plan sets how many forms can be open at once and how many responses a month you can collect. Responses also count toward your plan&apos;s storage, the same total your datasets and project documents use.</p>
           <p>Send to Data Studio turns the responses into a dataset with the codebook&apos;s labels; Update dataset adds a new version with the latest responses. Protocol variables with the same name are linked to their columns.</p>
         </Hint>
         {meters.length > 0 && (

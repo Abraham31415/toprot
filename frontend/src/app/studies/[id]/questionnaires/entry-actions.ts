@@ -12,6 +12,7 @@ const ERRORS: Record<string, string> = {
   not_allowed: "Only the project's owner and editors can enter data.",
   form_not_found: "That form was not found.",
   bad_record: "Some answers could not be saved. Check them and try again.",
+  storage_full: "Your plan's storage is full, so this response was not saved. Delete datasets or documents you no longer need, or upgrade for more.",
 };
 
 /**
