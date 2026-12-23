@@ -10,10 +10,15 @@ import { deleteSearch, logSearch, saveReviewCollections, saveReviewSettings, set
 import { Hint } from "@/components/ds/hint";
 import { suggestScreening } from "./ai-actions";
 import { AiButton } from "@/components/ai";
+import { kappaWords, methodsSentence, type PairAgreement, type Stage } from "@/lib/review/dual";
+import { castVote, resolveScreening, setDualScreening, type ShownVote, type VoteResult } from "./dual-actions";
 
 export type ScreenRef = { id: string; label: string; title: string; authors: string; journal: string; abstract: string; collectionId: string | null; link: string };
 export type LoggedSearch = { id: string; source: string; kind: "database" | "register" | "other"; query: string; filters: string; searchedOn: string; resultsCount: number | null; recordsIdentified: number | null; note: string };
 type Settings = { duplicates: number; automation: number; other: number };
+export type DualRecord = { state: "waiting" | "agreed" | "conflict" | "resolved"; mine: string | null; votes: ShownVote[] };
+/** Dual screening as the signed-in reviewer sees it. Keys of records are "<reference id>:<stage>". */
+export type DualData = { on: boolean; records: Record<string, DualRecord>; names: Record<string, string>; agreement: Record<Stage, PairAgreement[]> };
 
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 const field = "w-full rounded-md border border-navy/25 bg-white px-2.5 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
@@ -29,9 +34,10 @@ function download(name: string, blob: Blob) {
 }
 const fileSafe = (t: string) => t.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 60) || "review";
 
-export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, reviewCollections: initialReview = [], searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {} }: {
+export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, reviewCollections: initialReview = [], searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {}, dual = null, userId = "" }: {
   studyId: string; studyTitle: string; canWrite: boolean; references: ScreenRef[]; collections: { id: string; name: string }[]; reviewCollections?: string[];
   searches: LoggedSearch[]; decisions: Record<string, Decision>; settings: Settings; criteria?: Criterion[]; suggestions?: Record<string, Suggestion>;
+  dual?: DualData | null; userId?: string;
 }) {
   const [tab, setTab] = useState<"searches" | "screening" | "prisma">(initialSearches.length ? "screening" : "searches");
   const [searches, setSearches] = useState(initialSearches);
@@ -66,7 +72,7 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
 
       {tab === "screening" && (
         <Screening studyId={studyId} canWrite={canWrite} refs={reviewSet} decisions={decisions} setDecisions={setDecisions} onError={fail}
-          collections={collections} inReview={inReview} references={references} criteria={criteria} initialSuggestions={suggestions}
+          collections={collections} inReview={inReview} references={references} criteria={criteria} initialSuggestions={suggestions} dual={dual} userId={userId}
           onReviewChange={(next) => {
             const prev = inReview;
             setInReview(next);
@@ -241,13 +247,19 @@ function ReviewSetPicker({ canWrite, collections, inReview, references, setSize,
   );
 }
 
-function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, inReview, references, onReviewChange, criteria, initialSuggestions }: {
+type Show = "todo" | "include" | "maybe" | "exclude" | "not_retrieved" | "all" | "mine" | "conflict" | "settled";
+
+function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, inReview, references, onReviewChange, criteria, initialSuggestions, dual, userId }: {
   studyId: string; canWrite: boolean; refs: ScreenRef[]; decisions: Record<string, Decision>; setDecisions: (f: (d: Record<string, Decision>) => Record<string, Decision>) => void;
   onError: (t: string) => void; collections: { id: string; name: string }[]; inReview: string[]; references: ScreenRef[]; onReviewChange: (ids: string[]) => void;
-  criteria: Criterion[]; initialSuggestions: Record<string, Suggestion>;
+  criteria: Criterion[]; initialSuggestions: Record<string, Suggestion>; dual: DualData | null; userId: string;
 }) {
   const [stage, setStage] = useState<"ta" | "ft">("ta");
-  const [show, setShow] = useState<"todo" | "include" | "maybe" | "exclude" | "not_retrieved" | "all">("todo");
+  const [show, setShow] = useState<Show>("todo");
+  const [dualOn, setDualOn] = useState(!!dual?.on);
+  const [records, setRecords] = useState<Record<string, DualRecord>>(dual?.records ?? {});
+  // The reason form is for the reviewer's own exclusion, or for a final decision that resolves a disagreement.
+  const [reasonMode, setReasonMode] = useState<"own" | "final">("own");
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -266,16 +278,50 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
   };
 
   const d = (id: string) => decisions[id] ?? NONE;
+  const stageKey: Stage = stage === "ta" ? "title_abstract" : "full_text";
+  const finalOf = (id: string) => (stage === "ta" ? d(id).titleAbstract : d(id).fullText);
+  // A record with no votes but a final decision was decided before dual screening was switched on, so that decision stands.
+  const rec = (id: string): DualRecord => records[`${id}:${stageKey}`] ?? { state: finalOf(id) ? "resolved" : "waiting", mine: null, votes: [] };
+  const applyVote = (id: string, r: VoteResult) => {
+    if (!r.ok) { onError(r.error); return; }
+    setRecords((m) => ({ ...m, [`${id}:${stageKey}`]: { state: r.state, mine: r.mine, votes: r.votes } }));
+    setDecisions((x) => ({ ...x, [id]: r.final }));
+  };
+  const vote = async (id: string, decision: string | null, why = "") => {
+    setBusy(id);
+    const r = await castVote(studyId, id, stageKey, decision, why);
+    setBusy(null);
+    applyVote(id, r);
+  };
+  const resolve = async (id: string, decision: string | null, why = "") => {
+    setBusy(id);
+    const r = await resolveScreening(studyId, id, stageKey, decision, why);
+    setBusy(null);
+    applyVote(id, r);
+  };
+  const toggleDual = async (on: boolean) => {
+    setDualOn(on); setShow("todo");
+    const r = await setDualScreening(studyId, on);
+    if (!r.ok) { setDualOn(!on); onError(r.error); }
+  };
+  const dualStatus = (id: string): Show => {
+    const r = rec(id);
+    if (r.state === "conflict") return "conflict";
+    if (r.state === "agreed" || r.state === "resolved") return "settled";
+    return r.mine === null ? "todo" : "mine";
+  };
   const pool = stage === "ta" ? refs : refs.filter((r) => d(r.id).titleAbstract === "include");
   const status = (id: string): string => {
+    if (dualOn) return dualStatus(id);
     const x = d(id);
     if (stage === "ta") return x.titleAbstract ?? "todo";
     return x.fullText ?? "todo";
   };
   const shown = show === "all" ? pool : pool.filter((r) => status(r.id) === show);
-  const done = pool.filter((r) => status(r.id) !== "todo" && status(r.id) !== "maybe").length;
+  const done = dualOn ? pool.filter((r) => status(r.id) === "settled").length : pool.filter((r) => status(r.id) !== "todo" && status(r.id) !== "maybe").length;
+  const conflicts = dualOn ? pool.filter((r) => status(r.id) === "conflict").length : 0;
   // ---- AI suggestions at title and abstract: shown beside each record; a decision is recorded only when the researcher accepts one. ----
-  const unsuggested = pool.filter((r) => !d(r.id).titleAbstract && !suggestions[r.id]);
+  const unsuggested = pool.filter((r) => (dualOn ? status(r.id) === "todo" : !d(r.id).titleAbstract) && !suggestions[r.id]);
   const suggest = async () => {
     const targets = unsuggested.map((r) => r.id);
     stop.current = false;
@@ -294,9 +340,11 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
   const running = !!run?.active;
   const critText = new Map(criteria.map((c) => [c.id, c.text]));
 
-  const options: [typeof show, string][] = stage === "ta"
-    ? [["todo", "To screen"], ["maybe", "Maybe"], ["include", "Included"], ["exclude", "Excluded"], ["all", "All"]]
-    : [["todo", "To assess"], ["include", "Included"], ["exclude", "Excluded"], ["not_retrieved", "Not retrieved"], ["all", "All"]];
+  const options: [Show, string][] = dualOn
+    ? [["todo", stage === "ta" ? "To screen (yours)" : "To assess (yours)"], ["mine", "Waiting for a second reviewer"], ["conflict", `Disagreements${conflicts ? ` (${conflicts})` : ""}`], ["settled", "Decided"], ["all", "All"]]
+    : stage === "ta"
+      ? [["todo", "To screen"], ["maybe", "Maybe"], ["include", "Included"], ["exclude", "Excluded"], ["all", "All"]]
+      : [["todo", "To assess"], ["include", "Included"], ["exclude", "Excluded"], ["not_retrieved", "Not retrieved"], ["all", "All"]];
 
   return (
     <section className="mt-4">
@@ -308,9 +356,23 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
           ))}
         </div>
         <div><label htmlFor="sc-show" className="block text-xs text-navy/70">Show</label>
-          <select id="sc-show" className={field} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+          <select id="sc-show" className={field} value={show} onChange={(e) => setShow(e.target.value as Show)}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
         <p className="ml-auto text-sm text-navy/70" role="status">{done} of {pool.length} decided</p>
+        {dual && (
+          <div className="w-full">
+            <label className="inline-flex items-center gap-2 text-sm text-navy">
+              <input type="checkbox" checked={dualOn} disabled={!canWrite} onChange={(e) => void toggleDual(e.target.checked)} />
+              Two reviewers screen each record
+            </label>
+            <Hint label="How dual screening works" className="mt-1">
+              <p>Each reviewer decides on their own. You see the other reviewer&apos;s decision only after you have made yours.</p>
+              <p>When both decide the same, that is the final decision. When they differ, or either says Maybe, the record goes to Disagreements, where any owner or editor sets the final decision.</p>
+              <p>Decisions made before you switch this on are kept as final. The PRISMA diagram counts final decisions only.</p>
+            </Hint>
+          </div>
+        )}
       </div>
+      {dualOn && dual && <Agreement stage={stageKey} pairs={dual.agreement[stageKey]} names={dual.names} />}
       {stage === "ta" && canWrite && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-white p-3 text-sm">
           {criteria.length === 0 ? (
@@ -340,11 +402,23 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
                 <p className="text-xs text-navy/65">{r.authors}{r.journal ? ` · ${r.journal}` : ""}</p>
                 {stage === "ta" && (r.abstract ? <details className="mt-1.5 text-sm" open={!x.titleAbstract}><summary className="cursor-pointer text-xs text-navy/65">Abstract</summary><p className="mt-1 whitespace-pre-line text-navy/85">{r.abstract}</p></details> : <p className="mt-1 text-xs text-navy/50">No abstract saved with this reference.</p>)}
                 {stage === "ta" && suggestions[r.id] && (
-                  <SuggestionNote s={suggestions[r.id]} critText={critText} canAccept={canWrite && !x.titleAbstract} busy={busy === r.id}
-                    onAccept={() => void decide(r.id, { ...x, titleAbstract: ACCEPT_AS[suggestions[r.id].suggestion] })} />
+                  <SuggestionNote s={suggestions[r.id]} critText={critText} canAccept={canWrite && (dualOn ? rec(r.id).mine === null : !x.titleAbstract)} busy={busy === r.id}
+                    onAccept={() => void (dualOn ? vote(r.id, ACCEPT_AS[suggestions[r.id].suggestion]) : decide(r.id, { ...x, titleAbstract: ACCEPT_AS[suggestions[r.id].suggestion] }))} />
                 )}
-                {stage === "ft" && x.fullText === "exclude" && <p className="mt-1 text-xs text-red-800">Excluded: {x.reason}</p>}
-                {canWrite && (
+                {!dualOn && stage === "ft" && x.fullText === "exclude" && <p className="mt-1 text-xs text-red-800">Excluded: {x.reason}</p>}
+                {dualOn && <DualRow r={rec(r.id)} final={finalOf(r.id)} reason={x.reason} names={dual?.names ?? {}} userId={userId} />}
+                {canWrite && dualOn && (
+                  <DualControls stage={stage} r={rec(r.id)} busy={busy === r.id}
+                    onVote={(v) => {
+                      if (stage === "ft" && v === "exclude" && rec(r.id).mine !== "exclude") { setReasonMode("own"); setReasonFor(reasonFor === r.id ? null : r.id); setReason(FULL_TEXT_REASONS[0]); return; }
+                      void vote(r.id, rec(r.id).mine === v ? null : v);
+                    }}
+                    onResolve={(v) => {
+                      if (stage === "ft" && v === "exclude") { setReasonMode("final"); setReasonFor(reasonFor === r.id ? null : r.id); setReason(x.reason || FULL_TEXT_REASONS[0]); return; }
+                      void resolve(r.id, v);
+                    }} />
+                )}
+                {canWrite && !dualOn && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {stage === "ta" ? ([["include", "Include"], ["maybe", "Maybe"], ["exclude", "Exclude"]] as [TitleAbstract, string][]).map(([v, l]) => (
                       <button key={v} type="button" disabled={busy === r.id} aria-pressed={x.titleAbstract === v} onClick={() => void decide(r.id, { ...x, titleAbstract: x.titleAbstract === v ? null : v })}
@@ -359,7 +433,7 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
                   </div>
                 )}
                 {canWrite && reasonFor === r.id && (
-                  <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setReasonFor(null); void decide(r.id, { ...x, fullText: "exclude", reason }); }}>
+                  <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setReasonFor(null); void (dualOn ? (reasonMode === "final" ? resolve(r.id, "exclude", reason) : vote(r.id, "exclude", reason)) : decide(r.id, { ...x, fullText: "exclude", reason })); }}>
                     <div className="min-w-0 flex-1"><label htmlFor={`reason-${r.id}`} className="block text-xs text-navy/70">Reason for exclusion</label>
                       <input id={`reason-${r.id}`} list="ft-reasons" maxLength={300} className={field} value={reason} onChange={(e) => setReason(e.target.value)} />
                       <datalist id="ft-reasons">{FULL_TEXT_REASONS.map((x2) => <option key={x2} value={x2} />)}</datalist></div>
@@ -395,6 +469,89 @@ function SuggestionNote({ s, critText, canAccept, busy, onAccept }: { s: Suggest
       <p className="mt-1">{s.reason}</p>
       {s.quote && <blockquote className="mt-1 border-l-2 border-teal pl-2 text-navy/70">&ldquo;{s.quote}&rdquo;</blockquote>}
       {s.downgradedFrom && <p className="mt-1 text-navy/55">The AI leaned towards {s.downgradedFrom}, but its reason did not match your criteria or the record&apos;s words, so it is shown as unsure.</p>}
+    </div>
+  );
+}
+
+// ---- Dual screening ----
+
+const DECISION_LABEL: Record<string, string> = { include: "Include", exclude: "Exclude", maybe: "Maybe", not_retrieved: "Could not get full text" };
+const STATE_LABEL: Record<DualRecord["state"], string> = { waiting: "Waiting for a second reviewer", agreed: "Reviewers agree", conflict: "Reviewers disagree", resolved: "Final decision set" };
+
+/** The votes shown to this reviewer and where the record stands. */
+function DualRow({ r, final, reason, names, userId }: { r: DualRecord; final: string | null; reason: string; names: Record<string, string>; userId: string }) {
+  const tone = r.state === "conflict" ? "text-amber-800" : r.state === "agreed" || r.state === "resolved" ? "text-teal" : "text-navy/60";
+  return (
+    <div className="mt-2 text-xs">
+      <p className={`font-medium ${tone}`}>
+        {r.state === "waiting" && r.mine === null ? "Not decided by you yet" : STATE_LABEL[r.state]}
+        {final && (r.state === "agreed" || r.state === "resolved") ? `: ${DECISION_LABEL[final] ?? final}${final === "exclude" && reason ? ` (${reason})` : ""}` : ""}
+      </p>
+      {r.votes.length > 0 && (
+        <ul className="mt-1 flex flex-wrap gap-1.5">
+          {r.votes.map((v) => (
+            <li key={v.reviewerId} className="rounded border border-line bg-paper px-1.5 py-0.5 text-navy/80">
+              {v.reviewerId === userId ? "You" : names[v.reviewerId] ?? "Another reviewer"}: {DECISION_LABEL[v.decision] ?? v.decision}{v.reason ? ` (${v.reason})` : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Your own vote, and for a disagreement (or a decision already set) the buttons that set the final decision. */
+function DualControls({ stage, r, busy, onVote, onResolve }: { stage: "ta" | "ft"; r: DualRecord; busy: boolean; onVote: (v: string) => void; onResolve: (v: string | null) => void }) {
+  const own: [string, string][] = stage === "ta" ? [["include", "Include"], ["maybe", "Maybe"], ["exclude", "Exclude"]] : [["include", "Include in review"], ["exclude", "Exclude..."], ["not_retrieved", "Could not get full text"]];
+  const finals: [string, string][] = stage === "ta" ? [["include", "Include"], ["exclude", "Exclude"]] : [["include", "Include"], ["exclude", "Exclude..."], ["not_retrieved", "Not retrieved"]];
+  const pressed = (v: string) => (v === "exclude" ? "border-red-600 bg-red-600 text-white" : v === "maybe" ? "border-amber-500 bg-amber-500 text-white" : v === "not_retrieved" ? "border-navy bg-navy text-white" : "border-teal bg-teal text-white");
+  return (
+    <div className="mt-2 space-y-2">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Your decision">
+        <span className="text-xs text-navy/60">You:</span>
+        {own.map(([v, l]) => (
+          <button key={v} type="button" disabled={busy} aria-pressed={r.mine === v} onClick={() => onVote(v)}
+            className={`rounded-md border px-3 py-1 text-xs font-medium ${r.mine === v ? pressed(v) : "border-navy/25 text-navy hover:border-cobalt"}`}>{l}</button>
+        ))}
+      </div>
+      {(r.state === "conflict" || r.state === "resolved") && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 p-2" role="group" aria-label="Final decision">
+          <span className="text-xs text-amber-900">{r.state === "conflict" ? "Resolve:" : "Final:"}</span>
+          {finals.map(([v, l]) => (
+            <button key={v} type="button" disabled={busy} onClick={() => onResolve(v)} className="rounded-md border border-amber-600 px-3 py-1 text-xs font-medium text-amber-900 hover:bg-amber-600 hover:text-white disabled:opacity-50">{l}</button>
+          ))}
+          {r.state === "resolved" && r.votes.length > 0 && <button type="button" disabled={busy} onClick={() => onResolve(null)} className="rounded-md border border-navy/25 px-3 py-1 text-xs text-navy disabled:opacity-50">Go by the votes</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Agreement between reviewers at this stage, and a methods sentence built from it. */
+function Agreement({ stage, pairs, names }: { stage: Stage; pairs: PairAgreement[]; names: Record<string, string> }) {
+  const [copied, setCopied] = useState(false);
+  const name = (id: string) => names[id] ?? "A reviewer";
+  const top = pairs[0] ?? null;
+  const sentence = methodsSentence(stage === "title_abstract" ? top : null, stage === "full_text" ? top : null);
+  return (
+    <div className="mt-3 rounded-md border border-line bg-white p-3 text-sm">
+      <p className="font-medium text-navy">Agreement between reviewers</p>
+      {pairs.length === 0 ? (
+        <p className="mt-1 text-xs text-navy/65">Shown once two reviewers have both decided at least one record at this stage.</p>
+      ) : (
+        <ul className="mt-1 space-y-0.5 text-xs text-navy/80">
+          {pairs.slice(0, 5).map((p) => (
+            <li key={`${p.a}-${p.b}`}>{name(p.a)} and {name(p.b)}: {Math.round(p.agreement * 100)}% on {p.n} record{p.n === 1 ? "" : "s"}, kappa {p.kappa === null ? "not defined" : `${p.kappa.toFixed(2)} (${kappaWords(p.kappa)})`}</li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" className={btn} onClick={() => void navigator.clipboard?.writeText(sentence).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}>{copied ? "Copied" : "Copy methods sentence"}</button>
+        <Hint label="About these figures">
+          <p>Cohen&apos;s kappa is agreement beyond chance, on the records both reviewers decided. Figures update when you reload the page.</p>
+          <p className="text-navy/80">{sentence}</p>
+        </Hint>
+      </div>
     </div>
   );
 }
