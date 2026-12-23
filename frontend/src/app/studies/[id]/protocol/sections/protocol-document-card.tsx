@@ -6,7 +6,7 @@ import { useState } from "react";
 import { FileText } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { frameworkPng } from "@/lib/protocol/framework-image";
-import { CANVAS } from "@/lib/protocol/framework";
+import { canvasSize } from "@/lib/protocol/framework";
 import { addFrameworkFigure, buildProtocolDocument } from "../document-actions";
 
 export type ProtocolDocumentLink = { id: string; title: string; words: number };
@@ -33,7 +33,7 @@ export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { st
         if (user && blob) {
           const path = `${user.id}/${r.id}/${crypto.randomUUID()}.png`;
           const { error: upErr } = await supabase.storage.from("manuscript-figures").upload(path, blob, { contentType: "image/png", upsert: false });
-          if (!upErr) await addFrameworkFigure(studyId, r.id, path, CANVAS.width, CANVAS.height);
+          if (!upErr) { const size = canvasSize(r.framework); await addFrameworkFigure(studyId, r.id, path, size.width, size.height); }
         }
       } catch { /* The document is built either way; the picture can be added from the framework's Download as an image. */ }
     }
