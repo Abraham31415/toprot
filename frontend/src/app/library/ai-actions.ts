@@ -11,6 +11,7 @@ import {
 } from "@/lib/pdf/qa";
 import { hybridPassages } from "@/lib/pdf/retrieve";
 import { isUuid } from "@/lib/refs/validate";
+import { effortFor, featureFor } from "@/lib/ai/modes";
 
 // Questions are answered only from passages retrieved from the caller's own PDFs, by words and (when Voyage embeddings are configured)
 // by meaning, so a paraphrased question still finds its passage. The model's
@@ -40,7 +41,7 @@ async function auth(): Promise<{ db: Db; userId: string } | { error: string }> {
 
 export type AskResponse = { error: string } | { result: AskResult; usedAi: boolean };
 
-export async function askDocuments(question: string, documentIds: string[], idempotencyKey: string): Promise<AskResponse> {
+export async function askDocuments(question: string, documentIds: string[], idempotencyKey: string, mode: unknown = "standard"): Promise<AskResponse> {
   const a = await auth();
   if ("error" in a) return a;
   const q = question.replace(/\s+/g, " ").trim();
@@ -64,10 +65,10 @@ export async function askDocuments(question: string, documentIds: string[], idem
   const user = buildAskUser(q, passages);
   const client = new Anthropic();
   const outcome = await runAiOperation({
-    db: createAdminClient(), userId: a.userId, feature: "pdf_qa", idempotencyKey,
+    db: createAdminClient(), userId: a.userId, feature: featureFor("pdf_qa", mode), idempotencyKey,
     inputChars: system.length + user.length, untrustedText: passages.map((p) => p.text).join("\n") + "\n" + q,
     call: async ({ model, maxOutputTokens, signal }) => {
-      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: AskSchema, effort: "medium", signal });
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: AskSchema, effort: effortFor("medium", mode), signal });
       return { value: verifyAnswer(r.value, passages), usage: r.usage };
     },
   });
@@ -77,7 +78,7 @@ export async function askDocuments(question: string, documentIds: string[], idem
 
 export type CompareResponse = { error: string } | { papers: VerifiedPaper[] };
 
-export async function compareDocuments(documentIds: string[], idempotencyKey: string): Promise<CompareResponse> {
+export async function compareDocuments(documentIds: string[], idempotencyKey: string, mode: unknown = "standard"): Promise<CompareResponse> {
   const a = await auth();
   if ("error" in a) return a;
   if (!idempotencyKey || idempotencyKey.length > 100) return { error: "Invalid request." };
@@ -109,11 +110,11 @@ export async function compareDocuments(documentIds: string[], idempotencyKey: st
   const user = buildCompareUser(papers, passages);
   const client = new Anthropic();
   const outcome = await runAiOperation({
-    db: createAdminClient(), userId: a.userId, feature: "pdf_compare", idempotencyKey,
+    db: createAdminClient(), userId: a.userId, feature: featureFor("pdf_compare", mode), idempotencyKey,
     inputChars: system.length + user.length, untrustedText: passages.map((p) => p.text).join("\n"),
     call: async ({ model, maxOutputTokens, signal }) => {
       // The comparison instructions and output schema are the same for every comparison, so they are cached; the papers are not.
-      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: CompareSchema, effort: "medium", signal, cacheSystem: true });
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: CompareSchema, effort: effortFor("medium", mode), signal, cacheSystem: true });
       return { value: verifyComparison(r.value, papers, passages), usage: r.usage };
     },
   });

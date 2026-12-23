@@ -2,11 +2,13 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Download, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
 import { EVIDENCE_COLUMNS, MAX_CELL, evidenceTableCsv, type Cells, type EvidenceColumn, type EvidenceRef, type EvidenceRowData } from "@/lib/evidence/model";
 import type { CellProposal } from "@/lib/evidence/fill";
 import { addToEvidence, removeEvidenceRow, reorderEvidence, saveEvidenceCells } from "./actions";
 import { proposeEvidenceRow, type FillResponse } from "./ai-actions";
+import { AiButton, AiError, AiLabel } from "@/components/ai";
+import { LogoLoader } from "@/components/brand/logo-loader";
 
 type Status = "saved" | "dirty" | "saving" | "error";
 type Fill = { rowId: string; busy: boolean; error?: string; result?: Extract<FillResponse, { ok: true }>["result"]; used: Set<string> };
@@ -248,7 +250,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
                     {canWrite && (
                       <td className="px-1 py-2">
                         <div className="flex flex-col items-center gap-1">
-                          <button type="button" aria-label={`Suggest values for ${ref?.label ?? "this study"} from its PDF`} title="Fill this row from the PDF" disabled={fill?.busy} onClick={() => void fillFromPdf(r.id)} className="rounded p-1 text-navy/60 hover:text-cobalt disabled:opacity-30"><Sparkles className="h-4 w-4" /></button>
+                          <AiButton label="Fill" busyLabel="Reading" busy={!!fill?.busy} aria-label={`Fill ${ref?.label ?? "this study"} from its PDF with AI`} title="Fill this row from the PDF" onClick={() => void fillFromPdf(r.id)} />
                           <button type="button" aria-label={`Move ${ref?.label ?? "row"} up`} disabled={i === 0} onClick={() => void move(i, -1)} className="rounded p-1 text-navy/60 hover:text-cobalt disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
                           <button type="button" aria-label={`Move ${ref?.label ?? "row"} down`} disabled={i === rows.length - 1} onClick={() => void move(i, 1)} className="rounded p-1 text-navy/60 hover:text-cobalt disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
                           {confirmRemove === r.id ? (
@@ -283,11 +285,11 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
 }
 
 function FillPanel({ fill, cells, label, onUse, onClose }: { fill: Fill; cells: Cells; label: string; onUse: (p: CellProposal) => void; onClose: () => void }) {
-  if (fill.busy) return <p role="status" className="text-sm text-navy/70">Reading the PDF for {label}... this can take up to a minute.</p>;
+  if (fill.busy) return <div className="flex items-center gap-2 text-sm text-navy/70"><LogoLoader size={22} label={`Reading the PDF for ${label}`} /><span aria-hidden="true">Reading the PDF for {label}... this can take up to a minute.</span></div>;
   if (fill.error || !fill.result) {
     return (
       <div className="flex flex-wrap items-start gap-3">
-        <p role="alert" className="text-sm text-red-800">{fill.error ?? "No suggestions."}</p>
+        <AiError message={fill.error ?? "No suggestions."} className="min-w-0 flex-1" />
         <button type="button" onClick={onClose} className="text-xs text-navy/60 underline">Close</button>
       </div>
     );
@@ -295,6 +297,7 @@ function FillPanel({ fill, cells, label, onUse, onClose }: { fill: Fill; cells: 
   const { proposals, dropped, pdfTitle, credits } = fill.result;
   return (
     <div aria-label={`Suggestions for ${label}`}>
+      <AiLabel className="mb-1.5" note="Suggested by AI from this PDF. Each value comes with the words it was taken from, found in the PDF, but check it before you use it." />
       <div className="flex flex-wrap items-start gap-3">
         <p className="text-sm text-navy">
           Suggestions from <span className="font-medium">{pdfTitle}</span>. Each comes with the words it was taken from, found in the PDF. Nothing is saved until you choose Use.
