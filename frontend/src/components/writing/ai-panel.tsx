@@ -17,6 +17,8 @@ import type { Doc } from "@/lib/writing/doc";
 import { Hint } from "@/components/ds/hint";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
+import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
+import type { AiMode } from "@/lib/ai/modes";
 import { OutlineEditor, pointsFromIdeas, type OutlinePoint } from "./outline-editor";
 import { ReportingCheck } from "./reporting-check";
 import { findBackgroundPapers, type FindOutcome } from "@/app/studies/[id]/protocol/background-actions";
@@ -97,6 +99,8 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   const [busy, setBusy] = useState<AiTool | "ideas" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** Standard or Deep for the tools that offer it (Review, Check and Draft). */
+  const [aiMode, setAiMode] = useState<AiMode>("standard");
   const sections = useMemo(() => docSections(docSnap), [docSnap]);
   const tools: { id: AiTool; label: string; show: boolean }[] = [
     { id: "rewrite", label: "Rewrite", show: !readOnly },
@@ -148,7 +152,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     const s = docSections(editor.getJSON() as Doc)[reviewIdx];
     if (!s) { setError("Add headings to your manuscript, then choose a section to review."); return; }
     setReview(null);
-    void go("review", () => reviewSection(studyId, manuscriptId, s.title, s.text, newKey()), (comments) => setReview({ title: s.title, comments }));
+    void go("review", () => reviewSection(studyId, manuscriptId, s.title, s.text, newKey(), aiMode), (comments) => setReview({ title: s.title, comments }));
   };
   const postAsComment = async (body: string, quote: string | null): Promise<boolean> => {
     if (!editor) return false;
@@ -288,7 +292,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     const s = docSections(editor.getJSON() as Doc)[checkIdx ?? methodsIdx];
     if (!s) { setError("Add a Methods heading to your manuscript first."); return; }
     setConsistency(null);
-    void go("check", () => checkMethodsAgainstProtocol(studyId, manuscriptId, s.text, newKey()), (out) => setConsistency({ ...out, posted: new Set() }));
+    void go("check", () => checkMethodsAgainstProtocol(studyId, manuscriptId, s.text, newKey(), aiMode), (out) => setConsistency({ ...out, posted: new Set() }));
   };
 
   // ---- Draft ----
@@ -323,7 +327,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     setDraft(null);
     // The server drafts from the saved manuscript (its tables), so pending edits are saved first.
     await flush();
-    void go("draft", () => draftSection(studyId, manuscriptId, s.title, brief, newKey(), useOutline ? chosen : undefined), (out) => setDraft({ title: s.title, out }));
+    void go("draft", () => draftSection(studyId, manuscriptId, s.title, brief, newKey(), useOutline ? chosen : undefined, aiMode), (out) => setDraft({ title: s.title, out }));
   };
   const materialLine = (m: DraftMaterial) => [m.protocol && "the protocol", m.references && `${m.references} reference abstract${m.references === 1 ? "" : "s"}`, m.passages && `${m.passages} PDF passage${m.passages === 1 ? "" : "s"}`, m.notes && `${m.notes} set${m.notes === 1 ? "" : "s"} of reading notes`, m.tables && "this manuscript's tables"].filter(Boolean).join(", ");
   const insertDraft = async () => {
@@ -362,6 +366,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
             className={`rounded-md px-2 py-1 text-xs ${current === t.id ? "bg-soft font-medium text-cobalt" : "text-navy hover:bg-soft/50"}`}>{t.label}</button>
         ))}
       </div>
+      {(current === "review" || current === "check" || current === "draft") && <AiModeSwitch value={aiMode} onChange={setAiMode} disabled={!!busy} />}
 
       {current === "rewrite" && (
         <section aria-label="Rewrite">
@@ -387,7 +392,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
               </select>
             </label>
           )}
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runRewrite} disabled={!!busy} className={`${primary} mt-2`}>{busy === "rewrite" ? "Rewriting..." : "Rewrite selection"}</button>
+          <AiButton onMouseDown={(e) => e.preventDefault()} onClick={runRewrite} disabled={!!busy && busy !== "rewrite"} busy={busy === "rewrite"} busyLabel="Rewriting..." label="Rewrite selection" tone="primary" className="mt-2" />
           {rewrite && (
             <div className="mt-3 space-y-2 rounded-md border border-line p-2.5">
               <p className="text-xs font-medium text-navy">Your text</p>
@@ -412,7 +417,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
         <section aria-label="Review a section">
           <Hint label="About this tool">Comments on one section, each tied to the words it is about, the way a supervisor would read it before a meeting. No scores or verdicts.</Hint>
           <div className="mt-2">{sectionPicker("ai-review-section", reviewIdx, setReviewIdx)}</div>
-          <button type="button" onClick={runReview} disabled={!!busy || !sections.length} className={`${primary} mt-2`}>{busy === "review" ? "Reading..." : "Review this section"}</button>
+          <AiButton onClick={runReview} disabled={(!!busy && busy !== "review") || !sections.length} busy={busy === "review"} busyLabel="Reading..." label="Review this section" tone="primary" className="mt-2" />
           {review && (
             <div className="mt-3">
               {review.comments.length === 0 ? <p className="text-xs text-navy/65">No comments on this section.</p> : (
@@ -440,7 +445,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
       {current === "support" && (
         <section aria-label="Find support">
           <Hint label="About this tool">Select a claim (or put the cursor in its paragraph). This searches the abstracts of your saved references and the PDFs in this project, by words and by meaning, and shows only sources that bear on it, with a quote. If none do, you can search published papers too and save one before citing it.</Hint>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy} aria-busy={busy === "support" && !support} className={`${busy === "support" && !support ? busyLook(primary) : primary} mt-2 inline-flex items-center gap-1.5`}>{busy === "support" && !support ? <><ButtonLogo variant="dark" size={14} />Searching...</> : "Find support"}</button>
+          <AiButton onMouseDown={(e) => e.preventDefault()} onClick={runSupport} disabled={!!busy && !(busy === "support" && !support)} busy={busy === "support" && !support} busyLabel="Searching..." label="Find support" tone="primary" className="mt-2" />
           {busy === "support" && !support && <SearchingLoader text="Searching your references and PDFs" />}
           {support && (
             <SupportResults support={support} web={web} readOnly={readOnly} busy={busy === "support"} cited={cited} savedWeb={savedWeb} saving={saving} abstracts={abstracts}
@@ -472,7 +477,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
 
       {current === "check" && (
         <section aria-label="Check" className="space-y-4">
-          <ReportingCheck studyId={studyId} manuscriptId={manuscriptId} canRun={canComment || !readOnly} canMark={!readOnly} flush={flush} otherBusy={!!busy}
+          <ReportingCheck studyId={studyId} manuscriptId={manuscriptId} canRun={canComment || !readOnly} canMark={!readOnly} flush={flush} otherBusy={!!busy} mode={aiMode}
             onShow={(q) => !!editor && showQuote(editor, q)} />
           <div className="border-t border-line pt-3">
             <p className="text-xs font-medium text-navy">Citations</p>
@@ -536,7 +541,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
             <p className="text-xs font-medium text-navy">Methods against the protocol</p>
             <Hint label="About this tool">Lists where your Methods and your protocol disagree, quoting both. A change may be justified; this only points to it.</Hint>
             <div className="mt-1.5">{sectionPicker("ai-check-section", checkIdx ?? methodsIdx, setCheckIdx)}</div>
-            <button type="button" onClick={runConsistency} disabled={!!busy || !sections.length} className={`${primary} mt-2`}>{busy === "check" ? "Comparing..." : "Compare with the protocol"}</button>
+            <AiButton onClick={runConsistency} disabled={(!!busy && busy !== "check") || !sections.length} busy={busy === "check"} busyLabel="Comparing..." label="Compare with the protocol" tone="primary" className="mt-2" />
             {consistency && (
               <div className="mt-2">
                 {consistency.items.length === 0 ? <p className="text-xs text-navy/70">No differences were found.</p> : (
@@ -597,7 +602,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
               <textarea id="ai-draft-brief" rows={2} maxLength={1000} value={brief} onChange={(e) => setBrief(e.target.value)} className={box} placeholder="e.g. Burden of the problem in East Africa, then the gap my study fills." />
               {!plan && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => void runIdeas()} disabled={!!busy || !sections.length || !setting} aria-busy={busy === "ideas"} className={`${busy === "ideas" ? busyLook(primary) : primary} inline-flex items-center gap-1.5`}>{busy === "ideas" ? <><ButtonLogo variant="dark" size={14} />Finding ideas...</> : "Get ideas for this section"}</button>
+                  <AiButton onClick={() => void runIdeas()} disabled={(!!busy && busy !== "ideas") || !sections.length || !setting} busy={busy === "ideas"} busyLabel="Finding ideas..." label="Get ideas for this section" tone="primary" />
                   <button type="button" onClick={() => void runDraft(false)} disabled={!!busy || !sections.length || !setting} className="text-xs text-navy/70 underline hover:text-cobalt disabled:opacity-50">{busy === "draft" ? "Drafting..." : "or draft straight away"}</button>
                 </div>
               )}
@@ -610,7 +615,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
                   <p className="text-[11px] text-navy/60">From {materialLine(plan.material) || "your project"}. Tick the points to keep, edit them, and put them in the order the section should run.</p>
                   <OutlineEditor points={plan.points} onChange={(points) => setPlan((p) => (p ? { ...p, points } : p))} missing={plan.missing} />
                   <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => void runDraft(true)} disabled={!!busy || !chosen.length} aria-busy={busy === "draft"} className={`${busy === "draft" ? busyLook(primary) : primary} inline-flex items-center gap-1.5`}>{busy === "draft" ? <><ButtonLogo variant="dark" size={14} />Drafting...</> : `Draft from ${chosen.length} point${chosen.length === 1 ? "" : "s"}`}</button>
+                    <AiButton onClick={() => void runDraft(true)} disabled={(!!busy && busy !== "draft") || !chosen.length} busy={busy === "draft"} busyLabel="Drafting..." label={`Draft from ${chosen.length} point${chosen.length === 1 ? "" : "s"}`} tone="primary" />
                     <button type="button" onClick={() => { setPlan(null); setDraft(null); }} className={btn}>Start over</button>
                   </div>
                 </div>
@@ -679,9 +684,8 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
         </section>
       )}
 
-      {error && <p role="alert" className="rounded bg-red-50 px-2 py-1.5 text-xs text-red-800">{error}</p>}
-      {note && <p role="status" className="text-xs text-navy/60">{note}</p>}
-      <p className="border-t border-line pt-2 text-xs text-navy/55">AI can be wrong. You decide what goes into your manuscript.</p>
+      <AiError message={error} />
+      {note && <div className="flex flex-wrap items-center gap-2"><AiLabel note="Written by AI and checked against your own text, references and PDFs. You decide what goes into your manuscript." /><p role="status" className="text-xs text-navy/60">{note}</p></div>}
     </div>
   );
 }

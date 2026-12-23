@@ -6,14 +6,14 @@ import { saveChecklistItem } from "@/app/studies/[id]/checklists/actions";
 import { STATUS_LABEL, type ItemStatus } from "@/lib/checklists/data";
 import { markFor, type ReportingItem, type ReportingResult, type ReportingStatus } from "@/lib/writing/reporting";
 import { Hint } from "@/components/ds/hint";
-import { ButtonLogo } from "@/components/brand/button-logo";
+import { AiButton, AiError } from "@/components/ai";
+import type { AiMode } from "@/lib/ai/modes";
 
 // Submission readiness in the editor's Check tab: the manuscript against a reporting guideline, item by item. Results can be marked on
 // the project's checklist (the Checklists tab), one by one or all unmarked items at once; a mark the researcher made is never replaced
 // unless they press the button for that item.
 
 const btn = "rounded-md border border-navy/25 px-2.5 py-1 text-xs text-navy hover:border-cobalt disabled:opacity-50";
-const primary = "rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark disabled:opacity-50";
 
 const LOOK: Record<ReportingStatus, { label: string; cls: string }> = {
   reported: { label: "Reported", cls: "bg-emerald-50 text-emerald-800" },
@@ -25,7 +25,9 @@ const LOOK: Record<ReportingStatus, { label: string; cls: string }> = {
 const ORDER: ReportingStatus[] = ["missing", "partly", "unsure", "reported", "not_applicable"];
 const needsWork = (s: ReportingStatus) => s === "missing" || s === "partly" || s === "unsure";
 
-export function ReportingCheck({ studyId, manuscriptId, canRun, canMark, flush, onShow, otherBusy }: {
+export function ReportingCheck({ studyId, manuscriptId, canRun, canMark, flush, onShow, otherBusy, mode = "standard" }: {
+  /** Standard or Deep, chosen in the AI panel. */
+  mode?: AiMode;
   studyId: string; manuscriptId: string;
   /** May run the check (it uses AI credits): editors and commenters. */
   canRun: boolean;
@@ -62,7 +64,7 @@ export function ReportingCheck({ studyId, manuscriptId, canRun, canMark, flush, 
     try {
       // The check reads the saved manuscript, so pending edits are saved first.
       await flush();
-      const r = await checkReporting(studyId, manuscriptId, choice, crypto.randomUUID());
+      const r = await checkReporting(studyId, manuscriptId, choice, crypto.randomUUID(), mode);
       if ("error" in r) { setError(r.error); return; }
       setResult(r.value);
       setNote(r.credits > 0 ? `Used ${r.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${r.credits === 1 ? "" : "s"}.` : null);
@@ -101,9 +103,7 @@ export function ReportingCheck({ studyId, manuscriptId, canRun, canMark, flush, 
             {setup.checklists.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === setup.suggested ? " (suggested)" : ""}: {c.forDesigns}</option>)}
           </select>
           {canRun && (
-            <button type="button" onClick={() => void run()} disabled={busy || otherBusy || !choice} aria-busy={busy} className={`${primary} inline-flex items-center gap-1.5`}>
-              {busy ? <><ButtonLogo variant="dark" size={14} />Checking...</> : `Check against ${name}`}
-            </button>
+            <AiButton onClick={() => void run()} disabled={otherBusy || !choice} busy={busy} busyLabel="Checking..." label={`Check against ${name}`} tone="primary" />
           )}
         </div>
       )}
@@ -153,7 +153,7 @@ export function ReportingCheck({ studyId, manuscriptId, canRun, canMark, flush, 
           <p className="text-[11px] text-navy/55">Items are numbered as in the official checklist. Read its full wording there before you submit.</p>
         </div>
       )}
-      {error && <p role="alert" className="mt-2 rounded bg-red-50 px-2 py-1.5 text-xs text-red-800">{error}</p>}
+      <AiError message={error} className="mt-2" />
       {note && <p role="status" className="mt-1 text-xs text-navy/60">{note}</p>}
     </div>
   );
