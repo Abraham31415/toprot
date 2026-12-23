@@ -18,42 +18,34 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
   const supabase = await createClient();
-  const { data: rawLimits } = await supabase.rpc("pdf_library_limits");
-  const limits = parseLimits(rawLimits);
-  // The user's own PDFs, a page of rows at a time, up to their plan's maximum (a second line of defence so the list is never unbounded).
-  const data: LibraryDoc[] = [];
-  const PAGE = 1000, cap = Math.min(Math.max(limits.maxDocuments, 100), 10_000);
-  for (let from = 0; from < cap; from += PAGE) {
-    const { data: rows } = await supabase
-      .from("pdf_documents")
-      .select("id, title, status, page_count, file_size, folder, tags, doi, study_id, reference_id, created_at, text_source, ocr_pending, shared_with_project")
-      .eq("owner_id", profile.id)
-      .order("created_at", { ascending: false })
-      .order("id")
-      .range(from, Math.min(from + PAGE, cap) - 1);
-    data.push(...((rows ?? []) as LibraryDoc[]));
-    if (!rows || rows.length < PAGE) break;
-  }
-  // The projects each PDF is filed under (reorganisation plan, PR 8). Before the filing migration each PDF has its old single link.
+  // The lookups below need only the profile, so they all start together; the shared PDFs and other projects' titles follow in one more round.
+  const [{ docs: data, limits }, filedRaw, { data: ownStudies }, { data: notes }, { data: access }] = await Promise.all([
+    ownDocuments(supabase, profile.id),
+    // The projects each PDF is filed under (reorganisation plan, PR 8).
+    visibleFilings(supabase),
+    // The user's own projects, to file under and filter by.
+    supabase.from("studies").select("id, title").eq("owner_id", profile.id).order("title").limit(500),
+    // The user's saved AI answers and comparisons (newest first).
+    supabase.from("pdf_ai_notes").select("id, kind, title, created_at").eq("owner_id", profile.id).order("created_at", { ascending: false }).limit(200),
+    // The user's library link, for "Open via my library". Missing until the library-access migration has run.
+    supabase.from("user_library_access").select("proxy_prefix").eq("user_id", profile.id).maybeSingle(),
+  ]);
   const mine = new Set(data.map((d) => d.id));
-  const filings: Filing[] = (await visibleFilings(supabase)) ?? data.filter((d) => d.study_id).map((d) => ({ documentId: d.id, studyId: d.study_id as string, referenceId: d.reference_id, shared: d.shared_with_project === true }));
+  // Before the filing migration each PDF has its old single link.
+  const filings: Filing[] = filedRaw ?? data.filter((d) => d.study_id).map((d) => ({ documentId: d.id, studyId: d.study_id as string, referenceId: d.reference_id, shared: d.shared_with_project === true }));
   // PDFs other people shared with the team of a project this user is on (row-level security returns only those).
   const sharedFilings = filings.filter((f) => f.shared && !mine.has(f.documentId));
   const sharedIds = [...new Set(sharedFilings.map((f) => f.documentId))].slice(0, 500);
-  const { data: sharedDocs } = sharedIds.length
-    ? await supabase.from("pdf_documents").select("id, title, page_count").in("id", sharedIds).neq("owner_id", profile.id).order("created_at", { ascending: false })
-    : { data: [] };
-  const sharedStudyOf = new Map(sharedFilings.map((f) => [f.documentId, f.studyId]));
-  const sharedRows = (sharedDocs ?? []).map((d) => ({ ...d, study_id: sharedStudyOf.get(d.id as string) ?? null }));
-  // The user's own projects, to file under and filter by.
-  const { data: ownStudies } = await supabase.from("studies").select("id, title").eq("owner_id", profile.id).order("title").limit(500);
-  // The user's saved AI answers and comparisons (newest first).
-  const { data: notes } = await supabase.from("pdf_ai_notes").select("id, kind, title, created_at").eq("owner_id", profile.id).order("created_at", { ascending: false }).limit(200);
-  // The user's library link, for "Open via my library". Missing until the library-access migration has run.
-  const { data: access } = await supabase.from("user_library_access").select("proxy_prefix").eq("user_id", profile.id).maybeSingle();
   const ownTitles = new Map((ownStudies ?? []).map((s) => [s.id as string, s.title as string]));
   const otherStudies = [...new Set(filings.map((f) => f.studyId))].filter((sid) => !ownTitles.has(sid));
-  const { data: studyRows } = otherStudies.length ? await supabase.from("studies").select("id, title").in("id", otherStudies) : { data: [] };
+  const [{ data: sharedDocs }, { data: studyRows }] = await Promise.all([
+    sharedIds.length
+      ? supabase.from("pdf_documents").select("id, title, page_count").in("id", sharedIds).neq("owner_id", profile.id).order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] as { id: string; title: string; page_count: number | null }[] }),
+    otherStudies.length ? supabase.from("studies").select("id, title").in("id", otherStudies) : Promise.resolve({ data: [] as { id: string; title: string }[] }),
+  ]);
+  const sharedStudyOf = new Map(sharedFilings.map((f) => [f.documentId, f.studyId]));
+  const sharedRows = (sharedDocs ?? []).map((d) => ({ ...d, study_id: sharedStudyOf.get(d.id as string) ?? null }));
   const studyTitle = new Map([...ownTitles, ...(studyRows ?? []).map((s) => [s.id as string, s.title as string] as const)]);
   const byDoc = new Map<string, Filing[]>();
   for (const f of filings) if (mine.has(f.documentId)) byDoc.set(f.documentId, [...(byDoc.get(f.documentId) ?? []), f]);
@@ -101,4 +93,24 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
       </main>
     </div>
   );
+}
+
+/** The plan's limits, then the user's own PDFs a page of rows at a time, up to the plan's maximum (so the list is never unbounded). */
+async function ownDocuments(supabase: Awaited<ReturnType<typeof createClient>>, ownerId: string) {
+  const { data: rawLimits } = await supabase.rpc("pdf_library_limits");
+  const limits = parseLimits(rawLimits);
+  const docs: LibraryDoc[] = [];
+  const PAGE = 1000, cap = Math.min(Math.max(limits.maxDocuments, 100), 10_000);
+  for (let from = 0; from < cap; from += PAGE) {
+    const { data: rows } = await supabase
+      .from("pdf_documents")
+      .select("id, title, status, page_count, file_size, folder, tags, doi, study_id, reference_id, created_at, text_source, ocr_pending, shared_with_project")
+      .eq("owner_id", ownerId)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, Math.min(from + PAGE, cap) - 1);
+    docs.push(...((rows ?? []) as LibraryDoc[]));
+    if (!rows || rows.length < PAGE) break;
+  }
+  return { docs, limits };
 }

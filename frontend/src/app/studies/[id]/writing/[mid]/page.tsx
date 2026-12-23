@@ -19,43 +19,33 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
   const { id: studyId, mid } = await params;
   const { thread } = await searchParams;
   if (!isUuid(studyId) || !isUuid(mid)) notFound();
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
   const supabase = await createClient();
 
-  const [{ data: study }, { data: ms }, { data: refs }, { data: evidence }] = await Promise.all([
+  // Every lookup starts at once; only the highlights wait on the filed PDFs, so the editor costs about three round trips instead of eight.
+  const [profile, { data: study }, { data: ms }, { data: refs }, { data: evidence }, pdfs, role, { data: tj }, { data: linked }] = await Promise.all([
+    getCurrentProfile(),
     supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single(),
     supabase.from("manuscripts").select("id, study_id, title, template, style_id, revision, content").eq("id", mid).eq("study_id", studyId).single(),
     supabase.from("study_references").select("*").eq("study_id", studyId).order("display_order", { ascending: true }),
     // Reading notes from the evidence table, shown beside each reference while writing. Empty if the table is not set up yet.
     supabase.from("study_evidence").select("reference_id, cells").eq("study_id", studyId),
+    linkedPdfs(supabase, studyId),
+    roleOf(supabase, studyId),
+    // Read on its own, so the editor still opens if the target_journal column has not been added to this database yet.
+    supabase.from("manuscripts").select("target_journal").eq("id", mid).maybeSingle(),
+    supabase.rpc("study_linked_references", { p_study: studyId }),
   ]);
+  if (!profile) redirect("/login");
   const notes: Record<string, Cells> = Object.fromEntries((evidence ?? []).map((e) => [e.reference_id as string, cleanCells(e.cells)]));
   if (!study || !ms) notFound();
-  // PDFs linked to this study's references, with their highlights: the user's own, and ones their owners shared with the project team.
-  const pdfs: Record<string, RefPdf[]> = {};
-  // Filed under this project against one of its references (lib/pdf/filing.ts).
-  const filed = await filingsForStudy(supabase, studyId, { withReference: true });
-  const refOf = new Map(filed.map((f) => [f.documentId, f.referenceId as string]));
-  const { data: filedDocs } = refOf.size ? await supabase.from("pdf_documents").select("id, title").in("id", [...refOf.keys()]) : { data: [] };
-  const linkedPdfs = (filedDocs ?? []).map((d) => ({ ...d, reference_id: refOf.get(d.id as string) ?? null }));
-  if (linkedPdfs.length) {
-    const { data: hl } = await supabase.from("pdf_annotations").select("document_id, page, quote, note").in("document_id", linkedPdfs.map((d) => d.id as string)).not("quote", "is", null).order("page").order("created_at").limit(2000);
-    for (const d of linkedPdfs) {
-      const highlights = (hl ?? []).filter((h) => h.document_id === d.id).map((h) => ({ page: h.page as number, quote: h.quote as string, note: (h.note as string | null) ?? null }));
-      (pdfs[d.reference_id as string] ??= []).push({ id: d.id as string, title: d.title as string, highlights });
-    }
-  }
-  const role = await roleOf(supabase, study.id);
-  // Read on its own, so the editor still opens if the target_journal column has not been added to this database yet.
-  const { data: tj } = await supabase.from("manuscripts").select("target_journal").eq("id", mid).maybeSingle();
   const targetJournal = isJournalId(tj?.target_journal) ? (tj!.target_journal as string) : null;
+  const references = [...(refs ?? []), ...((linked as unknown[] | null) ?? []).map((r) => ({ ...(r as object), id: (r as { link_id: string }).link_id }))] as (RefRow & { id: string })[];
 
   return (
     <div className="min-h-screen bg-paper">
       <ManuscriptEditor
         manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, targetJournal, revision: ms.revision, content: ms.content as Doc }}
-        references={[...(refs ?? []), ...(((await supabase.rpc("study_linked_references", { p_study: studyId })).data as unknown[] | null) ?? []).map((r) => ({ ...(r as object), id: (r as { link_id: string }).link_id }))] as (RefRow & { id: string })[]}
+        references={references}
         notes={notes}
         pdfs={pdfs}
         readOnly={!can(role, "write")}
@@ -67,4 +57,23 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
       />
     </div>
   );
+}
+
+/** PDFs filed under this project against one of its references, with their highlights: the user's own, and ones their owners shared with the project team. */
+async function linkedPdfs(supabase: Awaited<ReturnType<typeof createClient>>, studyId: string): Promise<Record<string, RefPdf[]>> {
+  const pdfs: Record<string, RefPdf[]> = {};
+  const filed = await filingsForStudy(supabase, studyId, { withReference: true });
+  const refOf = new Map(filed.map((f) => [f.documentId, f.referenceId as string]));
+  if (!refOf.size) return pdfs;
+  const ids = [...refOf.keys()];
+  // The titles and the highlights both need only the document ids, so they load together.
+  const [{ data: docs }, { data: hl }] = await Promise.all([
+    supabase.from("pdf_documents").select("id, title").in("id", ids),
+    supabase.from("pdf_annotations").select("document_id, page, quote, note").in("document_id", ids).not("quote", "is", null).order("page").order("created_at").limit(2000),
+  ]);
+  for (const d of docs ?? []) {
+    const highlights = (hl ?? []).filter((h) => h.document_id === d.id).map((h) => ({ page: h.page as number, quote: h.quote as string, note: (h.note as string | null) ?? null }));
+    (pdfs[refOf.get(d.id as string) as string] ??= []).push({ id: d.id as string, title: d.title as string, highlights });
+  }
+  return pdfs;
 }
