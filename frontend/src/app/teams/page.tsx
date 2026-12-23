@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Users } from "lucide-react";
 import { Container, EmptyState, PageHeader } from "@/components/ds";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listTeams, TEAM_ROLE_LABEL } from "@/lib/collab/teams";
 import { CreateTeamForm } from "./create-team-form";
@@ -12,8 +12,7 @@ export const metadata: Metadata = { title: "Teams", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
 export default async function TeamsPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login");
   const teams = await listTeams(createAdminClient(), user.id);
   return (

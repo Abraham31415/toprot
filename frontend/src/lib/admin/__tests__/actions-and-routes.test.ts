@@ -10,6 +10,7 @@ const w = vi.hoisted(() => ({
   inserted: [] as any[],
   suspended: false,
   lookupFails: false,
+  profileRole: undefined as string | null | undefined,
   user: { id: "u1" } as { id: string } | null,
 }));
 
@@ -40,7 +41,9 @@ vi.mock("@supabase/ssr", () => ({
       getUser: async () => ({ data: { user: w.user } }),
       getClaims: async () => ({ data: w.user ? { claims: { sub: w.user.id } } : null }),
     },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => (w.lookupFails ? { data: null, error: { message: "boom" } } : { data: w.suspended ? { user_id: "u1" } : null, error: null }) }) }) }),
+    from: (table: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => (w.lookupFails ? { data: null, error: { message: "boom" } }
+      : table === "profiles" ? { data: w.profileRole === undefined ? null : { role: w.profileRole }, error: null }
+      : { data: w.suspended ? { user_id: "u1" } : null, error: null }) }) }) }),
   }),
 }));
 
@@ -56,7 +59,7 @@ const LOT = "66666666-7777-4888-8999-000000000000";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const db = { auth: { admin: { updateUserById: async (id: string, body: any) => { w.banCalls.push({ id, body }); return { error: null }; } } } };
 
-beforeEach(() => { w.session = { userId: "admin1", role: "admin", db }; w.rpc = []; w.rpcFail = null; w.banCalls = []; w.inserted = []; w.suspended = false; w.lookupFails = false; w.user = { id: "u1" }; resetRateLimits(); });
+beforeEach(() => { w.session = { userId: "admin1", role: "admin", db }; w.rpc = []; w.rpcFail = null; w.banCalls = []; w.inserted = []; w.suspended = false; w.lookupFails = false; w.user = { id: "u1" }; w.profileRole = undefined; resetRateLimits(); });
 
 describe("account actions", () => {
   it("refuse without a reason, before any change is attempted", async () => {
@@ -186,6 +189,26 @@ describe("suspension at the request proxy", () => {
     expect((await updateSession(req("/tools"))).status).toBe(200);
     w.user = { id: "u1" }; w.lookupFails = true;
     expect((await updateSession(req("/dashboard"))).status).toBe(200);
+  });
+
+  it("skips the lookup for link prefetches, which only warm a loading screen", async () => {
+    w.suspended = true;
+    const r = req("/dashboard");
+    r.headers.set("next-router-prefetch", "1");
+    expect((await updateSession(r)).status).toBe(200);
+  });
+
+  it("sends a signed-in person from the home page to their workspace, and leaves visitors on it", async () => {
+    for (const [role, to] of [["student", "/dashboard"], ["supervisor", "/supervisor"], [null, "/onboarding"]] as const) {
+      w.profileRole = role;
+      const res = await updateSession(req("/"));
+      expect(res.status, String(role)).toBe(307);
+      expect(res.headers.get("location")).toBe(`https://toprot.test${to}`);
+    }
+    w.profileRole = undefined;
+    expect((await updateSession(req("/"))).status).toBe(200); // no profile row yet: the home page as before
+    w.user = null;
+    expect((await updateSession(req("/"))).status).toBe(200);
   });
 
   it("sends a signed-out visitor of a signed-in page to sign in, and back to that page afterwards", async () => {

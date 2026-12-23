@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTIVITY_TEXT, formatBytes, getActivity, getTeam, teamCan, type TeamOverview } from "@/lib/collab/teams";
 
@@ -22,8 +22,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 
 export default async function TeamOverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login");
   const db = createAdminClient();
   const t = await getTeam(db, user.id, id);

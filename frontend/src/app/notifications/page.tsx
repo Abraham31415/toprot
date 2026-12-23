@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Bell } from "lucide-react";
 import { Container, EmptyState, PageHeader } from "@/components/ds";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { NotificationItem } from "@/lib/collab/review";
 import { MarkReadButton } from "./mark-read";
@@ -16,8 +16,7 @@ export const dynamic = "force-dynamic";
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export default async function NotificationsPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login");
   const db = createAdminClient();
   const [{ data }, { data: prefs }] = await Promise.all([db.rpc("collab_notifications", { p_actor: user.id, p_limit: 100 }), db.rpc("collab_prefs_get", { p_actor: user.id })]);

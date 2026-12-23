@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTeam, teamCan } from "@/lib/collab/teams";
 import { ROLE_LABEL } from "@/lib/collab/roles";
@@ -13,8 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function TeamProjectsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login");
   const t = await getTeam(createAdminClient(), user.id, id);
   if (!t.ok) redirect("/teams");

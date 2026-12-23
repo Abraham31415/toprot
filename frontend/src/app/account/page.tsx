@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import { redirect } from "next/navigation";
 import { Download } from "lucide-react";
 import { Container, PageHeader, buttonClass } from "@/components/ds";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ orcid?: string; cloud?: string; provider?: string }> }) {
   const { orcid: orcidStatus, cloud: cloudStatus, provider: cloudProvider } = await searchParams;
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login?next=/account");
   const db = createAdminClient();
   const [{ data: profile }, facts, projects, cloud] = await Promise.all([

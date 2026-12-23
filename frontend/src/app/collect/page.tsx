@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getSessionUser } from "@/lib/supabase/profile";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ClipboardList } from "lucide-react";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 // The forms a data collector enters data on, across the projects that invited them.
 export default async function CollectPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getSessionUser();
   if (!user) redirect("/login?next=%2Fcollect");
   const { data } = await supabase.rpc("dc_my_collection");
   const forms = (data ?? []) as MyForm[];
