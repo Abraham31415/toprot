@@ -20,29 +20,53 @@ export default function PrivacyPage() {
         <h2>What we store</h2>
         <ul>
           <li>Account details: name, email address, role and institution you provide, and sign-in information.</li>
-          <li>Your studies: protocols, variables, references, generated documents, milestones and deviation logs.</li>
+          <li>Your projects: protocols, variables, references, PDFs, documents, manuscripts, milestones and deviation logs, questionnaires, the responses you collect, and Data Studio datasets and results.</li>
+          <li>Who you work with: the people you add to a project or team, and the data collectors you invite.</li>
           <li>AI usage records: when you used AI features, which model, and how many credits were used.</li>
         </ul>
-        <h2>Please do not enter patient data</h2>
+        <h2>Research data you collect</h2>
         <p>
-          ToProt is for planning studies. Do not enter identifiable patient or participant information into protocols or
-          any other field.
+          ToProt can hold research data you collect through its forms, public links and data collectors. Collect only what
+          your ethics approval allows, and leave out direct identifiers such as names, phone numbers or ID numbers unless
+          your protocol needs them. You are responsible for your participants&apos; data. ToProt stores it for you and does
+          not use it for anything else.
         </p>
         <h2>Who processes data for us</h2>
         <ul>
           <li>Supabase: database, authentication and file storage.</li>
           <li>Vercel: web hosting.</li>
-          <li>Anthropic: when you use an AI feature (reviewer questions, the research assistant, or questions about your PDFs), the text it needs is sent to Anthropic to generate the response: for example your question and the parts of your protocol, references, manuscript or PDF passages that the request uses.</li>
+          <li>Anthropic: when you use an AI feature (the research assistant, protocol review and field suggestions, Writing AI, PDF questions and paper comparison, evidence table fill, screening suggestions and the Data Studio analyst, in Standard or Deep mode), the text it needs is sent to Anthropic to generate the response: for example your question and the parts of your protocol, references, manuscript, PDF passages or analysis results that the request uses.</li>
+          <li>Voyage AI: passages from the PDFs in your library, and the words you search with, are sent to make meaning-based search work.</li>
+          <li>Render: your protocol content is sent to our document service there to make Word and PDF files.</li>
           <li>Dodo Payments: when you pay for a plan or credits, your email address and the item you are buying are shared with Dodo Payments, which collects your payment details, billing address and any tax information itself. ToProt never receives them. We keep a record of each payment (amount, currency, status and date), the provider&apos;s payment and subscription references, and your credit transactions.</li>
           <li>Resend: sending account and notification emails.</li>
-          <li>PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref: literature searches and reference lookups send the search terms, identifier or title you enter.</li>
+          <li>Cloudflare: receiving emails sent to our support address and passing them to ToProt.</li>
+          <li>PubMed, Europe PMC, OpenAlex, Semantic Scholar, Crossref and Unpaywall: literature searches and reference lookups send the search terms, identifier or title you enter. Finding a free copy of a paper sends its DOI to Unpaywall.</li>
+          <li>ROR: searching for a study site sends the name you type.</li>
           <li>Google: only if you choose to sign in with Google.</li>
         </ul>
-        <h2>Who can see your studies</h2>
+        <h2>Services you choose to connect</h2>
+        <ul>
+          <li>Google Drive: ToProt can open only the files you pick in Drive and the files it saves there for you.</li>
+          <li>OneDrive: Microsoft&apos;s permission covers your OneDrive files; ToProt opens only the files you choose and saves the ones you ask it to.</li>
+          <li>Zotero: the key you give ToProt is used to sync references with your Zotero library.</li>
+          <li>ORCID: signing in with ORCID, or linking your ORCID iD to your profile.</li>
+        </ul>
+        <p>Connection keys are stored encrypted. You can disconnect a service at any time.</p>
+        <h2>Who can see your projects</h2>
         <p>
-          Your studies are private to you and to a supervisor you choose to invite. We do not sell your data and do not
-          use your protocols for advertising.
+          Your projects are private to you and the people you add: members of your team, editors, reviewers and viewers,
+          and data collectors, who see only the forms assigned to them and the records they enter. We do not sell your data
+          and do not use your projects for advertising.
         </p>
+        <h2>People who are not ToProt users</h2>
+        <ul>
+          <li>Survey respondents: people who answer a public link need no account. Their answers are stored in the project. Their network address is kept only as a one-way hash, used to slow down repeated answers.</li>
+          <li>Researchers we contact: we may email researchers about ToProt using a work email address published with their papers (from Europe PMC) or from professional contact lists. ZeroBounce checks that an address can receive mail, and Anthropic helps draft the message. Every email has a link to stop further emails.</li>
+          <li>Visitors: we count visits to public pages with our own analytics. No cookie is set for this, nothing is sent to another site, and browsers that ask not to be tracked are not counted.</li>
+        </ul>
+        <h2>Deleting projects</h2>
+        <p>A project you delete goes to Trash and is deleted for good after 30 days, with its files. You can also delete it for good straight away.</p>
         <h2>Your choices</h2>
         <p>
           You can ask for access to, correction of, or deletion of your data through the{" "}

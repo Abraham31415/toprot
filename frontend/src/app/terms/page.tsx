@@ -48,7 +48,7 @@ export default function TermsPage() {
         </p>
         <h2>Acceptable use</h2>
         <ul>
-          <li>Do not enter identifiable patient or participant data.</li>
+          <li>Collect and store participant data only as your ethics approval allows, and leave out direct identifiers unless your protocol needs them. You are responsible for the research data you collect.</li>
           <li>Do not attempt to bypass usage limits, access other users&apos; data, or disrupt the service.</li>
         </ul>
         <h2>AI credits, plans and payments</h2>
