@@ -84,7 +84,7 @@ const hasFeature = (p: PlanView | undefined, f: (typeof AI_FEATURES)[number]) =>
 /** Tools every account has, whatever the plan. */
 const EVERYONE = ["All research calculators", "References, citations and literature search"];
 const TEAM_ADDS = ["Shared projects, datasets and reports", "Team workspaces and role-based permissions", "Team administration and seat management", "A shared AI credit pool with per-member limits"];
-const EXPORT_NAME: Record<string, string> = { csv: "CSV", svg: "SVG", png: "PNG", python: "Python" };
+const EXPORT_NAME: Record<string, string> = { csv: "CSV", svg: "SVG", png: "PNG", python: "Python", xlsx: "Excel", dta: "Stata", sav: "SPSS", r: "R", do: "Stata do-file" };
 const exportName = (e: string) => EXPORT_NAME[e] ?? e.toUpperCase();
 
 /** What a plan adds to the one before it (or, for the first plan, what it includes). Only differences that the data shows are listed. */

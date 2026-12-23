@@ -13,7 +13,7 @@ import type { Limits } from "@/lib/datastudio/server";
 import type { ObjectiveOption, PlannedAnalysis } from "@/lib/protocol/objective-links";
 import {
   authorizeExport, combineDatasets, deleteAnalysis, deleteDataset, listAnalyses, loadDataset, restoreVersion, runAnalysisAction, saveChart, saveVersion, updateAnalysis,
-  type RunLink, type SavedAnalysis, type VersionMeta,
+  type ExportFormat, type RunLink, type SavedAnalysis, type VersionMeta,
 } from "@/app/studies/[id]/data/actions";
 import { AnalysisPanel, type AnalysisPreset } from "./analysis-panel";
 import { PlannedList } from "./planned-list";
@@ -33,6 +33,7 @@ import { ProfileView } from "./profile-view";
 import { DEFAULT_REPORT, ResultView, type ReportStyle } from "./result-view";
 import { Visualize } from "./visualize";
 import { download } from "./chart";
+import { ExportMenu } from "./export-menu";
 import { SaveToCloud } from "@/components/cloud/save-to-cloud";
 
 type Section = "data" | "analyze" | "visualize" | "ai" | "results";
@@ -148,7 +149,7 @@ export function DataStudio(props: {
     router.refresh();
     await load();
   }
-  const canExport = useCallback(async (f: "csv" | "svg" | "png" | "python", what = "file") => {
+  const canExport = useCallback(async (f: ExportFormat, what = "file") => {
     const r = await authorizeExport(studyId, f, `${props.datasetName}: ${what}`);
     if (!r.ok) setMsg({ kind: "error", text: r.error });
     return r.ok;
@@ -233,7 +234,8 @@ export function DataStudio(props: {
                 {([["grid", "Data"], ["variables", "Variables"], ["profile", "Quality profile"], ["checks", "Checks"], ["missing", "Missing data"], ["clean", "Clean and transform"], ["history", "History"]] as [DataView, string][]).map(([k, l]) => (
                   <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setView(k)} className={`px-3 py-2 text-sm font-medium ${view === k ? "border-b-2 border-primary text-primary-hover" : "text-ink-soft hover:text-ink"}`}>{l}</button>
                 ))}
-                <button type="button" className="ml-auto px-2 text-sm text-primary hover:underline" onClick={async () => { if (await canExport("csv", "dataset")) download(`${props.datasetName} v${meta?.version_no}.csv`, datasetToCsv(data), "text/csv"); }}>Export CSV</button>
+                <ExportMenu dataset={data} baseName={`${props.datasetName} v${meta?.version_no}`} canExport={(f) => canExport(f, "dataset")}
+                  onDone={(notes) => setMsg({ kind: "ok", text: notes.length ? `Exported. ${notes.join(" ")}` : "Exported." })} />
                 <SaveToCloud label="Save CSV to cloud" convert="spreadsheet" make={async () => (await canExport("csv", "dataset")) ? { blob: new Blob([datasetToCsv(data)], { type: "text/csv" }), name: `${props.datasetName} v${meta?.version_no}.csv` } : null} />
               </div>
               {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} only={only} onClearOnly={() => setOnly(null)} />}
@@ -307,7 +309,7 @@ function Results(p: {
   studyId: string;
   analyses: SavedAnalysis[]; current: SavedAnalysis | null; setCurrent: (a: SavedAnalysis) => void; report: ReportStyle; setReport: (r: ReportStyle) => void;
   canWrite: boolean; isOwner: boolean; versionOf: (id: string) => VersionListItem | undefined; latestId?: string; datasetName: string;
-  canExport: (f: "csv" | "svg" | "png" | "python", what?: string) => Promise<boolean>; onPin: (a: SavedAnalysis) => void; onDelete: (a: SavedAnalysis) => void; onRerun: (a: SavedAnalysis) => void;
+  canExport: (f: ExportFormat, what?: string) => Promise<boolean>; onPin: (a: SavedAnalysis) => void; onDelete: (a: SavedAnalysis) => void; onRerun: (a: SavedAnalysis) => void;
   objectives: ObjectiveOption[]; onLink: (a: SavedAnalysis, ref: string | null) => void;
   /** The current version's variables, so the Python script treats missing-value codes as missing. */
   variables?: Variable[];
