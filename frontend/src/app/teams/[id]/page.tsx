@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { ACTIVITY_TEXT, formatBytes, getActivity, getTeam, teamCan } from "@/lib/collab/teams";
+import { ACTIVITY_TEXT, formatBytes, getActivity, getTeam, teamCan, type TeamOverview } from "@/lib/collab/teams";
 
 export const metadata: Metadata = { title: "Team overview", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -51,7 +51,7 @@ export default async function TeamOverviewPage({ params }: { params: Promise<{ i
           <Stat label="Paid seats" value={`${paid} of ${o.entitlements.max_paid_seats}`} note={o.seats.paid_invited ? `${o.seats.paid_invited} invited` : undefined} />
           <Stat label="Guest reviewers" value={`${guests} of ${o.entitlements.max_guests}`} note={o.seats.guests_invited ? `${o.seats.guests_invited} invited` : undefined} />
           <Stat label="Projects" value={`${o.stats.projects}`} note={`${o.stats.active_projects} active`} />
-          <Stat label="Documents" value={`${o.stats.documents}`} note={`${formatBytes(o.stats.storage_bytes)} of ${o.entitlements.max_storage_mb} MB`} />
+          <Stat label="Team documents" value={`${o.stats.documents}`} note={storageNote(o)} />
           <Stat label="Shared references" value={`${o.stats.shared_references}`} />
           <Stat label="Review submissions" value={`${o.stats.submissions}`} note="Across team projects" />
           <Stat label="Supervisor approvals" value={`${o.stats.approvals}`} note="Internal reviews, not ethics approval" />
@@ -69,4 +69,10 @@ export default async function TeamOverviewPage({ params }: { params: Promise<{ i
       </section>
     </div>
   );
+}
+
+/** Storage across the team: with the Team plan, one total for every team project's files, data and responses plus team documents. */
+function storageNote(o: TeamOverview): string {
+  const limit = o.stats.storage_limit_bytes ?? o.entitlements.max_storage_mb * 1048576;
+  return `${o.stats.storage_scope === "shared" ? "Team storage" : "Storage"} ${formatBytes(o.stats.storage_bytes)} of ${formatBytes(limit)}`;
 }

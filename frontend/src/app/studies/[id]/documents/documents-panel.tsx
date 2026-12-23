@@ -6,10 +6,12 @@ import { Download, FileText, Trash2, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CloudPickButtons } from "@/components/cloud/cloud-pick";
 import { formatSize, PROJECT_DOC_ACCEPT } from "@/lib/cloud/documents";
+import { documentDownloadUrl } from "@/app/teams/actions";
 import { deleteProjectDocument, finalizeProjectDocument, projectDocumentUrl, registerProjectDocument } from "./actions";
 
-export type ProjectDoc = { id: string; name: string; mime: string; size_bytes: number; source: "upload" | "google" | "microsoft"; uploaded_by: string | null; created_at: string };
-const FROM: Record<ProjectDoc["source"], string> = { upload: "", google: " From Google Drive.", microsoft: " From OneDrive." };
+export type ProjectDoc = { id: string; name: string; mime: string; size_bytes: number; source: "upload" | "google" | "microsoft" | "team"; uploaded_by: string | null; created_at: string };
+const FROM: Record<ProjectDoc["source"], string> = { upload: "", google: " From Google Drive.", microsoft: " From OneDrive.", team: " Team file." };
+type UploadSource = Exclude<ProjectDoc["source"], "team">;
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-xs font-medium text-navy hover:bg-hover disabled:opacity-50";
 
 export function DocumentsPanel({ studyId, userId, canUpload, isOwner, docs, names }: {
@@ -20,7 +22,7 @@ export function DocumentsPanel({ studyId, userId, canUpload, isOwner, docs, name
   const [notice, setNotice] = useState<{ error?: string; ok?: string } | null>(null);
   const [pending, start] = useTransition();
 
-  async function upload(files: File[], source: ProjectDoc["source"]) {
+  async function upload(files: File[], source: UploadSource) {
     setBusy(true); setNotice(null);
     let done = 0;
     try {
@@ -38,7 +40,7 @@ export function DocumentsPanel({ studyId, userId, canUpload, isOwner, docs, name
     } finally { setBusy(false); }
   }
 
-  const open = (id: string) => start(async () => { const r = await projectDocumentUrl(id); if (r.url) window.open(r.url, "_blank", "noopener"); else setNotice({ error: r.error }); });
+  const open = (d: ProjectDoc) => start(async () => { const r = d.source === "team" ? await documentDownloadUrl(d.id) : await projectDocumentUrl(d.id); if (r.url) window.open(r.url, "_blank", "noopener"); else setNotice({ error: r.error }); });
   const remove = (d: ProjectDoc) => { if (confirm(`Delete ${d.name}? This cannot be undone.`)) start(async () => { const r = await deleteProjectDocument(studyId, d.id); setNotice(r.error ? r : { ok: "Deleted." }); if (!r.error) router.refresh(); }); };
 
   return (
@@ -60,14 +62,14 @@ export function DocumentsPanel({ studyId, userId, canUpload, isOwner, docs, name
       {docs.length === 0 ? <p className="text-sm text-navy/60">No documents yet.</p> : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-white">
           {docs.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+            <li key={`${d.source}-${d.id}`} className="flex flex-wrap items-center justify-between gap-2 p-3">
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 text-sm font-medium text-navy"><FileText className="h-4 w-4 flex-none text-navy/50" aria-hidden="true" /><span className="truncate">{d.name}</span></p>
                 <p className="text-xs text-navy/60">{formatSize(d.size_bytes)}. {d.uploaded_by ? names[d.uploaded_by] ?? "Someone" : "Former member"}, {new Date(d.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.{FROM[d.source]}</p>
               </div>
               <div className="flex gap-1">
-                <button type="button" className={btn} disabled={pending} onClick={() => open(d.id)} aria-label={`Download ${d.name}`}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Download</button>
-                {canUpload && (d.uploaded_by === userId || isOwner) && <button type="button" disabled={pending} onClick={() => remove(d)} aria-label={`Delete ${d.name}`} className="rounded-md p-2 text-navy/60 hover:bg-hover hover:text-red-700"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>}
+                <button type="button" className={btn} disabled={pending} onClick={() => open(d)} aria-label={`Download ${d.name}`}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Download</button>
+                {canUpload && d.source !== "team" && (d.uploaded_by === userId || isOwner) && <button type="button" disabled={pending} onClick={() => remove(d)} aria-label={`Delete ${d.name}`} className="rounded-md p-2 text-navy/60 hover:bg-hover hover:text-red-700"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>}
               </div>
             </li>
           ))}
