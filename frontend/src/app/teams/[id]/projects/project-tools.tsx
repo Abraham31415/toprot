@@ -3,27 +3,9 @@
 import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ds";
-import { addMemberToProject, createTeamProject, transferProject, type TeamResult } from "@/app/teams/actions";
+import { addMemberToProject, transferProject, type TeamResult } from "@/app/teams/actions";
 
 const field = "min-h-10 rounded-control border border-line-strong bg-surface px-3 text-sm";
-
-export function NewTeamProject({ teamId }: { teamId: string }) {
-  const router = useRouter();
-  const id = useId();
-  const [title, setTitle] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  return (
-    <form className="rounded-card border border-line bg-surface p-4" onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await createTeamProject(teamId, title); if (r.error) setError(r.error); else router.push(`/studies/${r.studyId}/protocol`); }); }}>
-      <label htmlFor={id} className="block text-sm font-medium">New team project</label>
-      <div className="mt-1 flex flex-wrap gap-2">
-        <input id={id} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} className={`${field} w-full sm:w-96`} placeholder="Project title" />
-        <Button type="submit" loading={pending} disabled={!title.trim()}>Create</Button>
-      </div>
-      {error && <p role="alert" className="mt-2 text-sm text-danger-ink">{error}</p>}
-    </form>
-  );
-}
 
 export function ProjectPeople({ teamId, studyId, isProjectOwner, candidates }: { teamId: string; studyId: string; isProjectOwner: boolean; candidates: { id: string; name: string; seat: "paid" | "guest" }[] }) {
   const router = useRouter();

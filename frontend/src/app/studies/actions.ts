@@ -6,6 +6,8 @@ import { createStudyRecord } from "@/lib/protocol/create-study";
 import { designPathway } from "@/lib/protocol/pathways";
 import { stageHref } from "@/lib/protocol/stage-tabs";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { isUuid } from "@/lib/collab/roles";
 
 export type CreateStudyState = { error?: string } | undefined;
 
@@ -26,8 +28,12 @@ export async function createStudy(
     if (formData.get(`stage_${key}_present`)) stageSettings[key] = formData.get(`stage_${key}`) === "on";
   }
 
-  const r = await createStudyRecord(await createClient(), profile.id, title, { studyDesign, stageSettings });
+  // From a team's Projects tab the form sends the team, so the project starts as a team project with the same setup as any other.
+  const teamRaw = String(formData.get("team_id") ?? "");
+  const teamId = isUuid(teamRaw) ? teamRaw : null;
+  const r = await createStudyRecord(await createClient(), profile.id, title, { studyDesign, stageSettings, teamId });
   if (r.error !== undefined) return { error: r.error };
+  if (teamId) revalidatePath(`/teams/${teamId}`, "layout");
 
   // With a design the project opens at its next stage (the protocol, or the manuscript for a case report); without one, at the protocol.
   redirect(studyDesign ? stageHref(r.id, r.stage, designPathway(studyDesign)) : `/studies/${r.id}/protocol`);

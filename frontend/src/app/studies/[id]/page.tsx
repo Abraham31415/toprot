@@ -13,6 +13,8 @@ import {
 } from "@/lib/protocol/pathways";
 import { stageHref } from "@/lib/protocol/stage-tabs";
 import { StageControls, StageSwitches } from "./stage-tracker";
+import { MoveToTeam } from "./move-to-team";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 // The project's home page: where the project is in its pathway, and what comes next. Opened from the dashboard and the breadcrumb.
 
@@ -48,6 +50,11 @@ export default async function StudyOverviewPage({ params }: { params: Promise<{ 
   const hasStageColumn = "stage" in (study as object);
   const switches = stageSwitches(resolved.pathway);
   const settings = cleanStageSettings(row.stage_settings);
+  // "Move to a team" (optional, owner only): offered on a personal project when the owner has a paid seat on an active team with room.
+  const s0 = study as { owner_id?: string; team_id?: string | null };
+  const moveTargets = s0.owner_id === profile.id && !s0.team_id
+    ? (((await createAdminClient().rpc("team_move_targets", { p_actor: profile.id })).data ?? []) as { id: string; name: string }[])
+    : [];
 
   return (
     <div className="min-h-screen bg-paper">
@@ -117,6 +124,15 @@ export default async function StudyOverviewPage({ params }: { params: Promise<{ 
             <p>Move the project on when a stage is finished. Work in every stage is kept, whichever stage the project is at.</p>
           </Hint>
         </section>
+        {moveTargets.length > 0 && (
+          <section aria-label="Team" className="mt-6">
+            <MoveToTeam studyId={studyId} teams={moveTargets} />
+            <Hint className="mt-1" label="About moving to a team">
+              <p>A team project uses the Team plan&apos;s limits, and the team&apos;s shared credits pay for its AI requests. Nobody new can open it: you still choose who joins it.</p>
+              <p>Editors and viewers need a paid seat on the team first. Reviewers can stay as they are.</p>
+            </Hint>
+          </section>
+        )}
       </main>
     </div>
   );
