@@ -148,7 +148,7 @@ function ProtocolBlockView(props: ReactNodeViewProps) {
     }).run();
   };
   return (
-    <NodeViewWrapper className={`my-3 rounded-r-md border-l-4 bg-soft/30 py-1 pl-3 pr-2 ${props.selected ? "border-cobalt" : "border-teal"}`} data-protocol-block="">
+    <NodeViewWrapper className={`my-3 rounded-md bg-soft/30 px-3 py-1 ${props.selected ? "ring-1 ring-cobalt/40" : ""}`} data-protocol-block="">
       <div contentEditable={false} className="flex flex-wrap items-center gap-2 font-sans text-xs text-navy/65 select-none">
         <span>From protocol: <span className="font-medium text-navy/80">{blockLabel(field)}</span>, version {version}{edited ? " (edited here)" : ""}</span>
         {editable && <button type="button" onClick={unlink} className="ml-auto inline-flex items-center gap-1 rounded border border-navy/20 bg-white px-1.5 py-0.5 hover:border-cobalt hover:text-cobalt" title="Turn this into ordinary text that Update from protocol will not change"><Link2Off className="h-3 w-3" aria-hidden="true" /> Unlink</button>}
