@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { USER_MESSAGES, UNTRUSTED_SYSTEM_NOTICE, runAiOperation, wrapUntrusted } from "@/lib/ai";
 import { callStructured } from "@/lib/ai/structured";
 import { SECTION_KEYS, type QualityIssue, type QualitySnapshot } from "./quality";
+import { featureFor } from "@/lib/ai/modes";
 
 const SYSTEM_PROMPT = `You are helping a research student stress-test their study protocol before it goes to a supervisor or ethics committee. You are NOT a reviewer, approver, or grader: you never say a protocol is "good", "solid", "well-designed", "acceptable", "correct", or use any other approval/disapproval language, and you never assign a score or verdict of any kind.
 
@@ -74,7 +75,7 @@ export type Tier3Result = { error?: string; issues?: QualityIssue[] };
 
 // Metered by the AI credit system (src/lib/ai): the caller is authenticated server-side,
 // credits are reserved before the call and settled against actual token usage afterwards.
-export async function runTier3Review(snapshot: QualitySnapshot, idempotencyKey: string): Promise<Tier3Result> {
+export async function runTier3Review(snapshot: QualitySnapshot, idempotencyKey: string, mode: unknown = "standard"): Promise<Tier3Result> {
   if (!process.env.ANTHROPIC_API_KEY) {
     return { error: "AI review isn't configured yet (the ANTHROPIC_API_KEY environment variable is missing)." };
   }
@@ -98,7 +99,7 @@ export async function runTier3Review(snapshot: QualitySnapshot, idempotencyKey: 
   const outcome = await runAiOperation({
     db: createAdminClient(),
     userId: user.id,
-    feature: "protocol_review",
+    feature: featureFor("protocol_review", mode),
     idempotencyKey,
     inputChars: system.length + userContent.length,
     untrustedText: rawText,

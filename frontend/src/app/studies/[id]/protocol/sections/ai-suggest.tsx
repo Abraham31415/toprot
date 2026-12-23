@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { suggestProtocolField } from "@/lib/protocol/suggest";
 import type { SuggestField, SuggestResult } from "@/lib/protocol/suggest-fields";
 import { useProtocolLive } from "../protocol-context";
+import { AiButton, AiError, AiLabel } from "@/components/ai";
 
 /** Asks the AI for suggestions for one field, using everything typed so far in the protocol as context. */
 export function useSuggest(field: SuggestField) {
@@ -38,43 +39,20 @@ export function SuggestButton({
   label: string;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={pending}
-      aria-label={`Suggest ${label} with AI`}
-      className="group inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-purple-700 transition-colors hover:bg-purple-50 disabled:cursor-wait disabled:opacity-70"
-    >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        aria-hidden
-        className={`shrink-0 ${pending ? "animate-pulse" : "transition-transform group-hover:scale-110"}`}
-      >
-        <path
-          d="M6.5 1.5l1.2 3.3a2 2 0 0 0 1.2 1.2l3.3 1.2-3.3 1.2a2 2 0 0 0-1.2 1.2L6.5 12.9 5.3 9.6a2 2 0 0 0-1.2-1.2L.8 7.2l3.3-1.2a2 2 0 0 0 1.2-1.2z"
-          fill="currentColor"
-        />
-        <path d="M12.8 10.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" fill="currentColor" opacity="0.6" />
-      </svg>
-      {pending ? "Drafting..." : again ? "Suggest again" : "Suggest"}
-    </button>
+    <AiButton onClick={onClick} busy={pending} label={again ? "Suggest again" : "Suggest"} busyLabel="Suggesting..." aria-label={`Suggest ${label} with AI`} className="shrink-0" />
   );
 }
 
 function Panel({ children, onClose, error }: { children?: React.ReactNode; onClose: () => void; error?: string }) {
   return (
-    <div className="mt-2 rounded-lg border border-purple-200 bg-purple-50/50 p-3 text-sm" role="region" aria-label="AI suggestions">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <p className="text-xs font-medium text-purple-800">
-          {error ? "No suggestions" : "AI suggestions. Check them and edit to fit your study."}
-        </p>
-        <button type="button" onClick={onClose} className="text-xs text-navy/65 hover:text-navy">
+    <div className="mt-2 rounded-lg border border-cobalt/25 bg-soft/40 p-3 text-sm" role="region" aria-label="AI suggestions">
+      <div className="mb-2 flex items-start justify-between gap-3">
+        {error ? <p className="text-xs font-medium text-navy">No suggestions</p> : <AiLabel note="These suggestions come from AI using your protocol. Edit them to fit your study before you keep them." />}
+        <button type="button" onClick={onClose} className="shrink-0 text-xs text-navy/65 hover:text-navy">
           Dismiss
         </button>
       </div>
-      {error ? <p className="text-red-600">{error}</p> : children}
+      {error ? <AiError message={error} /> : children}
     </div>
   );
 }
@@ -149,7 +127,7 @@ export function PickSuggestions({
                 }
               />
               <span className="min-w-0">
-                {it.detail && <span className="mr-1.5 text-xs font-medium uppercase tracking-wide text-purple-700">{it.detail}</span>}
+                {it.detail && <span className="mr-1.5 text-xs font-medium uppercase tracking-wide text-cobalt-dark">{it.detail}</span>}
                 <span className="text-navy">{it.label}</span>
               </span>
             </label>

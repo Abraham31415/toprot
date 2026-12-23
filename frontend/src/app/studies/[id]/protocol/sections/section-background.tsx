@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { AiLabel } from "@/components/ai";
 import { Hint } from "@/components/ds/hint";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
 import { BACKGROUND_FIELDS, cleanBackground, isAiDraft, textMark, type Background, type BackgroundKey } from "@/lib/protocol/background";
@@ -86,8 +86,8 @@ export function SectionBackground({
           />
           {isAiDraft(bg, f.key) && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-navy/70">
-              <span className="inline-flex items-center gap-1 rounded-full bg-soft px-2 py-0.5 font-medium text-navy"><Sparkles className="h-3 w-3 text-cobalt" aria-hidden="true" />AI draft</span>
-              <span>Check it against your papers, then edit it or</span>
+              <AiLabel note="Drafted by AI from the papers filed to this project. Check it against those papers, then edit it or accept it." />
+              <span>Edit it or</span>
               {!readOnly && <button type="button" onClick={() => accept(f.key)} className="font-medium text-cobalt hover:underline">accept it</button>}
             </p>
           )}
