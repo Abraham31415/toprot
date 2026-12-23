@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { loadCatalog, formatMoney } from "@/lib/billing/catalog";
 import { planCards, teamTerms } from "@/lib/billing/plan-display";
+import { loadPlanLimits } from "@/lib/billing/plan-limits-load";
 import { teamRpc } from "@/lib/collab/teams";
 import type { AiOverview, BillingOverview as TeamBillingOverview } from "@/app/teams/[id]/billing/billing-panel";
 import { credits, loadBillingOverview } from "@/lib/billing/data";
@@ -43,13 +44,15 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   if (!profile.role) redirect("/onboarding");
   const { checkout } = await searchParams;
   const admin = createAdminClient();
-  const [overview, catalog, settingsRows] = await Promise.all([
+  const [overview, catalog, settingsRows, planLimits] = await Promise.all([
     loadBillingOverview(admin, profile.id),
     loadCatalog(admin, { includeInactive: true }).catch((e) => { console.error("Billing page: could not load plans and prices", e); return null; }),
     admin.from("billing_settings").select("key, value_num").in("key", ["renewal_window_days", "team_base_paid_seats", "team_seat_monthly_credits"]),
+    loadPlanLimits(admin),
   ]);
   const settings = (settingsRows.data ?? []) as { key: string; value_num: number }[];
-  const cards = catalog ? planCards(catalog, teamTerms(settings)) : [];
+  // The same plan lists as the pricing page, limits included.
+  const cards = catalog ? planCards(catalog, teamTerms(settings), planLimits) : [];
   // Shared-credit summaries for the teams this person owns or administers (the same functions the team billing page uses).
   const teams = await Promise.all(overview.managedTeams.slice(0, 5).map(async (t) => {
     const [bill, ai] = await Promise.all([

@@ -12,8 +12,21 @@ export type TeamTerms = { baseSeats: number; seatCredits: number };
 export const RECOMMENDED_PLAN: PlanKey = "advanced";
 
 /** The Data Studio limits the pricing page shows: one row of ds_plan_limits. */
-export type PlanLimits = Pick<Limits, "max_datasets_per_project" | "max_rows" | "max_columns" | "max_upload_bytes" | "max_project_storage_bytes" | "max_account_storage_bytes" | "max_analyses_per_day" | "exports" | "can_combine">;
+export type PlanLimits = Pick<Limits, "max_datasets_per_project" | "max_rows" | "max_columns" | "max_upload_bytes" | "max_project_storage_bytes" | "max_account_storage_bytes" | "max_analyses_per_day" | "exports" | "can_combine">
+  & { max_versions_per_dataset?: number };
 export type LimitsByPlan = Partial<Record<PlanKey, PlanLimits>>;
+
+/**
+ * The other limits a plan sets, each from its own table: the PDF library (pdf_plan_limits), data collection (dc_plan_limits), people per
+ * project (collab_role_limits) and a team's caps (team_limits, state "team"). Any part that could not be read is left out, and the rows
+ * that need it are left out with it.
+ */
+export type MoreLimits = {
+  library?: Partial<Record<PlanKey, { max_documents: number; max_storage_bytes: number; max_file_bytes: number }>>;
+  collection?: Partial<Record<PlanKey, { max_open_forms: number | null; max_responses_per_month: number; team_tools: boolean; live_datasets: boolean }>>;
+  people?: Partial<Record<PlanKey, { reviewer: number; editor: number; viewer: number }>>;
+  team?: { max_projects?: number; max_guests?: number; max_storage_mb?: number };
+};
 
 export type PlanCard = {
   key: PlanKey; name: string; tagline: string;
@@ -51,12 +64,18 @@ export function sizeText(bytes: number): string {
 }
 
 /** Names for AI features (ai_features.feature_key), in comparison order. Which plan has which comes from plans.ai_features. */
+const WRITING_AI = ["writing_rewrite", "writing_review", "writing_support", "writing_consistency", "writing_draft", "writing_complete", "writing_ideas", "writing_reporting"];
+const DEEP = ["assistant_deep", "protocol_review_deep", "writing_review_deep", "writing_draft_deep", "writing_reporting_deep", "writing_consistency_deep", "pdf_qa_deep", "pdf_compare_deep", "data_analyst_deep"];
 const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string }[] = [
   { keys: ["assistant_light", "assistant_standard"], label: "AI research assistant", short: "AI research assistant" },
   { keys: ["protocol_review"], label: "AI protocol review", short: "protocol review" },
-  { keys: ["assistant_deep"], label: "Deep research mode", short: "deep research mode", hint: "For thorough work across several documents" },
+  { keys: ["protocol_suggest"], label: "Protocol field suggestions", short: "protocol field suggestions", hint: "Suggested wording for objectives, criteria, variables, methods and ethics" },
+  { keys: WRITING_AI, label: "Writing AI", short: "Writing AI", hint: "Rewrites, reviews, drafts, supporting sources, methods and reporting checks, section ideas and next sentence" },
   { keys: ["pdf_qa"], label: "Questions about your PDFs", short: "PDF questions" },
   { keys: ["pdf_compare"], label: "Paper comparison", short: "paper comparison", hint: "Side by side, each cell tied to a quoted passage" },
+  { keys: ["evidence_fill"], label: "Evidence table fill", short: "evidence table fill", hint: "Proposes a row from the paper's PDF, each value with a quote checked word for word" },
+  { keys: ["screening_suggest"], label: "Screening suggestions", short: "screening suggestions", hint: "Include, exclude or unsure at title and abstract, checked against your criteria; you decide" },
+  { keys: DEEP, label: "Deep mode", short: "Deep mode", hint: "A stronger model that reads and checks more, for the assistant, protocol review, writing, PDFs and the Data Studio analyst" },
   { keys: ["data_analyst"], label: "AI analyst for Data Studio results", short: "AI analyst for Data Studio results", hint: "Explains computed results and drafts the write-up" },
 ];
 const hasFeature = (p: PlanView | undefined, f: (typeof AI_FEATURES)[number]) => !!p && f.keys.some((k) => p.aiFeatures.includes(k));
@@ -68,7 +87,7 @@ const EXPORT_NAME: Record<string, string> = { csv: "CSV", svg: "SVG", png: "PNG"
 const exportName = (e: string) => EXPORT_NAME[e] ?? e.toUpperCase();
 
 /** What a plan adds to the one before it (or, for the first plan, what it includes). Only differences that the data shows are listed. */
-function planAdds(p: PlanView, prev: PlanView | undefined, limits: LimitsByPlan): string[] {
+function planAdds(p: PlanView, prev: PlanView | undefined, limits: LimitsByPlan, more: MoreLimits): string[] {
   const key = p.key as PlanKey, prevKey = prev?.key as PlanKey | undefined;
   const out: string[] = prev ? [] : [...EVERYONE];
   if (p.audience === "team") out.push(...TEAM_ADDS);
@@ -90,16 +109,24 @@ function planAdds(p: PlanView, prev: PlanView | undefined, limits: LimitsByPlan)
     ].filter((x): x is string => !!x);
     if (bigger.length) out.push(sentence(list(bigger)));
   }
+  const lib = more.library?.[key], libPrev = prevKey ? more.library?.[prevKey] : undefined;
+  if (lib && (!prev || (libPrev && lib.max_documents > libPrev.max_documents))) out.push(`${p.audience === "team" ? "A shared PDF library" : "A PDF library"} of ${num(lib.max_documents)} papers`);
+  const dc = more.collection?.[key], dcPrev = prevKey ? more.collection?.[prevKey] : undefined;
+  if (dc && (!prev || (dcPrev && dc.max_responses_per_month > dcPrev.max_responses_per_month))) {
+    out.push(`${dc.max_open_forms === null ? "Unlimited open forms" : `${num(dc.max_open_forms)} open form${dc.max_open_forms === 1 ? "" : "s"}`} and ${num(dc.max_responses_per_month)} responses a month`);
+  }
+  if (dc?.team_tools && !(dcPrev?.team_tools)) out.push("Data collectors and double entry");
   if (p.isPaid && prev && !prev.isPaid) out.push("Top up with extra AI credit packs");
   return out;
 }
 
-function planFigures(p: PlanView, team: TeamTerms, limits: LimitsByPlan): { value: string; label: string }[] {
+function planFigures(p: PlanView, team: TeamTerms, limits: LimitsByPlan, more: MoreLimits): { value: string; label: string }[] {
   const key = p.key as PlanKey, isTeam = p.audience === "team";
+  const teamCap = isTeam ? more.team?.max_projects : undefined;
   const figures = [
     !p.isPaid ? { value: num(p.introCredits), label: "AI credits to start" } : { value: num(p.monthlyCredits), label: isTeam ? "shared AI credits a month" : "AI credits a month" },
     ...(isTeam ? [{ value: num(team.baseSeats), label: "seats included" }] : []),
-    { value: p.maxProjects === null ? "Unlimited" : num(p.maxProjects), label: isTeam ? "team projects" : "projects" },
+    { value: p.maxProjects === null ? (teamCap ? num(teamCap) : "Unlimited") : num(p.maxProjects), label: isTeam ? "team projects" : "projects" },
     ...(PLAN_METHOD_TIER[key] ? [{ value: num(methodsForTier(PLAN_METHOD_TIER[key]).length), label: "statistical methods" }] : []),
   ];
   const l = limits[key];
@@ -107,12 +134,13 @@ function planFigures(p: PlanView, team: TeamTerms, limits: LimitsByPlan): { valu
   return figures;
 }
 
-export function planCard(p: PlanView, catalog: Catalog, team: TeamTerms, opts: { prev?: PlanView; limits?: LimitsByPlan } = {}): PlanCard {
+export function planCard(p: PlanView, catalog: Catalog, team: TeamTerms, opts: { prev?: PlanView; limits?: LimitsByPlan; more?: MoreLimits } = {}): PlanCard {
   const key = p.key as PlanKey;
   const price = usd(p);
   const seatPrice = key === "team" ? catalog.seatPrices.find((x) => x.currency === "USD") ?? null : null;
   const isTeam = p.audience === "team";
-  const limits = opts.limits ?? {};
+  const limits = opts.limits ?? {}, more = opts.more ?? {};
+  const teamCap = isTeam ? more.team?.max_projects : undefined;
   return {
     key, name: p.name, tagline: p.tagline, bullets: p.bullets, purchasable: p.active, audience: p.audience,
     price: p.isPaid ? (price ? formatMoney(price.amount, price.currency) : "-") : formatMoney(0, "USD"),
@@ -128,15 +156,15 @@ export function planCard(p: PlanView, catalog: Catalog, team: TeamTerms, opts: {
       : isTeam
         ? "Shared credits go to the team pool each paid period; unused ones expire at the end of the period"
         : "Credits reset each month, also on annual billing, and unused ones do not roll over. Plan credits are used before purchased credits",
-    projects: p.maxProjects === null ? (isTeam ? "Unlimited team projects (fair use)" : "Unlimited projects") : `Up to ${num(p.maxProjects)} projects`,
+    projects: p.maxProjects === null ? (teamCap ? `Up to ${num(teamCap)} team projects` : isTeam ? "Unlimited team projects (fair use)" : "Unlimited projects") : `Up to ${num(p.maxProjects)} projects`,
     statistics: key in PLAN_METHOD_TIER ? TIER_SUMMARY[PLAN_METHOD_TIER[key]] : "",
     collaboration: isTeam ? "Shared projects, datasets and reports, team workspaces, role-based permissions and team administration" : null,
     seats: isTeam ? (seatPrice ? `Extra seats ${formatMoney(seatPrice.amount, seatPrice.currency)} per seat per month` : "Extra seats per month") : null,
     monthlyUsd: p.isPaid ? price?.amount ?? null : 0,
     annualUsd: p.isPaid ? usdAnnual(p)?.amount ?? null : null,
-    figures: planFigures(p, team, limits),
+    figures: planFigures(p, team, limits, more),
     buildsOn: opts.prev?.name ?? null,
-    adds: planAdds(p, opts.prev, limits),
+    adds: planAdds(p, opts.prev, limits, more),
   };
 }
 
@@ -147,9 +175,9 @@ export const offeredOnPricing = (p: { key: string; active?: boolean; purchasable
  * The plans in upgrade order (Free, Pro, Advanced, Team), skipping any that are missing from the catalog or that `visible` leaves out.
  * Each plan builds on the visible plan before it, so "Everything in X" never names a plan the page does not show.
  */
-export function planCards(catalog: Catalog, team: TeamTerms, opts: { limits?: LimitsByPlan; visible?: (p: PlanView) => boolean } = {}): PlanCard[] {
+export function planCards(catalog: Catalog, team: TeamTerms, opts: { limits?: LimitsByPlan; more?: MoreLimits; visible?: (p: PlanView) => boolean } = {}): PlanCard[] {
   const plans = PLAN_KEYS.map((k) => catalog.plans.find((p) => p.key === k)).filter((p): p is PlanView => !!p && (!opts.visible || opts.visible(p)));
-  return plans.map((p, i) => planCard(p, catalog, team, { prev: plans[i - 1], limits: opts.limits }));
+  return plans.map((p, i) => planCard(p, catalog, team, { prev: plans[i - 1], limits: opts.limits, more: opts.more }));
 }
 
 /** "2 months free" when the annual price is a whole number of monthly prices, otherwise "Save 17%". Null when annual saves nothing. */
@@ -164,8 +192,9 @@ export type ComparisonRow = { group: string; label: string; hint?: string; value
 export type ComparisonTable = { columns: string[]; columnNotes: string[]; rows: ComparisonRow[] };
 
 /** The full plan comparison: price, AI, projects and data, Data Studio statistics and collaboration. Columns follow planCards(). */
-export function comparisonTable(catalog: Catalog, team: TeamTerms, opts: { hideUnavailable?: boolean; limits?: LimitsByPlan } = {}): ComparisonTable {
-  const cards = planCards(catalog, team, { limits: opts.limits, visible: opts.hideUnavailable ? offeredOnPricing : undefined });
+export function comparisonTable(catalog: Catalog, team: TeamTerms, opts: { hideUnavailable?: boolean; limits?: LimitsByPlan; more?: MoreLimits } = {}): ComparisonTable {
+  const more = opts.more ?? {};
+  const cards = planCards(catalog, team, { limits: opts.limits, more, visible: opts.hideUnavailable ? offeredOnPricing : undefined });
   const pick = (f: (c: PlanCard) => string | boolean) => cards.map(f);
   const view = (c: PlanCard) => catalog.plans.find((p) => p.key === c.key)!;
   const lim = (c: PlanCard) => opts.limits?.[c.key];
@@ -177,6 +206,14 @@ export function comparisonTable(catalog: Catalog, team: TeamTerms, opts: { hideU
   // The tier summaries are long sentences; the table counts methods instead and keeps the named-method rows.
   const tierLines = new Set(Object.values(TIER_SUMMARY));
   const dataRow = (label: string, f: (l: PlanLimits, c: PlanCard) => string | boolean, hint?: string): ComparisonRow => ({ group: "Projects and data", label, hint, values: pick((c) => f(lim(c)!, c)) });
+  // A group of rows from one of the other limit tables, only when every column has its row.
+  function moreRows<T>(group: string, part: Partial<Record<PlanKey, T>> | undefined, rows: [string, (l: T, c: PlanCard) => string | boolean, string?][]): ComparisonRow[] {
+    if (!part || !cards.every((c) => !!part[c.key])) return [];
+    return rows.map(([label, f, hint]) => ({ group, label, hint, values: pick((c) => f(part[c.key]!, c)) }));
+  }
+  const shared = (c: PlanCard, v: string) => (c.audience === "team" ? `${v}, shared` : v);
+  const teamCap = more.team?.max_projects;
+  const people = (n: number) => (n > 0 ? num(n) : false);
 
   return {
     columns: cards.map((c) => c.name),
@@ -196,18 +233,36 @@ export function comparisonTable(catalog: Catalog, team: TeamTerms, opts: { hideU
       { group: "AI", label: "Credit renewal", hint: "Unused plan credits do not roll over.", values: pick((c) => (view(c).isPaid ? "Monthly" : "One-time")) },
       { group: "AI", label: "Extra credit packs", hint: "Prepaid top-ups for paid plans.", values: pick((c) => view(c).isPaid) },
       ...AI_FEATURES.filter((f) => cards.some((c) => hasFeature(view(c), f))).map((f) => ({ group: "AI", label: f.label, hint: f.hint, values: pick((c) => hasFeature(view(c), f)) })),
-      { group: "Projects and data", label: "Projects", values: pick((c) => { const m = view(c).maxProjects; return m === null ? (c.audience === "team" ? "Unlimited (fair use)" : "Unlimited") : num(m); }) },
+      { group: "Projects and data", label: "Projects", values: pick((c) => { const m = view(c).maxProjects; return m === null ? (c.audience === "team" ? (teamCap ? num(teamCap) : "Unlimited (fair use)") : "Unlimited") : num(m); }) },
       ...(hasLimits ? [
         dataRow("Datasets per project", (l) => num(l.max_datasets_per_project)),
         dataRow("Rows per dataset", (l) => num(l.max_rows)),
         dataRow("Columns per dataset", (l) => num(l.max_columns)),
         dataRow("Upload size", (l) => sizeText(l.max_upload_bytes)),
-        dataRow("Storage per project", (l) => sizeText(l.max_project_storage_bytes)),
-        dataRow("Total storage", (l, c) => `${sizeText(l.max_account_storage_bytes)}${c.audience === "team" ? ", shared" : ""}`),
+        dataRow("Storage per project", (l) => sizeText(l.max_project_storage_bytes), "For one project's datasets."),
+        dataRow("Storage", (l, c) => shared(c, sizeText(l.max_account_storage_bytes)), "One total for datasets, project documents and collected responses."),
         dataRow("Analyses per day", (l) => num(l.max_analyses_per_day), "Statistical analyses never use AI credits."),
         dataRow("Exports", (l) => l.exports.map(exportName).join(", ")),
         dataRow("Merge and append datasets", (l) => l.can_combine),
+        ...(cards.every((c) => typeof lim(c)?.max_versions_per_dataset === "number") ? [dataRow("Versions per dataset", (l) => num(l.max_versions_per_dataset!), "Each cleaning step you save is a version.")] : []),
       ] : []),
+      ...moreRows("PDF library", more.library, [
+        ["PDFs", (l, c) => shared(c, num(l.max_documents))],
+        ["Library storage", (l, c) => shared(c, sizeText(l.max_storage_bytes))],
+        ["Largest PDF", (l) => sizeText(l.max_file_bytes)],
+      ]),
+      ...moreRows("Data collection", more.collection, [
+        ["Open forms at once", (l) => (l.max_open_forms === null ? "Unlimited" : num(l.max_open_forms))],
+        ["Responses a month", (l, c) => shared(c, num(l.max_responses_per_month)), "Team entry and public links together."],
+        ["Datasets update from forms", (l) => l.live_datasets, "New responses reach the form's Data Studio dataset, and rounds can be merged."],
+        ["Data collectors and double entry", (l) => l.team_tools, "Invite people only to enter data, assign forms with targets, and enter records twice to catch typing errors."],
+      ]),
+      ...moreRows("People per project", more.people, [
+        ["Reviewers", (l) => people(l.reviewer), "Supervisors and others who read, comment and review."],
+        ["Editors", (l) => people(l.editor)],
+        ["Viewers", (l) => people(l.viewer)],
+      ]),
+      ...(hasTeam && more.team?.max_guests !== undefined ? [{ group: "People per project", label: "Team guests", hint: "Free seats for people outside the team.", values: pick((c) => (c.audience === "team" ? num(more.team!.max_guests!) : false)) }] : []),
       { group: "Data Studio statistics", label: "Statistical methods", values: pick((c) => num(methodsForTier(PLAN_METHOD_TIER[c.key]).length)) },
       ...stats.rows.filter((r) => !tierLines.has(r.label)).map((r) => ({ ...r, values: idx.map((i) => r.values[i]) })),
     ],
@@ -233,7 +288,40 @@ export function limitsByPlan(rows: Record<string, unknown>[] | null | undefined)
       max_datasets_per_project: n("max_datasets_per_project"), max_rows: n("max_rows"), max_columns: n("max_columns"), max_upload_bytes: n("max_upload_bytes"),
       max_project_storage_bytes: n("max_project_storage_bytes"), max_account_storage_bytes: n("max_account_storage_bytes"), max_analyses_per_day: n("max_analyses_per_day"),
       exports: Array.isArray(r.exports) ? (r.exports as unknown[]).map(String) : ["csv"], can_combine: r.can_combine === true,
+      ...(Number.isFinite(n("max_versions_per_dataset")) && r.max_versions_per_dataset !== null ? { max_versions_per_dataset: n("max_versions_per_dataset") } : {}),
     };
+  }
+  return out;
+}
+
+/** The other limit tables' rows, keyed by plan. A table with a missing or odd value for some plan leaves that plan out. */
+export function moreLimits(rows: { library?: Record<string, unknown>[] | null; collection?: Record<string, unknown>[] | null; people?: Record<string, unknown>[] | null; team?: Record<string, unknown>[] | null }): MoreLimits {
+  const out: MoreLimits = {};
+  const n = (v: unknown) => (v === null || v === undefined || v === "" ? NaN : Number(v));
+  const isPlan = (k: unknown): k is PlanKey => PLAN_KEYS.includes(String(k) as PlanKey);
+  for (const r of rows.library ?? []) {
+    if (!isPlan(r.plan_key)) continue;
+    const v = { max_documents: n(r.max_documents), max_storage_bytes: n(r.max_storage_bytes), max_file_bytes: n(r.max_file_bytes) };
+    if (Object.values(v).every(Number.isFinite)) (out.library ??= {})[r.plan_key] = v;
+  }
+  for (const r of rows.collection ?? []) {
+    if (!isPlan(r.plan_key)) continue;
+    const open = r.max_open_forms === null ? null : n(r.max_open_forms);
+    const month = n(r.max_responses_per_month);
+    if ((open !== null && !Number.isFinite(open)) || !Number.isFinite(month)) continue;
+    (out.collection ??= {})[r.plan_key] = { max_open_forms: open, max_responses_per_month: month, team_tools: r.team_tools === true, live_datasets: r.live_datasets === true };
+  }
+  const people: Record<string, { reviewer?: number; editor?: number; viewer?: number }> = {};
+  for (const r of rows.people ?? []) {
+    if (!isPlan(r.plan_key) || !["reviewer", "editor", "viewer"].includes(String(r.role)) || !Number.isFinite(n(r.max_per_project))) continue;
+    (people[r.plan_key] ??= {})[String(r.role) as "reviewer"] = n(r.max_per_project);
+  }
+  for (const [k, v] of Object.entries(people)) {
+    (out.people ??= {})[k as PlanKey] = { reviewer: v.reviewer ?? 0, editor: v.editor ?? 0, viewer: v.viewer ?? 0 };
+  }
+  for (const r of rows.team ?? []) {
+    if (r.plan_key !== "team" || !Number.isFinite(n(r.value))) continue;
+    if (["max_projects", "max_guests", "max_storage_mb"].includes(String(r.limit_key))) (out.team ??= {})[String(r.limit_key) as "max_projects"] = n(r.value);
   }
   return out;
 }
