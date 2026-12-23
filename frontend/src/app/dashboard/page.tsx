@@ -61,62 +61,61 @@ export default async function DashboardPage() {
   if (!profile.role) redirect("/onboarding");
 
   const supabase = await createClient();
-  const { data: studies } = await supabase
-    .from("studies")
-    // "*" so the dashboard still lists projects if the stage columns are not in the database yet.
-    .select("*")
-    .eq("owner_id", profile.id)
-    .order("last_activity_at", { ascending: false });
+  // Round one needs only the person: their projects, credits, trash and memberships.
+  const [{ data: studies }, headroom, { data: trashed }, { data: memberships }] = await Promise.all([
+    supabase
+      .from("studies")
+      // "*" so the dashboard still lists projects if the stage columns are not in the database yet.
+      .select("*")
+      .eq("owner_id", profile.id)
+      .order("last_activity_at", { ascending: false }),
+    getHeadroom(createAdminClient(), profile.id).catch(() => null),
+    createAdminClient().rpc("study_trash_list", { p_actor: profile.id }),
+    supabase.from("project_memberships").select("study_id, role").eq("user_id", profile.id),
+  ]);
 
   const studyIds = studies?.map((s) => s.id) ?? [];
   const titleById = new Map((studies ?? []).map((s) => [s.id, s.title]));
+  const sharedIds = ((memberships ?? []) as { study_id: string }[]).map((m) => m.study_id).filter((id) => !studyIds.includes(id));
 
-  const [{ data: milestones }, { data: versions }, headroom, { data: trashed }, { data: threads }, { data: forms }, { data: memberships }] = await Promise.all([
+  // Round two needs the project ids. Versions come back as a short list (no protocol text); the full row is read only for the latest one.
+  const [{ data: milestones }, { data: versions }, { data: threads }, { data: forms }, { data: shared }] = await Promise.all([
     studyIds.length
-      ? supabase
-          .from("milestones")
-          .select("study_id, milestone_type, status, target_date, updated_at")
-          .in("study_id", studyIds)
+      ? supabase.from("milestones").select("study_id, milestone_type, status, target_date, updated_at").in("study_id", studyIds)
       : Promise.resolve({ data: [] }),
     studyIds.length
       ? supabase
           .from("protocol_versions")
-          .select("*")
+          .select("id, study_id, status, version_number, rec_approved_on")
           .in("study_id", studyIds)
           .in("status", ["draft", "registered"])
           .order("version_number", { ascending: false })
       : Promise.resolve({ data: [] }),
-    getHeadroom(createAdminClient(), profile.id).catch(() => null),
-    createAdminClient().rpc("study_trash_list", { p_actor: profile.id }),
     studyIds.length ? supabase.from("review_threads").select("id, study_id, section").in("study_id", studyIds).eq("status", "open").limit(200) : Promise.resolve({ data: [] }),
-    // "*" style fallbacks: before a migration is pasted these tables may be missing; the list then leaves those items out.
+    // Before a migration is pasted these tables may be missing; the list then leaves those items out.
     studyIds.length ? supabase.from("dc_forms").select("id, study_id, title").in("study_id", studyIds).eq("status", "open").limit(20) : Promise.resolve({ data: [] }),
-    supabase.from("project_memberships").select("study_id, role").eq("user_id", profile.id),
-  ]);
-  const threadIds = ((threads ?? []) as { id: string }[]).map((t) => t.id);
-  const formIds = ((forms ?? []) as { id: string }[]).map((f) => f.id);
-  const sharedIds = ((memberships ?? []) as { study_id: string }[]).map((m) => m.study_id).filter((id) => !studyIds.includes(id));
-  const [{ data: comments }, responseCounts, { data: shared }] = await Promise.all([
-    threadIds.length ? supabase.from("review_comments").select("thread_id, author_id, created_at").in("thread_id", threadIds).order("created_at", { ascending: false }).limit(1000) : Promise.resolve({ data: [] }),
-    Promise.all(formIds.map(async (id) => [id, (await supabase.from("dc_responses").select("id", { count: "exact", head: true }).eq("form_id", id).neq("status", "void")).count ?? 0] as const)),
     sharedIds.length ? supabase.from("studies").select("id, title, last_activity_at, kind").in("id", sharedIds).is("deleted_at", null).order("last_activity_at", { ascending: false }) : Promise.resolve({ data: [] }),
   ]);
   const roleOfShared = new Map(((memberships ?? []) as { study_id: string; role: string }[]).map((m) => [m.study_id, m.role]));
   const trashCount = Array.isArray(trashed) ? trashed.length : 0;
-
+  type VersionLite = { id: string; study_id: string; status: string; version_number: number; rec_approved_on?: string | null };
   // Latest open version per study (rows arrive newest first).
-  const versionByStudy = new Map<string, ProtocolVersionRow>();
-  for (const v of (versions ?? []) as ProtocolVersionRow[]) {
-    if (!versionByStudy.has(v.study_id)) versionByStudy.set(v.study_id, v);
-  }
-  const versionIds = [...versionByStudy.values()].map((v) => v.id);
+  const latestIdByStudy = new Map<string, string>();
+  for (const v of (versions ?? []) as VersionLite[]) if (!latestIdByStudy.has(v.study_id)) latestIdByStudy.set(v.study_id, v.id);
+  const versionIds = [...latestIdByStudy.values()];
+  const threadIds = ((threads ?? []) as { id: string }[]).map((t) => t.id);
+  const formIds = ((forms ?? []) as { id: string }[]).map((f) => f.id);
 
-  const [{ data: objectives }, { data: variables }] = versionIds.length
-    ? await Promise.all([
-        supabase.from("protocol_objectives").select("*").in("protocol_version_id", versionIds),
-        supabase.from("protocol_variables").select("*").in("protocol_version_id", versionIds),
-      ])
-    : [{ data: [] }, { data: [] }];
+  // Round three: comments, response counts and the latest versions with their objectives and variables, for the progress bars.
+  const [{ data: comments }, responseCounts, { data: fullVersions }, { data: objectives }, { data: variables }] = await Promise.all([
+    threadIds.length ? supabase.from("review_comments").select("thread_id, author_id, created_at").in("thread_id", threadIds).order("created_at", { ascending: false }).limit(1000) : Promise.resolve({ data: [] }),
+    formResponseCounts(supabase, formIds),
+    versionIds.length ? supabase.from("protocol_versions").select("*").in("id", versionIds) : Promise.resolve({ data: [] }),
+    versionIds.length ? supabase.from("protocol_objectives").select("*").in("protocol_version_id", versionIds) : Promise.resolve({ data: [] }),
+    versionIds.length ? supabase.from("protocol_variables").select("*").in("protocol_version_id", versionIds) : Promise.resolve({ data: [] }),
+  ]);
+  const versionByStudy = new Map<string, ProtocolVersionRow>();
+  for (const v of (fullVersions ?? []) as ProtocolVersionRow[]) versionByStudy.set(v.study_id, v);
 
   const milestonesByStudy = new Map<string, MilestoneLite[]>();
   for (const m of (milestones ?? []) as MilestoneLite[]) {
@@ -163,9 +162,9 @@ export default async function DashboardPage() {
     threads: (threads ?? []) as { id: string; study_id: string; section: string }[],
     comments: (comments ?? []) as { thread_id: string; author_id: string | null; created_at: string }[],
     milestones: (milestones ?? []) as MilestoneLite[],
-    versions: (versions ?? []) as { study_id: string; status: string; version_number: number; rec_approved_on?: string | null }[],
+    versions: (versions ?? []) as VersionLite[],
     forms: (forms ?? []) as { id: string; study_id: string; title: string }[],
-    responses: new Map(responseCounts), noRecReminder,
+    responses: responseCounts, noRecReminder,
   }).slice(0, 8);
 
   const firstName = profile.full_name.split(" ")[0];
@@ -397,4 +396,16 @@ export default async function DashboardPage() {
       </div>
     </main>
   );
+}
+
+/** Responses (not voided) per open form, in one query. Before 20270226090000 the counting function is missing: then one count per form, as before. */
+async function formResponseCounts(supabase: Awaited<ReturnType<typeof createClient>>, formIds: string[]): Promise<Map<string, number>> {
+  if (!formIds.length) return new Map();
+  const { data, error } = await supabase.rpc("dc_form_response_counts", { p_forms: formIds });
+  if (!error && Array.isArray(data)) {
+    const counts = new Map(formIds.map((id) => [id, 0]));
+    for (const r of data as { form_id: string; responses: number | string }[]) counts.set(r.form_id, Number(r.responses) || 0);
+    return counts;
+  }
+  return new Map(await Promise.all(formIds.map(async (id) => [id, (await supabase.from("dc_responses").select("id", { count: "exact", head: true }).eq("form_id", id).neq("status", "void")).count ?? 0] as const)));
 }

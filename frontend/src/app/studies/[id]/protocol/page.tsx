@@ -12,90 +12,84 @@ import { HistoryPanel, type SnapshotRow } from "./history-panel";
 export default async function ProtocolPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
   const supabase = await createClient();
-  // The profile, the project row and its current protocol version do not depend on each other, so they load together.
-  const [profile, { data: study }, { data: version }] = await Promise.all([
-    getCurrentProfile(),
+  // Everything below is started at once; each lookup waits only for what it really needs (the protocol version, or the profile),
+  // so the page costs about three database round trips instead of nine.
+  const profileP = getCurrentProfile();
+  // Promise.resolve runs the query once; a Supabase query object would run again each time it is awaited.
+  const versionP = Promise.resolve(supabase
+    .from("protocol_versions")
+    .select("*")
+    .eq("study_id", studyId)
+    .in("status", ["draft", "registered"])
+    .order("version_number", { ascending: false })
+    .limit(1)
+    .single());
+  const byVersion = versionP.then(async ({ data: v }) => {
+    if (!v) return null;
+    const reviewId = (v as { literature_review_id?: string | null }).literature_review_id;
+    const protocolDocId = (v as { protocol_document_id?: string | null }).protocol_document_id;
+    const [{ data: objectives }, { data: variables }, { data: amendment }, { data: reviewDoc }, { data: protocolDoc }, snapshots] = await Promise.all([
+      supabase.from("protocol_objectives").select("*").eq("protocol_version_id", v.id).order("display_order"),
+      supabase.from("protocol_variables").select("*").eq("protocol_version_id", v.id).order("display_order"),
+      supabase.from("amendments").select("status, reason").eq("new_version_id", v.id).maybeSingle(),
+      // Chapter two, the literature review, when this version has one that still exists (reorganisation plan, PR 12).
+      reviewId ? supabase.from("manuscripts").select("id, title, word_count").eq("id", reviewId).maybeSingle() : Promise.resolve({ data: null }),
+      // The full protocol document in Writing (PR 14).
+      protocolDocId ? supabase.from("manuscripts").select("id, title, word_count").eq("id", protocolDocId).maybeSingle() : Promise.resolve({ data: null }),
+      loadSnapshots(supabase, v.id),
+    ]);
+    return { objectives, variables, amendment, reviewDoc, protocolDoc, snapshots };
+  });
+  // Sites and ethics committees from the person's own other projects, suggested again (reorganisation plan, PR 9).
+  const rememberedP = profileP.then(async (pr) => {
+    if (!pr) return rememberedChoices([]);
+    const { data: ownStudies } = await supabase.from("studies").select("id").eq("owner_id", pr.id).neq("id", studyId).order("updated_at", { ascending: false }).limit(100);
+    const ownIds = (ownStudies ?? []).map((s) => s.id as string);
+    const earlier = (fields: string) => supabase.from("protocol_versions").select(fields).in("study_id", ownIds).order("created_at", { ascending: false }).limit(300);
+    const withSites = ownIds.length ? await earlier("site, sites, ethical_approval_body") : { data: [], error: null };
+    // Before the study sites migration the sites column is missing; read the single site field instead.
+    const { data: earlierRows } = withSites.error ? await earlier("site, ethical_approval_body") : withSites;
+    return rememberedChoices((earlierRows ?? []) as { site?: string | null; sites?: unknown; ethical_approval_body?: string | null }[]);
+  });
+
+  const [profile, { data: study }, { data: version }, loaded, role, { data: refRows }, { data: studySupervisor }, { data: pendingInvitation }, remembered] = await Promise.all([
+    profileP,
     supabase.from("studies").select("id, title, owner_id, current_enrollment").eq("id", studyId).single(),
+    versionP,
+    byVersion,
+    roleOf(supabase, studyId),
+    supabase.from("study_references").select("id, authors, title, year").eq("study_id", studyId).order("display_order"),
     supabase
-      .from("protocol_versions")
-      .select("*")
+      .from("project_memberships")
+      .select("user_id, profiles!user_id(id, full_name)")
       .eq("study_id", studyId)
-      .in("status", ["draft", "registered"])
-      .order("version_number", { ascending: false })
+      .eq("role", "reviewer")
+      .order("created_at")
       .limit(1)
-      .single(),
+      .maybeSingle(),
+    supabase
+      .from("project_invitations")
+      .select("id, invited_email:email")
+      .eq("study_id", studyId)
+      .eq("role", "reviewer")
+      .eq("status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    rememberedP,
   ]);
   if (!profile) redirect("/login");
   if (!study) notFound();
-  if (!version) notFound();
+  if (!version || !loaded) notFound();
 
-  const [{ data: objectives }, { data: variables }, { data: studySupervisor }, { data: pendingInvitation }, { data: amendment }] =
-    await Promise.all([
-      supabase
-        .from("protocol_objectives")
-        .select("*")
-        .eq("protocol_version_id", version.id)
-        .order("display_order"),
-      supabase
-        .from("protocol_variables")
-        .select("*")
-        .eq("protocol_version_id", version.id)
-        .order("display_order"),
-      supabase
-        .from("project_memberships")
-        .select("user_id, profiles!user_id(id, full_name)")
-        .eq("study_id", studyId)
-        .eq("role", "reviewer")
-        .order("created_at")
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("project_invitations")
-        .select("id, invited_email:email")
-        .eq("study_id", studyId)
-        .eq("role", "reviewer")
-        .eq("status", "pending")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("amendments")
-        .select("status, reason")
-        .eq("new_version_id", version.id)
-        .maybeSingle(),
-    ]);
-
-  const [role, { data: refRows }] = await Promise.all([
-    roleOf(supabase, studyId),
-    supabase.from("study_references").select("id, authors, title, year").eq("study_id", studyId).order("display_order"),
-  ]);
+  const { objectives, variables, amendment, reviewDoc, protocolDoc, snapshots } = loaded;
   const references = (refRows ?? []).map((r) => ({ id: r.id as string, label: referenceLabel(r) }));
-  // Chapter two, the literature review, when this version has one that still exists (reorganisation plan, PR 12).
-  const reviewId = (version as { literature_review_id?: string | null }).literature_review_id;
-  const { data: reviewDoc } = reviewId ? await supabase.from("manuscripts").select("id, title, word_count").eq("id", reviewId).maybeSingle() : { data: null };
   const literatureReview = reviewDoc ? { id: reviewDoc.id as string, title: reviewDoc.title as string, words: (reviewDoc.word_count as number) ?? 0 } : null;
-  // The full protocol document in Writing (PR 14).
-  const protocolDocId = (version as { protocol_document_id?: string | null }).protocol_document_id;
-  const { data: protocolDoc } = protocolDocId ? await supabase.from("manuscripts").select("id, title, word_count").eq("id", protocolDocId).maybeSingle() : { data: null };
   const protocolDocument = protocolDoc ? { id: protocolDoc.id as string, title: protocolDoc.title as string, words: (protocolDoc.word_count as number) ?? 0 } : null;
-  // Sites and ethics committees from the person's own other projects, suggested again (reorganisation plan, PR 9).
-  const { data: ownStudies } = await supabase.from("studies").select("id").eq("owner_id", profile.id).neq("id", studyId).order("updated_at", { ascending: false }).limit(100);
-  const ownIds = (ownStudies ?? []).map((s) => s.id as string);
-  const earlier = (fields: string) => supabase.from("protocol_versions").select(fields).in("study_id", ownIds).order("created_at", { ascending: false }).limit(300);
-  const withSites = ownIds.length ? await earlier("site, sites, ethical_approval_body") : { data: [], error: null };
-  // Before the study sites migration the sites column is missing; read the single site field instead.
-  const { data: earlierRows } = withSites.error ? await earlier("site, ethical_approval_body") : withSites;
-  const remembered = rememberedChoices((earlierRows ?? []) as { site?: string | null; sites?: unknown; ethical_approval_body?: string | null }[]);
   const isOwner = role === "owner";
   const supervisorProfile = studySupervisor?.profiles as unknown as { id: string; full_name: string } | null;
   const isAttachedSupervisor = role === "reviewer";
   const readOnly = version.status !== "draft" || !can(role, "write");
-
-  const { data: snaps } = await supabase.from("protocol_snapshots").select("id, kind, label, created_at, created_by").eq("version_id", version.id).order("created_at", { ascending: false }).limit(40);
-  const authorIds = [...new Set((snaps ?? []).map((s) => s.created_by).filter(Boolean))] as string[];
-  const { data: authors } = authorIds.length ? await supabase.from("profiles").select("id, full_name").in("id", authorIds) : { data: [] };
-  const nameOf = new Map((authors ?? []).map((a) => [a.id, a.full_name]));
-  const snapshots: SnapshotRow[] = (snaps ?? []).map((s) => ({ id: s.id, kind: s.kind, label: s.label, created_at: s.created_at, author: s.created_by ? nameOf.get(s.created_by) ?? null : null }));
 
   return (
     <div className="min-h-screen bg-paper">
@@ -128,6 +122,15 @@ export default async function ProtocolPage({ params }: { params: Promise<{ id: s
       />
     </div>
   );
+}
+
+/** The version's saved snapshots with their authors' names: two round trips, run alongside the rest of the page. */
+async function loadSnapshots(supabase: Awaited<ReturnType<typeof createClient>>, versionId: string): Promise<SnapshotRow[]> {
+  const { data: snaps } = await supabase.from("protocol_snapshots").select("id, kind, label, created_at, created_by").eq("version_id", versionId).order("created_at", { ascending: false }).limit(40);
+  const authorIds = [...new Set((snaps ?? []).map((s) => s.created_by).filter(Boolean))] as string[];
+  const { data: authors } = authorIds.length ? await supabase.from("profiles").select("id, full_name").in("id", authorIds) : { data: [] };
+  const nameOf = new Map((authors ?? []).map((a) => [a.id, a.full_name]));
+  return (snaps ?? []).map((s) => ({ id: s.id, kind: s.kind, label: s.label, created_at: s.created_at, author: s.created_by ? nameOf.get(s.created_by) ?? null : null }));
 }
 
 /** "Mwangi et al. (2021) Prevalence of ..." for the cite picker. */
