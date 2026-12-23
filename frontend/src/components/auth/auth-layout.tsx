@@ -1,17 +1,12 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowLeft, BookOpen, Calculator, FlaskConical } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { BrandLogo } from "@/components/brand";
+import { ResearchStack } from "@/components/marketing/research-stack";
 
 // One layout for every account page, with its own minimal chrome: the logo, a way back to the homepage and a link to the other account page.
-// Desktop is two columns (a short panel about ToProt on the left, the form on the right). On a phone the panel is dropped and the form
+// Desktop is two columns (the study graphic on the left, the form on the right). On a phone the panel is dropped and the form
 // starts straight under the header.
-
-const BENEFITS = [
-  { icon: FlaskConical, title: "Research protocols", note: "Plan your methodology with structured guidance." },
-  { icon: BookOpen, title: "Literature and references", note: "Discover, organise and cite research evidence." },
-  { icon: Calculator, title: "Research tools", note: "Calculators and statistical utilities, free to use." },
-];
 
 export type SwitchLink = { prompt: string; label: string; href: string };
 
@@ -40,21 +35,11 @@ export function AuthLayout({ title, subtitle, children, switchLink }: { title: s
       </header>
 
       <div className="grid flex-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <aside aria-label="About ToProt" className="hidden bg-navy px-10 py-12 text-white lg:flex lg:flex-col lg:justify-center xl:px-16">
-          <div className="max-w-md">
-            <h2 className="type-section !text-white">Your research starts here.</h2>
-            <p className="mt-3 text-base text-white/80">Design studies, discover evidence, manage references, and organize research in one workspace.</p>
-            <ul className="mt-8 space-y-5">
-              {BENEFITS.map((b) => (
-                <li key={b.title} className="flex items-start gap-3">
-                  <span aria-hidden="true" className="flex h-9 w-9 flex-none items-center justify-center rounded-control bg-white/10"><b.icon className="h-[18px] w-[18px]" strokeWidth={1.9} /></span>
-                  <span>
-                    <span className="block text-sm font-semibold text-white">{b.title}</span>
-                    <span className="block text-sm text-white/75">{b.note}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+        <aside aria-label="About ToProt" className="hidden bg-soft px-10 py-12 lg:flex lg:flex-col lg:justify-center xl:px-16">
+          <div className="mx-auto w-full max-w-[560px]">
+            <h2 className="type-section">Your research starts here.</h2>
+            <p className="mt-3 max-w-md text-balance text-base text-ink-soft">Take your study from first idea to finished paper, in one workspace.</p>
+            <ResearchStack className="mt-10 w-full" />
           </div>
         </aside>
 
