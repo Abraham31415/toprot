@@ -15,6 +15,7 @@ import type { DocNode } from "@/lib/writing/doc";
 import { signedFigureUrl } from "./figure-url";
 import { CommentHighlights } from "./comment-highlights";
 import { GhostText } from "./ghost-text";
+import { Deletion, Insertion, TrackChanges } from "./track-changes";
 
 // What the editor needs to draw a citation: the formatted text, and a plain fallback while a style is loading.
 export type CitationContext = {
@@ -229,5 +230,8 @@ export function buildExtensions(placeholder: string, opts: { onSelectThread?: (t
     CommentHighlights.configure({ onSelect: (id: string) => opts.onSelectThread?.(id) }),
     CitationTrigger.configure({ onCite: (at?: number) => opts.onCite?.(at) }),
     GhostText.configure({ onRequest: () => opts.onSuggest?.() }),
+    Insertion,
+    Deletion,
+    TrackChanges,
   ];
 }

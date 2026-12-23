@@ -25,6 +25,8 @@ function renderText(n: DocNode): string {
       case "superscript": out = `<sup>${out}</sup>`; break;
       case "subscript": out = `<sub>${out}</sub>`; break;
       case "link": { const h = safeHref(m.attrs?.href); if (h) out = `<a href="${esc(h)}">${out}</a>`; break; }
+      case "insertion": out = `<ins>${out}</ins>`; break;
+      case "deletion": out = `<del>${out}</del>`; break;
     }
   }
   return out;

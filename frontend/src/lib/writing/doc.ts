@@ -24,7 +24,8 @@ const MAX_TEXT = 200_000;
 
 const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock", "horizontalRule", "table", "tableRow", "tableCell", "tableHeader", "figure", "protocolBlock"]);
 const INLINES = new Set(["text", "hardBreak", "citation"]);
-const MARKS = new Set(["bold", "italic", "underline", "strike", "code", "superscript", "subscript", "link"]);
+// insertion and deletion are suggested edits (track changes, lib/writing/track-changes.ts): who made each and when.
+const MARKS = new Set(["bold", "italic", "underline", "strike", "code", "superscript", "subscript", "link", "insertion", "deletion"]);
 
 export const FIGURE_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpe?g|gif)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -104,6 +105,10 @@ function cleanMarks(marks: unknown): Mark[] | undefined {
       const href = safeHref((m as Mark).attrs?.href);
       if (!href) continue; // an unsafe link keeps its text but loses the link
       out.push({ type, attrs: { href } });
+    } else if (type === "insertion" || type === "deletion") {
+      const a = (m as Mark).attrs ?? {};
+      const at = typeof a.at === "string" && !Number.isNaN(Date.parse(a.at)) ? new Date(a.at).toISOString() : null;
+      out.push({ type, attrs: { by: typeof a.by === "string" && UUID.test(a.by) ? a.by : null, name: str(a.name, 80) ?? "Someone", at } });
     } else out.push({ type });
   }
   return out.length ? out : undefined;
@@ -155,7 +160,8 @@ export function validateDoc(input: unknown, manuscriptId: string | null = null):
 
 /** Plain text of one block, with hard breaks as spaces and citations omitted. */
 function inlineText(node: DocNode): string {
-  if (node.type === "text") return node.text ?? "";
+  // A suggested deletion is not part of the text yet it reads as: word counts and checks see the text as if every suggestion were accepted.
+  if (node.type === "text") return node.marks?.some((m) => m.type === "deletion") ? "" : node.text ?? "";
   if (node.type === "hardBreak") return " ";
   return (node.content ?? []).map(inlineText).join("");
 }

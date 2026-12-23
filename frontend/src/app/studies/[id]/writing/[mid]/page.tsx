@@ -62,6 +62,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
         canComment={can(role, "comment")}
         initialThread={thread && isUuid(thread) ? thread : null}
         userId={profile.id}
+        myName={profile.full_name || "Someone"}
         myOrcid={profile.orcid_id ?? null}
       />
     </div>
