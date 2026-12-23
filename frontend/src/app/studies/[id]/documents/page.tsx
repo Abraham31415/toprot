@@ -16,13 +16,19 @@ export default async function DocumentsPage({ params }: { params: Promise<{ id: 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=/studies/${studyId}/documents`);
-  const { data: study } = await supabase.from("studies").select("id, title").eq("id", studyId).single();
+  const { data: study } = await supabase.from("studies").select("id, title, team_id").eq("id", studyId).single();
   if (!study) notFound();
   const role = await roleOf(supabase, studyId);
   if (!role) notFound();
   // Before the database update is pasted the table is missing; the page then shows an empty list and a note.
   const { data, error } = await supabase.from("project_documents").select("id, name, mime, size_bytes, source, uploaded_by, created_at").eq("study_id", studyId).order("created_at", { ascending: false }).limit(500);
-  const docs = (data ?? []) as ProjectDoc[];
+  const own = (data ?? []) as ProjectDoc[];
+  // On a team project, team files attached to this project show here too, so the project has one list of documents.
+  const { data: teamRows } = study.team_id
+    ? await supabase.from("team_documents").select("id, name, mime, size_bytes, uploaded_by, created_at").eq("study_id", studyId).eq("status", "ready").is("deleted_at", null).limit(500)
+    : { data: [] };
+  const teamDocs = ((teamRows ?? []) as Omit<ProjectDoc, "source">[]).map((d) => ({ ...d, source: "team" as const }));
+  const docs = [...own, ...teamDocs].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const ids = [...new Set(docs.map((d) => d.uploaded_by).filter((x): x is string => !!x))];
   const { data: people } = ids.length ? await supabase.from("profiles").select("id, full_name").in("id", ids) : { data: [] };
   const names = Object.fromEntries(((people ?? []) as { id: string; full_name: string | null }[]).map((p) => [p.id, p.full_name ?? "Someone"]));
@@ -35,7 +41,7 @@ export default async function DocumentsPage({ params }: { params: Promise<{ id: 
         {error && <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">Project documents need a database update that is not in place yet.</p>}
         <DocumentsPanel studyId={studyId} userId={user.id} canUpload={can(role, "write")} isOwner={role === "owner"} docs={docs} names={names} />
         <Hint className="mt-4">
-          <p>Documents are private to the people on this project. PDF, Word, Excel, PowerPoint, CSV, text, RTF, PNG and JPEG, up to 25 MB each. They count towards the same storage as Data Studio.</p>
+          <p>Documents are private to the people on this project. PDF, Word, Excel, PowerPoint, CSV, text, RTF, PNG and JPEG, up to 25 MB each. They count towards the same storage as Data Studio. On a team project, team files attached to it are listed here as well.</p>
           <p>To bring files from Google Drive or OneDrive, connect them on your <Link href="/account" className="underline">Account page</Link>. Reference files go in through References, PDFs to read through the Library, and data sets through Data Studio, which each have the same buttons.</p>
         </Hint>
       </div>

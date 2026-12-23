@@ -37,7 +37,7 @@ export type TeamOverview = {
   seats: { paid_used: number; paid_invited: number; guests_used: number; guests_invited: number };
   members: { user_id: string; full_name: string; institution: string | null; role: TeamRole; seat_type: "paid" | "guest"; joined_at: string; projects: number }[];
   invitations: { id: string; email: string; role: TeamInviteRole; created_at: string; expires_at: string; delivery_status: string; delivery_error: string | null; expired: boolean }[];
-  stats: { projects: number; active_projects: number; documents: number; storage_bytes: number; shared_references: number; submissions: number; approvals: number };
+  stats: { projects: number; active_projects: number; documents: number; storage_bytes: number; storage_limit_bytes?: number; storage_scope?: "shared" | "team_documents"; shared_references: number; submissions: number; approvals: number };
   projects: { id: string; title: string; status: string; owner: string; owner_id: string; last_activity_at: string; people: number; your_role: ProjectRole | null }[];
 };
 export type TeamSummary = { id: string; name: string; role: TeamRole; seat_type: "paid" | "guest"; members: number; projects: number };
@@ -76,7 +76,8 @@ export const ACTIVITY_TEXT: Record<string, string> = {
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1048576).toFixed(1)} MB`;
+  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`;
+  return `${Number((n / 1073741824).toFixed(1))} GB`;
 }
 
 const MESSAGES: Record<string, string> = {

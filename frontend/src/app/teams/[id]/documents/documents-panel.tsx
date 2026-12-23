@@ -1,9 +1,10 @@
 "use client";
 
 import { useId, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, FileText, Trash2, Upload } from "lucide-react";
-import { Button } from "@/components/ds";
+import { Button, Hint } from "@/components/ds";
 import { createClient } from "@/lib/supabase/client";
 import { formatBytes, type TeamDocument, type TeamRole } from "@/lib/collab/teams";
 import { deleteDocument, documentDownloadUrl, finalizeDocument, registerDocument } from "@/app/teams/actions";
@@ -14,11 +15,10 @@ const MIME_BY_EXT: Record<string, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
 
-export function DocumentsPanel({ teamId, userId, role, canUpload, docs, projects }: { teamId: string; userId: string; role: TeamRole; canUpload: boolean; docs: TeamDocument[]; projects: { id: string; title: string }[] }) {
+export function DocumentsPanel({ teamId, userId, role, canUpload, docs, storage }: { teamId: string; userId: string; role: TeamRole; canUpload: boolean; docs: TeamDocument[]; storage: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
-  const ids = { file: useId(), project: useId() };
-  const [project, setProject] = useState("");
+  const fileId = useId();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error?: string; message?: string } | null>(null);
   const [pending, start] = useTransition();
@@ -31,7 +31,7 @@ export function DocumentsPanel({ teamId, userId, role, canUpload, docs, projects
     if (!mime) { setNotice({ error: "That file type is not allowed. Use PDF, Word, Excel, CSV, text, PNG or JPEG." }); return; }
     setBusy(true); setNotice(null);
     try {
-      const reg = await registerDocument(teamId, file.name, mime, file.size, project || null);
+      const reg = await registerDocument(teamId, file.name, mime, file.size, null);
       if (reg.error || !reg.id || !reg.path) { setNotice({ error: reg.error ?? "Could not start the upload." }); return; }
       // The file goes straight to private storage under the user's own session; storage rules allow only this pending upload.
       const { error } = await createClient().storage.from("team-documents").upload(reg.path, file, { contentType: mime, upsert: false });
@@ -48,7 +48,7 @@ export function DocumentsPanel({ teamId, userId, role, canUpload, docs, projects
 
   return (
     <div className="flex flex-col gap-6">
-      <p className="max-w-3xl text-sm text-ink-soft">Files are stored privately. {role === "guest" ? "You can open documents attached to projects you are on." : "Team members can open team files. A file attached to a project is also visible to that project's people, including guest reviewers."} PDF, Word, Excel, CSV, text, PNG and JPEG, up to 10 MB each.</p>
+      <p className="max-w-3xl text-sm text-ink-soft">Files for the whole team. A project&apos;s own files go on that project&apos;s Documents page. {storage}.</p>
       <div role="status" aria-live="polite" className="empty:hidden">
         {notice?.error && <p className="rounded-control border border-danger-line bg-danger-bg p-3 text-sm text-danger-ink">{notice.error}</p>}
         {notice?.message && !notice.error && <p className="rounded-control border border-line bg-surface-soft p-3 text-sm">{notice.message}</p>}
@@ -56,9 +56,7 @@ export function DocumentsPanel({ teamId, userId, role, canUpload, docs, projects
       {canUpload && (
         <div className="rounded-card border border-line bg-surface p-4">
           <div className="flex flex-wrap items-end gap-3">
-            <div><label htmlFor={ids.file} className="mb-1 block text-sm font-medium">File</label><input id={ids.file} ref={input} type="file" accept={ACCEPT} className="block text-sm" /></div>
-            <div><label htmlFor={ids.project} className="mb-1 block text-sm font-medium">Attach to a project <span className="font-normal text-ink-soft">(optional)</span></label>
-              <select id={ids.project} value={project} onChange={(e) => setProject(e.target.value)} className="min-h-10 rounded-control border border-line-strong bg-surface px-3 text-sm"><option value="">Team only</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></div>
+            <div><label htmlFor={fileId} className="mb-1 block text-sm font-medium">File</label><input id={fileId} ref={input} type="file" accept={ACCEPT} className="block text-sm" /></div>
             <Button loading={busy} onClick={upload}><Upload className="h-4 w-4" aria-hidden="true" />Upload</Button>
           </div>
         </div>
@@ -68,7 +66,7 @@ export function DocumentsPanel({ teamId, userId, role, canUpload, docs, projects
           {docs.map((d) => (
             <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-sm font-medium text-ink"><FileText className="h-4 w-4 flex-none text-ink-soft" aria-hidden="true" />{d.name}</p>
-                <p className="text-xs text-ink-soft">{formatBytes(d.size_bytes)}. {d.uploaded_by ?? "Former member"}, {new Date(d.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.{d.project ? ` Project: ${d.project}.` : ""}</p></div>
+                <p className="text-xs text-ink-soft">{formatBytes(d.size_bytes)}. {d.uploaded_by ?? "Former member"}, {new Date(d.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.{d.project && d.study_id ? <> Project: <Link href={`/studies/${d.study_id}/documents`} className="underline">{d.project}</Link>.</> : ""}</p></div>
               <div className="flex gap-2">
                 <Button variant="secondary" size="sm" disabled={pending} onClick={() => download(d.id)} aria-label={`Download ${d.name}`}><Download className="h-4 w-4" aria-hidden="true" />Download</Button>
                 {(d.uploaded_by_id === userId || role === "owner" || role === "administrator") && <button type="button" disabled={pending} onClick={() => remove(d.id, d.name)} aria-label={`Delete ${d.name}`} className="rounded-control p-2 text-ink-soft hover:bg-hover hover:text-danger-ink"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>}
@@ -77,6 +75,10 @@ export function DocumentsPanel({ teamId, userId, role, canUpload, docs, projects
           ))}
         </ul>
       )}
+      <Hint label="About team documents">
+        <p>{role === "guest" ? "You can open team files attached to projects you are on." : "Paid team members can open every team file. Older files attached to a project are also listed on that project's Documents page, for the people on it."}</p>
+        <p>PDF, Word, Excel, CSV, text, PNG and JPEG, up to 25 MB each. With the Team plan, team files, project documents, datasets and collected responses on team projects share one storage total.</p>
+      </Hint>
     </div>
   );
 }
