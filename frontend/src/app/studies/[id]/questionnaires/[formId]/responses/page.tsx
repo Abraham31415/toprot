@@ -27,7 +27,8 @@ export default async function ResponsesPage({ params, searchParams }: { params: 
   if (!profile) redirect("/login");
   if (!form) notFound();
 
-  let query = supabase.from("dc_responses").select("id, record_number, created_at, updated_at, status, flagged, answers, questionnaire_version_id").eq("form_id", formId).order("record_number", { ascending: false });
+  // "*" so the page still opens before double entry (verified_at) is in the database.
+  let query = supabase.from("dc_responses").select("*").eq("form_id", formId).order("record_number", { ascending: false });
   if (show === "void") query = query.eq("status", "void");
   else query = query.neq("status", "void");
   if (show === "flagged") query = query.eq("flagged", true);
@@ -73,6 +74,7 @@ export default async function ResponsesPage({ params, searchParams }: { params: 
                   <span className="flex items-center gap-2 text-xs">
                     {r.flagged && <span className="inline-flex items-center gap-1 text-amber-800"><Flag className="h-3.5 w-3.5" aria-hidden="true" />Flagged</span>}
                     {r.status === "void" && <span className="text-navy/55">Voided</span>}
+                    {(r as { verified_at?: string | null }).verified_at && <span className="text-green-800">Verified</span>}
                   </span>
                 </Link>
               </li>

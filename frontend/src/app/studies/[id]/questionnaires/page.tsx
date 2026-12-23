@@ -121,6 +121,9 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                   {canWrite && q.form && (responseCounts.get(q.form.id) ?? 0) > 0 && (
                     <ToDatasetButton studyId={studyId} formId={q.form.id} datasetId={(q.form as { dataset_id?: string | null }).dataset_id ?? null} />
                   )}
+                  {canWrite && q.form && (
+                    <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/collectors`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">Collectors{usage?.team_tools ? "" : " (Advanced)"}</Link>
+                  )}
                   {canWrite && q.form?.status === "open" && (
                     <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/enter`} className="rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white">Enter data</Link>
                   )}

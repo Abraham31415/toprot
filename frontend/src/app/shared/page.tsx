@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ROLE_LABEL, TITLE_TEXT, type MemberRole, type TitleLabel } from "@/lib/collab/roles";
 import { InvitationRow, type PendingInvitation } from "./invitation-row";
+import { progressText, type MyForm } from "@/lib/data-collection/collectors";
 
 export const metadata: Metadata = { title: "Shared with me", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -20,10 +21,13 @@ export default async function SharedWithMePage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   const db = createAdminClient();
-  const [{ data: shared }, { data: invites }] = await Promise.all([
+  const [{ data: shared }, { data: invites }, collecting] = await Promise.all([
     db.rpc("collab_shared_with", { p_actor: user.id }),
     db.rpc("collab_my_invitations", { p_actor: user.id }),
+    // Forms this person collects data on (a collector is not a project member, so these are listed apart).
+    supabase.rpc("dc_my_collection"),
   ]);
+  const forms = (collecting.error ? [] : (collecting.data ?? [])) as MyForm[];
   const projects = (shared ?? []) as Shared[];
   const pending = (invites ?? []) as PendingInvitation[];
 
@@ -35,6 +39,21 @@ export default async function SharedWithMePage() {
           <section aria-labelledby="inv-h">
             <h2 id="inv-h" className="type-eyebrow mb-2">Invitations</h2>
             <ul className="divide-y divide-line rounded-card border border-line bg-surface">{pending.map((i) => <InvitationRow key={i.invitation_id} inv={i} />)}</ul>
+          </section>
+        )}
+        {forms.length > 0 && (
+          <section aria-labelledby="collect-h">
+            <h2 id="collect-h" className="type-eyebrow mb-2">Data collection</h2>
+            <ul className="divide-y divide-line rounded-card border border-line bg-surface">
+              {forms.map((f) => (
+                <li key={f.form_id}>
+                  <Link href={`/collect/${f.form_id}`} className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-hover">
+                    <span className="min-w-0"><span className="block font-medium text-ink">{f.title}</span><span className="block text-sm text-ink-soft">{f.project} · {progressText(f.entered, f.target)}</span></span>
+                    <span className="rounded-full bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">{f.paused ? "Paused" : "Collector"}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
         <section aria-labelledby="shared-h">
