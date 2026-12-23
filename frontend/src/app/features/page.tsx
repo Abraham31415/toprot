@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { BarChart3, BookOpen, BrainCircuit, Calculator, Calendar, ClipboardCheck, ClipboardList, FilePenLine, FileText, Files, FlaskConical, GitMerge, Library, ListChecks, ListFilter, MessageSquareText, ShieldCheck, Sigma, Users } from "lucide-react";
 import { PageShell } from "@/components/marketing/ui";
+import { ResearchStack } from "@/components/marketing/research-stack";
 import { ButtonLink } from "@/components/ds/button";
 import { CTASection, FeatureCard, ResearchModuleCard } from "@/components/ds/card";
-import { Container, PageHeader, Section, SectionHeader } from "@/components/ds/layout";
+import { Container, Section, SectionHeader } from "@/components/ds/layout";
 import { FeatureShowcase, ProductScreenshot, WorkflowSteps } from "@/components/ds/showcase";
 import { FEATURES } from "@/lib/site";
 import { PROVIDERS, PROVIDER_NAME, providerConfigured } from "@/lib/cloud/providers";
@@ -75,12 +76,17 @@ const WORKFLOW = [
 export default function FeaturesPage() {
   return (
     <PageShell>
-      <PageHeader
-        eyebrow="Features"
-        title="Everything you need to move research forward."
-        lead="Enter your study once. Search, plan, analyse, write and track in one workspace, alone or with your supervisor and team."
-        actions={<ButtonLink href="/register">Start for free</ButtonLink>}
-      />
+      <section aria-labelledby="page-title" className="bg-soft">
+        <Container className="grid items-center gap-10 py-10 sm:py-14 lg:grid-cols-2 lg:gap-12">
+          <div>
+            <p className="type-eyebrow mb-2">Features</p>
+            <h1 id="page-title" className="type-page">Everything you need to move research forward.</h1>
+            <p className="type-lead mt-3">Enter your study once. Search, plan, analyse, write and track in one workspace, alone or with your supervisor and team.</p>
+            <div className="mt-6"><ButtonLink href="/register">Start for free</ButtonLink></div>
+          </div>
+          <ResearchStack className="w-full max-w-[560px] lg:justify-self-end" />
+        </Container>
+      </section>
 
       <Section spacing="sm">
         <Container>
