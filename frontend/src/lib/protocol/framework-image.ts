@@ -1,4 +1,4 @@
-import { CANVAS, frameworkSvg, type Framework } from "./framework";
+import { canvasSize, frameworkSvg, type Framework } from "./framework";
 
 /** The framework as a PNG, drawn by the browser from its SVG at twice the canvas size. Browser only. */
 export function frameworkPng(fw: Framework): Promise<Blob | null> {
@@ -6,7 +6,8 @@ export function frameworkPng(fw: Framework): Promise<Blob | null> {
     const img = new Image();
     img.onload = () => {
       const c = document.createElement("canvas");
-      c.width = CANVAS.width * 2; c.height = CANVAS.height * 2;
+      const size = canvasSize(fw);
+      c.width = size.width * 2; c.height = size.height * 2;
       const ctx = c.getContext("2d");
       if (!ctx) { resolve(null); return; }
       ctx.scale(2, 2);
