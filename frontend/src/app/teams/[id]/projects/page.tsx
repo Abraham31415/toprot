@@ -22,7 +22,7 @@ export default async function TeamProjectsPage({ params }: { params: Promise<{ i
   const candidates = o.members.filter((m) => m.user_id !== user.id).map((m) => ({ id: m.user_id, name: m.full_name || "Unnamed", seat: m.seat_type }));
   return (
     <div className="flex flex-col gap-6">
-      <p className="max-w-3xl text-sm text-ink-soft">Team members can see that a project exists, its status and how many people are on it. Only the people its owner adds can open it. You can also move one of your own projects here from its overview page.</p>
+      <p className="max-w-3xl text-sm text-ink-soft">Team members can see that a project exists, its status and how many people are on it. Only the people added to it can open it: its owner, or the team&apos;s owner or an administrator, adds them. You can also move one of your own projects here from its overview page.</p>
       {teamCan(o.your_role, "create_project") && <NewProjectPanel teamId={id} />}
       {o.projects.length === 0 ? <p className="text-sm text-ink-soft">No team projects yet.</p> : (
         <ul className="divide-y divide-line rounded-card border border-line bg-surface">
@@ -35,7 +35,7 @@ export default async function TeamProjectsPage({ params }: { params: Promise<{ i
                 </div>
                 <span className="rounded-full bg-surface-soft px-2.5 py-0.5 text-xs font-medium">{p.your_role ? `Your role: ${ROLE_LABEL[p.your_role]}` : "No access"}</span>
               </div>
-              {(p.owner_id === user.id || o.your_role === "owner") && <ProjectPeople teamId={id} studyId={p.id} isProjectOwner={p.owner_id === user.id} candidates={candidates.concat(p.owner_id === user.id ? [] : [])} />}
+              {(p.owner_id === user.id || o.your_role === "owner" || o.your_role === "administrator") && <ProjectPeople teamId={id} studyId={p.id} isProjectOwner={p.owner_id === user.id} isTeamOwner={o.your_role === "owner"} candidates={candidates.filter((c) => c.id !== p.owner_id)} />}
             </li>
           ))}
         </ul>

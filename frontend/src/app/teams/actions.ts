@@ -108,11 +108,13 @@ export async function changeMemberRole(teamId: string, userId: string, role: str
   return r.ok ? out(teamId, "Role updated.") : { error: r.error };
 }
 
+/** The project's owner, or the team's owner or an administrator, adds a team member. The database checks who may and the seat rules. */
 export async function addMemberToProject(teamId: string, studyId: string, userId: string, role: string): Promise<TeamResult> {
-  const a = await requireProject(studyId, "invite");
-  if (!a.ok) return { error: a.error };
-  if (!isUuid(teamId) || !isMemberRole(role)) return { error: "Choose a role." };
-  const r = await simple(createAdminClient(), "team_project_add_member", { p_actor: a.userId, p_study: studyId, p_user: userId, p_role: role });
+  const me = await who();
+  if (!me) return { error: "Sign in to continue." };
+  if (!isUuid(teamId) || !isUuid(studyId) || !isUuid(userId)) return { error: "Choose a team member." };
+  if (!isMemberRole(role)) return { error: "Choose a role." };
+  const r = await simple(createAdminClient(), "team_project_add_member", { p_actor: me.id, p_study: studyId, p_user: userId, p_role: role });
   return r.ok ? out(teamId, "Added to the project.") : { error: r.error };
 }
 
