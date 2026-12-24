@@ -238,7 +238,8 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       `print("limits of agreement", lo, (lo - tq * se_loa, lo + tq * se_loa), hi, (hi - tq * se_loa, hi + tq * se_loa))`, `print(sm.OLS(diff, sm.add_constant(avg)).fit().summary().tables[1])  # proportional bias: slope of difference on mean`); break;
     case "meta_analysis": {
       const input = String(p.input ?? "binary"), measure = String(p.measure ?? "OR"), model = String(p.model ?? "REML");
-      const cols = ["e1", "n1", "e2", "n2", "m1", "sd1", "m2", "sd2", "yi", "se"].filter((k) => p[k]);
+      const cols = (input === "proportion" ? ["cases", "total"] : ["e1", "n1", "e2", "n2", "m1", "sd1", "m2", "sd2", "yi", "se"]).filter((k) => p[k]);
+      const pm = measure === "PFT" ? "PFT" : "PLO";
       L.push(`d = df.dropna(subset=${pyList(cols.map((k) => String(p[k])))})`, `col = lambda k: d[k].to_numpy(dtype=float)`);
       if (input === "binary") {
         L.push(`e1, n1, e2, n2 = col(${s("e1")}), col(${s("n1")}), col(${s("e2")}), col(${s("n2")})`);
@@ -249,6 +250,10 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
         L.push(`m1, s1, n1, m2, s2, n2 = col(${s("m1")}), col(${s("sd1")}), col(${s("n1")}), col(${s("m2")}), col(${s("sd2")}), col(${s("n2")})`);
         if (measure === "SMD") L.push(`sp = np.sqrt(((n1 - 1) * s1 ** 2 + (n2 - 1) * s2 ** 2) / (n1 + n2 - 2)); J = 1 - 3 / (4 * (n1 + n2) - 9)`, `eff = J * (m1 - m2) / sp; var = (n1 + n2) / (n1 * n2) + eff ** 2 / (2 * (n1 + n2))  # Hedges' g`);
         else L.push(`eff = m1 - m2; var = s1 ** 2 / n1 + s2 ** 2 / n2`);
+      } else if (input === "proportion") {
+        L.push(`x, n = col(${s("cases")}), col(${s("total")})`);
+        if (pm === "PFT") L.push(`eff = 0.5 * (np.arcsin(np.sqrt(x / (n + 1))) + np.arcsin(np.sqrt((x + 1) / (n + 1)))); var = 1 / (4 * n + 2)  # Freeman-Tukey double arcsine`);
+        else L.push(`z = 0.5 * ((x == 0) | (x == n))  # 0.5 added only to studies with 0 or n cases`, `eff = np.log((x + z) / (n - x + z)); var = 1 / (x + z) + 1 / (n - x + z)  # logit`);
       } else L.push(`eff, var = col(${s("yi")}), col(${s("se")}) ** 2`);
       L.push(`w = 1 / var; k = len(eff); fe = (w * eff).sum() / w.sum(); Q = (w * (eff - fe) ** 2).sum()`,
         `tau2 = ${model === "EE" ? "0.0  # common-effect model" : "max(0.0, (Q - (k - 1)) / (w.sum() - (w ** 2).sum() / w.sum()))  # DerSimonian-Laird"}`,
@@ -257,6 +262,13 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
         `print("Q", Q, "df", k - 1, "p", st.chi2.sf(Q, k - 1), "I2", max(0.0, (Q - (k - 1)) / Q) if Q > 0 else 0.0, "tau2", tau2)`);
       if (model === "REML") L.push(`# Toprot estimated tau² by REML; the DerSimonian-Laird value above is close but not identical. In R: metafor::rma(yi = eff, vi = var, method = "REML") matches Toprot.`);
       if ((input === "binary" && measure !== "RD") || (input === "generic" && p.logScale)) L.push(`print("as a ratio", np.exp(est), np.exp(est - zq * se), np.exp(est + zq * se))`);
+      if (input === "proportion" && pm === "PLO") L.push(`inv = lambda t: 1 / (1 + np.exp(-t)); print("as a proportion", inv(est), inv(est - zq * se), inv(est + zq * se))`);
+      if (input === "proportion" && pm === "PFT") L.push(`nh = len(n) / (1 / n).sum()  # harmonic mean of the study sizes`,
+        `def inv(t):  # Miller's inversion, as metafor's transf.ipft.hm`,
+        `    if t <= 0.5 * np.arcsin(np.sqrt(1 / (nh + 1))): return 0.0`,
+        `    if t >= 0.5 * (np.arcsin(np.sqrt(nh / (nh + 1))) + np.pi / 2): return 1.0`,
+        `    s = np.sin(2 * t); return 0.5 * (1 - np.sign(np.cos(2 * t)) * np.sqrt(max(0.0, 1 - (s + (s - 1 / s) / nh) ** 2)))`,
+        `print("as a proportion", inv(est), inv(est - zq * se), inv(est + zq * se))`);
       break;
     }
     case "standardization": {

@@ -152,7 +152,7 @@ export const TEMPLATES: readonly Template[] = [
     ],
   },
   {
-    id: "prevalence", name: "Prevalence (one group)", use: "Reviews of how common a condition is.",
+    id: "prevalence", name: "Prevalence (one group)", use: "Reviews of how common a condition is; pooled in Data Studio as cases out of a total.",
     fields: [
       f("condition", "Condition and case definition", "text"),
       f("cases", "Cases", "integer"),
