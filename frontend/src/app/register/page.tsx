@@ -2,18 +2,22 @@ import type { Metadata } from "next";
 import { RegisterForm } from "./register-form";
 import { AuthLayout } from "@/components/auth/auth-layout";
 import { safeNext } from "@/lib/collab/next-path";
+import { orcidConfigured } from "@/lib/orcid/orcid";
+import { COMPLETE_PATH } from "@/lib/orcid/pending";
 
 export const metadata: Metadata = { title: "Create your account", robots: { index: false } };
 
 export default async function RegisterPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const next = safeNext((await searchParams).next);
+  // Back from "Sign in with ORCID" with an iD no account has: they link it once the account exists.
+  const fromOrcid = !!next?.startsWith(COMPLETE_PATH);
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Free to start. No card needed."
+      subtitle={fromOrcid ? "Create your account, then link the ORCID iD you just signed in with." : "Free to start. No card needed."}
       switchLink={{ prompt: "Already have an account?", label: "Log in", href: next ? `/login?next=${encodeURIComponent(next)}` : "/login" }}
     >
-      <RegisterForm next={next} />
+      <RegisterForm next={next} orcid={orcidConfigured() && !fromOrcid} />
     </AuthLayout>
   );
 }

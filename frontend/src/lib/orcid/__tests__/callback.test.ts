@@ -42,10 +42,15 @@ describe("ORCID callback: signing in", () => {
     expect(d.link).not.toHaveBeenCalled();
   });
   it("never signs in to an account that has not linked the iD, and never links during sign-in", async () => {
-    const d = deps({ accountFor: async () => null });
-    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin"), d)).toBe("/login?error=orcid_unlinked");
+    const hold = vi.fn();
+    const d = deps({ accountFor: async () => null, hold });
+    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "/"), d)).toBe(`/login?error=orcid_unlinked&next=${encodeURIComponent("/account/orcid/complete")}`);
     expect(d.signIn).not.toHaveBeenCalled();
     expect(d.link).not.toHaveBeenCalled();
+    // The confirmed iD is held for linking after they log in or sign up, and the page first asked for is kept.
+    expect(hold).toHaveBeenCalledWith(ID);
+    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "/studies/abc"), d))
+      .toBe(`/login?error=orcid_unlinked&next=${encodeURIComponent(`/account/orcid/complete?next=${encodeURIComponent("/studies/abc")}`)}`);
   });
   it("sends sign-in failures back to the log-in page and keeps the return path on this site", async () => {
     expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin"), deps({ exchange: async () => { throw new Error("x"); } }))).toBe("/login?error=orcid_error");

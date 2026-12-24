@@ -16,7 +16,7 @@ export function friendlyAuthError(message: string): string {
 /** Messages for the ?error= values the callback route and the sign-in pages use. */
 export function callbackError(code: string | undefined): string | null {
   if (code === "confirmation_failed") return "That link did not work. It may have expired or been used already. Log in, or request a new one.";
-  if (code === "orcid_unlinked") return "No ToProt account has that ORCID iD linked. Log in another way, then link your iD in Account settings.";
+  if (code === "orcid_unlinked") return "No ToProt account has this ORCID iD yet. Log in or create an account below, and ToProt will offer to link your iD to it.";
   if (code === "orcid_cancelled") return "ORCID sign-in was cancelled.";
   if (code === "orcid_error") return "ORCID could not sign you in just now. Try again, or log in another way.";
   return null;
