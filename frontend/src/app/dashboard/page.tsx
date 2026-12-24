@@ -54,7 +54,10 @@ const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const credits = (mcr: number) => (mcr / 1000).toLocaleString("en-GB", { maximumFractionDigits: 1 });
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ design?: string | string[] }> }) {
+  // A design the Study Design Assistant sent back; the new project form checks it is in the design list.
+  const { design: designParam } = await searchParams;
+  const suggestedDesign = typeof designParam === "string" ? designParam : undefined;
   const profile = await getCurrentProfile();
 
   if (!profile) redirect("/login");
@@ -213,7 +216,7 @@ export default async function DashboardPage() {
             </Link>
           )}
         </div>
-        {hasProjects && <NewProjectPanel />}
+        {hasProjects && <NewProjectPanel suggestedDesign={suggestedDesign} />}
       </header>
 
       {!hasProjects && (
@@ -225,7 +228,7 @@ export default async function DashboardPage() {
               <div className="rounded-card border border-line p-4">
                 <h3 className="font-medium text-ink">A research project</h3>
                 <p className="type-support mt-1">Pick your study design to see its path, from protocol to manuscript.</p>
-                <div className="mt-3"><NewProjectPanel first /></div>
+                <div className="mt-3"><NewProjectPanel first suggestedDesign={suggestedDesign} /></div>
               </div>
               <div className="rounded-card border border-line p-4">
                 <h3 className="font-medium text-ink">A questionnaire or a dataset</h3>

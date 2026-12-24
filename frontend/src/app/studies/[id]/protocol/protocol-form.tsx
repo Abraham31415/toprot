@@ -36,6 +36,7 @@ export function ProtocolForm({
   protocolDocument = null,
   rememberedSites = [],
   rememberedEthics = [],
+  suggestedDesign,
 }: {
   studyId: string;
   studyTitle: string;
@@ -53,6 +54,8 @@ export function ProtocolForm({
   /** Sites and ethics committees from the person's own earlier protocols, suggested again. */
   rememberedSites?: StudySite[];
   rememberedEthics?: string[];
+  /** A design the Study Design Assistant sent back, offered in the identity section. */
+  suggestedDesign?: string;
 }) {
   const [active, setActive] = useState<SectionKey>("identity");
   const [variables, setVariables] = useState<VariableRow[]>(initialVariables);
@@ -145,7 +148,7 @@ export function ProtocolForm({
         <ProtocolLiveContext.Provider value={{ update: updateLive, snapshot, studyId }}>
           <div className="min-w-0 rounded-xl border border-line bg-white p-4 sm:p-6">
             {active === "identity" && (
-              <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} rememberedSites={rememberedSites} />
+              <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} rememberedSites={rememberedSites} suggestedDesign={suggestedDesign} />
             )}
             {active === "background" && (
               <SectionBackground version={version} studyId={studyId} readOnly={readOnly} references={references} literatureReview={literatureReview} />

@@ -11,8 +11,10 @@ import { NewProjectPanel } from "@/app/dashboard/new-study-form";
 export const metadata: Metadata = { title: "Team projects", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
-export default async function TeamProjectsPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function TeamProjectsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ design?: string | string[] }> }) {
   const { id } = await params;
+  // A design the Study Design Assistant sent back; the new project form checks it is in the design list.
+  const { design } = await searchParams;
   const user = await getSessionUser();
   if (!user) redirect("/login");
   const t = await getTeam(createAdminClient(), user.id, id);
@@ -22,7 +24,7 @@ export default async function TeamProjectsPage({ params }: { params: Promise<{ i
   return (
     <div className="flex flex-col gap-6">
       <p className="max-w-3xl text-sm text-ink-soft">Team members can see that a project exists, its status and how many people are on it. Only the people added to it can open it: its owner, or the team&apos;s owner or an administrator, adds them. You can also move one of your own projects here from its overview page.</p>
-      {teamCan(o.your_role, "create_project") && <NewProjectPanel teamId={id} />}
+      {teamCan(o.your_role, "create_project") && <NewProjectPanel teamId={id} suggestedDesign={typeof design === "string" ? design : undefined} />}
       {o.projects.length === 0 ? <p className="text-sm text-ink-soft">No team projects yet.</p> : (
         <ul className="divide-y divide-line rounded-card border border-line bg-surface">
           {o.projects.map((p) => (

@@ -3,23 +3,29 @@
 import { useEffect, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
 import { STUDY_DESIGN_OPTIONS } from "@/lib/protocol/options";
+import { DesignHelpLink } from "@/components/design-help-link";
 import type { StudySite } from "@/lib/protocol/sites";
 import { StudySites } from "./study-sites";
 import { TextField, TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
 
+const LISTED = new Set(STUDY_DESIGN_OPTIONS.flatMap((g) => g.options));
+
 export function SectionIdentity({
   version,
   studyId,
   readOnly,
   rememberedSites = [],
+  suggestedDesign,
 }: {
   version: ProtocolVersionRow;
   studyId: string;
   readOnly: boolean;
   /** Sites from the person's own earlier protocols. */
   rememberedSites?: StudySite[];
+  /** A design the Study Design Assistant sent back (`?design=`). Offered, never applied until the person accepts it. */
+  suggestedDesign?: string;
 }) {
   const [fields, setFields] = useState({
     study_title: version.study_title ?? "",
@@ -39,6 +45,18 @@ export function SectionIdentity({
 
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
 
+  const [offer, setOffer] = useState(
+    !readOnly && suggestedDesign && LISTED.has(suggestedDesign) && suggestedDesign !== (version.study_design ?? "") ? suggestedDesign : "",
+  );
+  // Answered either way: drop ?design= from the address so a reload does not ask again.
+  const closeOffer = (use: boolean) => {
+    if (use && offer) set("study_design")(offer);
+    setOffer("");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("design");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  };
+
   useEffect(() => {
     update({ study_title: fields.study_title, study_design: fields.study_design });
   }, [fields, update]);
@@ -54,6 +72,22 @@ export function SectionIdentity({
         suggest="short_title"
         disabled={readOnly}
       />
+      {offer && (
+        <div role="status" className="rounded-lg border border-cobalt/30 bg-cobalt/5 p-3 text-sm text-navy">
+          <p>
+            The Study Design Assistant suggests <span className="font-medium">{offer}</span>.
+            {fields.study_design.trim() ? ` Your protocol says ${fields.study_design.trim()}.` : ""}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => closeOffer(true)} className="h-9 rounded-md bg-cobalt px-3 text-sm font-medium text-white hover:bg-cobalt-dark">
+              Use it
+            </button>
+            <button type="button" onClick={() => closeOffer(false)} className="h-9 rounded-md px-3 text-sm font-medium text-navy/75 hover:bg-navy/5">
+              {fields.study_design.trim() ? "Keep mine" : "Not now"}
+            </button>
+          </div>
+        </div>
+      )}
       <TextField
         label="Study design"
         value={fields.study_design}
@@ -61,6 +95,7 @@ export function SectionIdentity({
         options={STUDY_DESIGN_OPTIONS}
         placeholder="Search or type, e.g. cross-sectional"
         disabled={readOnly}
+        aiAction={<DesignHelpLink returnPath={`/studies/${studyId}/protocol`} />}
       />
       <TextField
         label="Principal investigator"

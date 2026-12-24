@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, FilePlus2, FolderPlus, Printer, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, Check, Copy, Download, FilePlus2, FolderPlus, Printer, RotateCcw } from "lucide-react";
 import { applyToolAction, insertMethodsIntoProtocol, listMyStudiesForTools, recordToolExport, saveCalculationToStudy } from "@/app/tools/actions";
 import { GridEditor } from "./grid-editor";
 import { QuestionnaireEditor } from "./questionnaire-editor";
@@ -12,6 +13,7 @@ import { Hint } from "@/components/ds/hint";
 import { browserStorage, clearDraft, defaultValues, isDefault, readDraft, writeDraft } from "@/lib/tools/draft";
 import { buildXlsx } from "@/lib/xlsx/write";
 import { getCalculator } from "@/lib/tools/registry";
+import { returnWithDesign, safeReturnPath } from "@/lib/tools/design-handoff";
 import { parseNumbers } from "@/lib/tools/helpers";
 import type { Calculator, Field, ToolResult } from "@/lib/tools/types";
 
@@ -59,6 +61,12 @@ export function ToolRunner({ slug }: { slug: string }) {
   // exporting; the page and its example stay public so search engines and first-time visitors can read them.
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [askSignIn, setAskSignIn] = useState(false);
+  // The design picker this tool was opened from, if any (lib/tools/design-handoff.ts). Read after hydration so the page stays static.
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setReturnTo(safeReturnPath(new URLSearchParams(window.location.search).get("return")));
+  }, []);
 
   const requiresAccount = !!tool?.requiresAccount;
   // Studies load after render so the page itself stays static and indexable. Empty when signed out.
@@ -285,6 +293,14 @@ export function ToolRunner({ slug }: { slug: string }) {
               <div className="rounded-lg bg-soft p-4">
                 <p className="text-sm text-navy/70">{result.headline.label}</p>
                 <p className={`font-semibold text-navy ${result.headline.value.length > 40 ? "text-lg" : "text-3xl"}`}>{result.headline.value}</p>
+              </div>
+            )}
+            {result.pickDesign && returnTo && (
+              <div className="mt-4 flex flex-col gap-2 rounded-lg border border-cobalt/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-navy">Go back with <span className="font-medium">{result.pickDesign}</span> selected. Nothing changes until you confirm it there.</p>
+                <Link href={returnWithDesign(returnTo, result.pickDesign)} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-cobalt px-4 text-sm font-medium text-white hover:bg-cobalt-dark">
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Use this design
+                </Link>
               </div>
             )}
             {result.rows && (

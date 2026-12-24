@@ -1,6 +1,7 @@
 import { DESIGNS, recommendDesigns, type DesignAnswers, type DesignId } from "../builders/designs";
 import { METHOD_NAMES, adviseSampling, type SamplingAnswers } from "../builders/sampling";
 import { buildSap, type Comparison, type OutcomeKind } from "../builders/sap";
+import { listedDesignFor } from "./design-handoff";
 import type { Calculator, Field } from "./types";
 
 const NOTE = "This is decision support built on fixed rules. It does not replace judgement, your supervisor, or a statistician.";
@@ -46,6 +47,7 @@ export const METHOD_BUILDERS: Calculator[] = [
       const ranked = recommendDesigns(a);
       const top = ranked[0];
       if (!top || top.fit === "Not suitable") return { error: "No design fits these answers. If you cannot assign an intervention, choose an observational aim such as 'what is associated with an outcome'." };
+      const listed = listedDesignFor(top.id, a);
       const topN = ranked.filter((r) => r.fit !== "Not suitable").slice(0, 3);
       const blocks = topN.map((r) => {
         const d = DESIGNS[r.id];
@@ -58,7 +60,9 @@ export const METHOD_BUILDERS: Calculator[] = [
         blocks,
         notes: [NOTE],
         methods: `A ${DESIGNS[top.id].name.toLowerCase()} was chosen because ${top.reasons[0].replace(/ \(\+\d+\)\.$/, "").replace(/^Suits your aim to /, "the aim is to ")}. The study will be reported according to ${DESIGNS[top.id].guideline}.`,
-        apply: [{ kind: "text", label: "Set study design", field: "study_design", text: DESIGNS[top.id].name }],
+        // The design list's own name, so the project's path and protocol sections follow it. A picker can narrow it further.
+        apply: [{ kind: "text", label: "Set study design", field: "study_design", text: listed }],
+        pickDesign: listed,
       };
     },
   },
