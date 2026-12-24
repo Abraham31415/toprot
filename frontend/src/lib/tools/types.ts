@@ -73,6 +73,8 @@ export type ToolResult = {
   blocks?: ResultBlock[];
   /** Ways to put this result into the protocol. Each is recomputed on the server before it is applied. */
   apply?: ApplyAction[];
+  /** A design from the design list that a study design picker can pre-select when the tool was opened from one (lib/tools/design-handoff.ts). */
+  pickDesign?: string;
   /** A downloadable CSV, for example a codebook or data dictionary. */
   csv?: { filename: string; content: string };
   /** More CSV downloads, each with its own button, for example a REDCap data dictionary. */
