@@ -1,0 +1,217 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import { Download, Plus, Trash2 } from "lucide-react";
+import { Hint } from "@/components/ds/hint";
+import type { IncludedStudy } from "@/lib/review/included";
+import {
+  applicabilityOverall, cleanAnswers, cleanStarAnswers, levelOf, nosRating, plotRows, starCounts, suggestedOverall, summarySvg, toolById, TOOLS, trafficLightSvg,
+  type Answers, type StarAnswers, type Tool, type ToolId,
+} from "@/lib/review/rob";
+import { deleteAssessment, saveAssessment, setAssessmentChecked, type SavedAssessment } from "./actions";
+
+const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
+const primary = "rounded-md bg-cobalt px-4 py-1.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50";
+const field = "w-full rounded-md border border-navy/25 bg-white px-2.5 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
+const TONE_CLASS = { low: "bg-teal text-white", some: "bg-amber-500 text-white", high: "bg-red-600 text-white", critical: "bg-red-900 text-white", unclear: "bg-slate-500 text-white" } as const;
+const fileSafe = (t: string) => t.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 60) || "review";
+
+function download(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+async function pngFromSvg(svg: string): Promise<Blob | null> {
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  try {
+    const img = new Image();
+    await new Promise<void>((ok, bad) => { img.onload = () => ok(); img.onerror = () => bad(new Error("image")); img.src = url; });
+    const scale = 2, canvas = document.createElement("canvas");
+    canvas.width = img.width * scale; canvas.height = img.height * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.scale(scale, scale); ctx.drawImage(img, 0, 0);
+    return await new Promise((ok) => canvas.toBlob((b) => ok(b), "image/png"));
+  } catch { return null; } finally { URL.revokeObjectURL(url); }
+}
+
+/** The overall judgement shown for an assessment: the assessor's, or the one the tool suggests. */
+function overallOf(tool: Tool, a: { answers: unknown; overall: string | null }): string | null {
+  if (a.overall) return a.overall;
+  return tool.kind === "stars" ? nosRating(tool, cleanStarAnswers(tool, a.answers)) : suggestedOverall(tool, cleanAnswers(tool, a.answers));
+}
+
+export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, initial, names, plannedTool }: {
+  studyId: string; studyTitle: string; canWrite: boolean; userId: string; studies: IncludedStudy[]; initial: SavedAssessment[]; names: Record<string, string>; plannedTool: ToolId;
+}) {
+  const [toolId, setToolId] = useState<ToolId>(plannedTool);
+  const [view, setView] = useState<"assess" | "plots">("assess");
+  const [assessments, setAssessments] = useState(initial);
+  const [editing, setEditing] = useState<{ referenceId: string; id: string | null } | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const tool = toolById(toolId)!;
+  const mine = assessments.filter((a) => a.tool === toolId);
+  const label = useMemo(() => new Map(studies.map((s) => [s.id, s.label])), [studies]);
+  const who = (id: string | null) => (id === userId ? "you" : id ? names[id] ?? "another reviewer" : "");
+
+  if (!studies.length) return <p className="mt-6 rounded-md border border-dashed border-navy/25 bg-white p-6 text-center text-sm text-navy/60">No studies are included at full text yet. Include them on the Screening tab, then assess them here.</p>;
+
+  const plotData = plotRows(tool, mine.filter((a) => label.has(a.referenceId)).map((a) => ({ label: `${label.get(a.referenceId)}${a.outcome ? ` (${a.outcome})` : ""}`, answers: a.answers, overall: a.overall })));
+
+  return (
+    <div className="mt-6">
+      <div className="flex flex-wrap items-end gap-3">
+        <div><label htmlFor="rob-tool" className="block text-xs text-navy/70">Tool</label>
+          <select id="rob-tool" className={`${field} sm:w-72`} value={toolId} onChange={(e) => { setToolId(e.target.value as ToolId); setEditing(null); }}>
+            {TOOLS.map((t) => <option key={t.id} value={t.id}>{t.name}: {t.use}</option>)}
+          </select></div>
+        <div role="tablist" aria-label="Risk of bias view" className="flex gap-2">
+          {([["assess", `Assessments (${mine.length})`], ["plots", "Plots"]] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+              className={`rounded-md border px-4 py-2 text-sm font-medium ${view === k ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>{l}</button>
+          ))}
+        </div>
+        <Hint label="About the tools" className="w-full">
+          <p>Each domain shows a short question to orient you. Use the tool&apos;s own guidance for the full signalling questions.</p>
+          <p>The overall judgement follows the tool&apos;s rule from your domain judgements unless you choose another. RoB 2 suggests the worst domain; several domains with some concerns can still justify high risk, and that is your call.</p>
+          <p>Newcastle-Ottawa ratings use the good, fair and poor thresholds reviews usually report. A second person can mark each assessment as checked.</p>
+        </Hint>
+      </div>
+      {message && <p role={message.ok ? "status" : "alert"} className={`mt-3 rounded-md px-3 py-2 text-sm ${message.ok ? "bg-soft text-navy" : "border border-red-200 bg-red-50 text-red-800"}`}>{message.text}</p>}
+
+      {view === "plots" ? (
+        <section className="mt-4 space-y-4">
+          {plotData.length === 0 ? <p className="rounded-md border border-dashed border-navy/25 bg-white p-6 text-center text-sm text-navy/60">No assessments with {tool.name} yet.</p> : (
+            ([["Traffic-light plot", "traffic_light", trafficLightSvg(tool, plotData)], ["Summary plot", "summary", summarySvg(tool, plotData)]] as const).map(([title, slug, svg]) => (
+              <div key={slug}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium text-navy">{title}</p>
+                  <button type="button" className={btn} onClick={() => download(`${fileSafe(studyTitle)}_${tool.id}_${slug}.svg`, new Blob([svg], { type: "image/svg+xml" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> SVG</button>
+                  <button type="button" className={btn} onClick={() => void pngFromSvg(svg).then((b) => b && download(`${fileSafe(studyTitle)}_${tool.id}_${slug}.png`, b))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> PNG (for Word)</button>
+                </div>
+                <div className="mt-2 overflow-x-auto rounded-md border border-line bg-white p-2" dangerouslySetInnerHTML={{ __html: svg }} />
+              </div>
+            ))
+          )}
+          <p className="text-xs text-navy/60">The summary plot counts each assessment once (not weighted by study size).</p>
+        </section>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {studies.map((s) => {
+            const done = mine.filter((a) => a.referenceId === s.id);
+            return (
+              <li key={s.id} className="rounded-md border border-line bg-white p-3">
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-navy">{s.label}</p>
+                    <p className="text-xs text-navy/70">{s.link ? <a href={s.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{s.title}</a> : s.title}</p>
+                  </div>
+                  {canWrite && (done.length === 0 || tool.perOutcome) && (
+                    <button type="button" className={btn} onClick={() => setEditing({ referenceId: s.id, id: null })}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> {done.length ? "Another outcome" : "Assess"}</button>
+                  )}
+                </div>
+                {done.map((a) => {
+                  const o = levelOf(tool, overallOf(tool, a));
+                  return (
+                    <div key={a.id} className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs text-navy/75">
+                      {a.outcome && <span className="font-medium text-navy">{a.outcome}:</span>}
+                      {o ? <span className={`rounded px-1.5 py-0.5 font-medium ${TONE_CLASS[o.tone]}`}>{o.label}</span> : <span className="text-navy/55">Not finished</span>}
+                      <span>Assessed by {who(a.assessedBy)}.{a.checkedBy ? ` Checked by ${who(a.checkedBy)}.` : " Not checked yet."}</span>
+                      <button type="button" className={`${btn} ml-auto`} onClick={() => setEditing(editing?.id === a.id ? null : { referenceId: s.id, id: a.id })}>{editing?.id === a.id ? "Close" : canWrite ? "Edit" : "View"}</button>
+                    </div>
+                  );
+                })}
+                {editing?.referenceId === s.id && (
+                  <AssessmentForm key={`${toolId}-${editing.id ?? "new"}`} studyId={studyId} tool={tool} canWrite={canWrite} userId={userId} referenceId={s.id}
+                    assessment={assessments.find((a) => a.id === editing.id) ?? null}
+                    onClose={() => setEditing(null)} onError={(t) => setMessage({ ok: false, text: t })}
+                    onSaved={(a) => { setAssessments((all) => [...all.filter((x) => x.id !== a.id), a]); setEditing({ referenceId: s.id, id: a.id }); setMessage({ ok: true, text: "Saved." }); }}
+                    onDeleted={(id) => { setAssessments((all) => all.filter((x) => x.id !== id)); setEditing(null); setMessage({ ok: true, text: "Assessment deleted." }); }}
+                    onChecked={(id, checkedBy) => setAssessments((all) => all.map((x) => (x.id === id ? { ...x, checkedBy } : x)))} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessment, onSaved, onDeleted, onChecked, onClose, onError }: {
+  studyId: string; tool: Tool; canWrite: boolean; userId: string; referenceId: string; assessment: SavedAssessment | null;
+  onSaved: (a: SavedAssessment) => void; onDeleted: (id: string) => void; onChecked: (id: string, by: string | null) => void; onClose: () => void; onError: (t: string) => void;
+}) {
+  const [answers, setAnswers] = useState<Answers>(() => (tool.kind === "judgement" ? cleanAnswers(tool, assessment?.answers) : {}));
+  const [stars, setStars] = useState<StarAnswers>(() => (tool.kind === "stars" ? cleanStarAnswers(tool, assessment?.answers) : {}));
+  const [outcome, setOutcome] = useState(assessment?.outcome ?? "");
+  const [overall, setOverall] = useState(assessment?.overall ?? "");
+  const [pending, start] = useTransition();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const suggested = tool.kind === "stars" ? nosRating(tool, stars) : suggestedOverall(tool, answers);
+  const app = tool.kind === "judgement" ? applicabilityOverall(tool, answers) : null;
+
+  const save = () => start(async () => {
+    const r = await saveAssessment(studyId, { id: assessment?.id ?? null, referenceId, tool: tool.id, outcome, answers: tool.kind === "stars" ? stars : answers, overall: overall || null });
+    if (r.ok) onSaved(r.assessment); else onError(r.error);
+  });
+  const remove = () => start(async () => { if (!assessment) return; const r = await deleteAssessment(studyId, assessment.id); if (r.ok) onDeleted(assessment.id); else onError(r.error); });
+  const check = (on: boolean) => start(async () => { if (!assessment) return; const r = await setAssessmentChecked(studyId, assessment.id, on); if (r.ok) onChecked(assessment.id, r.checkedBy); else onError(r.error); });
+
+  return (
+    <form className="mt-3 border-t border-line pt-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <fieldset disabled={!canWrite || pending} className="space-y-3">
+        {tool.perOutcome && (
+          <div><label htmlFor={`rob-out-${referenceId}`} className="block text-xs text-navy/70">Result or outcome assessed</label>
+            <input id={`rob-out-${referenceId}`} className={field} maxLength={200} value={outcome} onChange={(e) => setOutcome(e.target.value)} placeholder="For example, best-corrected visual acuity at 12 months" /></div>
+        )}
+        {tool.kind === "judgement" ? tool.domains.map((d) => {
+          const a = answers[d.id] ?? { level: "", support: "" };
+          const set = (patch: Partial<typeof a>) => setAnswers((x) => ({ ...x, [d.id]: { ...a, ...patch } }));
+          return (
+            <div key={d.id} className="rounded-md bg-paper p-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor={`rob-${referenceId}-${d.id}`} className="text-sm font-medium text-navy">{d.short} {d.label}</label>
+                <Hint compact label={`About ${d.label}`}>{d.guide}</Hint>
+              </div>
+              <div className="mt-1 grid gap-2 sm:grid-cols-[12rem_1fr]">
+                <select id={`rob-${referenceId}-${d.id}`} className={field} value={a.level} onChange={(e) => set({ level: e.target.value })}>
+                  <option value="">Not judged</option>
+                  {tool.levels.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                </select>
+                <textarea aria-label={`Support for ${d.label}`} rows={2} maxLength={2000} className={field} value={a.support} onChange={(e) => set({ support: e.target.value })} placeholder="Support for the judgement, with quotes from the paper" />
+              </div>
+            </div>
+          );
+        }) : tool.items.map((item) => (
+          <div key={item.id}><label htmlFor={`nos-${referenceId}-${item.id}`} className="block text-xs text-navy/70">{item.label}</label>
+            <select id={`nos-${referenceId}-${item.id}`} className={field} value={stars[item.id] ?? ""} onChange={(e) => setStars((x) => ({ ...x, [item.id]: e.target.value }))}>
+              <option value="">Not answered</option>
+              {item.options.map((o) => <option key={o.id} value={o.id}>{o.label}{o.stars ? " (star)" : ""}</option>)}
+            </select></div>
+        ))}
+        {tool.kind === "stars" && (() => { const c = starCounts(tool, stars); return <p className="text-xs text-navy/70">Stars: {tool.domains.map((d) => `${d.label.split(" (")[0]} ${c.byDomain[d.id]}`).join(", ")}; total {c.total} of 9.</p>; })()}
+        <div className="grid gap-2 sm:grid-cols-[1fr_1fr]">
+          <div><label htmlFor={`rob-overall-${referenceId}`} className="block text-xs text-navy/70">Overall {tool.kind === "stars" ? "rating" : "risk of bias"}</label>
+            <select id={`rob-overall-${referenceId}`} className={field} value={overall} onChange={(e) => setOverall(e.target.value)}>
+              <option value="">{suggested ? `As the tool suggests: ${levelOf(tool, suggested)?.label}` : "As the tool suggests (judge every domain first)"}</option>
+              {tool.levels.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+            </select></div>
+          {app && <p className="self-end text-xs text-navy/70">Applicability concerns overall: {levelOf(tool, app)?.label}</p>}
+        </div>
+      </fieldset>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {canWrite && <button type="submit" className={primary} disabled={pending}>{pending ? "Saving..." : "Save"}</button>}
+        {canWrite && assessment && (assessment.checkedBy
+          ? <button type="button" className={btn} disabled={pending} onClick={() => check(false)}>Take the check off</button>
+          : assessment.assessedBy !== userId && <button type="button" className={btn} disabled={pending} onClick={() => check(true)}>Mark as checked</button>)}
+        {canWrite && assessment && (confirmDelete
+          ? <button type="button" className="rounded-md border border-red-600 bg-red-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50" disabled={pending} onClick={remove}>Delete this assessment</button>
+          : <button type="button" className={btn} disabled={pending} onClick={() => setConfirmDelete(true)}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete...</button>)}
+        <button type="button" className={btn} onClick={onClose}>Close</button>
+      </div>
+    </form>
+  );
+}
