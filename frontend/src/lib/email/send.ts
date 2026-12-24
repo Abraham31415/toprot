@@ -1,3 +1,4 @@
+import { isPlaceholderEmail } from "@/lib/auth/no-email";
 // Outbound email through Resend's REST API. The result says exactly what happened, and callers must never tell a person that an email
 // "was sent" unless the status is provider_accepted (Resend accepted the message; it does not promise inbox delivery).
 
@@ -25,6 +26,8 @@ export function emailConfigured(env: Record<string, string | undefined> = proces
 }
 
 export async function sendEmail(msg: EmailMessage, deps: { fetch?: typeof fetch; env?: Record<string, string | undefined> } = {}): Promise<EmailResult> {
+  // An account made with ORCID that has not added its email yet: there is nobody to send to.
+  if (isPlaceholderEmail(msg.to)) return { status: "failed", error: "This account has no email address yet." };
   const env = deps.env ?? process.env;
   const key = env.RESEND_API_KEY;
   const from = msg.from || env.COLLAB_FROM_EMAIL || env.AI_ALERT_FROM_EMAIL;
@@ -70,6 +73,16 @@ export async function sendEmailBatch(
   if (!key) return { status: "not_configured", error: "RESEND_API_KEY is not set" };
   if (msgs.length === 0) return { status: "provider_accepted", ids: [] };
   if (msgs.length > 100) return { status: "failed", error: "At most 100 emails per batch", retryable: false };
+  // Accounts made with ORCID that have no email yet are left out; their places in the result have no id.
+  if (msgs.some((m) => isPlaceholderEmail(m.to))) {
+    const real = msgs.map((m, i) => [m, i] as const).filter(([m]) => !isPlaceholderEmail(m.to));
+    if (!real.length) return { status: "provider_accepted", ids: msgs.map(() => null) };
+    const r = await sendEmailBatch(real.map(([m]) => m), opts, deps);
+    if (r.status !== "provider_accepted") return r;
+    const ids: (string | null)[] = msgs.map(() => null);
+    real.forEach(([, i], k) => { ids[i] = r.ids[k] ?? null; });
+    return { status: "provider_accepted", ids };
+  }
   const fallback = env.COLLAB_FROM_EMAIL || env.AI_ALERT_FROM_EMAIL;
   if (msgs.some((m) => !(m.from || fallback))) return { status: "not_configured", error: "No sender address is set" };
   const body = msgs.map((m) => ({

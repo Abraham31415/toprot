@@ -59,3 +59,31 @@ describe("ORCID callback: signing in", () => {
     expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "https://evil.example"), deps())).toBe("/");
   });
 });
+
+describe("ORCID callback: a new account, as with Google", () => {
+  it("makes an account for an iD nobody has, signs in, chooses an account type, then asks for an email", async () => {
+    const d = deps({ accountFor: async () => null, create: vi.fn(async () => ({ userId: "new-1", needsEmail: true })) });
+    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "/"), d))
+      .toBe(`/onboarding?next=${encodeURIComponent("/account/orcid/email")}`);
+    expect(d.signIn).toHaveBeenCalledWith("new-1");
+    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "/studies/abc"), d))
+      .toBe(`/onboarding?next=${encodeURIComponent(`/account/orcid/email?next=${encodeURIComponent("/studies/abc")}`)}`);
+  });
+  it("skips the email step when the ORCID record gave a verified email", async () => {
+    const d = deps({ accountFor: async () => null, create: async () => ({ userId: "new-1", needsEmail: false }) });
+    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "/"), d)).toBe(`/onboarding?next=${encodeURIComponent("/dashboard")}`);
+  });
+  it("sends someone whose ORCID email already has an account to log in and link, never making a second account", async () => {
+    const hold = vi.fn();
+    const d = deps({ accountFor: async () => null, create: async () => "email_taken" as const, hold });
+    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "/"), d))
+      .toBe(`/login?error=orcid_email_exists&next=${encodeURIComponent("/account/orcid/complete")}`);
+    expect(hold).toHaveBeenCalledWith(ID);
+    expect(d.signIn).not.toHaveBeenCalled();
+  });
+  it("asks again for the email of an existing ORCID-made account that has none", async () => {
+    const d = deps({ needsEmail: async () => true });
+    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "/studies/abc"), d)).toBe(`/account/orcid/email?next=${encodeURIComponent("/studies/abc")}`);
+    expect(await orcidCallback(q({ code: "c", state: STATE }), encodeState(STATE, "signin", "/studies/abc"), deps({ needsEmail: async () => false }))).toBe("/studies/abc");
+  });
+});

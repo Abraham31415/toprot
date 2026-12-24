@@ -5,17 +5,22 @@ import { appOrigin } from "@/lib/app-origin";
 import { STATE_COOKIE, exchangeCode } from "@/lib/orcid/orcid";
 import { CALLBACK_PATH, orcidCallback } from "@/lib/orcid/callback";
 import { linkOrcid } from "@/lib/orcid/link";
+import { createOrcidAccount } from "@/lib/orcid/new-account";
+import { isPlaceholderEmail } from "@/lib/auth/no-email";
+import { recordSignupAttribution } from "@/lib/analytics/attribution";
 import { PENDING_COOKIE, PENDING_MAX_AGE, PENDING_PATH, signPending } from "@/lib/orcid/pending";
 
-// ORCID sends the researcher back here after signing in at orcid.org, to link an iD or to sign in with one (lib/orcid/callback.ts).
+// ORCID sends the researcher back here after signing in at orcid.org, to link an iD, to sign in with one, or to make an account with
+// one (lib/orcid/callback.ts).
 export async function GET(request: NextRequest) {
   const origin = await appOrigin(request.headers);
   const supabase = await createClient();
   const admin = createAdminClient();
   let held: string | null = null;
+  let signInName: string | null = null;
   const path = await orcidCallback(new URL(request.url).searchParams, request.cookies.get(STATE_COOKIE)?.value, {
     currentUserId: async () => (await supabase.auth.getUser()).data.user?.id ?? null,
-    exchange: (code) => exchangeCode(code, `${origin}${CALLBACK_PATH}`),
+    exchange: async (code) => { const r = await exchangeCode(code, `${origin}${CALLBACK_PATH}`); signInName = r.name; return r; },
     link: (userId, orcid) => linkOrcid(admin, userId, orcid),
     accountFor: async (orcid) => ((await admin.from("profiles").select("id").eq("orcid_id", orcid).maybeSingle()).data?.id as string | undefined) ?? null,
     signIn: async (userId) => {
@@ -28,6 +33,12 @@ export async function GET(request: NextRequest) {
       return !otpError;
     },
     hold: (orcid) => { held = signPending(orcid); },
+    create: async (orcid) => {
+      const made = await createOrcidAccount(admin, orcid, signInName);
+      if (made && made !== "email_taken") await recordSignupAttribution(made.userId);
+      return made;
+    },
+    needsEmail: async (userId) => isPlaceholderEmail((await admin.auth.admin.getUserById(userId)).data.user?.email),
   });
   const res = NextResponse.redirect(`${origin}${path}`);
   res.cookies.delete({ name: STATE_COOKIE, path: "/auth/orcid" });

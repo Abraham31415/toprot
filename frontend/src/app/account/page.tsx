@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { deletionBlockers } from "@/lib/account/deletion";
 import { loadDeletionFacts, ownedProjects } from "@/lib/account/server";
 import { orcidConfigured } from "@/lib/orcid/orcid";
+import { isPlaceholderEmail } from "@/lib/auth/no-email";
 import { secretsConfigured } from "@/lib/crypto/secrets";
 import { providerConfigured } from "@/lib/cloud/providers";
 import { cloudStatuses } from "@/lib/cloud/tokens";
@@ -41,7 +42,13 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <ProfileForm fullName={profile?.full_name ?? ""} institution={profile?.institution ?? ""} />
         <OrcidSection orcid={(profile as { orcid_id?: string | null } | null)?.orcid_id ?? null} configured={orcidConfigured()} status={orcidStatus} />
         <CloudSection connections={cloud} configured={cloudOn} status={cloudStatus} statusProvider={cloudProvider} />
-        <EmailForm email={email} />
+        {isPlaceholderEmail(email) ? (
+          <section aria-labelledby="email-title" className="rounded-card border border-line bg-surface p-5">
+            <h2 id="email-title" className="text-base font-semibold text-ink">Email</h2>
+            <p className="mt-1 text-sm text-ink-soft">You made this account with ORCID and have not added an email yet. Receipts, invitations and password resets need one.</p>
+            <a href="/account/orcid/email?next=/account" className={`${buttonClass("secondary")} mt-4`}>Add your email</a>
+          </section>
+        ) : <EmailForm email={email} />}
         <PasswordForm hasPassword={hasPassword} />
         <section aria-labelledby="data-title" className="rounded-card border border-line bg-surface p-5">
           <h2 id="data-title" className="text-base font-semibold text-ink">Your data</h2>

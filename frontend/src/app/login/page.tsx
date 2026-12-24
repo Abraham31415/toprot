@@ -7,7 +7,7 @@ import { callbackError } from "@/lib/auth-errors";
 import { safeNext } from "@/lib/collab/next-path";
 import { orcidConfigured } from "@/lib/orcid/orcid";
 import { COMPLETE_PATH } from "@/lib/orcid/pending";
-import { buttonClass } from "@/components/ds";
+import { buttonClass, Hint } from "@/components/ds";
 
 export const metadata: Metadata = { title: "Log in", robots: { index: false } };
 
@@ -24,9 +24,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <FormError>{callbackError(error)}</FormError>
         <GoogleSignInButton next={next} />
         {orcidConfigured() && !next?.startsWith(COMPLETE_PATH) && (
-          <a href={next ? `/auth/orcid/start?next=${encodeURIComponent(next)}` : "/auth/orcid/start"} className={`${buttonClass("secondary")} w-full justify-center`}>
-            Sign in with ORCID
-          </a>
+          <div className="flex flex-col gap-1">
+            <a href={next ? `/auth/orcid/start?next=${encodeURIComponent(next)}` : "/auth/orcid/start"} className={`${buttonClass("secondary")} w-full justify-center`}>
+              Sign in with ORCID
+            </a>
+            <Hint label="Already have an account?"><p>If you made your ToProt account another way and have not linked ORCID yet, log in that way first, then link ORCID in Account settings. Otherwise ORCID makes a second, new account.</p></Hint>
+          </div>
         )}
         <OrDivider />
         <LoginForm next={next} />

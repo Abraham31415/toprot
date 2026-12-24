@@ -66,6 +66,17 @@ export function parsePerson(orcid: string, record: unknown): PublicPerson {
   return { orcid, name: full, affiliation: currentAffiliation(at(record, "activities-summary", "employments")) };
 }
 
+/** The first email the researcher made public on ORCID and ORCID has verified, or null (most records show none). */
+export function publicVerifiedEmail(record: unknown): string | null {
+  for (const e of arr(at(record, "person", "emails", "email"))) {
+    const o = obj(e);
+    const email = typeof o?.email === "string" ? o.email.trim().toLowerCase() : "";
+    const visible = typeof o?.visibility !== "string" || o.visibility.toLowerCase() === "public";
+    if (o?.verified === true && visible && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254) return email;
+  }
+  return null;
+}
+
 type Emp = { org: string; dept: string | null; city: string | null; country: string | null; start: number; ended: boolean };
 
 function currentAffiliation(employments: unknown): string | null {

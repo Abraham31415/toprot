@@ -13,11 +13,20 @@ export type CallbackDeps = {
   accountFor: (orcid: string) => Promise<string | null>;
   /** Starts a session for that account in this browser. */
   signIn: (userId: string) => Promise<boolean>;
+  /**
+   * Makes an account for an iD no account has: name (and email, when the ORCID record shows a verified public one) from ORCID.
+   * "email_taken" when that email already has an account; null when it could not be made.
+   */
+  create?: (orcid: string) => Promise<{ userId: string; needsEmail: boolean } | "email_taken" | null>;
+  /** Whether this account still has no email of its own (made with ORCID, email not added yet). */
+  needsEmail?: (userId: string) => Promise<boolean>;
   /** Keeps an iD ORCID confirmed but no account has, so it can be linked once they log in or sign up (lib/orcid/pending.ts). */
   hold?: (orcid: string) => void;
 };
 
 export const CALLBACK_PATH = "/auth/orcid/callback";
+/** Where an account made with ORCID adds its email. */
+export const EMAIL_PATH = "/account/orcid/email";
 
 /** Decides where to send the browser after ORCID replies. Returns a path on this site. */
 export async function orcidCallback(params: URLSearchParams, cookie: string | undefined, deps: CallbackDeps): Promise<string> {
@@ -36,11 +45,23 @@ export async function orcidCallback(params: URLSearchParams, cookie: string | un
     return `/account?orcid=${await deps.link(userId, orcid)}`;
   }
 
-  const userId = await deps.accountFor(orcid);
+  const dest = safeNext(saved.next) ?? "/";
+  let userId = await deps.accountFor(orcid);
+  let made: Awaited<ReturnType<NonNullable<CallbackDeps["create"]>>> = null;
   if (!userId) {
-    deps.hold?.(orcid);
-    return `/login?error=orcid_unlinked&next=${encodeURIComponent(completePath(safeNext(saved.next)))}`;
+    // Like Google: a researcher new to ToProt gets an account at once. If the email on their ORCID record already has an account,
+    // or the account cannot be made, they log in instead and link the iD there.
+    made = deps.create ? await deps.create(orcid) : null;
+    if (!made || made === "email_taken") {
+      deps.hold?.(orcid);
+      return `/login?error=${made === "email_taken" ? "orcid_email_exists" : "orcid_unlinked"}&next=${encodeURIComponent(completePath(safeNext(saved.next)))}`;
+    }
+    userId = made.userId;
   }
   if (!(await deps.signIn(userId))) return "/login?error=orcid_error";
-  return safeNext(saved.next) ?? "/";
+  const needsEmail = made ? made.needsEmail : !!(await deps.needsEmail?.(userId));
+  const after = needsEmail ? (dest === "/" ? EMAIL_PATH : `${EMAIL_PATH}?next=${encodeURIComponent(dest)}`) : dest;
+  // A new account chooses its account type first, as after Google, then adds its email.
+  if (made) return `/onboarding?next=${encodeURIComponent(after === "/" ? "/dashboard" : after)}`;
+  return after;
 }

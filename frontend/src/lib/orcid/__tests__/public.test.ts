@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import record from "./fixtures/record.json";
-import { fetchPublicRecord, parsePerson, parseWorks } from "../public";
+import { fetchPublicRecord, parsePerson, parseWorks, publicVerifiedEmail } from "../public";
 
 const ID = "0000-0002-1825-0097";
 
@@ -47,5 +47,10 @@ describe("ORCID public record", () => {
     await fetchPublicRecord(ID, f as unknown as typeof fetch);
     expect(f).toHaveBeenCalledTimes(2);
     vi.unstubAllEnvs();
+  });
+  it("takes only a verified, public email", () => {
+    expect(publicVerifiedEmail({ person: { emails: { email: [{ email: "a@b.org", verified: false }, { email: "C@D.org", verified: true, visibility: "public" }] } } })).toBe("c@d.org");
+    expect(publicVerifiedEmail({ person: { emails: { email: [{ email: "c@d.org", verified: true, visibility: "limited" }] } } })).toBeNull();
+    expect(publicVerifiedEmail(record)).toBeNull();
   });
 });
