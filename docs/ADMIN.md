@@ -29,6 +29,7 @@ The admin console is at `/admin`. It answers: how many people use ToProt, who pa
 | `SUPPORT_FROM_EMAIL`, `SUPPORT_INBOUND_SECRET` | The support inbox (see Support inbox below) | Optional |
 | `SUPPORT_MAILBOXES` | Addresses replies may come from, as local parts (default `support,hello,billing`) | No |
 | `BROADCAST_FROM_EMAIL` | Sender of group email, for example `ToProt <hello@toprot.org>` (default: `SUPPORT_FROM_EMAIL`) | No |
+| `BILLING_FROM_EMAIL` | Sender of billing emails (purchase receipts, plan and credit notices). Default: billing@ on the domain of `SUPPORT_FROM_EMAIL`, as `ToProt Billing <billing@toprot.org>` | No |
 | `MCP_CONNECTOR_SECRET`, `MCP_CONNECTOR_ADMIN_EMAIL` | The admin inbox connector for Claude (see Admin inbox connector below). Off while either is unset | Optional |
 
 5. **Enter your own cost figures** in `/admin/settings`: monthly hosting cost, the payment fee percentage, and your storage limit. Until you do, the console shows them as not available instead of using zero.

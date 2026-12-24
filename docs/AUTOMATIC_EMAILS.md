@@ -45,7 +45,9 @@ Already sent today, and not repeated here:
   personal unsubscribe link, exactly like group email.
 - **Once.** Every email goes to a person at most once (or once per period, where it says so). Nobody gets two automatic emails on the same day.
 - **Allowance.** They share the 100-a-day Resend allowance with everything else. Service emails go first; news emails wait for the next day.
-- **Replies.** Every email is sent from ToProt <hello@toprot.org>, and replies land in the admin inbox.
+- **Sender and replies.** Billing emails (Welcome to a paid plan, Credits bought, AI credits running low, Purchased credits about to
+  expire, Plan cancelled, Plan ended) are sent from ToProt Billing <billing@toprot.org> with replies to billing@. The rest are sent from
+  `BROADCAST_FROM_EMAIL` (for example ToProt <hello@toprot.org>, or `SUPPORT_FROM_EMAIL` when that is not set). Replies land in the admin inbox.
 
 Placeholders: `{first_name}` (or "there"), `{plan_name}`, `{credits_left}`, `{end_date}` and so on are filled in from the account.
 Plan numbers (`{intro_credits}`, `{pro_credits}`) are read from the plans table, so they stay right when prices or credits change.
