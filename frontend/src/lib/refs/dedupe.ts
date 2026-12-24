@@ -90,7 +90,7 @@ export function mergeRefs(refs: Ref[]): Ref {
   const sorted = [...refs].sort((a, b) => richness(b) - richness(a));
   const out: Ref = { ...sorted[0], authors: [...sorted[0].authors] };
   for (const r of sorted.slice(1)) {
-    for (const k of ["journal", "containerTitle", "year", "month", "volume", "issue", "pages", "publisher", "doi", "pmid", "url", "abstract", "issn", "language", "notes"] as const) {
+    for (const k of ["journal", "containerTitle", "year", "month", "volume", "issue", "pages", "publisher", "doi", "pmid", "url", "abstract", "issn", "isbn", "edition", "language", "notes"] as const) {
       if (out[k] == null || out[k] === "") (out as Record<string, unknown>)[k] = r[k];
     }
     if (!out.authors.length && r.authors.length) out.authors = r.authors;
@@ -104,7 +104,7 @@ export function mergeRefs(refs: Ref[]): Ref {
 export function mergeInto(keep: Ref, others: Ref[]): Ref {
   const out: Ref = { ...keep, authors: [...keep.authors] };
   for (const r of others) {
-    for (const k of ["journal", "containerTitle", "year", "month", "volume", "issue", "pages", "publisher", "doi", "pmid", "url", "abstract", "issn", "language", "notes"] as const) {
+    for (const k of ["journal", "containerTitle", "year", "month", "volume", "issue", "pages", "publisher", "doi", "pmid", "url", "abstract", "issn", "isbn", "edition", "language", "notes"] as const) {
       if (out[k] == null || out[k] === "") (out as Record<string, unknown>)[k] = r[k];
     }
     if (!out.authors.length && r.authors.length) out.authors = r.authors;

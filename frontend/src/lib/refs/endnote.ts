@@ -1,5 +1,5 @@
 import { XMLBuilder, XMLParser } from "fast-xml-parser";
-import { normalizePages, parsePersonName, personToString, sanitizeRef, type Person, type Ref, type RefType } from "./model";
+import { normalizePages, parsePersonName, personToString, sanitizeRef, splitStandardNumber, type ParsedFile, type Person, type Ref, type RefType } from "./model";
 
 // EndNote XML is exchanged as a file. EndNote's own online APIs are restricted, so this is file interchange only.
 
@@ -28,7 +28,7 @@ const decodeNumeric = (s: string) =>
   s.replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)));
 const clean = (s: string) => decodeNumeric(s).replace(/\s+/g, " ").trim();
 
-export function parseEndnoteXml(xml: string): { refs: Ref[]; warnings: string[] } {
+export function parseEndnoteXml(xml: string): ParsedFile {
   const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", textNodeName: "#text", trimValues: true, processEntities: true, parseTagValue: false });
   let doc: Record<string, unknown>;
   try { doc = parser.parse(xml.replace(/^﻿/, "")); } catch { return { refs: [], warnings: ["The file is not valid XML."] }; }
@@ -36,6 +36,7 @@ export function parseEndnoteXml(xml: string): { refs: Ref[]; warnings: string[] 
   const records = list((root.records as Record<string, unknown> | undefined)?.record);
   const refs: Ref[] = [];
   const warnings: string[] = [];
+  let localFiles = 0;
   records.forEach((rec, idx) => {
     const r = rec as Record<string, unknown>;
     const titles = (r.titles ?? {}) as Record<string, unknown>;
@@ -52,10 +53,13 @@ export function parseEndnoteXml(xml: string): { refs: Ref[]; warnings: string[] 
     const journal = clean(text(periodical["full-title"])) || (type === "article-journal" ? secondary : "");
     const dates = (r.dates ?? {}) as Record<string, unknown>;
     const yearRaw = clean(text(dates.year));
-    const urls = ((r.urls ?? {}) as Record<string, unknown>)["related-urls"] as Record<string, unknown> | undefined;
+    const urlBlock = (r.urls ?? {}) as Record<string, unknown>;
+    const urls = urlBlock["related-urls"] as Record<string, unknown> | undefined;
+    // <pdf-urls> holds attached PDFs, as paths on the exporter's own computer (internal-pdf://...).
+    if (list((urlBlock["pdf-urls"] as Record<string, unknown> | undefined)?.url).some((u) => clean(text(u)))) localFiles++;
     const db = clean(text(r["remote-database-name"])).toLowerCase();
     const acc = clean(text(r["accession-num"]));
-    const isbn = clean(text(r.isbn));
+    const sn = splitStandardNumber(clean(text(r.isbn)));
     const ref: Ref = {
       type, title, authors, editors: editors.length ? editors : undefined,
       journal: journal || undefined,
@@ -68,7 +72,8 @@ export function parseEndnoteXml(xml: string): { refs: Ref[]; warnings: string[] 
       url: clean(text(list(urls?.url)[0])) || undefined,
       abstract: clean(text(r.abstract)) || undefined,
       keywords: list((r.keywords as Record<string, unknown> | undefined)?.keyword).map((k) => clean(text(k))).filter(Boolean),
-      issn: /^\d{4}-\d{3}[\dXx]$/.test(isbn) ? isbn : undefined,
+      issn: sn.issn, isbn: sn.isbn,
+      edition: clean(text(r.edition)) || undefined,
       language: clean(text(r.language)) || undefined,
       notes: clean(text(r.notes)) || undefined,
     };
@@ -76,7 +81,7 @@ export function parseEndnoteXml(xml: string): { refs: Ref[]; warnings: string[] 
     refs.push(sanitizeRef(ref));
   });
   if (!records.length && !warnings.length) warnings.push("No records were found. Is this an EndNote XML export?");
-  return { refs, warnings };
+  return { refs, warnings, localFiles };
 }
 
 export function writeEndnoteXml(refs: Ref[]): string {
@@ -98,7 +103,9 @@ export function writeEndnoteXml(refs: Ref[]): string {
     if (r.issue) rec.number = r.issue;
     if (r.year) rec.dates = { year: r.year };
     if (r.publisher) rec.publisher = r.publisher;
-    if (r.issn) rec.isbn = r.issn;
+    // EndNote keeps the ISBN and ISSN in one field.
+    if (r.isbn || r.issn) rec.isbn = r.isbn ?? r.issn;
+    if (r.edition) rec.edition = r.edition;
     if (r.abstract) rec.abstract = r.abstract;
     if (r.keywords?.length) rec.keywords = { keyword: r.keywords };
     if (r.pmid) { rec["accession-num"] = r.pmid; rec["remote-database-name"] = "PubMed"; }

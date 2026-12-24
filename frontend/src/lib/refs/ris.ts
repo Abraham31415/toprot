@@ -1,4 +1,4 @@
-import { normalizePages, parsePersonName, personToString, sanitizeRef, type Person, type Ref, type RefType } from "./model";
+import { isLocalFileLink, normalizePages, parsePersonName, personToString, sanitizeRef, splitStandardNumber, type ParsedFile, type Person, type Ref, type RefType } from "./model";
 
 const TYPE_IN: Record<string, RefType> = {
   JOUR: "article-journal", JFULL: "article-journal", EJOUR: "article-journal", MGZN: "article-journal", NEWS: "article",
@@ -10,14 +10,17 @@ const TYPE_OUT: Record<RefType, string> = {
 };
 
 /** Parse RIS text (PubMed, Scopus, EndNote, Zotero and Mendeley exports). Entries without a title are skipped with a warning. */
-export function parseRis(text: string): { refs: Ref[]; warnings: string[] } {
+export function parseRis(text: string): ParsedFile {
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);
   const refs: Ref[] = [];
   const warnings: string[] = [];
+  let localFiles = 0;
   let cur: { tags: [string, string][] } | null = null;
   const flush = () => {
     if (!cur) return;
     const r = fromTags(cur.tags);
+    // L1 (and L4, or a UR some exporters misuse) holds the attached PDF, usually as a path on the exporter's own computer.
+    if (r && cur.tags.some(([k, v]) => ["L1", "L4", "UR", "L2"].includes(k) && isLocalFileLink(v))) localFiles++;
     if (r) refs.push(r);
     else warnings.push(`Skipped record ${refs.length + warnings.length + 1}: it has no title.`);
     cur = null;
@@ -37,7 +40,7 @@ export function parseRis(text: string): { refs: Ref[]; warnings: string[] } {
     }
   }
   flush();
-  return { refs, warnings };
+  return { refs, warnings, localFiles };
 }
 
 function fromTags(tags: [string, string][]): Ref | null {
@@ -52,7 +55,8 @@ function fromTags(tags: [string, string][]): Ref | null {
   const da = /^(\d{4})[/-](\d{1,2})/.exec((first("DA") ?? "").trim());
   const month = dm?.[2] ? parseInt(dm[2], 10) : da && dm && da[1] === dm[1] ? parseInt(da[2], 10) : undefined;
   const sp = first("SP"), ep = first("EP");
-  const sn = first("SN");
+  const sn = splitStandardNumber(all("SN").join("; "));
+  const web = (v: string | undefined) => (v && /^https?:\/\//i.test(v.trim()) ? v : undefined);
   const db = (first("DB") ?? "").toLowerCase();
   const an = first("AN");
   const ref: Ref = {
@@ -68,10 +72,12 @@ function fromTags(tags: [string, string][]): Ref | null {
     pages: sp ? (ep ? `${sp}-${ep}` : sp) : undefined,
     doi: first("DO"),
     pmid: /medline|pubmed/.test(db) && an && /^\d+$/.test(an.trim()) ? an.trim() : undefined,
-    url: first("UR", "L1", "L2"),
+    url: web(first("UR")) ?? all("L2", "L1").map(web).find(Boolean) ?? first("UR"),
     abstract: first("AB", "N2"),
     keywords: all("KW"),
-    issn: sn && /^\d{4}-\d{3}[\dXx]$/.test(sn.trim()) ? sn.trim() : undefined,
+    issn: sn.issn,
+    isbn: sn.isbn,
+    edition: first("ET"),
     language: first("LA"),
     publisher: first("PB"),
     notes: first("N1"),
@@ -97,7 +103,7 @@ export function writeRis(refs: Ref[]): string {
     if (r.pages) { const [s, e] = normalizePages(r.pages)!.split("–"); line("SP", s); line("EP", e); }
     line("DO", r.doi); line("UR", r.url); line("AB", r.abstract);
     r.keywords?.forEach((k) => line("KW", k));
-    line("PB", r.publisher); line("SN", r.issn); line("LA", r.language); line("N1", r.notes);
+    line("PB", r.publisher); line("SN", r.issn); line("SN", r.isbn); line("ET", r.edition); line("LA", r.language); line("N1", r.notes);
     if (r.pmid) { line("AN", r.pmid); line("DB", "PubMed"); }
     out.push("ER  - ", "");
   }

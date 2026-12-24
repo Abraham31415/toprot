@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { LibraryView, type LibraryDoc } from "@/components/library/library-view";
 import { LibraryAccessForm } from "@/components/library/library-access-form";
 import { OrcidWorks } from "@/components/library/orcid-works";
+import { ReferenceFileImport } from "@/components/library/reference-file-import";
 import { parseLimits } from "@/lib/pdf/limits";
 import { embeddingsEnabled } from "@/lib/pdf/embed";
 import Link from "next/link";
@@ -63,6 +64,9 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
           <LibraryView docs={docs} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} studies={(ownStudies ?? []) as { id: string; title: string }[]} initialFileUnder={fileUnder} />
         </div>
         <div className="mt-6">
+          <ReferenceFileImport studies={(ownStudies ?? []) as { id: string; title: string }[]} />
+        </div>
+        <div className="mt-3">
           <OrcidWorks linkedOrcid={profile.orcid_id ?? null} studies={(ownStudies ?? []) as { id: string; title: string }[]} />
         </div>
         {(notes ?? []).length > 0 && (

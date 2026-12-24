@@ -1,4 +1,4 @@
-import { normalizePages, parsePersonName, sanitizeRef, type Person, type Ref, type RefType } from "./model";
+import { normalizeIsbn, normalizePages, parsePersonName, sanitizeRef, splitStandardNumber, type ParsedFile, type Person, type Ref, type RefType } from "./model";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -59,10 +59,12 @@ function readDelimited(src: string, i: number): [string, number] {
   return [src.slice(i + 1, j), j + 1];
 }
 
-export function parseBibtex(text: string): { refs: Ref[]; warnings: string[] } {
+export function parseBibtex(text: string): ParsedFile {
   const src = text.replace(/^\uFEFF/, "");
   const refs: Ref[] = [];
   const warnings: string[] = [];
+  const folders: string[][] = [];
+  let localFiles = 0;
   const macros: Record<string, string> = Object.fromEntries(MONTHS.map((m, i) => [m, String(i + 1)]));
   let i = 0;
   while (i < src.length) {
@@ -115,9 +117,21 @@ export function parseBibtex(text: string): { refs: Ref[]; warnings: string[] } {
     }
     i = p;
     const ref = fromFields(type, fields);
-    if (ref) refs.push(ref); else warnings.push(`Skipped entry "${key || type}": it has no title.`);
+    if (ref) {
+      refs.push(ref);
+      folders.push(folderNames(fields));
+      // Mendeley, Zotero and JabRef write the attached PDF's path on the exporter's computer in "file".
+      if (fields.file?.trim()) localFiles++;
+    } else warnings.push(`Skipped entry "${key || type}": it has no title.`);
   }
-  return { refs, warnings };
+  return { refs, warnings, folders, localFiles };
+}
+
+/** Mendeley Desktop writes the folders a reference is in as "mendeley-groups"; JabRef uses "groups". Both are comma separated. */
+function folderNames(f: Fields): string[] {
+  const raw = f["mendeley-groups"] ?? f.groups;
+  if (!raw?.trim()) return [];
+  return [...new Set(unlatex(raw).split(",").map((s) => s.trim()).filter(Boolean))];
 }
 
 function splitNames(raw: string): Person[] {
@@ -157,7 +171,8 @@ function fromFields(type: string, f: Fields): Ref | null {
     publisher: get("publisher", "organization", "institution"),
     doi: get("doi"), pmid: get("pmid"), url: get("url"), abstract: get("abstract"),
     keywords: get("keywords", "keyword")?.split(/[,;]/).map((s) => s.trim()).filter(Boolean),
-    issn: get("issn"), language: get("language", "langid"), notes: get("note", "annote"),
+    issn: get("issn"), isbn: normalizeIsbn(get("isbn")) ?? splitStandardNumber(get("isbn")).isbn, edition: get("edition"),
+    language: get("language", "langid"), notes: get("note", "annote"),
   };
   if (!ref.editors?.length) delete ref.editors;
   return sanitizeRef(ref);
@@ -191,8 +206,9 @@ export function writeBibtex(refs: Ref[]): string {
       ["volume", r.volume], ["number", r.issue],
       ["pages", r.pages ? normalizePages(r.pages)!.replace("–", "--") : undefined],
       ["publisher", r.publisher ? esc(r.publisher) : undefined],
+      ["edition", r.edition ? esc(r.edition) : undefined],
       ["doi", r.doi], ["pmid", r.pmid], ["url", r.url],
-      ["issn", r.issn], ["language", r.language],
+      ["issn", r.issn], ["isbn", r.isbn], ["language", r.language],
       ["keywords", r.keywords?.length ? r.keywords.map(esc).join(", ") : undefined],
       ["abstract", r.abstract ? esc(r.abstract) : undefined],
       ["note", r.notes ? esc(r.notes) : undefined],

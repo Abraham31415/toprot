@@ -9,20 +9,23 @@ const TYPES: { value: RefType; label: string }[] = [
   { value: "thesis", label: "Thesis" }, { value: "paper-conference", label: "Conference paper" }, { value: "webpage", label: "Web page" }, { value: "article", label: "Preprint or news article" }, { value: "other", label: "Other" },
 ];
 
+/** Types that carry an ISBN and an edition. */
+const BOOKISH: RefType[] = ["book", "chapter", "report", "thesis"];
+
 const f = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
 export type EditorValue = {
   work_type: RefType; title: string; authorsText: string; journal: string; year: string; volume: string; issue: string; pages: string; publisher: string;
-  doi: string; pmid: string; url: string; issn: string; abstract: string; keywordsText: string; tagsText: string; notes: string; collection_id: string;
+  doi: string; pmid: string; url: string; issn: string; isbn: string; edition: string; abstract: string; keywordsText: string; tagsText: string; notes: string; collection_id: string;
 };
 
-export const emptyValue = (): EditorValue => ({ work_type: "article-journal", title: "", authorsText: "", journal: "", year: "", volume: "", issue: "", pages: "", publisher: "", doi: "", pmid: "", url: "", issn: "", abstract: "", keywordsText: "", tagsText: "", notes: "", collection_id: "" });
+export const emptyValue = (): EditorValue => ({ work_type: "article-journal", title: "", authorsText: "", journal: "", year: "", volume: "", issue: "", pages: "", publisher: "", doi: "", pmid: "", url: "", issn: "", isbn: "", edition: "", abstract: "", keywordsText: "", tagsText: "", notes: "", collection_id: "" });
 
 export function valueFromRow(r: RefRow): EditorValue {
   const people: Person[] = Array.isArray(r.author_details) && r.author_details.length ? r.author_details : (r.authors ?? []).map(parsePersonName);
   return {
     work_type: (TYPES.some((t) => t.value === r.work_type) ? r.work_type : "article-journal") as RefType, title: r.title, authorsText: people.map(personToString).join("\n"), journal: r.journal ?? "", year: r.year?.toString() ?? "",
-    volume: r.volume ?? "", issue: r.issue ?? "", pages: r.pages ?? "", publisher: r.publisher ?? "", doi: r.doi ?? "", pmid: r.pmid ?? "", url: r.url ?? "", issn: r.issn ?? "", abstract: r.abstract ?? "",
+    volume: r.volume ?? "", issue: r.issue ?? "", pages: r.pages ?? "", publisher: r.publisher ?? "", doi: r.doi ?? "", pmid: r.pmid ?? "", url: r.url ?? "", issn: r.issn ?? "", isbn: r.isbn ?? "", edition: r.edition ?? "", abstract: r.abstract ?? "",
     keywordsText: (r.keywords ?? []).join(", "), tagsText: (r.tags ?? []).join(", "), notes: r.notes ?? "", collection_id: r.collection_id ?? "",
   };
 }
@@ -33,7 +36,7 @@ export const authorsFromText = (s: string): Person[] => s.split(/\n/).map((l) =>
 /** The patch the server action validates. Every field is sent so blanking a field actually clears it. */
 export const patchFromValue = (v: EditorValue) => ({
   work_type: v.work_type, title: v.title, authors: authorsFromText(v.authorsText), journal: v.journal, year: v.year.trim() ? Number(v.year) : null, volume: v.volume, issue: v.issue, pages: v.pages,
-  publisher: v.publisher, doi: v.doi, pmid: v.pmid, url: v.url, issn: v.issn, abstract: v.abstract, keywords: split(v.keywordsText), tags: split(v.tagsText), notes: v.notes, collection_id: v.collection_id || null,
+  publisher: v.publisher, doi: v.doi, pmid: v.pmid, url: v.url, issn: v.issn, isbn: v.isbn, edition: v.edition, abstract: v.abstract, keywords: split(v.keywordsText), tags: split(v.tagsText), notes: v.notes, collection_id: v.collection_id || null,
 });
 
 /** A field label. Defined outside RefEditor so React keeps the same element between renders. */
@@ -60,6 +63,12 @@ export function RefEditor({ initial, collections, onSave, onCancel, busy, submit
         <div><L id="pmid">PubMed ID</L><input id="re-pmid" inputMode="numeric" className={f} value={v.pmid} onChange={(e) => set("pmid", e.target.value)} /></div>
         <div><L id="url">Link</L><input id="re-url" className={f} value={v.url} onChange={(e) => set("url", e.target.value)} placeholder="https://" /></div>
         <div><L id="issn">ISSN</L><input id="re-issn" className={f} value={v.issn} onChange={(e) => set("issn", e.target.value)} placeholder="1234-567X" /></div>
+        {(BOOKISH.includes(v.work_type) || v.isbn || v.edition) && (
+          <>
+            <div><L id="isbn">ISBN</L><input id="re-isbn" className={f} value={v.isbn} onChange={(e) => set("isbn", e.target.value)} placeholder="978-..." /></div>
+            <div><L id="edition">Edition</L><input id="re-edition" className={f} value={v.edition} onChange={(e) => set("edition", e.target.value)} placeholder="2" /></div>
+          </>
+        )}
         <div className="sm:col-span-2"><L id="abstract">Abstract</L><textarea id="re-abstract" rows={3} className={f} value={v.abstract} onChange={(e) => set("abstract", e.target.value)} /></div>
         <div><L id="keywords">Keywords (comma separated)</L><input id="re-keywords" className={f} value={v.keywordsText} onChange={(e) => set("keywordsText", e.target.value)} /></div>
         <div><L id="tags">Your tags (comma separated)</L><input id="re-tags" className={f} value={v.tagsText} onChange={(e) => set("tagsText", e.target.value)} placeholder="to read, methods" /></div>
