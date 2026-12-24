@@ -1,5 +1,6 @@
 import { decodeState, type OrcidPurpose } from "./orcid";
 import { safeNext } from "@/lib/collab/next-path";
+import { completePath } from "./pending";
 
 // One return address for both uses of ORCID's sign-in: linking an iD to the signed-in account (plan PR 31) and signing in to an
 // account that already has that iD linked (plan PR 32). It lives under /auth so a signed-out visitor reaches it.
@@ -12,6 +13,8 @@ export type CallbackDeps = {
   accountFor: (orcid: string) => Promise<string | null>;
   /** Starts a session for that account in this browser. */
   signIn: (userId: string) => Promise<boolean>;
+  /** Keeps an iD ORCID confirmed but no account has, so it can be linked once they log in or sign up (lib/orcid/pending.ts). */
+  hold?: (orcid: string) => void;
 };
 
 export const CALLBACK_PATH = "/auth/orcid/callback";
@@ -34,7 +37,10 @@ export async function orcidCallback(params: URLSearchParams, cookie: string | un
   }
 
   const userId = await deps.accountFor(orcid);
-  if (!userId) return "/login?error=orcid_unlinked";
+  if (!userId) {
+    deps.hold?.(orcid);
+    return `/login?error=orcid_unlinked&next=${encodeURIComponent(completePath(safeNext(saved.next)))}`;
+  }
   if (!(await deps.signIn(userId))) return "/login?error=orcid_error";
   return safeNext(saved.next) ?? "/";
 }

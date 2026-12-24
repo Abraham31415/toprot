@@ -5,11 +5,12 @@ import Link from "next/link";
 import { registerUser, type RegisterState } from "./actions";
 import { GoogleSignInButton } from "@/components/google-signin-button";
 import { FormError, OrDivider, PasswordField, SubmitButton, TextField } from "@/components/auth/fields";
+import { buttonClass } from "@/components/ds";
 import { RoleSwitch, ROLE_LABEL, type Role } from "@/components/auth/role-switch";
 
 const initialState: RegisterState = undefined;
 
-export function RegisterForm({ next }: { next?: string | null }) {
+export function RegisterForm({ next, orcid = false }: { next?: string | null; orcid?: boolean }) {
   const [state, formAction, pending] = useActionState(registerUser, initialState);
   const [role, setRole] = useState<Role>("student");
   // Controlled so that what a person typed is still there if the server sends back an error.
@@ -24,6 +25,11 @@ export function RegisterForm({ next }: { next?: string | null }) {
       {next && <input type="hidden" name="next" value={next} />}
 
       <GoogleSignInButton next={next} />
+      {orcid && (
+        <a href={next ? `/auth/orcid/start?next=${encodeURIComponent(next)}` : "/auth/orcid/start"} className={`${buttonClass("secondary")} w-full justify-center`}>
+          Continue with ORCID
+        </a>
+      )}
       <OrDivider />
 
       <TextField label="Full name" name="full_name" autoComplete="name" required value={fullName} onChange={(e) => setFullName(e.target.value)} />
