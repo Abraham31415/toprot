@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { BatchResult, EmailMessage } from "@/lib/email/send";
 import type { sendEmailBatch } from "@/lib/email/send";
 import { dispatchLifecycle } from "../dispatch";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { lifecycleValues, longDate, renderLifecycle, sampleVars, unknownPlaceholders } from "../render";
+import { BILLING_EMAILS, billingSender, lifecycleSender } from "../sender";
 
 const SITE = "https://www.toprot.org";
 const TOKEN = "c".repeat(64);
@@ -67,6 +70,24 @@ describe("sending automatic email", () => {
     expect(results(db).every((r) => r.status === "sent")).toBe(true);
   });
 
+  it("sends billing emails from billing@ and the rest from the group email sender", async () => {
+    const db = fakeDb(2);
+    const claim = db.rpc;
+    db.rpc = async (fn: string, args: Record<string, unknown> = {}) => {
+      const r = await claim(fn, args);
+      if (fn === "lifecycle_claim") {
+        const d = r.data as { sends: { key: string; kind: string }[] };
+        d.sends[0].key = "credits_bought"; d.sends[0].kind = "service";
+      }
+      return r;
+    };
+    const batches: EmailMessage[][] = [];
+    const send = (async (m: EmailMessage[]) => { batches.push(m); return { status: "provider_accepted", ids: m.map(() => null) } as BatchResult; }) as typeof sendEmailBatch;
+    await dispatchLifecycle(db, { env, send, site: SITE });
+    expect(batches[0][0]).toMatchObject({ from: "ToProt Billing <billing@toprot.org>", replyTo: "billing@toprot.org" });
+    expect(batches[0][1]).toMatchObject({ from: "ToProt <hello@toprot.org>", replyTo: "support@toprot.org" });
+  });
+
   it("gives the claims back when the provider is busy, and claims nothing when sending is not set up", async () => {
     const db = fakeDb(70);
     const busy = (async () => ({ status: "failed", error: "Resend responded 429", retryable: true }) as BatchResult) as typeof sendEmailBatch;
@@ -75,5 +96,27 @@ describe("sending automatic email", () => {
     const off = fakeDb(2);
     expect(await dispatchLifecycle(off, { env: { SUPPORT_FROM_EMAIL: env.SUPPORT_FROM_EMAIL }, site: SITE })).toMatchObject({ notConfigured: true, claimed: 0 });
     expect(off.calls).toEqual([]);
+  });
+});
+
+describe("who automatic email comes from", () => {
+  it("lists exactly the emails in the database's billing group", () => {
+    const dir = join(__dirname, "../../../../../supabase/migrations");
+    const keys = new Set<string>();
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql"))) {
+      for (const m of readFileSync(join(dir, f), "utf8").matchAll(/^\('(\w+)', '(?:[^']|'')*', '(?:[^']|'')*', '(?:service|news)', 'billing'/gm)) keys.add(m[1]);
+    }
+    expect([...keys].sort()).toEqual([...BILLING_EMAILS].sort());
+  });
+
+  it("builds the billing sender from the support address, or takes BILLING_FROM_EMAIL", () => {
+    const support = { SUPPORT_FROM_EMAIL: "ToProt Support <support@toprot.org>" };
+    expect(billingSender(support)).toEqual({ from: "ToProt Billing <billing@toprot.org>", replyTo: "billing@toprot.org" });
+    expect(billingSender({ ...support, BILLING_FROM_EMAIL: "Accounts <accounts@toprot.org>" })).toEqual({ from: "Accounts <accounts@toprot.org>", replyTo: "accounts@toprot.org" });
+    expect(billingSender({})).toBeNull();
+    // billing left out of the mailboxes: billing emails fall back to the group email sender.
+    expect(lifecycleSender("plan_ended", { ...support, SUPPORT_MAILBOXES: "support,hello" })).toEqual({ from: "ToProt Support <support@toprot.org>", replyTo: "support@toprot.org" });
+    expect(lifecycleSender("welcome", env)).toEqual({ from: "ToProt <hello@toprot.org>", replyTo: "support@toprot.org" });
+    expect(lifecycleSender("credits_bought", env)).toEqual({ from: "ToProt Billing <billing@toprot.org>", replyTo: "billing@toprot.org" });
   });
 });

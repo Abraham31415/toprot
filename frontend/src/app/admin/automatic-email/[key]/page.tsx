@@ -6,8 +6,8 @@ import { requireAdmin } from "@/lib/admin/auth";
 import { dateTime } from "@/lib/admin/format";
 import { loadReport } from "@/lib/admin/load";
 import { adminTimeZone } from "@/lib/admin/range";
-import { broadcastSender } from "@/lib/broadcast/compose";
 import { ALWAYS, PLACEHOLDERS, renderLifecycle, sampleVars } from "@/lib/lifecycle/render";
+import { lifecycleSender } from "@/lib/lifecycle/sender";
 
 export const metadata = { title: "Automatic email" };
 
@@ -29,7 +29,7 @@ export default async function AutomaticEmailDetailPage({ params }: { params: Pro
   if (!r.data) notFound();
   const { template: t, globals, sends } = r.data;
   const write = s.role !== "viewer";
-  const sender = broadcastSender();
+  const sender = lifecycleSender(t.key);
   const preview = renderLifecycle({ subject: t.subject, body: t.body, kind: t.kind, name: "Ann Lee", token: null, vars: sampleVars(), globals });
 
   return (

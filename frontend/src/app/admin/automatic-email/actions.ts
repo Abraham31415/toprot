@@ -2,10 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { AdminActionError, adminRpc, requestIp, requireAdminWrite, runAdminAction, type ActionResult } from "@/lib/admin/auth";
-import { broadcastSender } from "@/lib/broadcast/compose";
 import { sendEmail } from "@/lib/email/send";
 import { dispatchLifecycle } from "@/lib/lifecycle/dispatch";
 import { ALWAYS, PLACEHOLDERS, renderLifecycle, sampleVars, unknownPlaceholders, type LifecycleKind } from "@/lib/lifecycle/render";
+import { lifecycleSender } from "@/lib/lifecycle/sender";
 
 // Automatic email. Each action re-checks the administrator on the server and refuses read-only roles; the database checks again
 // and writes the audit log (changing the wording, switching an email on or off, test copies).
@@ -61,7 +61,7 @@ export async function testTemplateAction(_prev: ActionResult | undefined, f: For
   return runAdminAction(async () => {
     const s = await requireAdminWrite();
     const key = keyOf(f);
-    const sender = broadcastSender();
+    const sender = lifecycleSender(key);
     if (!sender) notConfigured();
     const t = await adminRpc<{ to: string; name: string | null; subject: string; body: string; kind: LifecycleKind; globals: Record<string, unknown> }>(s, "admin_lifecycle_test", { p_key: key, p_ip: await requestIp() });
     const m = renderLifecycle({ subject: t.subject, body: t.body, kind: t.kind, name: t.name, token: null, vars: sampleVars(), globals: t.globals });

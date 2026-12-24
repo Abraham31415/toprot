@@ -3,6 +3,7 @@ import { broadcastHeaders, broadcastSender } from "@/lib/broadcast/compose";
 import { sendEmailBatch, type EmailMessage } from "@/lib/email/send";
 import { SITE_URL } from "@/lib/site";
 import { renderLifecycle, type LifecycleKind } from "./render";
+import { lifecycleSender } from "./sender";
 
 // Sends the automatic emails that are due. The database decides who gets which email and how many may go today (lifecycle_claim);
 // this builds each person's email, hands batches to Resend and records the answer (lifecycle_finish). Runs once a day from the
@@ -37,8 +38,9 @@ export async function dispatchLifecycle(
     const chunk = claimed.sends.slice(i, i + CHUNK);
     const msgs: EmailMessage[] = chunk.map((s) => {
       const r = renderLifecycle({ subject: s.subject, body: s.body, kind: s.kind, name: s.name, token: s.token, vars: s.vars, globals: claimed.globals }, site);
+      const from = lifecycleSender(s.key, env) ?? sender;
       return {
-        from: sender.from, ...(sender.replyTo ? { replyTo: sender.replyTo } : {}), to: s.email, subject: r.subject, text: r.text,
+        from: from.from, ...(from.replyTo ? { replyTo: from.replyTo } : {}), to: s.email, subject: r.subject, text: r.text,
         headers: broadcastHeaders(s.kind, s.token, site),
       };
     });
