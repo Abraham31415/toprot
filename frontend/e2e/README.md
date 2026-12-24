@@ -1,0 +1,38 @@
+# End-to-end tests (Playwright)
+
+These tests open ToProt in a real browser (Chromium) at phone width (Pixel 7) and laptop width (1366 × 768).
+GitHub runs them on every pull request (`.github/workflows/e2e.yml`), so a broken screen shows on the PR before it is merged.
+
+## What they use
+
+- A throwaway local Supabase started in the CI job, with every file in `supabase/migrations` applied. Never the live
+  database: the signed-in tests skip themselves unless `NEXT_PUBLIC_SUPABASE_URL` is a 127.0.0.1 or localhost address.
+- Test accounts made fresh on every run (addresses end in `@example.test`). No AI, email or payment keys: nothing is
+  charged or sent.
+
+## What they check
+
+| File | What it does |
+| --- | --- |
+| `global.setup.ts` | Makes one account per screen size, a study with a questionnaire and a systematic review, and logs in through the login form. |
+| `public.spec.ts` | Public pages load and fit the screen; the dashboard sends a signed-out visitor to log in. |
+| `account.spec.ts` | Sign up, a wrong password, log in, start a cross-sectional study and a systematic review. |
+| `protocol.spec.ts` | Save a protocol section, build the protocol document, download it as Word. |
+| `questionnaire.spec.ts` | Publish a questionnaire, enter a response, answer by public link, send to Data Studio. |
+| `review.spec.ts` | Import a RIS file, screen a study in, see it on extraction and risk of bias. |
+| `pages.spec.ts` | Every main signed-in page opens without an error and fits the screen. |
+
+Every page check also fails on uncaught browser errors and on anything that makes the page wider than the screen.
+
+## Running them yourself
+
+```
+cd frontend
+npx supabase@3.8.0 init --workdir /tmp/toprot-e2e   # once
+node e2e/supabase/copy-migrations.mjs ../supabase/migrations /tmp/toprot-e2e/supabase/migrations
+npx supabase@3.8.0 start --workdir /tmp/toprot-e2e
+# put the printed API URL, anon key and service role key in .env.local, then:
+npm run build && npx playwright install chromium && npm run e2e
+```
+
+Without a local Supabase, `npm run e2e` still runs the public-page tests and skips the rest.
