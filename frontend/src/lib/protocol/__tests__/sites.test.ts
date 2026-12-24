@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COUNTRY_CODES, cleanSites, countryName, hasCountry, regionOf, rememberedChoices, siteFromRor, siteLabel, siteRegion, sitesPhrase, sitesSampleCheck, sitesText,
+  COUNTRY_CODES, cleanSites, countryList, countryName, hasCountry, regionOf, rememberedChoices, siteFromRor, siteLabel, siteRegion, sitesPhrase, sitesSampleCheck, sitesText,
 } from "../sites";
 import { buildBlockContent, contentText, methodsSentences } from "@/lib/writing/protocol-blocks";
 
@@ -35,6 +35,15 @@ describe("study sites", () => {
     expect(siteRegion({ name: "A", country: "UG" })).toBe("Eastern Africa");
     expect(countryName("UG")).toBe("Uganda");
     expect(countryName("XK")).toBe("Kosovo");
+  });
+
+  it("names every country from a fixed list, sorted, so the server and the browser show the same names in the same order", () => {
+    // These four are named differently by Node and by Chrome when taken from Intl, which broke hydration of the protocol page.
+    expect([countryName("HK"), countryName("MO"), countryName("PS"), countryName("FK")]).toEqual(["Hong Kong", "Macao", "Palestine", "Falkland Islands"]);
+    expect(countryName("zz")).toBe("ZZ");
+    const list = countryList();
+    expect(list.map((c) => c.code).sort()).toEqual([...COUNTRY_CODES].sort());
+    expect(list.map((c) => c.name)).toEqual([...list.map((c) => c.name)].sort((a, b) => a.localeCompare(b, "en")));
   });
 
   it("reads a ROR record, in the current and the older format", () => {
