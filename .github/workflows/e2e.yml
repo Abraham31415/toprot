@@ -27,7 +27,6 @@ jobs:
         working-directory: frontend
     env:
       SUPABASE_CLI: supabase@3.8.0
-      SB_DIR: ${{ runner.temp }}/toprot-e2e
       NEXT_TELEMETRY_DISABLED: "1"
       DO_NOT_TRACK: "1"
     steps:
@@ -44,6 +43,7 @@ jobs:
 
       - name: Start a throwaway Supabase with every migration
         run: |
+          SB_DIR="$RUNNER_TEMP/toprot-e2e"
           mkdir -p "$SB_DIR"
           (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" init --force)
           node e2e/supabase/copy-migrations.mjs ../supabase/migrations "$SB_DIR/supabase/migrations"
