@@ -9,7 +9,11 @@ const w = vi.hoisted(() => ({
   emails: { "u-admin": "owner@toprot.org" } as Record<string, string>,
   sent: [] as any[],
   sendStatus: "provider_accepted",
+  files: [] as any[],
+  objects: new Map<string, Uint8Array>(),
 }));
+
+const sha = async (b: Uint8Array) => (await import("node:crypto")).createHash("sha256").update(b).digest("hex");
 
 const THREAD = "33333333-2222-4333-8444-555555555555";
 const VIEW = {
@@ -24,6 +28,14 @@ const VIEW = {
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({ select: async () => ({ data: w.admins, error: null }) }),
+    storage: {
+      from: () => ({
+        upload: async (path: string, bytes: Uint8Array) => { w.objects.set(path, new Uint8Array(bytes)); return { data: { path }, error: null }; },
+        download: async (path: string) => (w.objects.has(path) ? { data: new Blob([w.objects.get(path)! as BlobPart]), error: null } : { data: null, error: { message: "Object not found" } }),
+        createSignedUploadUrl: async (path: string) => ({ data: { signedUrl: `https://db.example/storage/v1/object/upload/sign/support-files/${path}?token=t1`, token: "t1", path }, error: null }),
+        remove: async (paths: string[]) => { paths.forEach((p) => w.objects.delete(p)); return { data: [], error: null }; },
+      }),
+    },
     auth: { admin: { getUserById: async (id: string) => ({ data: { user: w.emails[id] ? { id, email: w.emails[id] } : null }, error: null }) } },
     rpc: async (fn: string, args: any) => {
       w.rpc.push({ fn, args });
@@ -31,9 +43,26 @@ vi.mock("@/lib/supabase/admin", () => ({
       if (fn === "admin_support_threads") return { data: { total: 1, counts: { open: 1 }, rows: [{ id: THREAD, subject: "Login problem", contact_email: "ann@x.org", last_direction: "in", snippet: "I cannot sign in" }] }, error: null };
       if (fn === "admin_support_thread") return { data: args.p_thread === THREAD ? VIEW : null, error: null };
       if (fn === "admin_support_begin_send") {
+        const files = (args.p_files ?? []).map((id: string) => w.files.find((f) => f.id === id));
+        if (files.some((f: any) => !f || f.status !== "ready")) return { data: null, error: { message: "file_not_ready" } };
         return { data: { message_id: "out1", thread_id: args.p_thread ?? "44444444-2222-4333-8444-555555555555", from: args.p_thread ? "billing@toprot.org" : args.p_from,
-          to: args.p_to ?? "ann@x.org", subject: args.p_subject ?? "Re: Login problem", in_reply_to: null, references: [], quote: null }, error: null };
+          to: args.p_to ?? "ann@x.org", subject: args.p_subject ?? "Re: Login problem", in_reply_to: null, references: [], quote: null,
+          files: files.map((f: any) => ({ file_id: f.id, name: f.name, type: f.type, size: f.size, sha256: f.sha256, path: f.path })) }, error: null };
       }
+      if (fn === "admin_support_file_create") {
+        const id = `aaaaaaaa-0000-4000-8000-${String(w.files.length + 1).padStart(12, "0")}`;
+        const f = { id, name: args.p_name, type: args.p_type, size: args.p_size ?? null, sha256: args.p_sha256 ?? null, path: `files/${id}`, source: args.p_source, status: "pending", created_at: "2026-12-24T10:00:00Z", ready_at: null };
+        w.files.push(f);
+        return { data: { ...f }, error: null };
+      }
+      if (fn === "admin_support_file_ready") {
+        const f = w.files.find((x) => x.id === args.p_id);
+        if ((f.size !== null && f.size !== args.p_size) || (f.sha256 !== null && f.sha256 !== args.p_sha256)) return { data: null, error: { message: "file_mismatch" } };
+        Object.assign(f, { status: "ready", size: args.p_size, sha256: args.p_sha256, ready_at: "2026-12-24T10:01:00Z" });
+        return { data: { ...f }, error: null };
+      }
+      if (fn === "admin_support_files_get") return { data: w.files.filter((f) => args.p_ids.includes(f.id)).map((f) => ({ ...f })), error: null };
+      if (fn === "admin_support_files") return { data: w.files.map((f) => ({ ...f })), error: null };
       return { data: null, error: null };
     },
   }),
@@ -60,7 +89,7 @@ beforeEach(() => {
   vi.stubEnv("MCP_CONNECTOR_ADMIN_EMAIL", "Owner@toprot.org");
   vi.stubEnv("SUPPORT_FROM_EMAIL", "ToProt Support <support@toprot.org>");
   vi.stubEnv("ADMIN_TIMEZONE", "Africa/Kampala");
-  w.rpc = []; w.rpcError = null; w.sent = []; w.sendStatus = "provider_accepted";
+  w.rpc = []; w.rpcError = null; w.sent = []; w.sendStatus = "provider_accepted"; w.files = []; w.objects = new Map();
   w.admins = [{ user_id: "u-admin", role: "owner" }];
   resetActorCache();
 });
@@ -122,10 +151,10 @@ describe("the protocol", () => {
     expect(await r.text()).toBe("");
   });
 
-  it("lists the five tools, with send_email marked as having outside effects", async () => {
+  it("lists the seven tools, with send_email marked as having outside effects", async () => {
     const r = await (await send(rpcCall("tools/list"))).json();
     const names = r.result.tools.map((t: any) => t.name);
-    expect(names).toEqual(["list_conversations", "read_conversation", "preview_email", "send_email", "set_conversation_status"]);
+    expect(names).toEqual(["list_conversations", "read_conversation", "preview_email", "send_email", "set_conversation_status", "add_attachment", "list_attachments"]);
     const sendTool = r.result.tools.find((t: any) => t.name === "send_email");
     expect(sendTool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
   });
@@ -191,10 +220,12 @@ describe("the tools", () => {
     expect(w.rpc.find((c) => c.fn === "admin_support_finish_send")!.args).toMatchObject({ p_status: "provider_accepted" });
   });
 
-  it("sends a new email", async () => {
+  it("sends a new email, without asking the database about files", async () => {
     const r = await tool("send_email", { to: "Bob@Y.org", subject: "Welcome", body: "Hello Bob" });
     expect(r.structuredContent.sent).toBe(true);
     expect(w.sent[0]).toMatchObject({ to: "bob@y.org", subject: "Welcome" });
+    expect(w.sent[0].attachments).toBeUndefined();
+    expect("p_files" in w.rpc.find((c) => c.fn === "admin_support_begin_send")!.args).toBe(false);
   });
 
   it("reports a refused send as an error", async () => {
@@ -217,5 +248,78 @@ describe("the tools", () => {
     expect(r.isError).toBeUndefined();
     expect(w.rpc[0]).toMatchObject({ fn: "admin_support_set_status", args: { p_thread: THREAD, p_status: "closed" } });
     expect((await tool("set_conversation_status", { conversation_id: THREAD, status: "deleted" })).isError).toBe(true);
+  });
+});
+
+describe("attachments", () => {
+  const PDF = new TextEncoder().encode("%PDF-1.7\nbrochure\n%%EOF\n");
+
+  it("adds a small file from base64, checks it and lists it", async () => {
+    const r = await tool("add_attachment", { name: "../ToProt-brochure.pdf", content_base64: Buffer.from(PDF).toString("base64") });
+    expect(r.isError).toBeUndefined();
+    expect(r.structuredContent).toMatchObject({ name: "ToProt-brochure.pdf", type: "application/pdf", size_bytes: PDF.byteLength, status: "ready", ready: true, sha256: await sha(PDF) });
+    expect(w.rpc.find((c) => c.fn === "admin_support_file_ready")!.args.p_ip).toMatch(/^mcp /);
+    const list = await tool("list_attachments", {});
+    expect(list.structuredContent.files[0]).toMatchObject({ name: "ToProt-brochure.pdf", status: "ready" });
+  });
+
+  it("refuses kinds of files that cannot be attached and content that is not what the name says", async () => {
+    expect((await tool("add_attachment", { name: "setup.exe", content_base64: "TVqQ" })).isError).toBe(true);
+    const fake = await tool("add_attachment", { name: "brochure.pdf", content_base64: Buffer.from("MZ not a pdf").toString("base64") });
+    expect(fake.isError).toBe(true);
+    expect(fake.content[0].text).toMatch(/does not look like a pdf/);
+    expect((await tool("add_attachment", { name: "a.pdf", content_base64: "%%%" })).isError).toBe(true);
+    expect((await tool("add_attachment", { name: "a.pdf" })).isError).toBe(true);
+  });
+
+  it("gives an upload address for a bigger file and checks the upload against the declared size and SHA-256", async () => {
+    const big = new Uint8Array(400_000); big.set(PDF);
+    const r = await tool("add_attachment", { name: "ToProt-brochure.pdf", size_bytes: big.byteLength, sha256: await sha(big) });
+    expect(r.isError).toBeUndefined();
+    expect(r.structuredContent.ready).toBe(false);
+    expect(r.structuredContent.upload).toMatchObject({ method: "PUT", headers: { "Content-Type": "application/pdf" } });
+    expect(r.content[0].text).toContain("curl -X PUT");
+    const id = r.structuredContent.file_id;
+    const before = await tool("preview_email", { to: "ann@x.org", subject: "ToProt", body: "Hello", attachments: [id] });
+    expect(before.isError).toBe(true);
+    expect(before.content[0].text).toMatch(/not been uploaded yet/);
+    w.objects.set(`files/${id}`, new Uint8Array([...PDF, 1, 2, 3]));
+    const wrong = await tool("preview_email", { to: "ann@x.org", subject: "ToProt", body: "Hello", attachments: [id] });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.content[0].text).toMatch(/not the file that was declared/);
+    w.objects.set(`files/${id}`, big);
+    const ok = await tool("preview_email", { to: "ann@x.org", subject: "ToProt", body: "Hello", attachments: [id] });
+    expect(ok.isError).toBeUndefined();
+    expect(ok.structuredContent.attachments).toEqual([{ file_id: id, name: "ToProt-brochure.pdf", type: "application/pdf", size_bytes: big.byteLength, sha256: await sha(big) }]);
+    expect(ok.content[0].text).toContain("Attachments:\n- ToProt-brochure.pdf (application/pdf, 391 KB, SHA-256 ");
+    expect(w.sent).toEqual([]);
+  });
+
+  it("sends the checked file to Resend and records it with the message", async () => {
+    const id = (await tool("add_attachment", { name: "ToProt-brochure.pdf", content_base64: Buffer.from(PDF).toString("base64") })).structuredContent.file_id;
+    const r = await tool("send_email", { to: "bob@y.org", subject: "ToProt", body: "Hello", from: "hello@toprot.org", attachments: [id] });
+    expect(r.isError).toBeUndefined();
+    expect(r.structuredContent).toMatchObject({ sent: true, attachments: [{ name: "ToProt-brochure.pdf", size: PDF.byteLength }] });
+    expect(r.content[0].text).toContain("with ToProt-brochure.pdf");
+    expect(w.rpc.find((c) => c.fn === "admin_support_begin_send")!.args.p_files).toEqual([id]);
+    expect(w.sent[0].from).toBe("ToProt <hello@toprot.org>");
+    expect(w.sent[0].attachments).toEqual([{ filename: "ToProt-brochure.pdf", content: Buffer.from(PDF).toString("base64"), contentType: "application/pdf" }]);
+  });
+
+  it("does not send when the stored file changed after it was checked", async () => {
+    const id = (await tool("add_attachment", { name: "ToProt-brochure.pdf", content_base64: Buffer.from(PDF).toString("base64") })).structuredContent.file_id;
+    w.objects.set(`files/${id}`, new TextEncoder().encode("%PDF-1.7 something else"));
+    const r = await tool("send_email", { to: "bob@y.org", subject: "ToProt", body: "Hello", attachments: [id] });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/changed in storage/);
+    expect(w.sent).toEqual([]);
+    expect(w.rpc.find((c) => c.fn === "admin_support_finish_send")!.args).toMatchObject({ p_status: "failed" });
+  });
+
+  it("refuses more than five files or ids that are not file ids", async () => {
+    const ids = Array.from({ length: 6 }, (_, i) => `aaaaaaaa-0000-4000-8000-00000000000${i}`);
+    expect((await tool("preview_email", { to: "ann@x.org", subject: "S", body: "B", attachments: ids })).isError).toBe(true);
+    expect((await tool("preview_email", { to: "ann@x.org", subject: "S", body: "B", attachments: ["files/x"] })).isError).toBe(true);
+    expect(w.rpc).toEqual([]);
   });
 });

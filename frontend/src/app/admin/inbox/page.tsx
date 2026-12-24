@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PenLine } from "lucide-react";
+import { Paperclip, PenLine } from "lucide-react";
 import { deliveryBadge, type ThreadList } from "@/components/admin/inbox-ui";
 import { Badge, Notice, PageTitle, Pager, Table, inputCls } from "@/components/admin/ui";
 import { requireAdmin } from "@/lib/admin/auth";
@@ -26,8 +26,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageTitle title="Inbox" lead="Email sent to the support address, and the emails you send to users from here. Messages are shown as plain text; attachments are listed but kept only in the forwarding mailbox."
-        actions={!readOnly && <Link href="/admin/inbox/new" className="inline-flex h-9 items-center gap-1.5 rounded-control bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-hover"><PenLine className="h-4 w-4" aria-hidden="true" />New email</Link>} />
+      <PageTitle title="Inbox" lead="Email sent to the support address, and the emails you send to users from here. Messages are shown as plain text; attachments that arrive are listed but kept only in the forwarding mailbox."
+        actions={<span className="flex flex-wrap gap-2">
+          <Link href="/admin/inbox/files" className="inline-flex h-9 items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:border-primary"><Paperclip className="h-4 w-4" aria-hidden="true" />Files for emails</Link>
+          {!readOnly && <Link href="/admin/inbox/new" className="inline-flex h-9 items-center gap-1.5 rounded-control bg-primary px-3 text-sm font-semibold text-white hover:bg-primary-hover"><PenLine className="h-4 w-4" aria-hidden="true" />New email</Link>}
+        </span>} />
       {!sender && <Notice tone="setup" title="Sending is not set up">Set <code>SUPPORT_FROM_EMAIL</code> in Vercel (for example <code>ToProt Support &lt;support@toprot.org&gt;</code>) and redeploy. Reading works without it.</Notice>}
       {!process.env.SUPPORT_INBOUND_SECRET && <Notice tone="setup" title="Incoming email is not connected">Set <code>SUPPORT_INBOUND_SECRET</code> and deploy the Cloudflare Email Worker described in docs/ADMIN.md, under Support inbox. Until then, nothing arrives here.</Notice>}
       <form action="/admin/inbox" method="get" role="search" className="mt-4 flex flex-wrap items-center gap-2">

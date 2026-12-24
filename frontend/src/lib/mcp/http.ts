@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { adminTimeZone } from "@/lib/admin/range";
 import { bearer, connectorActor, connectorSecret, secretMatches } from "./auth";
 import { handleMcpBody, RPC } from "./protocol";
+import { supabaseFileStore } from "@/lib/support/files";
 import { SERVER_INFO, SUPPORT_TOOLS, type SupportCtx } from "./support-tools";
 
 // The HTTP side of the admin inbox connector, shared by /api/mcp (secret in the Authorization header) and /api/mcp/<secret>
@@ -42,6 +43,7 @@ export async function handleMcpPost(req: Request, givenSecret: string | null): P
     },
     ip: `mcp ${ip ?? "unknown"}`.slice(0, 64),
     tz: adminTimeZone(),
+    files: supabaseFileStore(db),
   };
   const out = await handleMcpBody(body, SUPPORT_TOOLS, SERVER_INFO, ctx);
   if (out === null) return new NextResponse(null, { status: 202, headers });

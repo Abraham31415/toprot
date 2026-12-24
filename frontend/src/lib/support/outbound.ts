@@ -1,4 +1,5 @@
 import { sendEmail, type EmailResult } from "@/lib/email/send";
+import { attachmentsForSend, SupportFileError, type EmailAttachment, type FileStore } from "./files";
 
 // Sending from the admin inbox. The database records the message first (limits, audit entry, status 'sending'), then Resend is asked,
 // then the provider's answer is recorded. The administrator is told "sent" only when Resend accepted the message.
@@ -54,6 +55,8 @@ export type Begun = {
   in_reply_to: string | null;
   references: string[];
   quote: { from: string; at: string; body: string } | null;
+  /** The files to attach, as the database recorded them when the send began. */
+  files?: { file_id: string; name: string; type: string; size: number; sha256: string; path: string }[];
 };
 
 /** The plain-text email: the administrator's words, then the message being answered, quoted the usual way. */
@@ -74,12 +77,17 @@ export function threadHeaders(b: Pick<Begun, "in_reply_to" | "references">): Rec
 
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
 
-export type SendOutcome = { status: EmailResult["status"]; threadId: string; to: string; error?: string };
+export type SendOutcome = { status: EmailResult["status"]; threadId: string; to: string; error?: string; attachments?: { name: string; size: number }[]; fileError?: string };
 
+/**
+ * Sends one support email. With files (ids of ready support files), the database checks them and records their names on the message;
+ * the bytes are then read from the store and checked against their SHA-256 before Resend is asked. Without files nothing about files
+ * is sent to the database, so sending keeps working before the files migration is applied.
+ */
 export async function sendSupportEmail(
   rpc: Rpc,
-  input: { thread: string | null; to: string | null; subject: string | null; body: string; ip: string | null; from?: string | null },
-  deps: { env?: Record<string, string | undefined>; send?: typeof sendEmail; tz?: string } = {},
+  input: { thread: string | null; to: string | null; subject: string | null; body: string; ip: string | null; from?: string | null; files?: string[] },
+  deps: { env?: Record<string, string | undefined>; send?: typeof sendEmail; tz?: string; store?: FileStore } = {},
 ): Promise<SendOutcome> {
   const env = deps.env ?? process.env;
   const base = supportSender(env);
@@ -88,17 +96,33 @@ export async function sendSupportEmail(
   if (!asked) throw new SupportNotConfigured();
   const b = (await rpc("admin_support_begin_send", {
     p_thread: input.thread, p_to: input.to, p_subject: input.subject, p_body: input.body, p_from: asked.address, p_ip: input.ip,
-    p_from_options: supportMailboxes(env),
+    p_from_options: supportMailboxes(env), ...(input.files?.length ? { p_files: input.files } : {}),
   })) as Begun;
   const sender = senderFor(b.from, env) ?? asked;
-  const r = await (deps.send ?? sendEmail)(
-    { from: sender.from, replyTo: sender.address, to: b.to, subject: b.subject, text: composeText(input.body, b.quote, deps.tz), headers: threadHeaders(b) },
-    { env },
-  );
+  const files = b.files ?? [];
+  let attachments: EmailAttachment[] = [];
+  let r: EmailResult;
+  let fileError: string | undefined;
+  try {
+    if (files.length && !deps.store) throw new SupportFileError("Files cannot be read here.");
+    attachments = files.length ? await attachmentsForSend(deps.store!, files) : [];
+    r = await (deps.send ?? sendEmail)(
+      { from: sender.from, replyTo: sender.address, to: b.to, subject: b.subject, text: composeText(input.body, b.quote, deps.tz), headers: threadHeaders(b),
+        ...(attachments.length ? { attachments } : {}) },
+      { env },
+    );
+  } catch (e) {
+    if (!(e instanceof SupportFileError)) throw e;
+    r = { status: "failed", error: e.message };
+    fileError = e.message;
+  }
   await rpc("admin_support_finish_send", {
     p_message: b.message_id, p_status: r.status, p_provider_id: r.status === "provider_accepted" ? r.id : null, p_error: r.status === "provider_accepted" ? null : r.error,
   });
-  return { status: r.status, threadId: b.thread_id, to: b.to, ...(r.status === "provider_accepted" ? {} : { error: r.error }) };
+  return {
+    status: r.status, threadId: b.thread_id, to: b.to, ...(r.status === "provider_accepted" ? {} : { error: r.error }),
+    ...(files.length ? { attachments: files.map((f) => ({ name: f.name, size: f.size })) } : {}), ...(fileError ? { fileError } : {}),
+  };
 }
 
 export class SupportNotConfigured extends Error {

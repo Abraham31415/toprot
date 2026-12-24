@@ -196,10 +196,29 @@ Enforced in the application before a request starts: the daily platform budget (
 
 ## Admin inbox connector (MCP)
 
-The support inbox can also be worked from Claude (or any other MCP client) through a small MCP server built into the site. It has five
-tools: `list_conversations`, `read_conversation`, `preview_email` (shows exactly what would go out and sends nothing), `send_email` and
-`set_conversation_status`. Sending goes through the same path as the console (`sendSupportEmail`), so the same sender rules, the 40 an hour
-limit, the Resend quota and the `support.email` audit entry apply. Audit entries made through the connector show `mcp <ip>` in the IP column.
+The support inbox can also be worked from Claude (or any other MCP client) through a small MCP server built into the site. It has seven
+tools: `list_conversations`, `read_conversation`, `preview_email` (shows exactly what would go out and sends nothing), `send_email`,
+`set_conversation_status`, `add_attachment` and `list_attachments`. Sending goes through the same path as the console (`sendSupportEmail`),
+so the same sender rules, the 40 an hour limit, the Resend quota and the `support.email` audit entry apply. Audit entries made through the
+connector show `mcp <ip>` in the IP column.
+
+### Attachments
+
+Files for emails live in the private bucket `support-files` (migration `20270307090000_support_email_files.sql`) and are listed at
+Inbox > Files for emails. A file is added once and attached by its id, up to 5 files and 15 MB per email; each file up to 10 MB (PDF,
+PNG, JPEG, GIF, WebP, TXT, CSV, DOCX, XLSX, PPTX).
+
+- **Console:** Files for emails > Add file. The browser uploads straight to storage with a signed address, then the server checks the file.
+  The reply and new email forms then show a tick box for each file.
+- **Connector:** `add_attachment` takes a small file (up to 150 KB) as `content_base64`. For a bigger file it takes `size_bytes` and
+  `sha256` and answers with an `upload_url` that accepts one `PUT` of the raw bytes for two hours. A caller that cannot reach that address
+  (Claude's cloud sessions cannot reach Supabase) can use a file added in the console instead: `list_attachments` shows it. Then pass
+  `attachments: ["<file_id>"]` to `preview_email` and `send_email`.
+
+A file is only attachable after the server has read it back, checked its first bytes against its type, and recorded its size and SHA-256
+(for a connector upload these must match what was declared). Sending reads the bytes again and refuses to send if the SHA-256 has changed.
+The message in the conversation and the `support.email` audit entry record each file's name, type and size; adding and removing files are
+audited as `support.file_add` and `support.file_delete`.
 
 ### Turning it on
 

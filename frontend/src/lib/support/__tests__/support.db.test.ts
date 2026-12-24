@@ -145,11 +145,50 @@ describe("support inbox: sending", () => {
 
   it("keeps the tables and functions away from the browser roles", async () => {
     const grants = (await db.pool.query(`select grantee, table_name from information_schema.role_table_grants
-      where table_name in ('support_threads', 'support_messages') and grantee in ('anon', 'authenticated')`)).rows;
+      where table_name in ('support_threads', 'support_messages', 'support_files') and grantee in ('anon', 'authenticated')`)).rows;
     expect(grants).toEqual([]);
     const fns = (await db.pool.query(`select p.proname, has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('anon', p.oid, 'execute') as anon
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname like 'support\\_%' or p.proname like 'admin\\_support\\_%')`)).rows;
-    expect(fns.length).toBe(7);
+    expect(fns.length).toBe(13);
     for (const f of fns) expect(f).toMatchObject({ auth: false, anon: false });
+  });
+});
+
+describe("support inbox: files for emails", () => {
+  const SHA = "a".repeat(64);
+  const ids = (...x: string[]) => `{${x.join(",")}}`;
+
+  it("adds a file, checks it against what was declared, and attaches it to a sent email with an audit entry", async () => {
+    const f = await db.rpc("admin_support_file_create", { p_actor: owner, p_name: "ToProt-brochure.pdf", p_type: "application/pdf", p_source: "connector", p_size: 1200, p_sha256: SHA });
+    expect(f).toMatchObject({ status: "pending", path: `files/${f.id}` });
+    await expect(db.rpc("admin_support_file_ready", { p_actor: owner, p_id: f.id, p_size: 1200, p_sha256: "b".repeat(64), p_type: "application/pdf" })).rejects.toThrow(/file_mismatch/);
+    await expect(begin(owner, { p_to: "files@x.org", p_subject: "Brochure", p_files: ids(f.id) })).rejects.toThrow(/file_not_ready/);
+    const ready = await db.rpc("admin_support_file_ready", { p_actor: owner, p_id: f.id, p_size: 1200, p_sha256: SHA.toUpperCase(), p_type: "application/pdf", p_ip: "mcp 1" });
+    expect(ready).toMatchObject({ status: "ready", sha256: SHA, size: 1200 });
+    expect((await db.rpc("admin_support_files", { p_actor: viewer })).map((x: any) => x.id)).toContain(f.id);
+
+    const b = await begin(owner, { p_to: "files@x.org", p_subject: "Brochure", p_from: "hello@toprot.org", p_files: ids(f.id, f.id) });
+    expect(b.files).toEqual([{ file_id: f.id, name: "ToProt-brochure.pdf", type: "application/pdf", size: 1200, sha256: SHA, path: `files/${f.id}` }]);
+    const m = (await db.pool.query("select attachments from public.support_messages where id = $1", [b.message_id])).rows[0];
+    expect(m.attachments).toEqual([{ file_id: f.id, name: "ToProt-brochure.pdf", type: "application/pdf", size: 1200 }]);
+    const audit = (await db.pool.query("select action, details from public.admin_audit_log where target_id = $1 and action = 'support.email'", [b.thread_id])).rows[0];
+    expect(audit.details.attachments[0]).toMatchObject({ name: "ToProt-brochure.pdf", size: 1200 });
+    expect((await db.pool.query("select 1 from public.admin_audit_log where action = 'support.file_add' and target_id = $1", [f.id])).rowCount).toBe(1);
+  });
+
+  it("keeps read-only administrators out, refuses six files, and drops removed files from sending", async () => {
+    await expect(db.rpc("admin_support_file_create", { p_actor: viewer, p_name: "a.pdf", p_type: "application/pdf", p_source: "console" })).rejects.toThrow(/read_only_admin/);
+    await expect(db.rpc("admin_support_file_create", { p_actor: owner, p_name: "../a.pdf", p_type: "application/pdf", p_source: "console" })).rejects.toThrow(/invalid_file_name/);
+    await expect(begin(owner, { p_to: "x@x.org", p_subject: "S", p_files: ids(...Array.from({ length: 6 }, () => randomUUID())) })).rejects.toThrow(/too_many_files/);
+    const f = await db.rpc("admin_support_file_create", { p_actor: owner, p_name: "gone.pdf", p_type: "application/pdf", p_source: "console" });
+    await db.rpc("admin_support_file_ready", { p_actor: owner, p_id: f.id, p_size: 10, p_sha256: SHA, p_type: "application/pdf" });
+    expect(await db.rpc("admin_support_file_delete", { p_actor: owner, p_id: f.id })).toMatchObject({ status: "deleted" });
+    await expect(begin(owner, { p_to: "x@x.org", p_subject: "S", p_files: ids(f.id) })).rejects.toThrow(/file_not_ready/);
+    expect(await db.rpc("admin_support_files_get", { p_actor: owner, p_ids: ids(f.id) })).toEqual([]);
+  });
+
+  it("still sends without files, as before", async () => {
+    const b = await begin(owner, { p_to: "nofiles@x.org", p_subject: "Plain" });
+    expect(b.files).toEqual([]);
   });
 });

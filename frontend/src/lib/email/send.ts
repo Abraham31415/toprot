@@ -16,6 +16,8 @@ export type EmailMessage = {
   replyTo?: string;
   /** Extra headers, such as In-Reply-To and References for a reply. */
   headers?: Record<string, string>;
+  /** Files, as base64. Only sendEmail sends them; the batch endpoint does not take attachments. */
+  attachments?: { filename: string; content: string; contentType?: string }[];
 };
 
 export function emailConfigured(env: Record<string, string | undefined> = process.env): boolean {
@@ -36,8 +38,9 @@ export async function sendEmail(msg: EmailMessage, deps: { fetch?: typeof fetch;
       body: JSON.stringify({
         from, to: msg.to, subject: msg.subject, text: msg.text,
         ...(msg.html ? { html: msg.html } : {}), ...(msg.replyTo ? { reply_to: msg.replyTo } : {}), ...(headers ? { headers } : {}),
+        ...(msg.attachments?.length ? { attachments: msg.attachments.map((a) => ({ filename: a.filename, content: a.content, ...(a.contentType ? { content_type: a.contentType } : {}) })) } : {}),
       }),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(msg.attachments?.length ? 30_000 : 10_000),
     });
     if (!res.ok) return { status: "failed", error: `Resend responded ${res.status}` };
     const body = (await res.json().catch(() => null)) as { id?: string } | null;

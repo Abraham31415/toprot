@@ -9,6 +9,7 @@ import { dateTime } from "@/lib/admin/format";
 import { loadReport } from "@/lib/admin/load";
 import { adminTimeZone } from "@/lib/admin/range";
 import { senderFor, supportSender } from "@/lib/support/outbound";
+import { attachable, type StoredFile } from "@/lib/support/files";
 
 export const metadata = { title: "Conversation" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +27,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   // Replies go out from the address the person wrote to (support@, hello@, billing@) when the server may send from it.
   const sender = senderFor(t.mailbox) ?? supportSender();
   const readOnly = s.role === "viewer";
+  const files = readOnly ? [] : attachable((await loadReport<StoredFile[] | null>(s, "admin_support_files", { p_limit: 100 })).data);
 
   return (
     <>
@@ -49,7 +51,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
             <div className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{m.body || <span className="text-ink-muted">(No text in this message.)</span>}</div>
             {m.attachments.length > 0 && (
               <div className="mt-3 border-t border-line pt-2">
-                <p className="type-caption">Attachments are not kept here. Open the copy in the forwarding mailbox to see them.</p>
+                <p className="type-caption">{m.direction === "out" ? "Files sent with this email." : "Attachments are not kept here. Open the copy in the forwarding mailbox to see them."}</p>
                 <ul className="mt-1 flex flex-wrap gap-2">
                   {m.attachments.map((a, i) => <li key={i} className="inline-flex items-center gap-1 rounded-control border border-line bg-canvas px-2 py-1 text-xs"><Paperclip className="h-3 w-3" aria-hidden="true" />{a.name} <span className="text-ink-muted">({a.type}, {fileSize(a.size)})</span></li>)}
                 </ul>
@@ -65,7 +67,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
         : t.status === "spam" ? <Notice tone="info">This conversation is marked as spam. Choose Not spam to reply.</Notice>
         : (
           <Section title="Reply">
-            <div className="max-w-3xl"><ReplyForm threadId={t.id} to={t.contact_email} from={sender.from} /></div>
+            <div className="max-w-3xl"><ReplyForm threadId={t.id} to={t.contact_email} from={sender.from} files={files} /></div>
           </Section>
         )}
     </>
