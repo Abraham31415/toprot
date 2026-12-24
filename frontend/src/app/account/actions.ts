@@ -11,6 +11,7 @@ import { confirmationMatches, deletionBlockers, signedInRecently } from "@/lib/a
 import { filesToRemove, loadDeletionFacts, removeFiles } from "@/lib/account/server";
 import { isProvider, PROVIDER_NAME } from "@/lib/cloud/providers";
 import { removeConnection } from "@/lib/cloud/tokens";
+import { isPlaceholderEmail } from "@/lib/auth/no-email";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -51,6 +52,8 @@ export async function saveProfile(_prev: FormState, form: FormData): Promise<For
 export async function unlinkOrcid(): Promise<FormState> {
   const { supabase, user } = await signedIn();
   if (!user) return { error: "Sign in again to continue." };
+  // An account made with ORCID that has no email yet has no other way in.
+  if (isPlaceholderEmail(user.email)) return { error: "ORCID is the only way into this account. Add your email first, then you can unlink it." };
   const { error } = await supabase.from("profiles").update({ orcid_id: null, orcid_verified_at: null }).eq("id", user.id);
   if (error) return { error: "Your ORCID iD could not be removed. Try again." };
   revalidatePath("/", "layout");
