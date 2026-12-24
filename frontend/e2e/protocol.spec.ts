@@ -15,8 +15,9 @@ test("edit the protocol, build the document and export it to Word", async ({ pag
   // Study identity is the section that opens first.
   await expect(page.getByRole("heading", { name: "Study identity" })).toBeVisible();
   await page.getByLabel("Short title", { exact: true }).fill("School RE survey");
-  await page.getByRole("button", { name: /^Save (section|now)$/ }).click();
-  await expect(page.getByRole("status").filter({ hasText: /All changes saved/ })).toBeVisible();
+  // The section's own save button comes first (Study sites below it has another).
+  await page.getByRole("button", { name: /^Save (section|now)$/ }).first().click();
+  await expect(page.getByRole("status").filter({ hasText: /All changes saved/ }).first()).toBeVisible();
 
   // The protocol document is built from the Ethics section. A retry finds it already built, and opens it instead.
   await page.getByRole("button", { name: /^Ethics/ }).click();
