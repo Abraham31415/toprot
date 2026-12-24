@@ -15,6 +15,7 @@ export const TAB_LABEL = {
   references: "References",
   evidence: "Evidence",
   screening: "Screening",
+  extraction: "Extraction",
   calculations: "Calculations",
   consistency: "Consistency",
   outputs: "Outputs",
@@ -45,9 +46,12 @@ export function stageTabs(stage: StageId, pathway: PathwayId | null): StageTab[]
     case "protocol":
       return review
         ? tabs("protocol", "context", "references", "calculations", "consistency", "outputs", "review")
-        : tabs("protocol", "context", "references", "evidence", "screening", "calculations", "consistency", "outputs", "review");
+        // With no design yet every tab is shown somewhere, so the review's own tabs sit with Screening.
+        : pathway === null
+          ? tabs("protocol", "context", "references", "evidence", "screening", "extraction", "calculations", "consistency", "outputs", "review")
+          : tabs("protocol", "context", "references", "evidence", "screening", "calculations", "consistency", "outputs", "review");
     case "execution":
-      return review ? tabs("screening", "evidence", "data", "deviations") : tabs("questionnaires", "data", "deviations");
+      return review ? tabs("screening", "extraction", "evidence", "data", "deviations") : tabs("questionnaires", "data", "deviations");
     case "dissertation":
       return tabs("writing", "deviation-report");
     case "manuscript":

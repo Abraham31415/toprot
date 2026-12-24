@@ -62,6 +62,8 @@ describe("stage of a tab", () => {
 
   it("puts screening and evidence in Research execution for a systematic review", () => {
     expect(stageOfTab("screening", review.stages, "evidence_synthesis").stage).toBe("execution");
+    expect(stageOfTab("extraction", review.stages, "evidence_synthesis")).toEqual({ stage: "execution", onPath: true });
+    expect(stageTabs("execution", "evidence_synthesis").map((t) => t.slug).slice(0, 2)).toEqual(["screening", "extraction"]);
     expect(stageOfTab("evidence", review.stages, "evidence_synthesis").stage).toBe("execution");
     expect(stageOfTab("screening", full.stages, "full_study").stage).toBe("protocol");
   });
