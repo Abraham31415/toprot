@@ -241,6 +241,16 @@ describe("renderBody", () => {
     expect(bib).toBeGreaterThan(html.indexOf("<h2>References</h2>"));
     expect(bib).toBeLessThan(html.indexOf("<h2>Appendices</h2>"));
   });
+  it("gives each citation its own label when one paragraph has several", () => {
+    const multi = doc(p(t("A "), cite(A), t(", B "), cite(B), t(", C "), cite(C), t(".")), p(cite(B)));
+    const html = renderBody(multi, formatManuscript(multi, items, apa), { title: "T" });
+    const shown = [...html.matchAll(/<span class="cite">(.*?)<\/span>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
+    expect(shown).toHaveLength(4);
+    expect(shown[0]).toMatch(/Smith/);
+    expect(shown[1]).toMatch(/Jones/);
+    expect(shown[2]).toMatch(/Adams/);
+    expect(shown[3]).toMatch(/Jones/);
+  });
   it("wraps a printable page with the title", () => {
     const page = renderPrintDocument(d, null, { title: "My <study>" });
     expect(page.startsWith("<!doctype html>")).toBe(true);
@@ -289,6 +299,20 @@ describe("buildDocx", () => {
     expect(xml).toContain("References");
     expect(xml).toContain("Vitamin A supplementation and child mortality");
     expect(xml).toContain('w:val="Heading1"');
+  });
+  it("gives each citation its own label when one paragraph has several", async () => {
+    const vancouver = { id: "elsevier-vancouver", xml: styleXml("elsevier-vancouver"), locales: LOCALES };
+    const multi = doc(p(t("A "), cite(A), t(", B "), cite(B), t(", C "), cite(C), t(".")));
+    const { xml } = await docxXml(multi, formatManuscript(multi, items, apa), { title: "T" });
+    const at = (s: string) => xml.indexOf(s);
+    expect(at("Smith")).toBeGreaterThan(-1);
+    expect(at("Smith")).toBeLessThan(at("Jones"));
+    expect(at("Jones")).toBeLessThan(at("Adams"));
+    const num = await docxXml(multi, formatManuscript(multi, items, vancouver), { title: "T" });
+    const body = num.xml.slice(0, num.xml.indexOf(">References<"));
+    expect(body.indexOf("[1]")).toBeGreaterThan(-1);
+    expect(body.indexOf("[1]")).toBeLessThan(body.indexOf("[2]"));
+    expect(body.indexOf("[2]")).toBeLessThan(body.indexOf("[3]"));
   });
   it("places the reference list under the document's References heading, before the appendices", async () => {
     const d = doc(h(1, "Introduction"), p(t("Text "), cite(A)), h(1, "References"), p(), h(1, "Appendices"), p(t("Appendix text")));
