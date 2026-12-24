@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
-import { cleanAnswers, cleanStarAnswers, toolById } from "@/lib/review/rob";
+import { cleanToolAnswers, toolById } from "@/lib/review/rob";
 import { sameJson } from "@/lib/review/same-json";
 
 // Risk of bias (20270303090000_review_risk_of_bias.sql). Row level security (members read; owners and editors write) decides what is
@@ -22,7 +22,7 @@ export async function saveAssessment(studyId: string, input: { id: string | null
   if (!isUuid(studyId) || !isUuid(input?.referenceId) || (input.id !== null && !isUuid(input.id))) return { ok: false, error: "Invalid request." };
   const tool = toolById(input.tool);
   if (!tool) return { ok: false, error: "Choose a tool." };
-  const answers = tool.kind === "stars" ? cleanStarAnswers(tool, input.answers) : cleanAnswers(tool, input.answers);
+  const answers = cleanToolAnswers(tool, input.answers);
   const overall = input.overall === null || input.overall === "" ? null : tool.levels.some((l) => l.id === input.overall) ? input.overall : undefined;
   if (overall === undefined) return { ok: false, error: "Unknown overall judgement." };
   const outcome = tool.perOutcome ? oneLine(input.outcome, 200) : "";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applicabilityOverall, cleanAnswers, cleanStarAnswers, nosRating, plotRows, starCounts, suggestedOverall, summarySvg, toolById, toolFromProtocol, trafficLightSvg, TOOLS, type JudgementTool, type StarTool } from "../rob";
+import { applicabilityOverall, checklistCounts, cleanAnswers, cleanChecklistAnswers, cleanStarAnswers, nosRating, plotRows, starCounts, suggestedFor, suggestedOverall, summarySvg, toolById, toolFromProtocol, trafficLightSvg, TOOLS, type ChecklistTool, type JudgementTool, type StarTool } from "../rob";
 
 const rob2 = toolById("rob2") as JudgementTool;
 const robins = toolById("robins_i") as JudgementTool;
@@ -28,7 +28,6 @@ describe("tools", () => {
     expect(toolFromProtocol("QUADAS-2 (diagnostic accuracy)")).toBe("quadas2");
     expect(toolFromProtocol("Newcastle-Ottawa Scale")).toBe("nos_cohort");
     expect(toolFromProtocol("Newcastle-Ottawa Scale for case-control studies")).toBe("nos_case_control");
-    expect(toolFromProtocol("CASP checklists")).toBeNull();
   });
 });
 
@@ -107,5 +106,41 @@ describe("plots", () => {
     const rows = plotRows(nosCohort, [{ label: "A 2019", answers: { s1: "a", s2: "a", s3: "a", s4: "a", c1: "yes", c2: "no", o1: "a", o2: "a", o3: "a" }, overall: null }]);
     expect(rows[0].cells.map((c) => c.text)).toEqual(["4", "1", "3"]);
     expect(rows[0].overall.text).toBe("Good");
+  });
+});
+
+describe("appraisal checklists and cross-sectional Newcastle-Ottawa", () => {
+  const jbi = toolById("jbi_cross_sectional") as ChecklistTool;
+  const xs = toolById("nos_cross_sectional") as StarTool;
+  it("have the published number of questions", () => {
+    const n = Object.fromEntries(TOOLS.filter((t) => t.kind === "checklist").map((t) => [t.id, t.domains.length]));
+    expect(n).toEqual({ jbi_cross_sectional: 8, jbi_prevalence: 9, jbi_cohort: 11, jbi_case_control: 10, jbi_case_series: 10, jbi_qualitative: 10, casp_qualitative: 10 });
+  });
+  it("record answers and suggest no overall result", () => {
+    const ans = cleanChecklistAnswers(jbi, { q1: "yes", q2: "no", q3: "maybe", q99: "yes" });
+    expect(ans).toEqual({ q1: "yes", q2: "no" });
+    expect(checklistCounts(jbi, ans)).toEqual({ byAnswer: { yes: 1, no: 1, unclear: 0, na: 0 }, answered: 2 });
+    expect(suggestedFor(jbi, ans)).toBeNull();
+    const rows = plotRows(jbi, [{ label: "A 2020", answers: ans, overall: "include" }]);
+    expect(rows[0].cells.slice(0, 3).map((c) => c.tone)).toEqual(["low", "high", null]);
+    expect(rows[0].overall.text).toBe("Include");
+    expect(trafficLightSvg(jbi, rows)).toContain("Q8: Appropriate statistical analysis");
+  });
+  it("cross-sectional Newcastle-Ottawa: up to 10 stars in Herzog's bands", () => {
+    const best = Object.fromEntries(xs.items.map((i) => [i.id, [...i.options].sort((a, b) => b.stars - a.stars)[0].id]));
+    expect(starCounts(xs, best)).toEqual({ byDomain: { selection: 5, comparability: 2, outcome: 3 }, total: 10, answered: 8 });
+    expect(nosRating(xs, best)).toBe("very_good");
+    const seven = { ...best, s2: "b", s3: "b", c2: "no" };
+    expect(starCounts(xs, seven).total).toBe(7);
+    expect(nosRating(xs, seven)).toBe("good");
+    expect(nosRating(xs, { ...seven, o1: "c", o2: "b" })).toBe("satisfactory");
+    expect(nosRating(xs, { ...seven, s4: "c", o1: "d" })).toBe("unsatisfactory");
+  });
+  it("are found from the protocol's field", () => {
+    expect(toolFromProtocol("JBI critical appraisal checklists for prevalence studies")).toBe("jbi_prevalence");
+    expect(toolFromProtocol("JBI checklist for analytical cross-sectional studies")).toBe("jbi_cross_sectional");
+    expect(toolFromProtocol("JBI critical appraisal checklists")).toBeNull();
+    expect(toolFromProtocol("CASP checklists")).toBe("casp_qualitative");
+    expect(toolFromProtocol("Newcastle-Ottawa Scale adapted for cross-sectional studies")).toBe("nos_cross_sectional");
   });
 });

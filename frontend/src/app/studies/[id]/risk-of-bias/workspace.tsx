@@ -5,7 +5,7 @@ import { Download, Plus, Trash2 } from "lucide-react";
 import { Hint } from "@/components/ds/hint";
 import type { IncludedStudy } from "@/lib/review/included";
 import {
-  applicabilityOverall, cleanAnswers, cleanStarAnswers, levelOf, nosRating, plotRows, starCounts, suggestedOverall, summarySvg, toolById, TOOLS, trafficLightSvg,
+  applicabilityOverall, checklistCounts, cleanAnswers, cleanChecklistAnswers, cleanStarAnswers, levelOf, nosRating, plotRows, starCounts, suggestedFor, suggestedOverall, summarySvg, toolById, TOOLS, trafficLightSvg,
   type Answers, type StarAnswers, type Tool, type ToolId,
 } from "@/lib/review/rob";
 import { deleteAssessment, saveAssessment, setAssessmentChecked, type SavedAssessment } from "./actions";
@@ -40,7 +40,7 @@ async function pngFromSvg(svg: string): Promise<Blob | null> {
 /** The overall judgement shown for an assessment: the assessor's, or the one the tool suggests. */
 function overallOf(tool: Tool, a: { answers: unknown; overall: string | null }): string | null {
   if (a.overall) return a.overall;
-  return tool.kind === "stars" ? nosRating(tool, cleanStarAnswers(tool, a.answers)) : suggestedOverall(tool, cleanAnswers(tool, a.answers));
+  return suggestedFor(tool, a.answers);
 }
 
 export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, initial, names, plannedTool }: {
@@ -76,7 +76,9 @@ export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, i
         <Hint label="About the tools" className="w-full">
           <p>Each domain shows a short question to orient you. Use the tool&apos;s own guidance for the full signalling questions.</p>
           <p>The overall judgement follows the tool&apos;s rule from your domain judgements unless you choose another. RoB 2 suggests the worst domain; several domains with some concerns can still justify high risk, and that is your call.</p>
-          <p>Newcastle-Ottawa ratings use the good, fair and poor thresholds reviews usually report. A second person can mark each assessment as checked.</p>
+          <p>Newcastle-Ottawa ratings use the good, fair and poor thresholds reviews usually report; the cross-sectional version uses Herzog and colleagues&apos; very good to unsatisfactory bands.</p>
+          <p>JBI and CASP checklists record yes, no or unclear for each question. They suggest no overall result: whether to include, exclude or seek more information is your decision.</p>
+          <p>A second person can mark each assessment as checked.</p>
         </Hint>
       </div>
       {message && <p role={message.ok ? "status" : "alert"} className={`mt-3 rounded-md px-3 py-2 text-sm ${message.ok ? "bg-soft text-navy" : "border border-red-200 bg-red-50 text-red-800"}`}>{message.text}</p>}
@@ -145,16 +147,16 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
   onSaved: (a: SavedAssessment) => void; onDeleted: (id: string) => void; onChecked: (id: string, by: string | null) => void; onClose: () => void; onError: (t: string) => void;
 }) {
   const [answers, setAnswers] = useState<Answers>(() => (tool.kind === "judgement" ? cleanAnswers(tool, assessment?.answers) : {}));
-  const [stars, setStars] = useState<StarAnswers>(() => (tool.kind === "stars" ? cleanStarAnswers(tool, assessment?.answers) : {}));
+  const [stars, setStars] = useState<StarAnswers>(() => (tool.kind === "stars" ? cleanStarAnswers(tool, assessment?.answers) : tool.kind === "checklist" ? cleanChecklistAnswers(tool, assessment?.answers) : {}));
   const [outcome, setOutcome] = useState(assessment?.outcome ?? "");
   const [overall, setOverall] = useState(assessment?.overall ?? "");
   const [pending, start] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const suggested = tool.kind === "stars" ? nosRating(tool, stars) : suggestedOverall(tool, answers);
+  const suggested = tool.kind === "stars" ? nosRating(tool, stars) : tool.kind === "checklist" ? null : suggestedOverall(tool, answers);
   const app = tool.kind === "judgement" ? applicabilityOverall(tool, answers) : null;
 
   const save = () => start(async () => {
-    const r = await saveAssessment(studyId, { id: assessment?.id ?? null, referenceId, tool: tool.id, outcome, answers: tool.kind === "stars" ? stars : answers, overall: overall || null });
+    const r = await saveAssessment(studyId, { id: assessment?.id ?? null, referenceId, tool: tool.id, outcome, answers: tool.kind === "judgement" ? answers : stars, overall: overall || null });
     if (r.ok) onSaved(r.assessment); else onError(r.error);
   });
   const remove = () => start(async () => { if (!assessment) return; const r = await deleteAssessment(studyId, assessment.id); if (r.ok) onDeleted(assessment.id); else onError(r.error); });
@@ -185,18 +187,27 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
               </div>
             </div>
           );
-        }) : tool.items.map((item) => (
+        }) : tool.kind === "checklist" ? tool.domains.map((q) => (
+          <div key={q.id} className="grid items-center gap-1 sm:grid-cols-[1fr_12rem]">
+            <label htmlFor={`jbi-${referenceId}-${q.id}`} className="text-sm text-navy"><span className="font-medium">{q.short}</span> {q.label}</label>
+            <select id={`jbi-${referenceId}-${q.id}`} className={field} value={stars[q.id] ?? ""} onChange={(e) => setStars((x) => ({ ...x, [q.id]: e.target.value }))}>
+              <option value="">Not answered</option>
+              {tool.answers.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+            </select>
+          </div>
+        )) : tool.items.map((item) => (
           <div key={item.id}><label htmlFor={`nos-${referenceId}-${item.id}`} className="block text-xs text-navy/70">{item.label}</label>
             <select id={`nos-${referenceId}-${item.id}`} className={field} value={stars[item.id] ?? ""} onChange={(e) => setStars((x) => ({ ...x, [item.id]: e.target.value }))}>
               <option value="">Not answered</option>
               {item.options.map((o) => <option key={o.id} value={o.id}>{o.label}{o.stars ? " (star)" : ""}</option>)}
             </select></div>
         ))}
-        {tool.kind === "stars" && (() => { const c = starCounts(tool, stars); return <p className="text-xs text-navy/70">Stars: {tool.domains.map((d) => `${d.label.split(" (")[0]} ${c.byDomain[d.id]}`).join(", ")}; total {c.total} of 9.</p>; })()}
+        {tool.kind === "stars" && (() => { const c = starCounts(tool, stars); return <p className="text-xs text-navy/70">Stars: {tool.domains.map((d) => `${d.label.split(" (")[0]} ${c.byDomain[d.id]}`).join(", ")}; total {c.total} of {tool.maxStars}.</p>; })()}
+        {tool.kind === "checklist" && (() => { const c = checklistCounts(tool, stars); return <p className="text-xs text-navy/70">{tool.answers.map((a) => `${a.label} ${c.byAnswer[a.id]}`).join(", ")}; {c.answered} of {tool.domains.length} answered.</p>; })()}
         <div className="grid gap-2 sm:grid-cols-[1fr_1fr]">
-          <div><label htmlFor={`rob-overall-${referenceId}`} className="block text-xs text-navy/70">Overall {tool.kind === "stars" ? "rating" : "risk of bias"}</label>
+          <div><label htmlFor={`rob-overall-${referenceId}`} className="block text-xs text-navy/70">Overall {tool.kind === "stars" ? "rating" : tool.kind === "checklist" ? "appraisal" : "risk of bias"}</label>
             <select id={`rob-overall-${referenceId}`} className={field} value={overall} onChange={(e) => setOverall(e.target.value)}>
-              <option value="">{suggested ? `As the tool suggests: ${levelOf(tool, suggested)?.label}` : "As the tool suggests (judge every domain first)"}</option>
+              <option value="">{tool.kind === "checklist" ? "Not decided" : suggested ? `As the tool suggests: ${levelOf(tool, suggested)?.label}` : "As the tool suggests (judge every domain first)"}</option>
               {tool.levels.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select></div>
           {app && <p className="self-end text-xs text-navy/70">Applicability concerns overall: {levelOf(tool, app)?.label}</p>}
