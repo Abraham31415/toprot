@@ -216,15 +216,23 @@ async function writer(studyId?: string): Promise<Writer | { error: string }> {
 
 const touched = (studyId: string) => revalidatePath(`/studies/${studyId}/references`);
 
-export type ImportItem = { ref: Ref; tags?: string[] };
-export type ImportResult = { error?: string; saved: number; skipped: number; invalid: number };
+export type ImportItem = { ref: Ref; tags?: string[]; folder?: string };
+export type ImportResult = { error?: string; saved: number; skipped: number; invalid: number; collections?: number };
+
+/** True when a write failed only because the ISBN/edition columns are not in the database yet (SQL 20270309 not run). */
+function missingIsbnColumns(error: { message?: string; code?: string } | null): boolean {
+  return !!error && (error.code === "PGRST204" || error.code === "42703") && /\b(isbn|edition)\b/i.test(error.message ?? "");
+}
+const withoutIsbn = <T extends Record<string, unknown>>(row: T) => { const { isbn: _i, edition: _e, ...rest } = row; void _i; void _e; return rest; };
 
 /**
  * Add references from a file the user imported (RIS, BibTeX, EndNote XML) or from their own Zotero library. The source is
  * recorded as 'import' or 'zotero' so it is always clear these were supplied by the user, not looked up. Duplicates of
  * references already in the study, and repeats within the batch, are skipped.
+ * With useFolders, each reference goes into the collection named after the folder the file gave for it (made if missing,
+ * matched by name ignoring case); references the file gives no folder for go into collectionId.
  */
-export async function importReferences(studyId: string, items: ImportItem[], source: "import" | "zotero" | "manual", collectionId?: string | null): Promise<ImportResult> {
+export async function importReferences(studyId: string, items: ImportItem[], source: "import" | "zotero" | "manual", collectionId?: string | null, opts: { useFolders?: boolean } = {}): Promise<ImportResult> {
   const out: ImportResult = { saved: 0, skipped: 0, invalid: 0 };
   const w = await writer(studyId);
   if ("error" in w) return { ...out, error: w.error };
@@ -239,27 +247,47 @@ export async function importReferences(studyId: string, items: ImportItem[], sou
   let order = rows.reduce((m, r) => Math.max(m, r.display_order ?? 0), -1) + 1;
   const batch: Record<string, unknown>[] = [];
 
-  const candidates: { ref: Ref; tags: string[] }[] = [];
+  const candidates: { ref: Ref; tags: string[]; folder: string | null }[] = [];
   for (const it of items) {
     const ref = sanitizeRef({ ...it.ref, authors: Array.isArray(it.ref?.authors) ? it.ref.authors.slice(0, 100) : [] });
     if (!ref.title || ref.title.length > 500) { out.invalid++; continue; }
-    candidates.push({ ref, tags: cleanTags(it.tags ?? []) });
+    candidates.push({ ref, tags: cleanTags(it.tags ?? []), folder: opts.useFolders ? cleanCollectionName(it.folder) : null });
   }
   // One duplicate check for the whole batch. In each group the earliest reference is kept, so a candidate is a duplicate
   // when it matches something already in the study or something earlier in the file.
   const dupes = new Set<number>();
   for (const g of findDuplicates([...pool, ...candidates.map((c) => c.ref)])) for (const i of g.indexes) if (i >= pool.length && i !== g.indexes[0]) dupes.add(i - pool.length);
+
+  // The file's folders as collections: reuse one with the same name, make the rest (at most 50 per import).
+  const folderIds = new Map<string, string>();
+  const wanted = [...new Set(candidates.filter((c, i) => c.folder && !dupes.has(i)).map((c) => c.folder as string))];
+  if (wanted.length) {
+    const { data: cols, error } = await w.supabase.from("reference_collections").select("id, name").eq("study_id", studyId);
+    if (error) return { ...out, error: error.message };
+    const byName = new Map((cols ?? []).map((c) => [(c.name as string).toLowerCase(), c.id as string]));
+    const missing = wanted.filter((n) => !byName.has(n.toLowerCase())).slice(0, 50);
+    if (missing.length) {
+      const { data: made, error: makeError } = await w.supabase.from("reference_collections").insert(missing.map((name) => ({ study_id: studyId, name }))).select("id, name");
+      if (makeError) return { ...out, error: makeError.message };
+      for (const c of made ?? []) byName.set((c.name as string).toLowerCase(), c.id as string);
+      out.collections = (made ?? []).length;
+    }
+    for (const n of wanted) { const id = byName.get(n.toLowerCase()); if (id) folderIds.set(n, id); }
+  }
+
   candidates.forEach((c, i) => {
     if (dupes.has(i)) { out.skipped++; return; }
     const fields = refToRowFields({ ...c.ref, abstract: c.ref.abstract?.slice(0, 20000), notes: c.ref.notes?.slice(0, 5000), keywords: (c.ref.keywords ?? []).slice(0, 50) }, source);
-    batch.push({ study_id: studyId, ...fields, tags: c.tags, collection_id: collectionId ?? null, display_order: order++ });
+    batch.push({ study_id: studyId, ...fields, tags: c.tags, collection_id: (c.folder && folderIds.get(c.folder)) || collectionId || null, display_order: order++ });
   });
   for (let i = 0; i < batch.length; i += 100) {
-    const { error } = await w.supabase.from("study_references").insert(batch.slice(i, i + 100));
+    const part = batch.slice(i, i + 100);
+    let { error } = await w.supabase.from("study_references").insert(part);
+    if (missingIsbnColumns(error)) ({ error } = await w.supabase.from("study_references").insert(part.map(withoutIsbn)));
     if (error) return { ...out, error: error.message };
-    out.saved += Math.min(100, batch.length - i);
+    out.saved += part.length;
   }
-  if (out.saved) touched(studyId);
+  if (out.saved || out.collections) touched(studyId);
   return out;
 }
 
@@ -269,7 +297,8 @@ export async function updateReference(studyId: string, referenceId: string, patc
   if (!isUuid(referenceId)) return { error: "Unknown reference." };
   const c = cleanPatch(patch);
   if (!c.ok) return { error: c.error };
-  const { error } = await w.supabase.from("study_references").update(c.fields).eq("id", referenceId).eq("study_id", studyId);
+  let { error } = await w.supabase.from("study_references").update(c.fields).eq("id", referenceId).eq("study_id", studyId);
+  if (missingIsbnColumns(error) && Object.keys(withoutIsbn(c.fields)).length) ({ error } = await w.supabase.from("study_references").update(withoutIsbn(c.fields)).eq("id", referenceId).eq("study_id", studyId));
   if (error) return { error: error.message };
   touched(studyId);
   return {};

@@ -2,10 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { FileUp, Library } from "lucide-react";
-import { parseBibtex } from "@/lib/refs/bibtex";
-import { parseEndnoteXml } from "@/lib/refs/endnote";
-import { parseRis } from "@/lib/refs/ris";
-import { parseEnw } from "@/lib/refs/enw";
+import { parseReferenceFile, REFERENCE_FILE_ACCEPT } from "@/lib/refs/parse-file";
 import { findDuplicates } from "@/lib/refs/dedupe";
 import { fetchZoteroItems, ZoteroError, type ZoteroImport } from "@/lib/refs/zotero";
 import type { Ref } from "@/lib/refs/model";
@@ -16,7 +13,10 @@ import { CloudPickButtons } from "@/components/cloud/cloud-pick";
 const f = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 
-type Staged = { items: ZoteroImport[]; source: "import" | "zotero"; label: string; warnings: string[] };
+type Staged = { items: (ZoteroImport & { folder?: string })[]; source: "import" | "zotero"; label: string; warnings: string[]; folders: string[] };
+
+/** The "Put them in" choice that files each reference in a collection named after its folder in the file. */
+const BY_FOLDER = "by-folder";
 
 /** How many staged references would be skipped as duplicates, computed the same way the server will. */
 function countDuplicates(existing: Ref[], items: ZoteroImport[]): number {
@@ -37,20 +37,18 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
     if (!file) return;
     setError(null);
     if (file.size > 20_000_000) { setError("That file is over 20 MB. Split it and import in parts."); return; }
-    const content = await file.text();
-    const name = file.name.toLowerCase();
-    const isEnw = name.endsWith(".enw") || (/^%0 /m.test(content) && !/^TY {2}-/m.test(content));
-    const parsed = name.endsWith(".bib") ? parseBibtex(content) : name.endsWith(".xml") ? parseEndnoteXml(content) : isEnw ? parseEnw(content) : parseRis(content);
-    if (!parsed.refs.length) { setStaged(null); setError(parsed.warnings[0] ?? "No references were found in that file. Supported files: RIS, BibTeX, EndNote XML and EndNote .enw."); return; }
-    setStaged({ items: parsed.refs.slice(0, 500).map((ref) => ({ ref, tags: [] })), source: "import", label: file.name, warnings: [...(parsed.refs.length > 500 ? ["Only the first 500 references will be imported. Import the rest in a second file."] : []), ...parsed.warnings.slice(0, 3)] });
+    const parsed = parseReferenceFile(file.name, await file.text());
+    if ("error" in parsed) { setStaged(null); setError(parsed.error); return; }
+    setStaged({ items: parsed.items, source: "import", label: file.name, warnings: parsed.warnings, folders: parsed.folders });
+    setCollection(parsed.folders.length ? BY_FOLDER : "");
   }
 
   async function readZotero() {
-    setBusy(true); setError(null); setStaged(null);
+    setBusy(true); setError(null); setStaged(null); setCollection("");
     try {
       const r = await fetchZoteroItems({ kind: z.kind, id: z.id.trim(), apiKey: z.key.trim(), collectionKey: z.collection.trim() || undefined });
       if (!r.items.length) setError("No references were found there. Attachments and notes are skipped.");
-      else setStaged({ items: r.items, source: "zotero", label: `Zotero (${r.items.length} of ${r.total || r.items.length})`, warnings: r.total > r.items.length ? [`Zotero holds ${r.total} items; the first ${r.items.length} reference${r.items.length === 1 ? " was" : "s were"} read. Pick a collection to import the rest in parts.`] : [] });
+      else setStaged({ items: r.items, source: "zotero", label: `Zotero (${r.items.length} of ${r.total || r.items.length})`, folders: [], warnings: r.total > r.items.length ? [`Zotero holds ${r.total} items; the first ${r.items.length} reference${r.items.length === 1 ? " was" : "s were"} read. Pick a collection to import the rest in parts.`] : [] });
     } catch (e) { setError(e instanceof ZoteroError ? e.message : "Could not read from Zotero."); }
     finally { setBusy(false); }
   }
@@ -58,11 +56,13 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
   async function doImport() {
     if (!staged) return;
     setBusy(true); setError(null);
-    const r = await importReferences(studyId, staged.items, staged.source, collection || null);
+    const byFolder = collection === BY_FOLDER;
+    const r = await importReferences(studyId, staged.items, staged.source, byFolder ? null : collection || null, { useFolders: byFolder });
     setBusy(false);
     if (r.error) { setError(r.error); return; }
     setStaged(null);
-    onDone(`Imported ${r.saved} reference${r.saved === 1 ? "" : "s"}${r.skipped ? `, ${r.skipped} skipped as duplicates` : ""}${r.invalid ? `, ${r.invalid} without a title skipped` : ""}.`);
+    onDone(`Imported ${r.saved} reference${r.saved === 1 ? "" : "s"}${r.skipped ? `, ${r.skipped} skipped as duplicates` : ""}${r.invalid ? `, ${r.invalid} without a title skipped` : ""}${r.collections ? `, ${r.collections} new collection${r.collections === 1 ? "" : "s"} from the file's folders` : ""}.`);
+    setCollection("");
     setZ((x) => ({ ...x, key: "" }));
   }
 
@@ -70,9 +70,9 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
     <div className="space-y-4">
       <div>
         <p className="text-sm font-medium text-navy">Import a file</p>
-        <p className="mt-1 text-xs text-navy/65">RIS, BibTeX or EndNote (XML or .enw).</p>
-        <label className={`${btn} mt-2 cursor-pointer`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Choose file<input type="file" accept=".ris,.txt,.bib,.xml,.enw" className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
-        <CloudPickButtons className="mt-2" accept=".ris,.txt,.bib,.xml,.enw" onFiles={(files) => onFile(files[0])} />
+        <p className="mt-1 text-xs text-navy/65">RIS, BibTeX or EndNote (XML or .enw), from Mendeley, Zotero, EndNote or a database.</p>
+        <label className={`${btn} mt-2 cursor-pointer`}><FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Choose file<input type="file" accept={REFERENCE_FILE_ACCEPT} className="sr-only" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        <CloudPickButtons className="mt-2" accept={REFERENCE_FILE_ACCEPT} onFiles={(files) => onFile(files[0])} />
       </div>
 
       <details className="rounded-lg border border-line p-3">
@@ -99,7 +99,7 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
           {staged.warnings.map((w) => <p key={w} className="mt-1 text-xs text-[#8a5d1c]">{w}</p>)}
           <ul className="mt-2 max-h-40 overflow-auto text-xs text-navy/80">{staged.items.slice(0, 50).map((i, n) => <li key={n} className="truncate">{i.ref.title}</li>)}{staged.items.length > 50 && <li>and {staged.items.length - 50} more</li>}</ul>
           <div className="mt-3 flex flex-wrap items-end gap-2">
-            <div><label htmlFor="imp-col" className="block text-xs font-medium text-navy/70">Put them in</label><select id="imp-col" className={f} value={collection} onChange={(e) => setCollection(e.target.value)}><option value="">No collection</option>{collections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+            <div><label htmlFor="imp-col" className="block text-xs font-medium text-navy/70">Put them in</label><select id="imp-col" className={f} value={collection} onChange={(e) => setCollection(e.target.value)}><option value="">No collection</option>{staged.folders.length > 0 && <option value={BY_FOLDER}>The file&apos;s folders ({staged.folders.length})</option>}{collections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <button type="button" disabled={busy} onClick={doImport} className="rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">{busy ? "Importing..." : `Import ${staged.items.length - dupes}`}</button>
             <button type="button" onClick={() => setStaged(null)} className={btn}>Cancel</button>
           </div>

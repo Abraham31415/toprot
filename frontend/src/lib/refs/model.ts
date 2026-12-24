@@ -26,9 +26,19 @@ export type Ref = {
   abstract?: string;
   keywords?: string[];
   issn?: string;
+  /** ISBN-10 or ISBN-13, digits only (and a final X for ISBN-10). */
+  isbn?: string;
+  /** Edition as the source gives it, such as "9" or "2nd". */
+  edition?: string;
   language?: string;
   notes?: string;
 };
+
+/**
+ * What a file parser returns. `folders[i]` holds the folder (collection) names the file gives for `refs[i]`, when it gives any;
+ * `localFiles` counts records that pointed to a PDF on the exporter's own computer (such links are dropped).
+ */
+export type ParsedFile = { refs: Ref[]; warnings: string[]; folders?: string[][]; localFiles?: number };
 
 const initialsOf = (g: string) => g.split(/[\s.\-]+/).filter(Boolean).map((p) => p[0].toUpperCase());
 
@@ -74,12 +84,46 @@ export const stripMarkup = (s: string) => s.replace(/<[^>]+>/g, "").replace(/&am
 /** "45-67", "45--67" and "45–67" are one range; keep an e-locator like "e1234" unchanged. */
 export const normalizePages = (p: string | undefined) => (p ? p.trim().replace(/\s*(--|—|–|-)\s*/g, "–") : undefined);
 
+/** An ISBN with its hyphens and spaces removed, or undefined if it is not 10 or 13 characters with a valid check digit. */
+export function normalizeIsbn(raw: string | undefined | null): string | undefined {
+  if (!raw) return undefined;
+  const c = raw.replace(/^isbn(-1[03])?:?\s*/i, "").replace(/[\s-]/g, "").toUpperCase();
+  if (/^\d{9}[\dX]$/.test(c)) {
+    const sum = [...c].reduce((s, ch, i) => s + (ch === "X" ? 10 : Number(ch)) * (10 - i), 0);
+    return sum % 11 === 0 ? c : undefined;
+  }
+  if (/^97[89]\d{10}$/.test(c)) {
+    const sum = [...c].reduce((s, ch, i) => s + Number(ch) * (i % 2 ? 3 : 1), 0);
+    return sum % 10 === 0 ? c : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * RIS SN, EndNote %@ and EndNote XML <isbn> hold either an ISSN or one or more ISBNs. Returns the first of each it finds,
+ * so a book's ISBN is no longer lost and a journal's ISSN still lands in the ISSN field.
+ */
+export function splitStandardNumber(raw: string | undefined | null): { issn?: string; isbn?: string } {
+  if (!raw) return {};
+  const issn = /(?:^|[^\d])(\d{4}-\d{3}[\dXx])(?![\d-])/.exec(raw)?.[1]?.toUpperCase();
+  let isbn: string | undefined;
+  for (const m of raw.matchAll(/(?<![\dXx-])(97[89](?:[\s-]?\d){10}|\d(?:[\s-]?\d){8}[\s-]?[\dXx])(?![\dXx])/g)) { isbn = normalizeIsbn(m[1]); if (isbn) break; }
+  return { ...(issn ? { issn } : {}), ...(isbn ? { isbn } : {}) };
+}
+
+/** True for a link to a file on someone's own computer (file:///..., C:\..., /Users/...), which nobody else can open. */
+export const isLocalFileLink = (u: string | undefined | null) => !!u && !/^https?:\/\//i.test(u.trim()) && (/^file:/i.test(u.trim()) || /^[A-Za-z]:[\\/]/.test(u.trim()) || /^(\/|~\/|\\\\)/.test(u.trim()) || /\.pdf$/i.test(u.trim()));
+
 export function sanitizeRef(r: Ref): Ref {
   const out: Ref = { ...r, title: stripMarkup(r.title ?? ""), authors: (r.authors ?? []).filter((a) => a.family || a.literal) };
   if (out.journal) out.journal = stripMarkup(out.journal);
   out.doi = normalizeDoi(out.doi);
   if (out.pmid && !/^\d{1,9}$/.test(out.pmid)) out.pmid = undefined;
   out.pages = normalizePages(out.pages);
+  // Reference managers often put the path of a PDF on the user's own computer here; nobody else can open that, so it is dropped.
+  if (out.url !== undefined) out.url = isLocalFileLink(out.url) ? undefined : out.url.trim() || undefined;
+  if (out.isbn !== undefined) out.isbn = normalizeIsbn(out.isbn);
+  if (out.edition !== undefined) out.edition = out.edition.trim().slice(0, 40) || undefined;
   if (out.year != null && (!Number.isInteger(out.year) || out.year < 1000 || out.year > 2200)) out.year = undefined;
   if (out.month != null && (!Number.isInteger(out.month) || out.month < 1 || out.month > 12)) out.month = undefined;
   return out;

@@ -1,4 +1,4 @@
-import { normalizeDoi, parsePersonName, sanitizeRef, type Ref, type RefType } from "./model";
+import { isLocalFileLink, normalizeDoi, parsePersonName, sanitizeRef, splitStandardNumber, type ParsedFile, type Ref, type RefType } from "./model";
 
 // EndNote's tagged export (.enw, "EndNote Refer/BibIX"): one field per line as "%X value", records separated by a blank line and
 // each starting with %0 (the reference type). Google Scholar and many publisher sites offer citations in this format.
@@ -11,15 +11,18 @@ const TYPE_IN: Record<string, RefType> = {
 };
 
 /** Parse EndNote tagged text. Records without a title are skipped with a warning. */
-export function parseEnw(text: string): { refs: Ref[]; warnings: string[] } {
+export function parseEnw(text: string): ParsedFile {
   const refs: Ref[] = [];
   const warnings: string[] = [];
+  let localFiles = 0;
   let tags: [string, string][] = [];
   let n = 0;
   const flush = () => {
     if (!tags.length) return;
     n++;
     const r = fromTags(tags);
+    // %> is the attached file, usually a path on the exporter's own computer.
+    if (r && tags.some(([t, v]) => (t === ">" || t === "U") && isLocalFileLink(v))) localFiles++;
     if (r) refs.push(r); else warnings.push(`Skipped record ${n}: it has no title.`);
     tags = [];
   };
@@ -37,7 +40,7 @@ export function parseEnw(text: string): { refs: Ref[]; warnings: string[] } {
   }
   flush();
   if (!refs.length && !warnings.length) warnings.push("No records were found. Is this an EndNote .enw file?");
-  return { refs, warnings };
+  return { refs, warnings, localFiles };
 }
 
 function fromTags(tags: [string, string][]): Ref | null {
@@ -66,7 +69,8 @@ function fromTags(tags: [string, string][]): Ref | null {
     url: all("U").find((u) => !/doi\.org\//i.test(u)),
     abstract: first("X"),
     keywords: all("K").flatMap((k) => k.split(/\s*[;\n]\s*/)).filter(Boolean),
-    issn: (() => { const s = first("@")?.match(/\d{4}-\d{3}[\dXx]/)?.[0]; return s?.toUpperCase(); })(),
+    ...splitStandardNumber(all("@").join("; ")),
+    edition: first("7"),
     language: first("G"),
     notes: first("Z"),
   };

@@ -1,4 +1,4 @@
-import { personToLegacy, normalizeDoi, normalizePages, type Person, type RefType } from "./model";
+import { personToLegacy, normalizeDoi, normalizeIsbn, normalizePages, type Person, type RefType } from "./model";
 
 const REF_TYPES: RefType[] = ["article-journal", "book", "chapter", "report", "thesis", "paper-conference", "webpage", "article", "other"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,6 +55,8 @@ export function cleanPatch(p: unknown): { ok: true; fields: Record<string, unkno
     if ("pmid" in x) { const v = text(x.pmid, 20); if (v && !/^\d{1,9}$/.test(v)) return { ok: false, error: "A PubMed ID is digits only." }; f.pmid = v ?? null; }
     if ("url" in x) { const v = text(x.url, 500); if (v && !/^https?:\/\/[^\s]+$/i.test(v)) return { ok: false, error: "A link must start with http:// or https://." }; f.url = v ?? null; }
     if ("issn" in x) { const v = text(x.issn, 20); if (v && !/^\d{4}-\d{3}[\dXx]$/.test(v)) return { ok: false, error: "An ISSN looks like 1234-567X." }; f.issn = v ?? null; }
+    if ("isbn" in x) { const v = text(x.isbn, 30); if (v) { const i = normalizeIsbn(v); if (!i) return { ok: false, error: "That ISBN is not valid. It has 10 or 13 digits, as on the book's back cover." }; f.isbn = i; } else f.isbn = null; }
+    if ("edition" in x) f.edition = text(x.edition, 40);
     if ("abstract" in x) f.abstract = text(x.abstract, 20000);
     if ("notes" in x) f.notes = text(x.notes, 5000);
     if ("work_type" in x) { if (!REF_TYPES.includes(x.work_type as RefType)) return { ok: false, error: "Unknown reference type." }; f.work_type = x.work_type; }

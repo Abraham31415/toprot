@@ -18,6 +18,9 @@ export type RefRow = {
   url?: string | null;
   publisher?: string | null;
   issn?: string | null;
+  /** Added by 20270309090000_reference_isbn_edition.sql. */
+  isbn?: string | null;
+  edition?: string | null;
   language?: string | null;
   notes?: string | null;
   tags?: string[] | null;
@@ -40,7 +43,7 @@ export function rowToRef(row: RefRow): Ref {
     title: row.title, authors,
     journal: row.journal ?? undefined, year: row.year ?? undefined, volume: row.volume ?? undefined, issue: row.issue ?? undefined, pages: row.pages ?? undefined,
     doi: row.doi ?? undefined, pmid: row.pmid ?? undefined, url: row.url ?? undefined, abstract: row.abstract ?? undefined,
-    publisher: row.publisher ?? undefined, issn: row.issn ?? undefined, language: row.language ?? undefined, notes: row.notes ?? undefined,
+    publisher: row.publisher ?? undefined, issn: row.issn ?? undefined, isbn: row.isbn ?? undefined, edition: row.edition ?? undefined, language: row.language ?? undefined, notes: row.notes ?? undefined,
     keywords: row.keywords ?? undefined,
   });
 }
@@ -56,6 +59,9 @@ export function refToRowFields(ref: Ref, source: string): Omit<RefRow, "id" | "t
     work_type: r.type, abstract: r.abstract ?? null, url: r.url ?? null, publisher: r.publisher ?? null, issn: r.issn ?? null,
     language: r.language ?? null, notes: r.notes ?? null, keywords: r.keywords ?? [], source,
     author_details: r.authors.length ? r.authors : null,
+    // Sent only when there is a value, so references without them still save before the ISBN/edition SQL has been run.
+    ...(r.isbn ? { isbn: r.isbn } : {}),
+    ...(r.edition ? { edition: r.edition } : {}),
   };
 }
 
@@ -80,6 +86,8 @@ export function toCslItem(r: Ref, id: string): CslItem {
   if (r.abstract) item.abstract = r.abstract;
   if (r.publisher) item.publisher = r.publisher;
   if (r.issn) item.ISSN = r.issn;
+  if (r.isbn) item.ISBN = r.isbn;
+  if (r.edition) item.edition = r.edition;
   if (r.language) item.language = r.language;
   return item;
 }

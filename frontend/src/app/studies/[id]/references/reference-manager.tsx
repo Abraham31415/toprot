@@ -125,7 +125,7 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
     const p = patchFromValue(v);
     const ref: Ref = {
       type: p.work_type, title: p.title, authors: authorsFromText(v.authorsText), journal: p.journal || undefined, year: p.year ?? undefined, volume: p.volume || undefined, issue: p.issue || undefined,
-      pages: p.pages || undefined, publisher: p.publisher || undefined, doi: p.doi || undefined, pmid: p.pmid || undefined, url: p.url || undefined, issn: p.issn || undefined,
+      pages: p.pages || undefined, publisher: p.publisher || undefined, doi: p.doi || undefined, pmid: p.pmid || undefined, url: p.url || undefined, issn: p.issn || undefined, isbn: p.isbn || undefined, edition: p.edition || undefined,
       abstract: p.abstract || undefined, keywords: p.keywords, notes: p.notes || undefined,
     };
     const r = await importReferences(studyId, [{ ref, tags: p.tags }], "manual", p.collection_id);
