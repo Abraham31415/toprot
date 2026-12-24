@@ -8,7 +8,8 @@ import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import { shortCitation } from "@/lib/literature/convert";
 import type { FullText, TitleAbstract } from "@/lib/review/prisma";
 import { criteriaKey, reviewCriteria, type Suggestion } from "@/lib/review/suggest";
-import { ScreeningWorkspace, type LoggedSearch, type ScreenRef } from "./workspace";
+import { consensus, pairAgreements, type Stage, type Vote } from "@/lib/review/dual";
+import { ScreeningWorkspace, type DualData, type LoggedSearch, type ScreenRef } from "./workspace";
 
 export const metadata = { title: "Search and screening" };
 
@@ -24,13 +25,14 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
     supabase.from("study_references").select("id, doi, pmid, authors, author_details, title, journal, year, volume, issue, pages, abstract, collection_id").eq("study_id", studyId).order("display_order").limit(2000),
     supabase.from("reference_collections").select("id, name, in_review").eq("study_id", studyId).order("name"),
     supabase.from("study_searches").select("id, source, kind, query, filters, searched_on, results_count, records_identified, note").eq("study_id", studyId).order("searched_on").order("created_at"),
-    supabase.from("reference_screening").select("reference_id, title_abstract, full_text, exclusion_reason").eq("study_id", studyId),
+    allRows<{ reference_id: string; title_abstract: string | null; full_text: string | null; exclusion_reason: string | null }>((from, to) => supabase.from("reference_screening").select("reference_id, title_abstract, full_text, exclusion_reason").eq("study_id", studyId).order("reference_id").range(from, to)),
     supabase.from("study_review_settings").select("duplicates_removed, automation_removed, other_removed").eq("study_id", studyId).maybeSingle(),
     roleOf(supabase, studyId),
     reviewCriteria(supabase, studyId),
     supabase.from("reference_screening_suggestions").select("reference_id, suggestion, reason, criteria, quote, downgraded_from, criteria_key").eq("study_id", studyId),
   ]);
   const unavailable = !!(collections.error || searches.error || screening.error || settings.error);
+  const dual = unavailable ? null : await dualData(supabase, studyId, profile.id);
   const cols = (collections.data ?? []) as { id: string; name: string; in_review: boolean }[];
 
   const references: ScreenRef[] = ((refs.data ?? []) as (RefRow & { id: string; collection_id: string | null })[]).map((row) => {
@@ -74,7 +76,7 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
           <ScreeningWorkspace
             studyId={study.id} studyTitle={study.title} canWrite={can(role, "write")} references={references}
             collections={cols.map((c) => ({ id: c.id, name: c.name }))} reviewCollections={cols.filter((c) => c.in_review).map((c) => c.id)} searches={logged} decisions={decisions}
-            criteria={criteria} suggestions={suggestions}
+            criteria={criteria} suggestions={suggestions} dual={dual} userId={profile.id}
             settings={{
               duplicates: (settings.data?.duplicates_removed as number) ?? 0, automation: (settings.data?.automation_removed as number) ?? 0, other: (settings.data?.other_removed as number) ?? 0,
             }}
@@ -83,4 +85,62 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
       </main>
     </div>
   );
+}
+
+type Db = Awaited<ReturnType<typeof createClient>>;
+type Page<T> = PromiseLike<{ data: T[] | null; error: unknown }>;
+
+/** Every row of a query, read 1,000 at a time (the most the database returns at once). */
+async function allRows<T>(page: (from: number, to: number) => Page<T>): Promise<{ data: T[]; error: unknown }> {
+  const out: T[] = [];
+  for (let from = 0; from < 100_000; from += 1000) {
+    const { data, error } = await page(from, from + 999);
+    if (error) return { data: out, error };
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: out, error: null };
+}
+
+/**
+ * Dual screening for the signed-in reviewer: whether it is on, and per record and stage the state, the reviewer's own vote and the
+ * others' votes (shown only once the reviewer has voted or the record has its two votes, so screening stays blind). Agreement between
+ * reviewers is worked out here from all the votes, so the browser gets the numbers but not the hidden votes. Null when the database
+ * update that adds dual screening has not been applied.
+ */
+async function dualData(db: Db, studyId: string, userId: string): Promise<DualData | null> {
+  const set = await db.from("study_review_settings").select("dual_screening").eq("study_id", studyId).maybeSingle();
+  if (set.error) return null;
+  const on = !!set.data?.dual_screening;
+  const [votes, finals] = await Promise.all([
+    allRows<{ reference_id: string; reviewer_id: string; stage: Stage; decision: string; reason: string; updated_at: string }>((from, to) =>
+      db.from("reference_screening_votes").select("reference_id, reviewer_id, stage, decision, reason, updated_at").eq("study_id", studyId).order("updated_at").order("id").range(from, to)),
+    allRows<{ reference_id: string; ta_resolved: boolean; ft_resolved: boolean }>((from, to) =>
+      db.from("reference_screening").select("reference_id, ta_resolved, ft_resolved").eq("study_id", studyId).order("reference_id").range(from, to)),
+  ]);
+  if (votes.error || finals.error) return null;
+  const resolved = new Map(finals.data.map((f) => [f.reference_id, f]));
+  const byKey = new Map<string, Vote[]>();
+  for (const v of votes.data) {
+    const k = `${v.reference_id}:${v.stage}`;
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k)!.push({ reviewerId: v.reviewer_id, decision: v.decision, reason: v.reason ?? "", updatedAt: v.updated_at });
+  }
+  const records: DualData["records"] = {};
+  for (const [k, vs] of byKey) {
+    const [ref, stage] = k.split(":") as [string, Stage];
+    const r = resolved.get(ref);
+    const isResolved = stage === "title_abstract" ? !!r?.ta_resolved : !!r?.ft_resolved;
+    const mine = vs.find((v) => v.reviewerId === userId)?.decision ?? null;
+    const shown = mine !== null || vs.length >= 2;
+    records[k] = { state: isResolved ? "resolved" : consensus(vs).state, mine, votes: shown ? vs.map((v) => ({ reviewerId: v.reviewerId, decision: v.decision, reason: v.reason })) : [] };
+  }
+  const reviewerIds = [...new Set([userId, ...votes.data.map((v) => v.reviewer_id)])];
+  const { data: people } = await db.from("profiles").select("id, full_name").in("id", reviewerIds);
+  const names: Record<string, string> = Object.fromEntries((people ?? []).map((p) => [p.id as string, ((p.full_name as string) || "A reviewer").trim()]));
+  const agreement = {
+    title_abstract: pairAgreements(votes.data.filter((v) => v.stage === "title_abstract").map((v) => ({ referenceId: v.reference_id, reviewerId: v.reviewer_id, decision: v.decision }))),
+    full_text: pairAgreements(votes.data.filter((v) => v.stage === "full_text").map((v) => ({ referenceId: v.reference_id, reviewerId: v.reviewer_id, decision: v.decision }))),
+  };
+  return { on, records, names, agreement };
 }
