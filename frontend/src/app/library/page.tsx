@@ -3,6 +3,7 @@ import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { LibraryView, type LibraryDoc } from "@/components/library/library-view";
 import { LibraryAccessForm } from "@/components/library/library-access-form";
+import { OrcidWorks } from "@/components/library/orcid-works";
 import { parseLimits } from "@/lib/pdf/limits";
 import { embeddingsEnabled } from "@/lib/pdf/embed";
 import Link from "next/link";
@@ -60,6 +61,9 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
         <p className="mt-1 text-sm text-navy/65">Private unless you share a PDF with the team of a project it is filed under.</p>
         <div className="mt-6">
           <LibraryView docs={docs} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} studies={(ownStudies ?? []) as { id: string; title: string }[]} initialFileUnder={fileUnder} />
+        </div>
+        <div className="mt-6">
+          <OrcidWorks linkedOrcid={profile.orcid_id ?? null} studies={(ownStudies ?? []) as { id: string; title: string }[]} />
         </div>
         {(notes ?? []).length > 0 && (
           <section aria-labelledby="notes-h" className="mt-8">
