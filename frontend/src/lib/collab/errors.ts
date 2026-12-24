@@ -19,6 +19,8 @@ const MESSAGES: Record<string, string> = {
   invitation_closed: "This invitation has already been used, declined or withdrawn.",
   invitation_expired: "This invitation has expired. Ask the project owner to send a new one.",
   not_a_member: "That person is not on this project.",
+  orcid_unknown: "No ToProt account has linked that ORCID iD yet. Invite them by email instead.",
+  invalid_orcid: "That is not a valid ORCID iD.",
   owner_cannot_be_member: "The project owner is already on the project.",
 };
 
