@@ -9,6 +9,7 @@ import Superscript from "@tiptap/extension-superscript";
 import Subscript from "@tiptap/extension-subscript";
 import Placeholder from "@tiptap/extension-placeholder";
 import { ImageOff, Link2Off } from "lucide-react";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import type { CitationRef } from "@/lib/writing/doc";
 import { blockLabel, contentText, textHash, type ProtocolBlockId } from "@/lib/writing/protocol-blocks";
 import type { DocNode } from "@/lib/writing/doc";
@@ -26,22 +27,29 @@ export type CitationContext = {
 };
 export const CitationCtx = createContext<CitationContext>({ labels: [], kind: "in-text", fallback: {}, onEdit: () => {} });
 
-/** The position of a citation among all citations in the document, which is the order citeproc numbers them in. */
-function citationIndex(props: ReactNodeViewProps): number {
-  const pos = props.getPos();
-  if (pos === undefined) return -1;
-  let n = -1;
-  props.editor.state.doc.descendants((node, p) => {
-    if (node.type.name === "citation") { n++; if (p === pos) return false; }
-    return n === -1 || p < pos;
+/**
+ * The place of the citation at `pos` among all citations in the document, counted from 0 in document order, which is the order
+ * citeproc formats them in (see collectCitations). -1 if there is no citation at `pos`. Counting stops at the citation itself, so
+ * citations after it in the same paragraph are not counted.
+ */
+export function citationIndexAt(doc: PMNode, pos: number): number {
+  let n = 0, found = -1;
+  doc.descendants((node, p) => {
+    if (found >= 0) return false;
+    if (node.type.name === "citation") {
+      if (p === pos) { found = n; return false; }
+      n++;
+    }
+    return true;
   });
-  return n;
+  return found;
 }
 
 function CitationView(props: ReactNodeViewProps) {
   const ctx = useContext(CitationCtx);
   const items = (props.node.attrs.items as CitationRef[]) ?? [];
-  const idx = citationIndex(props);
+  const pos = props.getPos();
+  const idx = pos === undefined ? -1 : citationIndexAt(props.editor.state.doc, pos);
   const label = idx >= 0 ? ctx.labels[idx] : "";
   const fallback = items.map((i) => ctx.fallback[i.id] ?? "?").join("; ");
   return (
