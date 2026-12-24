@@ -50,3 +50,13 @@ describe("review_rob_assessments", () => {
     expect((await db.pool.query("select id from public.review_rob_assessments where reference_id = $1", [r])).rows.length).toBe(0);
   });
 });
+
+describe("more appraisal tools (20270304090000_review_appraisal_tools.sql)", () => {
+  it("accepts the JBI and CASP checklists and the cross-sectional Newcastle-Ottawa Scale", async () => {
+    const { owner, study, ref } = await setup();
+    for (const tool of ["nos_cross_sectional", "jbi_cross_sectional", "jbi_prevalence", "jbi_cohort", "jbi_case_control", "jbi_case_series", "jbi_qualitative", "casp_qualitative"]) {
+      await db.pool.query(ins, [study, await ref(), tool, "", "{}", owner.id]);
+    }
+    expect(await fails(db.pool.query(ins, [study, await ref(), "jbi_rct", "", "{}", owner.id]))).toMatch(/check constraint/);
+  });
+});

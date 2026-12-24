@@ -1,10 +1,14 @@
-// Risk-of-bias and quality tools for reviews: RoB 2, ROBINS-I, QUADAS-2 (domain judgements) and the Newcastle-Ottawa Scale for cohort
-// and case-control studies (stars). The domain guidance below is a short paraphrase to orient the assessor, not the tools' full
-// signalling questions: assessors should use each tool's own guidance document. Pure, for tests.
+// Risk-of-bias and quality tools for reviews: RoB 2, ROBINS-I, QUADAS-2 (domain judgements); the Newcastle-Ottawa Scale for cohort,
+// case-control and (as adapted by Herzog et al.) cross-sectional studies (stars); and the JBI critical appraisal checklists and the CASP
+// qualitative checklist (yes, no, unclear). The domain guidance and checklist questions below are short paraphrases to orient the
+// assessor, not the tools' own wording: assessors should use each tool's own document. Pure, for tests.
 //
 // Sources: RoB 2, Sterne JAC et al. BMJ 2019;366:l4898. ROBINS-I, Sterne JAC et al. BMJ 2016;355:i4919. QUADAS-2, Whiting PF et al.
 // Ann Intern Med 2011;155:529-36. Newcastle-Ottawa Scale, Wells GA et al., Ottawa Hospital Research Institute. The good, fair and poor
-// thresholds for the Newcastle-Ottawa Scale are the ones reviews commonly report as the AHRQ standards.
+// thresholds for the Newcastle-Ottawa Scale are the ones reviews commonly report as the AHRQ standards. The cross-sectional adaptation
+// and its very good, good, satisfactory and unsatisfactory bands: Herzog R et al. BMC Public Health 2013;13:154. JBI critical appraisal
+// checklists: JBI Manual for Evidence Synthesis (prevalence: Munn Z et al. Int J Evid Based Healthc 2015;13:147-53). CASP qualitative
+// checklist: Critical Appraisal Skills Programme (2018).
 
 export type Tone = "low" | "some" | "high" | "critical" | "unclear";
 export type Level = { id: string; label: string; tone: Tone };
@@ -13,8 +17,13 @@ export type StarOption = { id: string; label: string; stars: number };
 export type StarItem = { id: string; domain: string; label: string; options: StarOption[] };
 
 export type JudgementTool = { id: "rob2" | "robins_i" | "quadas2"; kind: "judgement"; name: string; use: string; levels: Level[]; domains: Domain[]; perOutcome: boolean };
-export type StarTool = { id: "nos_cohort" | "nos_case_control"; kind: "stars"; name: string; use: string; levels: Level[]; domains: Domain[]; items: StarItem[]; perOutcome: false };
-export type Tool = JudgementTool | StarTool;
+export type StarTool = { id: "nos_cohort" | "nos_case_control" | "nos_cross_sectional"; kind: "stars"; name: string; use: string; levels: Level[]; domains: Domain[]; items: StarItem[]; perOutcome: false; maxStars: number };
+export type ChecklistAnswer = { id: string; label: string; tone: Tone | null };
+export type ChecklistTool = {
+  id: "jbi_cross_sectional" | "jbi_prevalence" | "jbi_cohort" | "jbi_case_control" | "jbi_case_series" | "jbi_qualitative" | "casp_qualitative";
+  kind: "checklist"; name: string; use: string; levels: Level[]; domains: Domain[]; answers: ChecklistAnswer[]; perOutcome: false;
+};
+export type Tool = JudgementTool | StarTool | ChecklistTool;
 export type ToolId = Tool["id"];
 
 const L = (id: string, label: string, tone: Tone): Level => ({ id, label, tone });
@@ -67,7 +76,7 @@ const COMPARABILITY: StarItem[] = [
 const NOS_LEVELS = [L("good", "Good", "low"), L("fair", "Fair", "some"), L("poor", "Poor", "high")];
 
 const NOS_COHORT: StarTool = {
-  id: "nos_cohort", kind: "stars", name: "Newcastle-Ottawa (cohort)", use: "Cohort studies. Up to 9 stars.", perOutcome: false, levels: NOS_LEVELS,
+  id: "nos_cohort", kind: "stars", name: "Newcastle-Ottawa (cohort)", use: "Cohort studies. Up to 9 stars.", perOutcome: false, levels: NOS_LEVELS, maxStars: 9,
   domains: [
     { id: "selection", short: "S", label: "Selection (up to 4 stars)", guide: "" },
     { id: "comparability", short: "C", label: "Comparability (up to 2 stars)", guide: "" },
@@ -86,7 +95,7 @@ const NOS_COHORT: StarTool = {
 };
 
 const NOS_CASE_CONTROL: StarTool = {
-  id: "nos_case_control", kind: "stars", name: "Newcastle-Ottawa (case-control)", use: "Case-control studies. Up to 9 stars.", perOutcome: false, levels: NOS_LEVELS,
+  id: "nos_case_control", kind: "stars", name: "Newcastle-Ottawa (case-control)", use: "Case-control studies. Up to 9 stars.", perOutcome: false, levels: NOS_LEVELS, maxStars: 9,
   domains: [
     { id: "selection", short: "S", label: "Selection (up to 4 stars)", guide: "" },
     { id: "comparability", short: "C", label: "Comparability (up to 2 stars)", guide: "" },
@@ -104,7 +113,69 @@ const NOS_CASE_CONTROL: StarTool = {
   ],
 };
 
-export const TOOLS: readonly Tool[] = [ROB2, ROBINS_I, QUADAS2, NOS_COHORT, NOS_CASE_CONTROL];
+const NOS_CROSS_SECTIONAL: StarTool = {
+  id: "nos_cross_sectional", kind: "stars", name: "Newcastle-Ottawa (cross-sectional, Herzog)", use: "Cross-sectional studies. Up to 10 stars.", perOutcome: false, maxStars: 10,
+  levels: [L("very_good", "Very good", "low"), L("good", "Good", "low"), L("satisfactory", "Satisfactory", "some"), L("unsatisfactory", "Unsatisfactory", "high")],
+  domains: [
+    { id: "selection", short: "S", label: "Selection (up to 5 stars)", guide: "" },
+    { id: "comparability", short: "C", label: "Comparability (up to 2 stars)", guide: "" },
+    { id: "outcome", short: "O", label: "Outcome (up to 3 stars)", guide: "" },
+  ],
+  items: [
+    { id: "s1", domain: "selection", label: "Representativeness of the sample", options: [star("a", "Truly representative (all subjects or random sampling)", 1), star("b", "Somewhat representative (non-random sampling)", 1), star("c", "Selected group", 0), star("d", "No description of the sampling", 0)] },
+    { id: "s2", domain: "selection", label: "Sample size", options: [star("a", "Justified and satisfactory", 1), star("b", "Not justified", 0)] },
+    { id: "s3", domain: "selection", label: "Non-respondents", options: [star("a", "Respondents and non-respondents comparable, response rate satisfactory", 1), star("b", "Response rate or comparability unsatisfactory", 0), star("c", "No description", 0)] },
+    { id: "s4", domain: "selection", label: "Ascertainment of the exposure (risk factor)", options: [star("a", "Validated measurement tool", 2), star("b", "Non-validated tool, but available or described", 1), star("c", "No description of the tool", 0)] },
+    ...COMPARABILITY,
+    { id: "o1", domain: "outcome", label: "Assessment of the outcome", options: [star("a", "Independent blind assessment", 2), star("b", "Record linkage", 2), star("c", "Self-report", 1), star("d", "No description", 0)] },
+    { id: "o2", domain: "outcome", label: "Statistical test", options: [star("a", "Clearly described and appropriate, with confidence intervals and p values", 1), star("b", "Not appropriate, not described or incomplete", 0)] },
+  ],
+};
+
+// ---- Checklists (JBI, CASP) ----
+
+const JBI_ANSWERS: ChecklistAnswer[] = [{ id: "yes", label: "Yes", tone: "low" }, { id: "no", label: "No", tone: "high" }, { id: "unclear", label: "Unclear", tone: "unclear" }, { id: "na", label: "Not applicable", tone: null }];
+const CASP_ANSWERS: ChecklistAnswer[] = [{ id: "yes", label: "Yes", tone: "low" }, { id: "no", label: "No", tone: "high" }, { id: "unclear", label: "Can't tell", tone: "unclear" }];
+const APPRAISAL = [L("include", "Include", "low"), L("seek", "Seek further information", "unclear"), L("exclude", "Exclude", "high")];
+const qs = (...labels: string[]): Domain[] => labels.map((label, i) => ({ id: `q${i + 1}`, short: `Q${i + 1}`, label, guide: "" }));
+const checklist = (id: ChecklistTool["id"], name: string, use: string, domains: Domain[], answers = JBI_ANSWERS): ChecklistTool => ({ id, kind: "checklist", name, use, levels: APPRAISAL, domains, answers, perOutcome: false });
+
+const CHECKLISTS: ChecklistTool[] = [
+  checklist("jbi_cross_sectional", "JBI analytical cross-sectional", "Analytical cross-sectional studies. 8 questions.", qs(
+    "Clear criteria for inclusion in the sample", "Study subjects and setting described in detail", "Exposure measured in a valid and reliable way",
+    "Objective, standard criteria used to measure the condition", "Confounding factors identified", "Strategies to deal with confounding stated",
+    "Outcomes measured in a valid and reliable way", "Appropriate statistical analysis")),
+  checklist("jbi_prevalence", "JBI prevalence", "Prevalence studies. 9 questions.", qs(
+    "Sample frame appropriate to the target population", "Participants sampled in an appropriate way", "Adequate sample size",
+    "Subjects and setting described in detail", "Analysis covered enough of the identified sample", "Valid methods to identify the condition",
+    "Condition measured in a standard, reliable way for all", "Appropriate statistical analysis", "Adequate response rate, or a low response managed appropriately")),
+  checklist("jbi_cohort", "JBI cohort", "Cohort studies. 11 questions.", qs(
+    "Groups similar and recruited from the same population", "Exposures measured similarly to assign exposed and unexposed", "Exposure measured in a valid and reliable way",
+    "Confounding factors identified", "Strategies to deal with confounding stated", "Participants free of the outcome at the start",
+    "Outcomes measured in a valid and reliable way", "Follow-up time reported and long enough", "Follow-up complete, or losses described and explored",
+    "Strategies to address incomplete follow-up used", "Appropriate statistical analysis")),
+  checklist("jbi_case_control", "JBI case-control", "Case-control studies. 10 questions.", qs(
+    "Groups comparable apart from the disease", "Cases and controls matched appropriately", "Same criteria used to identify cases and controls",
+    "Exposure measured in a standard, valid and reliable way", "Exposure measured the same way for cases and controls", "Confounding factors identified",
+    "Strategies to deal with confounding stated", "Outcomes assessed in a standard, valid and reliable way", "Exposure period long enough to be meaningful",
+    "Appropriate statistical analysis")),
+  checklist("jbi_case_series", "JBI case series", "Case series. 10 questions.", qs(
+    "Clear criteria for inclusion", "Condition measured in a standard, reliable way for all", "Valid methods to identify the condition",
+    "Consecutive inclusion of participants", "Complete inclusion of participants", "Clear reporting of demographics",
+    "Clear reporting of clinical information", "Outcomes or follow-up results clearly reported", "Clear reporting of the sites' or clinics' demographic information",
+    "Appropriate statistical analysis")),
+  checklist("jbi_qualitative", "JBI qualitative", "Qualitative research. 10 questions.", qs(
+    "Philosophical perspective fits the methodology", "Methodology fits the research question", "Methodology fits the data collection methods",
+    "Methodology fits the analysis of the data", "Methodology fits the interpretation of results", "Researcher located culturally or theoretically",
+    "Influence of the researcher on the research addressed", "Participants and their voices adequately represented", "Ethical by current criteria, with ethical approval",
+    "Conclusions flow from the analysis and interpretation")),
+  checklist("casp_qualitative", "CASP qualitative", "Qualitative research. 10 questions.", qs(
+    "Clear statement of the aims", "Qualitative methodology appropriate", "Research design appropriate to the aims",
+    "Recruitment strategy appropriate to the aims", "Data collected in a way that addressed the research issue", "Relationship between researcher and participants considered",
+    "Ethical issues taken into consideration", "Data analysis sufficiently rigorous", "Clear statement of findings", "Research valuable"), CASP_ANSWERS),
+];
+
+export const TOOLS: readonly Tool[] = [ROB2, ROBINS_I, QUADAS2, NOS_COHORT, NOS_CASE_CONTROL, NOS_CROSS_SECTIONAL, ...CHECKLISTS];
 export const toolById = (id: string): Tool | undefined => TOOLS.find((t) => t.id === id);
 
 /** The tool a protocol's risk-of-bias field names, if any. */
@@ -113,7 +184,17 @@ export function toolFromProtocol(text: string | null | undefined): ToolId | null
   if (/rob ?2|risk of bias 2|rob 2\.0/.test(t)) return "rob2";
   if (/robins/.test(t)) return "robins_i";
   if (/quadas/.test(t)) return "quadas2";
-  if (/newcastle|\bnos\b/.test(t)) return /case[- ]control/.test(t) ? "nos_case_control" : "nos_cohort";
+  if (/newcastle|\bnos\b/.test(t)) return /case[- ]control/.test(t) ? "nos_case_control" : /cross[- ]sectional/.test(t) ? "nos_cross_sectional" : "nos_cohort";
+  if (/\bjbi\b|joanna briggs/.test(t)) {
+    if (/prevalence/.test(t)) return "jbi_prevalence";
+    if (/cohort/.test(t)) return "jbi_cohort";
+    if (/case[- ]control/.test(t)) return "jbi_case_control";
+    if (/case series/.test(t)) return "jbi_case_series";
+    if (/qualitative/.test(t)) return "jbi_qualitative";
+    if (/cross[- ]sectional/.test(t)) return "jbi_cross_sectional";
+    return null;
+  }
+  if (/\bcasp\b/.test(t)) return /qualitative/.test(t) || !/cohort|case[- ]control|trial|systematic|diagnostic/.test(t) ? "casp_qualitative" : null;
   return null;
 }
 
@@ -171,16 +252,26 @@ export function starCounts(tool: StarTool, answers: StarAnswers): { byDomain: Re
  * and 2 or 3 outcome (exposure) stars; fair with 2 selection stars and the same for the others; poor with 0 or 1 selection, 0
  * comparability or 0 or 1 outcome (exposure) stars. Null until every item is answered.
  */
-export function nosRating(tool: StarTool, answers: StarAnswers): "good" | "fair" | "poor" | null {
+export function nosRating(tool: StarTool, answers: StarAnswers): string | null {
   const c = starCounts(tool, answers);
   if (c.answered < tool.items.length) return null;
+  // Herzog et al.'s cross-sectional bands: very good 9-10, good 7-8, satisfactory 5-6, unsatisfactory 0-4.
+  if (tool.id === "nos_cross_sectional") return c.total >= 9 ? "very_good" : c.total >= 7 ? "good" : c.total >= 5 ? "satisfactory" : "unsatisfactory";
   const s = c.byDomain.selection, cmp = c.byDomain.comparability, o = c.byDomain.outcome;
   if (s <= 1 || cmp === 0 || o <= 1) return "poor";
   return s >= 3 ? "good" : "fair";
 }
 
-/** A Newcastle-Ottawa domain's colour on the plots, by the same thresholds. */
-export function nosDomainTone(domain: string, stars: number): Tone {
+/**
+ * A Newcastle-Ottawa domain's colour on the plots, by the same thresholds. The cross-sectional adaptation has no per-domain bands, so
+ * its colours only show how many of a domain's stars a study has: most of them, some, or one or none.
+ */
+export function nosDomainTone(domain: string, stars: number, toolId: StarTool["id"] = "nos_cohort"): Tone {
+  if (toolId === "nos_cross_sectional") {
+    if (domain === "selection") return stars >= 4 ? "low" : stars >= 2 ? "some" : "high";
+    if (domain === "comparability") return stars >= 1 ? "low" : "high";
+    return stars >= 2 ? "low" : stars === 1 ? "some" : "high";
+  }
   if (domain === "selection") return stars >= 3 ? "low" : stars === 2 ? "some" : "high";
   if (domain === "comparability") return stars >= 1 ? "low" : "high";
   return stars >= 2 ? "low" : "high";
@@ -197,6 +288,37 @@ export function cleanAnswers(tool: JudgementTool, raw: unknown): Answers {
     if (level || support) out[d.id] = { level, support };
   }
   return out;
+}
+
+/** Cleans a checklist's answers: known questions and answers only. */
+export function cleanChecklistAnswers(tool: ChecklistTool, raw: unknown): StarAnswers {
+  const o = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const out: StarAnswers = {};
+  for (const d of tool.domains) {
+    const v = o[d.id];
+    if (typeof v === "string" && tool.answers.some((x) => x.id === v)) out[d.id] = v;
+  }
+  return out;
+}
+
+/** How a checklist was answered: counts of each answer and how many questions are answered. */
+export function checklistCounts(tool: ChecklistTool, answers: StarAnswers): { byAnswer: Record<string, number>; answered: number } {
+  const byAnswer: Record<string, number> = Object.fromEntries(tool.answers.map((a) => [a.id, 0]));
+  let answered = 0;
+  for (const d of tool.domains) { const a = answers[d.id]; if (a) { byAnswer[a]++; answered++; } }
+  return { byAnswer, answered };
+}
+
+/** Cleans any tool's answers from the browser. */
+export function cleanToolAnswers(tool: Tool, raw: unknown): Answers | StarAnswers {
+  return tool.kind === "stars" ? cleanStarAnswers(tool, raw) : tool.kind === "checklist" ? cleanChecklistAnswers(tool, raw) : cleanAnswers(tool, raw);
+}
+
+/** The overall judgement a tool suggests, or null. Checklists suggest none: whether to include a study is the appraiser's call. */
+export function suggestedFor(tool: Tool, raw: unknown): string | null {
+  if (tool.kind === "stars") return nosRating(tool, cleanStarAnswers(tool, raw));
+  if (tool.kind === "checklist") return null;
+  return suggestedOverall(tool, cleanAnswers(tool, raw));
 }
 
 /** Cleans a star tool's answers: known items and options only. */
@@ -224,13 +346,22 @@ const FONT = `font-family="Arial, Helvetica, sans-serif"`;
 /** Rows for the plots: one per assessment, in the order given. */
 export function plotRows(tool: Tool, assessments: readonly { label: string; answers: unknown; overall: string | null }[]): PlotRow[] {
   return assessments.map((a) => {
+    if (tool.kind === "checklist") {
+      const ans = cleanChecklistAnswers(tool, a.answers);
+      const o = levelOf(tool, a.overall);
+      return {
+        label: a.label,
+        cells: tool.domains.map((d) => { const x = tool.answers.find((y) => y.id === ans[d.id]); return { tone: x?.tone ?? null, text: x?.label ?? "" }; }),
+        overall: { tone: o?.tone ?? null, text: o?.label ?? "" },
+      };
+    }
     if (tool.kind === "stars") {
       const ans = cleanStarAnswers(tool, a.answers);
       const c = starCounts(tool, ans);
       const rating = a.overall ?? nosRating(tool, ans);
       return {
         label: a.label,
-        cells: tool.domains.map((d) => ({ tone: c.answered ? nosDomainTone(d.id, c.byDomain[d.id]) : null, text: String(c.byDomain[d.id]) })),
+        cells: tool.domains.map((d) => ({ tone: c.answered ? nosDomainTone(d.id, c.byDomain[d.id], tool.id) : null, text: String(c.byDomain[d.id]) })),
         overall: { tone: levelOf(tool, rating)?.tone ?? null, text: levelOf(tool, rating)?.label ?? "" },
       };
     }
@@ -250,7 +381,7 @@ export function trafficLightSvg(tool: Tool, rows: readonly PlotRow[]): string {
   const col = 46, rowH = 30, top = 44, cols = tool.domains.length + 1;
   const width = Math.ceil(labelW + cols * col + 16);
   const keyLines = tool.domains.map((d) => `${d.short}: ${d.label}`);
-  const levelKey = tool.levels.map((l) => `${TONE_SYMBOL[l.tone]} ${l.label}`).join("    ");
+  const levelKey = (tool.kind === "checklist" ? tool.answers.filter((a) => a.tone) as { label: string; tone: Tone }[] : tool.levels).map((l) => `${TONE_SYMBOL[l.tone]} ${l.label}`).join("    ");
   const height = top + rows.length * rowH + 24 + (keyLines.length + 2) * 16;
   const out: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" ${FONT} font-size="12">`, `<rect width="100%" height="100%" fill="#ffffff"/>`];
   [...tool.domains.map((d) => d.short), "Overall"].forEach((h, i) => out.push(`<text x="${labelW + i * col + col / 2}" y="${top - 14}" text-anchor="middle" font-weight="bold" fill="#1f2a44">${esc(h)}</text>`));
@@ -267,7 +398,9 @@ export function trafficLightSvg(tool: Tool, rows: readonly PlotRow[]): string {
   });
   let ky = top + rows.length * rowH + 24;
   for (const k of keyLines) { out.push(`<text x="8" y="${ky}" fill="#3b4660">${esc(k)}</text>`); ky += 16; }
-  out.push(`<text x="8" y="${ky + 4}" fill="#3b4660">${esc(tool.kind === "stars" ? "Circles show stars per domain. Overall: Good, Fair or Poor." : `Judgement: ${levelKey}`)}</text>`);
+  const footer = tool.kind === "stars" ? `Circles show stars per domain. Overall: ${tool.levels.map((l) => l.label).join(", ")}.`
+    : tool.kind === "checklist" ? `Answers: ${levelKey}. Overall: ${tool.levels.map((l) => l.label).join(", ")}.` : `Judgement: ${levelKey}`;
+  out.push(`<text x="8" y="${ky + 4}" fill="#3b4660">${esc(footer)}</text>`);
   out.push("</svg>");
   return out.join("");
 }
@@ -277,7 +410,9 @@ export function summarySvg(tool: Tool, rows: readonly PlotRow[]): string {
   const labelW = 250, barW = 360, rowH = 28, top = 16;
   const bars = [...tool.domains.map((d, i) => ({ label: `${d.short} ${d.label}`, cells: rows.map((r) => r.cells[i]) })), { label: "Overall", cells: rows.map((r) => r.overall) }];
   const tones: Tone[] = ["low", "some", "high", "critical", "unclear"];
-  const toneLabel = (t: Tone) => (tool.kind === "stars" ? { low: "Good", some: "Fair", high: "Poor", critical: "", unclear: "" }[t] : tool.levels.filter((l) => l.tone === t).map((l) => l.label).join(" / "));
+  const toneLabel = (t: Tone) => (tool.kind === "stars" ? tool.levels.filter((l) => l.tone === t).map((l) => l.label).join(" / ") || { low: "Most stars", some: "Some stars", high: "Few stars", critical: "", unclear: "" }[t]
+    : tool.kind === "checklist" ? [...tool.answers.filter((a) => a.tone === t).map((a) => a.label), ...tool.levels.filter((l) => l.tone === t).map((l) => l.label)].join(" / ")
+    : tool.levels.filter((l) => l.tone === t).map((l) => l.label).join(" / "));
   const used = tones.filter((t) => rows.length && bars.some((b) => b.cells.some((c) => c.tone === t)));
   const width = labelW + barW + 24, height = top + bars.length * rowH + 60;
   const out: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" ${FONT} font-size="12">`, `<rect width="100%" height="100%" fill="#ffffff"/>`];
