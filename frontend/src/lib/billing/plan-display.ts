@@ -75,6 +75,7 @@ const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string
   { keys: ["pdf_qa"], label: "Questions about your PDFs", short: "PDF questions" },
   { keys: ["pdf_compare"], label: "Paper comparison", short: "paper comparison", hint: "Side by side, each cell tied to a quoted passage" },
   { keys: ["evidence_fill"], label: "Evidence table fill", short: "evidence table fill", hint: "Proposes a row from the paper's PDF, each value with a quote checked word for word" },
+  { keys: ["extraction_fill"], label: "Data extraction fill", short: "data extraction fill", hint: "Proposes a study's values for your extraction form from its PDF, each with a quote checked word for word" },
   { keys: ["screening_suggest"], label: "Screening suggestions", short: "screening suggestions", hint: "Include, exclude or unsure at title and abstract, checked against your criteria; you decide" },
   { keys: DEEP, label: "Deep mode", short: "Deep mode", hint: "A stronger model that reads and checks more, for the assistant, protocol review, writing, PDFs and the Data Studio analyst" },
   { keys: ["data_analyst"], label: "AI analyst for Data Studio results", short: "AI analyst for Data Studio results", hint: "Explains computed results and drafts the write-up" },

@@ -8,6 +8,8 @@ import { toCsv } from "@/lib/builders/instruments";
 import { addTemplate, extractionCsvRows, FIELD_TYPES, filledCount, keyFor, TEMPLATES, type ExtractionField, type ExtractionValues, type FieldType } from "@/lib/review/extraction";
 import type { IncludedStudy } from "@/lib/review/included";
 import { extractionToDataset, saveExtraction, saveExtractionForm, setExtractionChecked } from "./actions";
+import { proposeExtraction, type ExtractionFillResponse } from "./ai-actions";
+import { AiButton, AiError, AiLabel } from "@/components/ai";
 
 export type StudyRecord = IncludedStudy & { values: ExtractionValues; saved: boolean; extractedBy: string | null; checkedBy: string | null };
 
@@ -208,6 +210,12 @@ function RecordForm({ studyId, canWrite, userId, fields, record, onSaved, onErro
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, record.values[f.key] === undefined || record.values[f.key] === null ? "" : String(record.values[f.key])])));
   const [pending, start] = useTransition();
   const [note, setNote] = useState("");
+  const [fill, setFill] = useState<{ busy: boolean; response?: ExtractionFillResponse } | null>(null);
+  const fromPdf = async () => {
+    setFill({ busy: true });
+    setFill({ busy: false, response: await proposeExtraction(studyId, record.id, crypto.randomUUID()) });
+  };
+  const accept = (key: string, v: string | number) => setValues((x) => ({ ...x, [key]: String(v) }));
   const groups = useMemo(() => {
     const out: { group: string; fields: ExtractionField[] }[] = [];
     for (const f of fields) { const g = f.group ?? ""; const last = out[out.length - 1]; if (last && last.group === g) last.fields.push(f); else out.push({ group: g, fields: [f] }); }
@@ -228,6 +236,13 @@ function RecordForm({ studyId, canWrite, userId, fields, record, onSaved, onErro
 
   return (
     <form className="mt-3 border-t border-line pt-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      {canWrite && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <AiButton label="Fill from the PDF" busyLabel="Reading" busy={!!fill?.busy} onClick={() => void fromPdf()} />
+          <Hint label="How filling works">Reads the PDF linked to this study in the Library. Each value comes with the words it was taken from, checked word for word in the PDF; numbers must appear in those words. Nothing is saved until you accept values and press Save.</Hint>
+        </div>
+      )}
+      {fill?.response && <FillPanel response={fill.response} current={values} onAccept={accept} onClose={() => setFill(null)} />}
       <fieldset disabled={!canWrite || pending} className="space-y-3">
         {groups.map((g, gi) => (
           <div key={gi}>
@@ -263,5 +278,38 @@ function RecordForm({ studyId, canWrite, userId, fields, record, onSaved, onErro
         </div>
       )}
     </form>
+  );
+}
+
+/** The AI's proposed values, each with the words it came from, to accept one by one or all at once. */
+function FillPanel({ response, current, onAccept, onClose }: { response: ExtractionFillResponse; current: Record<string, string>; onAccept: (key: string, v: string | number) => void; onClose: () => void }) {
+  if (!response.ok) return <div className="mb-3 flex items-start gap-2"><AiError message={response.error} className="min-w-0 flex-1" /><button type="button" className={btn} onClick={onClose}>Close</button></div>;
+  const { proposals, dropped, pdfTitle, credits, skippedFields } = response.result;
+  const fresh = proposals.filter((p) => current[p.field] !== String(p.value));
+  return (
+    <div className="mb-3 rounded-md border border-dashed border-cobalt/40 bg-soft/30 p-3 text-sm">
+      <AiLabel className="mb-1.5" note="Suggested by AI from this PDF. Each value comes with the words it was taken from, found in the PDF, but check it before you use it." />
+      <p className="text-xs text-navy/65">From {pdfTitle}. {proposals.length ? `${proposals.length} value${proposals.length === 1 ? "" : "s"} found.` : "No value could be found and checked in the PDF."}{dropped ? ` ${dropped} left out because their words were not found in the PDF or did not fit the field.` : ""}{skippedFields ? ` The last ${skippedFields} fields of the form were not read; fill them yourself.` : ""}</p>
+      {proposals.length > 0 && (
+        <ul className="mt-2 space-y-2">
+          {proposals.map((p) => (
+            <li key={p.field} className="rounded-md bg-white p-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-navy">{p.label}:</span> <span className="text-navy">{String(p.value)}</span>
+                {current[p.field] === String(p.value)
+                  ? <span className="ml-auto text-xs text-teal">In the form</span>
+                  : <button type="button" className={`${btn} ml-auto`} onClick={() => onAccept(p.field, p.value)}>Use</button>}
+              </div>
+              <blockquote className="mt-1 border-l-2 border-teal pl-2 text-xs text-navy/70">&ldquo;{p.quote}&rdquo; (page {p.page})</blockquote>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {fresh.length > 1 && <button type="button" className={btn} onClick={() => fresh.forEach((p) => onAccept(p.field, p.value))}>Use all {fresh.length}</button>}
+        <button type="button" className={btn} onClick={onClose}>Close</button>
+        <span className="text-xs text-navy/55">{credits > 0 ? `${credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credits used.` : ""}</span>
+      </div>
+    </div>
   );
 }
