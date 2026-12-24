@@ -1,9 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test as setup } from "@playwright/test";
 import { authFile, hasTestDatabase, NO_DATABASE_REASON, runId, SEED_FILE, TEST_PASSWORD, VIEWPORTS } from "./helpers/env";
-import { createProject, createResearcher, saveQuestionnaire, signedInClient, type Seed } from "./helpers/seed";
+import { createProject, createResearcher, makePro, saveQuestionnaire, signedInClient, type Seed } from "./helpers/seed";
 
-// One account per screen size, each with a cross-sectional study (with a saved questionnaire) and a systematic review.
+// One Pro account per screen size (Pro reaches every path tested here, the meta-analysis included), each with a cross-sectional
+// study (with a saved questionnaire) and a systematic review. Free accounts are covered by account.spec.ts.
 // The accounts sign in through the real login form, and the browser session is kept for the signed-in tests.
 setup("make test accounts and sign in", async ({ browser }) => {
   // The signed-in projects read these files, so they always exist; without a test database they hold an empty session.
@@ -16,6 +17,7 @@ setup("make test accounts and sign in", async ({ browser }) => {
   for (const v of VIEWPORTS) {
     const email = `e2e-${v}-${runId()}@example.test`;
     const userId = await createResearcher(email);
+    await makePro(userId);
     const client = await signedInClient(email);
     const studyId = await createProject(client, userId, "Refractive error among school children", "Descriptive cross-sectional study");
     const questionnaireTitle = "School eye survey";

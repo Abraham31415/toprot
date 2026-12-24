@@ -66,3 +66,15 @@ export async function saveQuestionnaire(client: SupabaseClient, studyId: string,
   });
   if (error) throw new Error(`Could not save the questionnaire: ${error.message}`);
 }
+
+/**
+ * A Pro subscription for the test account (written with the service key, as the payment webhook would), so the tests reach
+ * methods that need Pro, such as the meta-analysis. Nothing is charged: no payment provider is involved.
+ */
+export async function makePro(userId: string): Promise<void> {
+  const { error } = await adminClient().from("ai_subscriptions").insert({
+    user_id: userId, plan: "pro", status: "active", provider: "dodo", provider_subscription_id: `e2e_${userId.slice(0, 8)}`,
+    current_period_start: new Date(Date.now() - 86_400_000).toISOString(), current_period_end: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+  });
+  if (error) throw new Error(`Could not give the test account a Pro plan: ${error.message}`);
+}

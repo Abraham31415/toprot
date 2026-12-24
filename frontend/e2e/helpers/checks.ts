@@ -30,9 +30,14 @@ export async function expectHealthyPage(page: Page, errors: string[] = [], optio
     const width = document.documentElement.clientWidth;
     if (document.documentElement.scrollWidth <= width + 1) return null;
     // Name the outermost elements that stick out past the screen and are not inside a box that scrolls or clips them.
+    // A scrolling box clips an absolutely placed element only when it is (or contains) that element's containing block,
+    // which is how a screen-reader-only label inside a sideways-scrolling table can still widen the page.
     const clipped = (el: HTMLElement) => {
+      let absolute = getComputedStyle(el).position === "absolute";
       for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-        if (getComputedStyle(p).overflowX !== "visible") return true;
+        const cs = getComputedStyle(p);
+        if (absolute && (cs.position !== "static" || cs.transform !== "none")) absolute = cs.position === "absolute";
+        if (!absolute && cs.overflowX !== "visible") return true;
       }
       return false;
     };
