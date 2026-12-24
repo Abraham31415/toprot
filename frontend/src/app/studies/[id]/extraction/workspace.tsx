@@ -70,7 +70,7 @@ export function ExtractionWorkspace({ studyId, studyTitle, canWrite, userId, ini
               {datasetId && <Link href={`/studies/${studyId}/data/${datasetId}`} className="text-xs font-medium text-cobalt underline">Open the dataset</Link>}
               <Hint label="Using the data for a meta-analysis">
                 <p>Send to Data Studio makes a dataset with one row per included study, or a new version of it each time. Then choose Meta-analysis there.</p>
-                <p>With the two-group templates the columns are already named e1, n1, e2, n2 (counts) or m1, sd1, n1, m2, sd2, n2 (means). With the effect template, yi and se_yi are worked out from each estimate and its 95% CI: choose effect estimates with standard errors, and tick log scale for ratios.</p>
+                <p>With the two-group templates the columns are already named e1, n1, e2, n2 (counts) or m1, sd1, n1, m2, sd2, n2 (means). With the effect template, yi and se_yi are worked out from each estimate and its 95% CI: choose effect estimates with standard errors, and tick log scale for ratios. With the prevalence template, choose cases out of a total.</p>
               </Hint>
             </div>
             <Studies studyId={studyId} canWrite={canWrite} userId={userId} fields={savedFields} records={records} setRecords={setRecords} names={names}

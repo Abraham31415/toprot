@@ -5,7 +5,7 @@
 
 import { chi2Sf, lnGamma, normCdf, zCrit } from "@/lib/stats/dist";
 
-export type Measure = "OR" | "RR" | "RD" | "MD" | "SMD" | "GEN";
+export type Measure = "OR" | "RR" | "RD" | "MD" | "SMD" | "GEN" | "PLO" | "PFT";
 export type Model = "EE" | "DL" | "REML";
 export type Effect = { yi: number; vi: number };
 
@@ -36,6 +36,40 @@ export function continuousEffect(measure: "MD" | "SMD", m1: number, sd1: number,
   const yi = (j * (m1 - m2)) / sp;
   return { yi, vi: 1 / n1 + 1 / n2 + (yi * yi) / (2 * (n1 + n2)) };
 }
+
+/**
+ * One group's proportion (cases out of total), for a meta-analysis of prevalence. PLO: the logit, log(x / (n - x)), with variance
+ * 1 / x + 1 / (n - x); a study with 0 or n cases has 0.5 added to the cases and the non-cases (metafor's add = 1/2, to = "only0").
+ * PFT: the Freeman-Tukey double arcsine, (asin(sqrt(x / (n + 1))) + asin(sqrt((x + 1) / (n + 1)))) / 2, with variance 1 / (4n + 2),
+ * which needs no correction at 0 or n. As metafor's escalc defines them.
+ */
+export function proportionEffect(measure: "PLO" | "PFT", x: number, n: number): Effect {
+  if (!Number.isInteger(x) || !Number.isInteger(n) || x < 0 || n < 1 || x > n) throw new Error("cases and total must be whole numbers, with cases from 0 to the total");
+  if (measure === "PFT") return { yi: 0.5 * (Math.asin(Math.sqrt(x / (n + 1))) + Math.asin(Math.sqrt((x + 1) / (n + 1)))), vi: 1 / (4 * n + 2) };
+  const a = x === 0 || x === n ? x + 0.5 : x, b = x === 0 || x === n ? n - x + 0.5 : n - x;
+  return { yi: Math.log(a / b), vi: 1 / a + 1 / b };
+}
+
+/** The proportion for a logit: 1 / (1 + exp(-y)). */
+export const invLogit = (y: number) => 1 / (1 + Math.exp(-y));
+
+/**
+ * The proportion for a Freeman-Tukey double arcsine value, by Miller's inversion (Miller JJ. Am Stat 1978;32:138), as metafor's
+ * transf.ipft does it: 0 below the transform of 0 cases, 1 above the transform of n cases. For a pooled value, n is the harmonic mean
+ * of the study sizes (transf.ipft.hm).
+ */
+export function invFreemanTukey(t: number, n: number): number {
+  // The transform of 0 cases and of n cases out of n.
+  const lo = 0.5 * Math.asin(Math.sqrt(1 / (n + 1))), hi = 0.5 * (Math.asin(Math.sqrt(n / (n + 1))) + Math.PI / 2);
+  if (t <= lo) return 0;
+  if (t >= hi) return 1;
+  const s = Math.sin(2 * t), c = Math.cos(2 * t);
+  const inner = 1 - (s + (s - 1 / s) / n) ** 2;
+  return Math.min(1, Math.max(0, 0.5 * (1 - Math.sign(c) * Math.sqrt(Math.max(0, inner)))));
+}
+
+/** The harmonic mean of study sizes, which Miller's inversion uses for a pooled Freeman-Tukey value. */
+export const harmonicMean = (ns: readonly number[]) => ns.length / ns.reduce((a, n) => a + 1 / n, 0);
 
 export type MetaFit = {
   model: Model; k: number; est: number; se: number; ciLo: number; ciHi: number; z: number; p: number;
