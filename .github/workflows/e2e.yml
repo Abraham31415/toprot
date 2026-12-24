@@ -69,6 +69,20 @@ jobs:
       - name: Run the tests
         run: npm run e2e
 
+      # The report cannot always be downloaded, so the page each failed test ended on goes into the log as well.
+      - name: Show the pages where tests failed
+        if: failure()
+        run: |
+          for f in $(find test-results -name error-context.md | grep -v retry | head -15); do
+            echo "::group::$f"; head -c 8000 "$f"; echo; echo "::endgroup::"
+          done
+
+      # TEMPORARY (removed before merge): the protocol page's React error in full, from the development server.
+      - name: Debug the protocol page in development mode
+        if: always()
+        continue-on-error: true
+        run: E2E_DEV=1 E2E_PRINT_CONSOLE=1 E2E_PORT=3100 npx playwright test pages.spec.ts --project=laptop --no-deps -g "study/protocol" --retries=0 --reporter=list
+
       - name: Keep the report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
