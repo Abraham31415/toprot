@@ -13,9 +13,16 @@ export type TitlePage = {
   institution?: string;
   supervisors?: string;
   date?: string;
-  /** A linked, verified ORCID iD shown under the author's name. */
+  /** The author's ORCID iD, shown under their name: their linked iD, or one they typed and filled from ORCID. */
   orcid?: string;
+  /** The author's department and institution as it should appear under their name. */
+  affiliation?: string;
+  /** Other authors, in order, each added by ORCID iD (name and affiliation filled from orcid.org) or typed. */
+  coAuthors?: CoAuthor[];
 };
+
+export type CoAuthor = { name: string; orcid?: string; affiliation?: string };
+export const MAX_CO_AUTHORS = 30;
 
 export type Layout = {
   font: FontName;
@@ -40,6 +47,22 @@ export const MARGINS: Record<Layout["margins"], { top: number; bottom: number; l
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
+function cleanCoAuthors(list: unknown[]): CoAuthor[] {
+  return list.slice(0, MAX_CO_AUTHORS).flatMap((v) => {
+    const o = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
+    const name = str(o.name, 200), affiliation = str(o.affiliation, 300);
+    const orcid = typeof o.orcid === "string" && isValidOrcid(o.orcid) ? o.orcid : undefined;
+    // A row left empty while being typed is kept, so the field does not vanish under the researcher's fingers.
+    return [{ name, ...(orcid ? { orcid } : {}), ...(affiliation ? { affiliation } : {}) }];
+  });
+}
+
+/** Everyone on the title page, the author first, leaving out rows with no name. */
+export function titlePageAuthors(tp: TitlePage): CoAuthor[] {
+  const first: CoAuthor[] = tp.author ? [{ name: tp.author, orcid: tp.orcid, affiliation: tp.affiliation }] : [];
+  return [...first, ...(tp.coAuthors ?? []).filter((a) => a.name.trim())];
+}
+
 /** Reads a saved or sent layout, keeping only valid values; anything else falls back to the default. */
 export function cleanLayout(input: unknown): Layout {
   const o = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
@@ -47,6 +70,8 @@ export function cleanLayout(input: unknown): Layout {
   const titlePage = tp ? {
     author: str(tp.author, 200), statement: str(tp.statement, 500), institution: str(tp.institution, 300), supervisors: str(tp.supervisors, 500), date: str(tp.date, 60),
     ...(typeof tp.orcid === "string" && isValidOrcid(tp.orcid) ? { orcid: tp.orcid } : {}),
+    ...(str(tp.affiliation, 300) ? { affiliation: str(tp.affiliation, 300) } : {}),
+    ...(Array.isArray(tp.coAuthors) && tp.coAuthors.length ? { coAuthors: cleanCoAuthors(tp.coAuthors) } : {}),
   } : null;
   return {
     font: (FONTS as readonly string[]).includes(o.font as string) ? (o.font as FontName) : DEFAULT_LAYOUT.font,
