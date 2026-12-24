@@ -3,6 +3,8 @@
 // in protocol_versions.sites; the old single `site` column stays and holds the first site's name, so everything that reads it still works.
 // The first site's country, and its world region, tell the Background assistant where to look for the local and regional burden.
 
+import { COUNTRY_NAMES } from "./country-names";
+
 export type StudySite = {
   name: string;
   ror_id?: string;
@@ -46,21 +48,16 @@ export const REGIONS = Object.keys(REGION_COUNTRIES);
 const REGION_OF = new Map<string, string>(Object.entries(REGION_COUNTRIES).flatMap(([r, cs]) => cs.split(" ").map((c) => [c, r] as const)));
 export const COUNTRY_CODES = [...REGION_OF.keys()];
 
-const FALLBACK_NAMES: Record<string, string> = { XK: "Kosovo" };
-let names: Intl.DisplayNames | null | undefined;
-/** The country's English name, as the phone or browser knows it. */
+const NAME_OF = new Map<string, string>(COUNTRY_NAMES);
+/** The country's English name, the same on the server and in every browser. */
 export function countryName(code: string | undefined | null): string {
   const c = (code ?? "").toUpperCase();
-  if (!c) return "";
-  if (names === undefined) {
-    try { names = new Intl.DisplayNames(["en"], { type: "region" }); } catch { names = null; }
-  }
-  try { return FALLBACK_NAMES[c] ?? names?.of(c) ?? c; } catch { return c; }
+  return c ? NAME_OF.get(c) ?? c : "";
 }
 
 /** Every country, by name, for a picker. */
 export function countryList(): { code: string; name: string }[] {
-  return COUNTRY_CODES.map((code) => ({ code, name: countryName(code) })).sort((a, b) => a.name.localeCompare(b.name));
+  return COUNTRY_NAMES.filter(([code]) => REGION_OF.has(code)).map(([code, name]) => ({ code, name }));
 }
 
 export const regionOf = (country: string | undefined | null): string => REGION_OF.get((country ?? "").toUpperCase()) ?? "";

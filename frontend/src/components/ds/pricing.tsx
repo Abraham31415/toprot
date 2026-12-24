@@ -88,13 +88,14 @@ export type ComparisonRow = { label: string; values: (boolean | string)[]; group
 /**
  * Plans side by side. The header row stays in view while the table scrolls on wide screens; on narrow screens the table scrolls sideways
  * with the feature names pinned. A tick or dash always comes with words for screen readers, so the table reads without colour or symbols.
+ * The box is `relative` so those screen-reader words (positioned absolutely) stay inside it; without it they widened phone pages.
  */
 export function FeatureComparison({ columns, columnNotes, rows, caption, highlightColumn }: { columns: string[]; columnNotes?: string[]; rows: ComparisonRow[]; caption: string; highlightColumn?: number }) {
   // A group heading goes before the first row of each group. Worked out up front so rendering does not reassign anything.
   const startsGroup = rows.map((r, i) => !!r.group && r.group !== rows[i - 1]?.group);
   const hl = (i: number) => (i === highlightColumn ? "bg-surface-soft/45" : "");
   return (
-    <div className="overflow-x-auto rounded-card border border-line bg-surface shadow-card lg:overflow-visible">
+    <div className="relative overflow-x-auto rounded-card border border-line bg-surface shadow-card lg:overflow-visible">
       <table className="w-full min-w-[46rem] table-fixed border-separate border-spacing-0 text-left text-sm [&>tbody>tr:last-child>*]:border-b-0">
         <caption className="sr-only">{caption}</caption>
         <colgroup><col className="w-[31%]" />{columns.map((c) => <col key={c} />)}</colgroup>
