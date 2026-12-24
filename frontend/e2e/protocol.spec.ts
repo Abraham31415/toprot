@@ -29,7 +29,12 @@ test("edit the protocol, build the document and export it to Word", async ({ pag
   await expect(page).toHaveURL(/\/writing\/[0-9a-f-]{36}/, { timeout: 30_000 });
   await expectHealthyPage(page, errors);
 
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Word (.docx)" }).click();
-  expect((await download).suggestedFilename()).toMatch(/\.docx$/);
+  // The citation style loads after the editor opens; until it has, Word export asks you to wait. So try again until the file comes.
+  let fileName = "";
+  await expect(async () => {
+    const download = page.waitForEvent("download", { timeout: 5_000 });
+    await page.getByRole("button", { name: "Word (.docx)" }).click();
+    fileName = (await download).suggestedFilename();
+  }).toPass({ timeout: 45_000 });
+  expect(fileName).toMatch(/\.docx$/);
 });
