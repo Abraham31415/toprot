@@ -56,4 +56,26 @@ describe("export layout", () => {
     expect(l).toMatchObject({ font: "Times New Roman", size: 12, lineSpacing: 2, margins: "binding", justify: false, toc: true });
     expect(l.titlePage).toEqual({ author: "A B", statement: "", institution: "", supervisors: "", date: "" });
   });
+
+  it("puts the author's affiliation and iD and each co-author on the title page", async () => {
+    const l: Layout = { ...DEFAULT_LAYOUT, titlePage: { author: "Nduhukire Abraham", affiliation: "Department of Ophthalmology, Makerere University", orcid: "0000-0002-1825-0097",
+      coAuthors: [{ name: "Josiah <Carberry>", orcid: "0000-0001-5109-3700", affiliation: "Brown University" }, { name: "" }, { name: "Ann Lee" }] } };
+    const x = await xmlOf(l);
+    expect(x.doc).toContain("Department of Ophthalmology, Makerere University");
+    expect(x.doc).toContain("ORCID iD: https://orcid.org/0000-0002-1825-0097");
+    expect(x.doc).toContain("Josiah &lt;Carberry&gt;");
+    expect(x.doc).toContain("ORCID iD: https://orcid.org/0000-0001-5109-3700");
+    expect(x.doc).toContain("Ann Lee");
+    const html = renderPrintDocument(doc, null, { title: "T", layout: l });
+    expect(html).toContain('<p class="author">Josiah &lt;Carberry&gt;</p><p class="affiliation">Brown University</p>');
+    expect(html.match(/class="author-block"/g)).toHaveLength(3);
+  });
+
+  it("keeps only valid co-author rows and iDs from a stored layout", () => {
+    const l = cleanLayout({ titlePage: { author: "A", affiliation: " X  Y ", orcid: "0000-0002-1825-0098", coAuthors: [{ name: " B ", orcid: "0000-0001-5109-3700" }, { name: "C", orcid: "bad" }, "junk", ...Array(40).fill({ name: "D" })] } });
+    expect(l.titlePage?.affiliation).toBe("X Y");
+    expect(l.titlePage?.orcid).toBeUndefined();
+    expect(l.titlePage?.coAuthors?.slice(0, 3)).toEqual([{ name: "B", orcid: "0000-0001-5109-3700" }, { name: "C" }, { name: "" }]);
+    expect(l.titlePage?.coAuthors).toHaveLength(30);
+  });
 });

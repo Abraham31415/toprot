@@ -1,0 +1,48 @@
+{
+  "orcid-identifier": { "uri": "https://orcid.org/0000-0002-1825-0097", "path": "0000-0002-1825-0097", "host": "orcid.org" },
+  "person": {
+    "name": {
+      "given-names": { "value": "Josiah" },
+      "family-name": { "value": "Carberry" },
+      "credit-name": null,
+      "visibility": "public"
+    }
+  },
+  "activities-summary": {
+    "employments": {
+      "affiliation-group": [
+        { "summaries": [ { "employment-summary": {
+          "put-code": 1, "department-name": "Department of Psychoceramics", "role-title": "Professor",
+          "start-date": { "year": { "value": "2009" }, "month": { "value": "07" }, "day": null }, "end-date": null,
+          "organization": { "name": "Brown University", "address": { "city": "Providence", "region": "RI", "country": "US" } }
+        } } ] },
+        { "summaries": [ { "employment-summary": {
+          "put-code": 2, "department-name": null,
+          "start-date": { "year": { "value": "2001" } }, "end-date": { "year": { "value": "2009" } },
+          "organization": { "name": "Wesleyan University", "address": { "city": "Middletown", "country": "US" } }
+        } } ] }
+      ]
+    },
+    "works": {
+      "group": [
+        {
+          "external-ids": { "external-id": [ { "external-id-type": "doi", "external-id-value": "10.5555/12345678", "external-id-normalized": { "value": "10.5555/12345678" }, "external-id-relationship": "self" } ] },
+          "work-summary": [ {
+            "put-code": 1001, "title": { "title": { "value": "Toward a Unified Theory of High-Energy Metaphysics" } },
+            "external-ids": { "external-id": [ { "external-id-type": "doi", "external-id-value": "10.5555/12345678", "external-id-relationship": "self" }, { "external-id-type": "pmid", "external-id-value": "12345678", "external-id-relationship": "self" } ] },
+            "type": "journal-article", "publication-date": { "year": { "value": "2008" }, "month": { "value": "08" } },
+            "journal-title": { "value": "Journal of Psychoceramics" }
+          } ]
+        },
+        {
+          "external-ids": { "external-id": [ { "external-id-type": "doi", "external-id-value": "10.1000/part-of", "external-id-relationship": "part-of" } ] },
+          "work-summary": [ {
+            "put-code": 1002, "title": { "title": { "value": "A chapter in a book" } },
+            "type": "book-chapter", "publication-date": { "year": { "value": "2015" } }, "journal-title": null
+          } ]
+        },
+        { "work-summary": [ { "put-code": 1003, "title": null, "type": "other" } ] }
+      ]
+    }
+  }
+}
