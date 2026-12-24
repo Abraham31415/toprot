@@ -1,0 +1,89 @@
+# Browser tests (Playwright) at phone and laptop width on every pull request. See frontend/e2e/README.md.
+# A throwaway Supabase is started inside the job with every migration applied; the live database is never touched,
+# and no repository secrets are needed.
+name: End-to-end tests
+
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      SUPABASE_CLI: supabase@3.8.0
+      NEXT_TELEMETRY_DISABLED: "1"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Start a throwaway Supabase with every migration
+        run: |
+          SB_DIR="$RUNNER_TEMP/toprot-e2e"
+          mkdir -p "$SB_DIR"
+          (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" init --force)
+          node e2e/supabase/copy-migrations.mjs ../supabase/migrations "$SB_DIR/supabase/migrations"
+          (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,mailpit)
+          (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" status -o env) > "$RUNNER_TEMP/sb.env"
+          api=$(grep '^API_URL=' "$RUNNER_TEMP/sb.env" | cut -d= -f2- | tr -d '"')
+          anon=$(grep '^ANON_KEY=' "$RUNNER_TEMP/sb.env" | cut -d= -f2- | tr -d '"')
+          service=$(grep '^SERVICE_ROLE_KEY=' "$RUNNER_TEMP/sb.env" | cut -d= -f2- | tr -d '"')
+          test -n "$api" && test -n "$anon" && test -n "$service"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$api"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$anon"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$service"
+            echo "NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the tests
+        run: npm run e2e
+
+      # The report cannot always be downloaded, so the page each failed test ended on goes into the log as well.
+      - name: Show the pages where tests failed
+        if: failure()
+        run: |
+          for f in $(find test-results -name error-context.md | grep -v retry | head -15); do
+            echo "::group::$f"; head -c 8000 "$f"; echo; echo "::endgroup::"
+          done
+
+      - name: Keep the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
+          if-no-files-found: ignore
