@@ -8,11 +8,7 @@ export function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   const consoleErrors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => {
-    if (m.type() !== "error") return;
-    consoleErrors.push(m.text().slice(0, 2000));
-    if (process.env.E2E_PRINT_CONSOLE === "1") console.log(`[browser console] ${m.text().slice(0, 4000)}`);
-  });
+  page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text().slice(0, 2000)); });
   Object.defineProperty(errors, "console", { value: consoleErrors, enumerable: false });
   return errors;
 }

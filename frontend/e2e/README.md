@@ -14,7 +14,7 @@ GitHub runs them on every pull request (`.github/workflows/e2e.yml`), so a broke
 
 | File | What it does |
 | --- | --- |
-| `global.setup.ts` | Makes one account per screen size, a study with a questionnaire and a systematic review, and logs in through the login form. |
+| `global.setup.ts` | Makes one test account per screen size (on a test Pro plan, so the meta-analysis can run; nothing is charged), a study with a questionnaire and a systematic review, and logs in through the login form. |
 | `public.spec.ts` | Public pages load and fit the screen; the dashboard sends a signed-out visitor to log in. |
 | `account.spec.ts` | Sign up, a wrong password, log in, start a cross-sectional study and a systematic review. |
 | `protocol.spec.ts` | Save a protocol section, build the protocol document, download it as Word. |

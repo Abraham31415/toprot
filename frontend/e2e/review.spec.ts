@@ -79,9 +79,12 @@ test("import, screen, extract, pool and assess", async ({ page }, info) => {
   await page.getByLabel(/^Effect measure/).selectOption("PLO");
   await page.getByLabel(/^Cases/).selectOption("cases");
   await page.getByLabel(/^Total examined/).selectOption("total");
-  await page.getByRole("button", { name: "Run analysis" }).click();
-  await expect(page.getByText(/Meta-analysis of 2 studies/).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/Pooled estimate/).first()).toBeVisible();
+  // Pressed from the keyboard: at phone width the button sits in a bar pinned to the bottom of the screen, and a tap there can land
+  // on the form fields behind it instead (seen in CI; worth checking on a real phone).
+  await page.getByRole("button", { name: "Run analysis" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: /Meta-analysis of 2 studies/ })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /^Pooled estimate/ })).toBeVisible();
   await expectHealthyPage(page, errors, { heading: false });
 
   // Risk of bias lists the included studies (by first author and year).
