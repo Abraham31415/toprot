@@ -63,21 +63,47 @@ export async function createInvitation(
   return deliver(db, actor, { ...made.data, email, role: input.role, projectTitle: input.projectTitle }, deps);
 }
 
+/**
+ * Invite the account that has linked this ORCID iD (verified at ORCID's sign-in). The invitation goes to that account's email, which
+ * the database keeps from the owner. Needs the 20270308090000 migration; before it, says so instead of inviting.
+ */
+export async function createInvitationByOrcid(
+  db: DbLike, actor: Actor,
+  input: { studyId: string; projectTitle: string; orcid: string; role: string; label?: string | null },
+  deps: Deps = {},
+): Promise<Delivered | { ok: false; error: string }> {
+  if (!isUuid(input.studyId)) return { ok: false, error: "Unknown project." };
+  if (!isMemberRole(input.role)) return { ok: false, error: "Choose a role." };
+  const label = isTitleLabel(input.label) ? input.label : null;
+  const gate = checkRateLimit(`invite:${actor.id}`, { limit: 30, windowMs: 3600_000 });
+  if (!gate.ok) return { ok: false, error: "Too many invitation attempts. Try again later." };
+  const { data, error } = await db.rpc("collab_invite_orcid", { p_actor: actor.id, p_study: input.studyId, p_orcid: input.orcid, p_role: input.role, p_label: label });
+  if (error) {
+    if (error.code === "PGRST202" || /could not find the function/i.test(error.message)) return { ok: false, error: "Inviting by ORCID iD is not switched on yet. Invite them by email for now." };
+    return { ok: false, error: collabErrorMessage(error.message, "Could not create the invitation.") };
+  }
+  const made = data as { invitation_id: string; token: string; expires_at: string; email: string };
+  return deliver(db, actor, { ...made, role: input.role, projectTitle: input.projectTitle }, deps, true);
+}
+
 async function deliver(
   db: DbLike, actor: Actor,
   inv: { invitation_id: string; token: string; expires_at: string; email: string; role: MemberRole; projectTitle: string },
   deps: Deps,
+  /** For an invitation by ORCID iD: provider errors can quote the address, so the owner gets a plain note instead. */
+  privateAddress = false,
 ): Promise<Delivered> {
   const link = inviteLink(inv.token);
   const mail = inviteEmailText({ inviterName: actor.name || "A ToProt user", projectTitle: inv.projectTitle, role: inv.role, link, expiresAt: inv.expires_at });
   const result = await (deps.send ?? sendEmail)({ to: inv.email, ...mail });
   const accepted = result.status === "provider_accepted";
+  const error = accepted ? undefined : privateAddress ? "The email could not be sent." : result.error;
   await db.rpc("collab_set_delivery", {
     p_invitation: inv.invitation_id, p_status: result.status,
-    p_error: accepted ? null : result.error, p_message_id: accepted ? result.id : null,
+    p_error: error ?? null, p_message_id: accepted ? result.id : null,
   });
   if (accepted) await db.rpc("collab_usage_bump", { p_metric: "invitation_emails", p_n: 1 });
-  return { ok: true, invitationId: inv.invitation_id, link, delivery: result.status, deliveryError: accepted ? undefined : result.error };
+  return { ok: true, invitationId: inv.invitation_id, link, delivery: result.status, deliveryError: error };
 }
 
 export async function resendInvitation(db: DbLike, actor: Actor, invitationId: string, projectTitle: string, deps: Deps = {}): Promise<Delivered | { ok: false; error: string }> {

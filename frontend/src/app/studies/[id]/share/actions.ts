@@ -5,15 +5,17 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireProject } from "@/lib/collab/access";
 import { collabErrorMessage } from "@/lib/collab/errors";
-import { changeMemberRole, createInvitation, removeMember, resendInvitation, revokeInvitation } from "@/lib/collab/service";
+import { changeMemberRole, createInvitation, createInvitationByOrcid, removeMember, resendInvitation, revokeInvitation } from "@/lib/collab/service";
 import { isUuid } from "@/lib/collab/roles";
+import { normalizeOrcid } from "@/lib/orcid/orcid";
 
 export type PeopleView = {
   your_role: "owner" | "editor" | "reviewer" | "viewer";
   plan: string;
   owner: { user_id: string; full_name: string; institution: string | null };
   members: { user_id: string; full_name: string; institution: string | null; role: "editor" | "reviewer" | "viewer"; title_label: string | null; joined_at: string; active: boolean }[];
-  invitations: { id: string; email: string; role: "editor" | "reviewer" | "viewer"; title_label: string | null; created_at: string; expires_at: string; send_count: number; delivery_status: string; delivery_error: string | null; expired: boolean }[];
+  /** email is null for an invitation sent by ORCID iD: the owner sees the iD, not the invitee's address. */
+  invitations: { id: string; email: string | null; invited_orcid?: string | null; role: "editor" | "reviewer" | "viewer"; title_label: string | null; created_at: string; expires_at: string; send_count: number; delivery_status: string; delivery_error: string | null; expired: boolean }[];
   limits: Record<string, { max: number; used: number }>;
   emailConfigured: boolean;
 };
@@ -43,7 +45,16 @@ export async function inviteToProject(studyId: string, email: string, role: stri
   const who = await actor();
   if (!who) return { error: "Sign in to continue." };
   const { data: study } = await a.supabase.from("studies").select("title").eq("id", studyId).single();
-  const r = await createInvitation(createAdminClient(), who, { studyId, projectTitle: study?.title ?? "Untitled project", email, role, label });
+  const projectTitle = study?.title ?? "Untitled project";
+  // An ORCID iD instead of an email: invite the account that linked it, without showing its email here.
+  const orcid = email.includes("@") ? null : normalizeOrcid(email);
+  if (orcid) {
+    const r = await createInvitationByOrcid(createAdminClient(), who, { studyId, projectTitle, orcid, role, label });
+    if (!r.ok) return { error: r.error };
+    revalidatePath(`/studies/${studyId}`, "layout");
+    return deliveryResult(`the account with ORCID iD ${orcid}`, r);
+  }
+  const r = await createInvitation(createAdminClient(), who, { studyId, projectTitle, email, role, label });
   if (!r.ok) return { error: r.error };
   revalidatePath(`/studies/${studyId}`, "layout");
   return deliveryResult(email, r);
@@ -62,7 +73,7 @@ export async function resendInvite(studyId: string, invitationId: string): Promi
 
 function deliveryResult(to: string, r: { delivery: string; link: string; deliveryError?: string }): ShareResult {
   if (r.delivery === "provider_accepted") return { message: `Invitation emailed to ${to}. The email provider accepted it; it can still take a few minutes to arrive.`, link: r.link };
-  if (r.delivery === "not_configured") return { message: "The invitation is created, but email sending is not set up on this server, so nothing was emailed. Copy the link below and send it yourself. It works only for the invited email address.", link: r.link };
+  if (r.delivery === "not_configured") return { message: "The invitation is created, but email sending is not set up on this server, so nothing was emailed. Copy the link below and send it yourself. It works only for the invited account.", link: r.link };
   return { message: "The invitation is created, but the email could not be sent. Copy the link below and send it yourself, or use Resend later.", link: r.link };
 }
 

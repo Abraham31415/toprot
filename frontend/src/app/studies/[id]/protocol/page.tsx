@@ -69,15 +69,7 @@ export default async function ProtocolPage({ params, searchParams }: { params: P
       .order("created_at")
       .limit(1)
       .maybeSingle(),
-    supabase
-      .from("project_invitations")
-      .select("id, invited_email:email")
-      .eq("study_id", studyId)
-      .eq("role", "reviewer")
-      .eq("status", "pending")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+    pendingReviewerInvitation(supabase, studyId),
     rememberedP,
   ]);
   if (!profile) redirect("/login");
@@ -142,4 +134,20 @@ function referenceLabel(r: { authors?: string[] | null; title?: string | null; y
   const who = first ? `${first}${(r.authors?.length ?? 0) > 1 ? " et al." : ""}` : "";
   const when = r.year ? ` (${r.year})` : "";
   return `${who}${when}${who || when ? " " : ""}${r.title ?? "Untitled"}`.slice(0, 240);
+}
+
+/**
+ * The newest pending reviewer invitation. Since the invite-by-ORCID migration the owner reads email_shown (empty for an invitation
+ * sent by ORCID iD, whose address stays private) and the iD; before it, the email column.
+ */
+async function pendingReviewerInvitation(supabase: Awaited<ReturnType<typeof createClient>>, studyId: string): Promise<{ data: { id: string; invited_email: string } | null }> {
+  const q = (cols: string) => supabase.from("project_invitations").select(cols).eq("study_id", studyId).eq("role", "reviewer").eq("status", "pending")
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const now = await q("id, email_shown, invited_orcid");
+  if (!now.error) {
+    const r = now.data as { id: string; email_shown: string | null; invited_orcid: string | null } | null;
+    return { data: r ? { id: r.id, invited_email: r.email_shown ?? `the account with ORCID iD ${r.invited_orcid}` } : null };
+  }
+  const old = await q("id, invited_email:email");
+  return { data: (old.data as { id: string; invited_email: string } | null) ?? null };
 }

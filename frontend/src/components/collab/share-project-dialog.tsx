@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
 import { Copy, Mail, Share2, Trash2, UserPlus, X } from "lucide-react";
-import { Button } from "@/components/ds";
+import { Button, Hint } from "@/components/ds";
+import { normalizeOrcid } from "@/lib/orcid/orcid";
 import { ROLE_LABEL, ROLE_SUMMARY, TITLE_LABELS, TITLE_TEXT, type MemberRole, type ProjectRole } from "@/lib/collab/roles";
 import {
   changeRole, inviteToProject, leaveProject, loadPeople, removeFromProject, resendInvite, revokeInvite,
@@ -26,6 +27,7 @@ export function ShareProjectDialog({ studyId, role, memberCount }: { studyId: st
   const ids = { email: useId(), role: useId(), label: useId(), title: useId() };
 
   const [email, setEmail] = useState("");
+  const byOrcid = !email.includes("@") && !!normalizeOrcid(email);
   const [inviteRole, setInviteRole] = useState<MemberRole>("reviewer");
   const [label, setLabel] = useState("");
 
@@ -55,7 +57,7 @@ export function ShareProjectDialog({ studyId, role, memberCount }: { studyId: st
     act(() => inviteToProject(studyId, email, inviteRole, label || null), () => { setEmail(""); setLabel(""); });
   };
 
-  const copy = async (link: string) => { try { await navigator.clipboard.writeText(link); setNotice((n) => ({ ...(n ?? {}), message: "Link copied. It works only for the invited email address." })); } catch { setNotice({ error: "Could not copy. Select the link and copy it manually.", link }); } };
+  const copy = async (link: string) => { try { await navigator.clipboard.writeText(link); setNotice((n) => ({ ...(n ?? {}), message: "Link copied. It works only for the invited account." })); } catch { setNotice({ error: "Could not copy. Select the link and copy it manually.", link }); } };
 
   return (
     <>
@@ -94,8 +96,10 @@ export function ShareProjectDialog({ studyId, role, memberCount }: { studyId: st
               <h3 className="type-eyebrow">Invite someone</h3>
               <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
                 <div>
-                  <label htmlFor={ids.email} className="mb-1 block text-sm font-medium">Email address</label>
-                  <input id={ids.email} type="email" required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} className={field} placeholder="supervisor@university.edu" />
+                  <label htmlFor={ids.email} className="mb-1 block text-sm font-medium">Email or ORCID iD</label>
+                  <input id={ids.email} type="text" inputMode="email" required autoComplete="off" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} className={field} placeholder="supervisor@university.edu" />
+                  {byOrcid ? <p className="mt-1 text-xs text-ink-soft">ToProt invites the account that linked this ORCID iD. Their email stays private.</p>
+                    : <Hint className="mt-1" label="Invite by ORCID iD"><p>Type an ORCID iD instead of an email to invite the ToProt account that has linked it in Account settings. This avoids inviting the wrong person when names are alike. Their email is not shown to you.</p></Hint>}
                 </div>
                 <div>
                   <label htmlFor={ids.role} className="mb-1 block text-sm font-medium">Role</label>
@@ -166,7 +170,7 @@ export function ShareProjectDialog({ studyId, role, memberCount }: { studyId: st
                 {view.invitations.map((i) => (
                   <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
                     <div>
-                      <p className="flex items-center gap-1.5 text-sm font-medium"><Mail className="h-4 w-4 text-ink-soft" aria-hidden="true" />{i.email}</p>
+                      <p className="flex items-center gap-1.5 break-all text-sm font-medium"><Mail className="h-4 w-4 shrink-0 text-ink-soft" aria-hidden="true" />{i.email ?? `ORCID iD ${i.invited_orcid ?? ""}`}</p>
                       <p className="text-xs text-ink-soft">
                         {ROLE_LABEL[i.role]}. {i.expired ? "Expired. Resend to renew it." : `Expires ${new Date(i.expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.`}{" "}
                         {i.delivery_status === "provider_accepted" ? "Email accepted by the provider." : i.delivery_status === "failed" ? "Email could not be sent." : i.delivery_status === "not_configured" ? "Not emailed (email not set up)." : ""}
