@@ -5,7 +5,7 @@ import Link from "next/link";
 import { registerUser, type RegisterState } from "./actions";
 import { GoogleSignInButton } from "@/components/google-signin-button";
 import { FormError, OrDivider, PasswordField, SubmitButton, TextField } from "@/components/auth/fields";
-import { buttonClass } from "@/components/ds";
+import { OrcidButtonLink } from "@/components/auth/social-button";
 import { RoleSwitch, ROLE_LABEL, type Role } from "@/components/auth/role-switch";
 
 const initialState: RegisterState = undefined;
@@ -26,9 +26,7 @@ export function RegisterForm({ next, orcid = false }: { next?: string | null; or
 
       <GoogleSignInButton next={next} />
       {orcid && (
-        <a href={next ? `/auth/orcid/start?next=${encodeURIComponent(next)}` : "/auth/orcid/start"} className={`${buttonClass("secondary")} w-full justify-center`}>
-          Continue with ORCID
-        </a>
+        <OrcidButtonLink href={next ? `/auth/orcid/start?next=${encodeURIComponent(next)}` : "/auth/orcid/start"}>Continue with ORCID</OrcidButtonLink>
       )}
       <OrDivider />
 

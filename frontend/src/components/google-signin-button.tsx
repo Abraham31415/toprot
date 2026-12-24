@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { FormError } from "@/components/auth/fields";
+import { SOCIAL_BUTTON } from "@/components/auth/social-button";
 import { rememberReturnPath } from "@/app/auth/actions";
 
 /** `next`: a path from safeNext to return to after signing in. */
@@ -39,7 +40,7 @@ export function GoogleSignInButton({ next }: { next?: string | null } = {}) {
         onClick={handleClick}
         disabled={pending}
         aria-busy={pending || undefined}
-        className="flex h-11 items-center justify-center gap-2.5 rounded-control border border-line-strong bg-surface text-sm font-semibold text-ink transition-colors hover:bg-hover disabled:opacity-60"
+        className={`${SOCIAL_BUTTON} w-full`}
       >
         <GoogleIcon />
         {pending ? "Redirecting..." : "Continue with Google"}
@@ -51,7 +52,7 @@ export function GoogleSignInButton({ next }: { next?: string | null } = {}) {
 
 function GoogleIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+    <svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
       <path
         fill="#4285F4"
         d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.9c1.7-1.57 2.7-3.88 2.7-6.62z"

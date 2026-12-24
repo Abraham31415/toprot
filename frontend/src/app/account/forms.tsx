@@ -4,6 +4,7 @@ import { useActionState, useState, useTransition, type ReactNode } from "react";
 import { FormError, PasswordField, SubmitButton, TextField } from "@/components/auth/fields";
 import { buttonClass, Hint } from "@/components/ds";
 import { orcidUrl } from "@/lib/orcid/orcid";
+import { OrcidButtonLink, OrcidIcon } from "@/components/auth/social-button";
 import { PROVIDER_NAME, type Provider } from "@/lib/cloud/providers";
 import type { CloudStatus } from "@/lib/cloud/tokens";
 import { changeEmail, changePassword, deleteAccount, disconnectCloud, saveProfile, unlinkOrcid, type FormState } from "./actions";
@@ -51,7 +52,7 @@ export function OrcidSection({ orcid, configured, status }: { orcid: string | nu
   const note = status ? ORCID_STATUS[status] : undefined;
   const linked = state?.ok ? null : orcid;
   return (
-    <Section id="orcid-title" title="ORCID iD" lead={linked ? <>Linked: <a href={orcidUrl(linked)} target="_blank" rel="noreferrer" className="font-medium text-primary underline">{orcidUrl(linked)}</a></> : "Link your ORCID iD to show it beside your name on title pages and author lists."}>
+    <Section id="orcid-title" title="ORCID iD" lead={linked ? <span className="inline-flex flex-wrap items-center gap-1.5">Linked: <OrcidIcon size={16} /><a href={orcidUrl(linked)} target="_blank" rel="noreferrer" className="break-all font-medium text-primary underline">{orcidUrl(linked)}</a></span> : "Link your ORCID iD to show it beside your name on title pages and author lists."}>
       <div className="flex max-w-md flex-col gap-3">
         {note && !state && (note.kind === "ok" ? <Done>{note.text}</Done> : <FormError>{note.text}</FormError>)}
         <FormError>{state?.error}</FormError>
@@ -59,7 +60,7 @@ export function OrcidSection({ orcid, configured, status }: { orcid: string | nu
         {linked ? (
           <form action={action}><button type="submit" disabled={pending} aria-busy={pending || undefined} className={buttonClass("secondary")}>{pending ? "Removing..." : "Unlink ORCID iD"}</button></form>
         ) : configured ? (
-          <div><a href="/account/orcid/start" className={buttonClass("secondary")}>Link with ORCID</a></div>
+          <div><OrcidButtonLink href="/account/orcid/start" className="w-full sm:w-auto">Link with ORCID</OrcidButtonLink></div>
         ) : (
           <p className="text-sm text-ink-soft">ORCID linking is not switched on yet.</p>
         )}
