@@ -77,11 +77,11 @@ jobs:
             echo "::group::$f"; head -c 8000 "$f"; echo; echo "::endgroup::"
           done
 
-      # TEMPORARY (removed before merge): the protocol page's React error in full, from the development server.
-      - name: Debug the protocol page in development mode
+      # TEMPORARY (removed before merge): where the protocol page's text differs between the server and the browser.
+      - name: Debug the protocol page React error
         if: always()
         continue-on-error: true
-        run: E2E_DEV=1 E2E_PRINT_CONSOLE=1 E2E_PORT=3100 npx playwright test pages.spec.ts --project=laptop --no-deps -g "study/protocol" --retries=0 --reporter=list
+        run: E2E_HYDRATION_DEBUG=1 npx playwright test zz-debug-hydration --no-deps --retries=0 --reporter=list
 
       - name: Keep the report
         if: ${{ !cancelled() }}

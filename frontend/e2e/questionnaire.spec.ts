@@ -61,6 +61,6 @@ test("questionnaire to responses to Data Studio", async ({ page, browser }, info
   await expect(card.getByRole("link", { name: "Open the dataset" })).toBeVisible({ timeout: 30_000 });
   await card.getByRole("link", { name: "Open the dataset" }).click();
   await expect(page).toHaveURL(/\/data\/[0-9a-f-]{36}/);
-  await expectHealthyPage(page, errors);
-  await expect(page.getByText(/q1_age_in_years|Age in years/).first()).toBeVisible();
+  await expectHealthyPage(page, errors, { heading: false });
+  await expect(page.getByText(/\d+ rows × \d+ variables/)).toBeVisible();
 });

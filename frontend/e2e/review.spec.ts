@@ -1,16 +1,26 @@
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { expectHealthyPage, watchErrors } from "./helpers/checks";
 import { needsTestDatabase } from "./helpers/env";
 import { readSeed } from "./helpers/seed";
 
-// A systematic review: import references from a RIS file, screen one in at title/abstract and full text,
-// extract its counts with the prevalence form, send them to Data Studio, and find it on the risk-of-bias page.
+// A systematic review of prevalence: import references from a RIS file, screen both studies in, extract their counts
+// with the prevalence form, send them to Data Studio and pool them, then find them on the risk-of-bias page.
 needsTestDatabase();
 
-const FIRST = "Prevalence of refractive error among school children in Kampala";
+const STUDIES = [
+  { title: "Prevalence of refractive error among school children in Kampala", author: "Okello", cases: "120", total: "1200" },
+  { title: "Spectacle compliance after school eye screening in rural Uganda", author: "Namata", cases: "45", total: "300" },
+];
 
-test("import, screen, extract and assess a study", async ({ page }, info) => {
+/** Presses a decision button unless it is already pressed (a retry finds earlier decisions). */
+async function press(page: Page, title: string, name: string) {
+  const button = page.getByRole("listitem").filter({ hasText: title }).getByRole("button", { name, exact: true });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+}
+
+test("import, screen, extract, pool and assess", async ({ page }, info) => {
   const seed = readSeed(info.project.name);
   const errors = watchErrors(page);
   await page.goto(`/studies/${seed.reviewId}/references`);
@@ -21,22 +31,17 @@ test("import, screen, extract and assess a study", async ({ page }, info) => {
   await page.getByRole("button", { name: /^Import \d+$/ }).click();
   await expect(page.getByText(/Imported \d+ references?/)).toBeVisible();
 
+  // Screening: both in at title and abstract, then at full text.
   await page.goto(`/studies/${seed.reviewId}/screening`);
   await expectHealthyPage(page, errors);
   await page.getByRole("tab", { name: "2. Screening" }).click();
   await page.getByLabel("Show").selectOption("all");
-  const record = page.getByRole("listitem").filter({ hasText: FIRST });
-  const include = record.getByRole("button", { name: "Include", exact: true });
-  if ((await include.getAttribute("aria-pressed")) !== "true") await include.click();
-  await expect(include).toHaveAttribute("aria-pressed", "true");
-
+  for (const s of STUDIES) await press(page, s.title, "Include");
   await page.getByRole("group", { name: "Stage" }).getByRole("button", { name: "Full text" }).click();
   await page.getByLabel("Show").selectOption("all");
-  const fullText = record.getByRole("button", { name: "Include in review" });
-  if ((await fullText.getAttribute("aria-pressed")) !== "true") await fullText.click();
-  await expect(fullText).toHaveAttribute("aria-pressed", "true");
+  for (const s of STUDIES) await press(page, s.title, "Include in review");
 
-  // Extraction: a prevalence form, the study's counts, then a dataset for the meta-analysis in Data Studio.
+  // Extraction: the prevalence form, each study's counts, then a dataset in Data Studio.
   await page.goto(`/studies/${seed.reviewId}/extraction`);
   await expectHealthyPage(page, errors);
   await page.getByRole("tab", { name: /^1\. Form/ }).click();
@@ -47,20 +52,41 @@ test("import, screen, extract and assess a study", async ({ page }, info) => {
     await expect(page.getByText("Form saved.")).toBeVisible();
   }
   await page.getByRole("tab", { name: /^2\. Included studies/ }).click();
-  const study = page.getByRole("listitem").filter({ hasText: FIRST });
-  await study.getByRole("button", { name: /^(Extract|Edit)$/ }).click();
-  await study.getByLabel("Cases", { exact: true }).fill("120");
-  await study.getByLabel("Participants examined", { exact: true }).fill("1200");
-  await study.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(study.getByText("Saved.")).toBeVisible();
+  for (const s of STUDIES) {
+    const study = page.getByRole("listitem").filter({ hasText: s.title });
+    await study.getByRole("button", { name: /^(Extract|Edit)$/ }).click();
+    await study.getByLabel("Cases", { exact: true }).fill(s.cases);
+    await study.getByLabel("Participants examined", { exact: true }).fill(s.total);
+    await study.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(study.getByText("Saved.")).toBeVisible();
+    const close = study.getByRole("button", { name: "Close", exact: true });
+    if (await close.isVisible()) await close.click();
+  }
   await page.getByRole("button", { name: "Send to Data Studio" }).click();
   await page.getByRole("link", { name: /^Open (in Data Studio|the dataset)$/ }).first().click();
   await expect(page).toHaveURL(/\/data\/[0-9a-f-]{36}/);
-  await expectHealthyPage(page, errors);
+  await expectHealthyPage(page, errors, { heading: false });
+  await expect(page.getByText(/Okello 2021/).first()).toBeVisible();
 
-  // Risk of bias lists the included study (by first author and year).
+  // Meta-analysis of prevalence (logit scale, random effects).
+  await page.getByRole("button", { name: "Statistical Laboratory" }).click();
+  const methods = page.getByLabel("All methods");
+  if (await methods.isVisible()) await methods.selectOption("meta_analysis");
+  else await page.getByRole("navigation", { name: "Statistical methods" }).getByRole("button", { name: "Meta-analysis" }).click();
+  // Each field's name starts with its label (then the choice shown), so the labels are matched from the start.
+  await page.getByLabel(/^Study label/).selectOption("study");
+  await page.getByLabel(/^Study data/).selectOption("proportion");
+  await page.getByLabel(/^Effect measure/).selectOption("PLO");
+  await page.getByLabel(/^Cases/).selectOption("cases");
+  await page.getByLabel(/^Total examined/).selectOption("total");
+  await page.getByRole("button", { name: "Run analysis" }).click();
+  await expect(page.getByText(/Meta-analysis of 2 studies/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/Pooled estimate/).first()).toBeVisible();
+  await expectHealthyPage(page, errors, { heading: false });
+
+  // Risk of bias lists the included studies (by first author and year).
   await page.goto(`/studies/${seed.reviewId}/risk-of-bias`);
   await expectHealthyPage(page, errors);
   await expect(page.getByText("No studies are included at full text yet")).toHaveCount(0);
-  await expect(page.getByText(/Okello/).first()).toBeVisible();
+  for (const s of STUDIES) await expect(page.getByText(new RegExp(s.author)).first()).toBeVisible();
 });
