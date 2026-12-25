@@ -104,7 +104,6 @@ export function JournalFitReview({ studyId, manuscriptId, journalName, canRun, r
               <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-navy/75">{review.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul>
             </div>
           )}
-          <p className="text-[11px] text-navy/55">An AI reading to help you revise, not the journal&apos;s decision.</p>
         </div>
       )}
     </div>

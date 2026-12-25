@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import { Hint } from "@/components/ds/hint";
 
-// One label on everything AI writes, wherever it appears. The detail sits behind a Hint so the screen stays quiet.
+// One label on everything AI writes, wherever it appears. The detail sits behind a Hint so the screen stays quiet; standing AI notes
+// and safeguards live on the Terms page (/terms#ai), not on working screens.
 
 export function AiLabel({ className = "", note }: { className?: string; note?: string }) {
   return (
@@ -11,7 +13,7 @@ export function AiLabel({ className = "", note }: { className?: string; note?: s
       </span>
       <Hint label="About AI drafts">
         <p>{note ?? "This was written by AI from your own project material. It can be wrong or miss things, so check it against your sources before you use it."}</p>
-        <p>Nothing changes in your project until you choose to use it.</p>
+        <p>Nothing changes in your project until you choose to use it. <Link href="/terms#ai" className="text-cobalt underline">How AI works in ToProt</Link></p>
       </Hint>
     </span>
   );

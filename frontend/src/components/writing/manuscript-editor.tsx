@@ -253,7 +253,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       }
       if (!nodes.length) return;
       editor.chain().insertContentAt(editor.state.doc.content.size, nodes).scrollIntoView().run();
-      setMessage(`Added the Data Studio text${tables ? ` and ${tables} linked table${tables === 1 ? "" : "s"}` : ""} at the end. A version was saved first, in History. The text was drafted by AI: check it before you keep it.`);
+      setMessage(`Added the Data Studio text${tables ? ` and ${tables} linked table${tables === 1 ? "" : "s"}` : ""} at the end. A version was saved first, in History.`);
     })();
   }, [editor, readOnly, id, studyId, doSave]);
 

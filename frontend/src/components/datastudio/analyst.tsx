@@ -12,7 +12,6 @@ import { askAnalyst, draftObjectiveResults, fixFlaggedNumbers, manuscriptsForSen
 import type { SavedAnalysis } from "@/app/studies/[id]/data/actions";
 
 const newKey = () => crypto.randomUUID();
-const SAFE_NOTE = "Only summary tables, estimates and checks are sent, never your data rows. The AI is told your study design and the objective from your protocol.";
 
 /** AI Research Analyst tab: one result, or every result that answers one objective. Clearly separated from computed output. */
 export function Analyst({ studyId, analyses, canUse, initialId, objectives = [] }: { studyId: string; analyses: SavedAnalysis[]; canUse: boolean; initialId?: string | null; objectives?: ObjectiveOption[] }) {
@@ -34,12 +33,11 @@ export function Analyst({ studyId, analyses, canUse, initialId, objectives = [] 
     setBusy(false);
     if (!r.ok) setError(r.error); else setAnswer(r.data);
   }
-  if (!done.length) return <p className="type-support">Run an analysis first. The AI analyst works only from results the statistics engine has computed.</p>;
+  if (!done.length) return <p className="type-support">Run an analysis first.</p>;
   const ready = scope === "objective" ? !!objective : !!id;
   return (
     <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
       <div className="space-y-3">
-        <div className="flex gap-2 rounded-control border border-info-line bg-info-bg p-3 text-sm text-info-ink"><ShieldCheck className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" /><p>{SAFE_NOTE}</p></div>
         {linked.length > 0 && (
           <div role="radiogroup" aria-label="What to write about" className="inline-flex overflow-hidden rounded-md border border-navy/25 text-sm">
             {([["one", "One result"], ["objective", "An objective"]] as const).map(([k, l]) => (

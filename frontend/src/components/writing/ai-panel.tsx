@@ -329,7 +329,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     if (!(await snapshot(label))) { setError("Could not save a version before inserting the draft, so nothing was inserted. Try again."); return; }
     editor.chain().focus().insertContent(nodes).scrollIntoView().run();
     setDraft(null); setPlan(null);
-    onMessage(`Draft inserted at the cursor. Your text before it is in History as "${label}". Rewrite it in your own words and check every citation.`);
+    onMessage(`Draft inserted at the cursor. Your text before it is in History as "${label}".`);
   };
   const toggleDrafting = async (allowed: boolean) => {
     const r = await setDraftingAllowed(studyId, allowed);

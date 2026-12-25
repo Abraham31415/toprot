@@ -42,7 +42,7 @@ export function ProtocolBlockDialog({ studyId, editor, onClose, onMessage }: { s
     <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="pb-title" className="w-[min(40rem,calc(100vw-2rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
       <div className="p-5">
         <h2 id="pb-title" className="text-base font-semibold text-navy">Insert from protocol</h2>
-        <p className="mt-1 text-sm text-navy/65">Worded only from what your protocol says. Parts you have not filled in are left out. You can edit the text after placing it.</p>
+        <p className="mt-1 text-sm text-navy/65">Choose a part to place. You can edit the text after placing it.</p>
         {error && <p role="alert" className="mt-3 text-sm text-red-700">{error} {error.includes("Protocol tab") && <Link href={`/studies/${studyId}/protocol`} className="text-cobalt underline">Open the protocol</Link>}</p>}
         {!snap && !error && <p role="status" className="mt-4 text-sm text-navy/60">Loading the protocol...</p>}
         {snap && <p className="mt-2 text-xs text-navy/60">Protocol version {snap.version}.</p>}

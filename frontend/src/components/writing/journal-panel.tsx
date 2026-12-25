@@ -180,15 +180,9 @@ export function JournalPanel({ studyId, manuscriptId, initial, initialCustom = n
           {isCustom && !readOnly && (
             <button type="button" onClick={() => setEditing(true)} className="mt-2 block text-[11px] text-cobalt underline">Edit the journal&apos;s details</button>
           )}
-          <p className="mt-2 border-t border-line pt-2 text-[11px] text-navy/55">
-            Journals change their rules, and article types differ.{" "}
-            {view.url ? (
-              <>Check the{" "}
-                <a href={view.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-cobalt underline">instructions for authors<ExternalLink className="h-3 w-3" aria-hidden="true" /></a>{" "}
-                before you submit.</>
-            ) : "Check the journal's instructions for authors before you submit."}{" "}
-            Many journals also ask for line numbers, which you add in Word.
-          </p>
+          {view.url && (
+            <a href={view.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-0.5 border-t border-line pt-2 text-[11px] text-cobalt underline">Instructions for authors<ExternalLink className="h-3 w-3" aria-hidden="true" /></a>
+          )}
         </div>
       )}
       {view && !showForm && (

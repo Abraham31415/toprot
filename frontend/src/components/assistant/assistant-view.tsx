@@ -112,7 +112,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           {messages.length === 0 && (
             <div className="rounded-md border border-line bg-white p-4 text-sm text-navy/70">
               <p className="font-medium text-navy">What would you like help with?</p>
-              <p className="mt-1">Pick a task and a project below. The assistant can read your project but never changes it.</p>
+              <p className="mt-1">Pick a task and a project below.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {TASK_EXAMPLES[task].map((ex) => (
                   <button key={ex} type="button" onClick={() => { setText(ex); textRef.current?.focus(); }}
