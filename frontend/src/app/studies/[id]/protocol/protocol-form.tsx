@@ -22,6 +22,9 @@ import { SectionDesign } from "./sections/section-design";
 import { SectionBackground, type ReferenceOption } from "./sections/section-background";
 import type { LiteratureReviewLink } from "./sections/literature-review-card";
 
+/** A step on the section row: one of the protocol's sections, or the protocol document at the end. */
+type Step = SectionKey | "document";
+
 
 export function ProtocolForm({
   studyId,
@@ -37,6 +40,7 @@ export function ProtocolForm({
   rememberedSites = [],
   rememberedEthics = [],
   suggestedDesign,
+  initialStep,
 }: {
   studyId: string;
   studyTitle: string;
@@ -56,8 +60,11 @@ export function ProtocolForm({
   rememberedEthics?: string[];
   /** A design the Study Design Assistant sent back, offered in the identity section. */
   suggestedDesign?: string;
+  /** The step to open on, from the page address (?step=document opens the protocol document). */
+  initialStep?: string;
 }) {
-  const [active, setActive] = useState<SectionKey>("identity");
+  // The ten sections, then the protocol document as the last step on the same row.
+  const [active, setActive] = useState<Step>(() => (initialStep === "document" ? "document" : "identity"));
   const [variables, setVariables] = useState<VariableRow[]>(initialVariables);
   const [snapshot, setSnapshot] = useState<QualitySnapshot>(() =>
     buildInitialSnapshot(version, objectives, initialVariables, currentEnrollment),
@@ -68,7 +75,8 @@ export function ProtocolForm({
   // The sections this design uses, numbered in order. Hidden ones keep their answers and come back if the design changes.
   const SECTIONS = visibleSections(snapshot.study_design).map((key, i) => ({ key, label: `${i + 1}. ${sectionLabelFor(key, snapshot.study_design)}` }));
   const hidden = hiddenSections(snapshot.study_design);
-  const activeIndex = SECTIONS.findIndex((s) => s.key === active);
+  const STEPS: Step[] = [...SECTIONS.map((s) => s.key), "document"];
+  const activeIndex = STEPS.indexOf(active);
 
   const updateLive = useCallback(
     (patch: Partial<QualitySnapshot>) => setSnapshot((s) => ({ ...s, ...patch })),
@@ -138,6 +146,20 @@ export function ProtocolForm({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setActive("document")}
+            aria-current={active === "document" ? "step" : undefined}
+            title={protocolDocument ? "Built" : "Not built yet"}
+            className={`flex shrink-0 items-center justify-between gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors lg:shrink lg:whitespace-normal ${
+              active === "document" ? "bg-cobalt text-white" : "text-navy/75 hover:bg-navy/5"
+            }`}
+          >
+            <span className="min-w-0">{SECTIONS.length + 1}. Protocol document</span>
+            {protocolDocument && (
+              <span className={`shrink-0 text-xs ${active === "document" ? "text-white/80" : "text-teal-ink"}`} aria-label="built">✓</span>
+            )}
+          </button>
           {hidden.length > 0 && (
             <p className="hidden px-3 pt-2 text-xs text-navy/60 lg:block">
               Not used for {snapshot.study_design.trim() || "this design"}: {hidden.map((k) => SECTION_LABELS[k].toLowerCase()).join(", ")}. Anything already written there is kept.
@@ -189,20 +211,25 @@ export function ProtocolForm({
             {active === "ethics" && (
               <SectionEthics version={version} studyId={studyId} readOnly={readOnly} rememberedEthics={rememberedEthics} />
             )}
-            {active === "ethics" && <ProtocolDocumentCard studyId={studyId} versionId={version.id} readOnly={readOnly} doc={protocolDocument} />}
+            {active === "document" && (
+              <div className="flex flex-col gap-4">
+                <h2 className="text-lg font-semibold text-navy">Protocol document</h2>
+                <ProtocolDocumentCard studyId={studyId} versionId={version.id} readOnly={readOnly} doc={protocolDocument} />
+              </div>
+            )}
             <div className="mt-6 flex justify-between border-t border-line pt-4">
               <button
                 type="button"
                 disabled={activeIndex <= 0}
-                onClick={() => setActive(SECTIONS[activeIndex - 1].key)}
+                onClick={() => setActive(STEPS[activeIndex - 1])}
                 className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-navy/85 hover:bg-navy/5 disabled:invisible"
               >
                 Previous
               </button>
               <button
                 type="button"
-                disabled={activeIndex >= SECTIONS.length - 1}
-                onClick={() => setActive(SECTIONS[activeIndex + 1].key)}
+                disabled={activeIndex >= STEPS.length - 1}
+                onClick={() => setActive(STEPS[activeIndex + 1])}
                 className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-navy/85 hover:bg-navy/5 disabled:invisible"
               >
                 Next section

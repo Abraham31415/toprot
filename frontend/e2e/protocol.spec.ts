@@ -19,8 +19,8 @@ test("edit the protocol, build the document and export it to Word", async ({ pag
   await page.getByRole("button", { name: /^Save (section|now)$/ }).first().click();
   await expect(page.getByRole("status").filter({ hasText: /All changes saved/ }).first()).toBeVisible();
 
-  // The protocol document is built from the Ethics section. A retry finds it already built, and opens it instead.
-  await page.getByRole("button", { name: /^Ethics/ }).click();
+  // The protocol document is the last step on the section row, after Ethics. A retry finds it already built, and opens it instead.
+  await page.getByRole("button", { name: /Protocol document/ }).click();
   const open = page.getByRole("link", { name: /^Open / });
   const build = page.getByRole("button", { name: "Build my protocol document" });
   await expect(open.or(build).first()).toBeVisible();
