@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { setManuscriptJournal } from "@/app/studies/[id]/writing/actions";
-import { getJournal, journalFit, JOURNALS, missingSections, sectionNodes, submissionLayout, type FitStatus } from "@/lib/writing/journals";
+import { ARTICLE_TYPE_LABEL, articleTypeFor, getJournal, journalFit, JOURNALS, limitsFor, missingSections, sectionNodes, submissionLayout, type FitStatus } from "@/lib/writing/journals";
 import type { Doc, DocNode } from "@/lib/writing/doc";
 import type { Layout } from "@/lib/writing/layout";
 import { Hint } from "@/components/ds/hint";
@@ -19,8 +19,11 @@ const LOOK: Record<FitStatus, { mark: string; cls: string }> = {
 };
 const publishers = [...new Set(JOURNALS.map((j) => j.publisher))].sort();
 
-export function JournalPanel({ manuscriptId, initial, readOnly, doc, citedCount, layout, onLayout, onStyle, onInsert, onMessage }: {
+export function JournalPanel({ manuscriptId, initial, readOnly, doc, template, title, citedCount, layout, onLayout, onStyle, onInsert, onMessage }: {
   manuscriptId: string; initial: string | null; readOnly: boolean; doc: Doc;
+  /** The manuscript's Writing template, which says the article type (original research, case report or review). */
+  template: string;
+  title: string;
   /** References cited in the manuscript. */
   citedCount: number;
   layout: Layout; onLayout: (l: Layout) => void;
@@ -33,8 +36,10 @@ export function JournalPanel({ manuscriptId, initial, readOnly, doc, citedCount,
   const [journalId, setJournalId] = useState<string | null>(initial);
   const [error, setError] = useState<string | null>(null);
   const journal = getJournal(journalId);
-  const fit = useMemo(() => (journal ? journalFit(doc, journal, citedCount) : []), [doc, journal, citedCount]);
-  const missing = journal ? missingSections(doc, journal) : [];
+  const type = articleTypeFor(template);
+  const limits = journal ? limitsFor(journal, type) : null;
+  const fit = useMemo(() => (limits ? journalFit(doc, limits, citedCount, { type, title }) : []), [doc, limits, citedCount, type, title]);
+  const missing = limits ? missingSections(doc, limits) : [];
   const issues = fit.filter((f) => f.status === "over" || f.status === "missing").length;
 
   const choose = async (id: string) => {
@@ -65,29 +70,38 @@ export function JournalPanel({ manuscriptId, initial, readOnly, doc, citedCount,
             </optgroup>
           ))}
         </select>
-        {!journal && <Hint label="About this" className="mt-1">Choose the journal you will submit to. Its citation style and a submission layout are applied, and the manuscript is checked against the journal&apos;s word limits and the sections it asks for. You can still change the style below.</Hint>}
+        {!journal && <Hint label="About this" className="mt-1">Choose the journal you will submit to. Its citation style and a submission layout are applied, and the manuscript is checked against the journal&apos;s limits and the sections it asks for. A case report or review is checked against the journal&apos;s rules for that article type, where they are recorded. You can still change the style below.</Hint>}
       </div>
 
       {journal && (
         <div className="rounded-md border border-line p-2.5 text-xs">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="font-medium text-navy">Fit for {journal.name}</p>
-            <span className={issues ? "text-amber-800" : "text-emerald-700"}>{issues ? `${issues} to fix` : "Looks ready"}</span>
-          </div>
-          <p className="mt-0.5 text-[11px] text-navy/55">For an original research article.</p>
-          <ul className="mt-2 space-y-1.5">
-            {fit.map((f) => (
-              <li key={f.id} className="flex gap-1.5">
-                <span aria-hidden="true" className={`w-3 shrink-0 text-center font-bold ${LOOK[f.status].cls}`}>{LOOK[f.status].mark}</span>
-                <span className="min-w-0"><span className="font-medium text-navy">{f.label}</span> <span className="text-navy/70">{f.detail}</span></span>
-              </li>
-            ))}
-          </ul>
-          {!readOnly && missing.length > 0 && (
-            <button type="button" onClick={() => { onInsert(sectionNodes(missing)); onMessage(`Added ${missing.map((s) => s.title).join(", ")} at the end of the manuscript. Move ${missing.length === 1 ? "it" : "them"} to where the journal wants ${missing.length === 1 ? "it" : "them"}.`); }}
-              className="mt-2 rounded-md border border-navy/25 px-2.5 py-1 text-xs text-navy hover:border-cobalt">
-              Add {missing.length === 1 ? `the ${missing[0].title} section` : `the ${missing.length} missing sections`}
-            </button>
+          {limits ? (
+            <>
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="font-medium text-navy">Fit for {journal.name}</p>
+                <span className={issues ? "text-amber-800" : "text-emerald-700"}>{issues ? `${issues} to fix` : "Looks ready"}</span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-navy/55">Checked as {ARTICLE_TYPE_LABEL[type]}.</p>
+              <ul className="mt-2 space-y-1.5">
+                {fit.map((f) => (
+                  <li key={f.id} className="flex gap-1.5">
+                    <span aria-hidden="true" className={`w-3 shrink-0 text-center font-bold ${LOOK[f.status].cls}`}>{LOOK[f.status].mark}</span>
+                    <span className="min-w-0"><span className="font-medium text-navy">{f.label}</span> <span className="text-navy/70">{f.detail}</span></span>
+                  </li>
+                ))}
+              </ul>
+              {limits.note && <p className="mt-2 text-[11px] text-navy/70">{limits.note}</p>}
+              {!readOnly && missing.length > 0 && (
+                <button type="button" onClick={() => { onInsert(sectionNodes(missing)); onMessage(`Added ${missing.map((s) => s.title).join(", ")} at the end of the manuscript. Move ${missing.length === 1 ? "it" : "them"} to where the journal wants ${missing.length === 1 ? "it" : "them"}.`); }}
+                  className="mt-2 rounded-md border border-navy/25 px-2.5 py-1 text-xs text-navy hover:border-cobalt">
+                  Add {missing.length === 1 ? `the ${missing[0].title} section` : `the ${missing.length} missing sections`}
+                </button>
+              )}
+            </>
+          ) : (
+            <p className="text-navy/75">
+              {journal.declines?.[type] ?? `No limits for ${ARTICLE_TYPE_LABEL[type]} are recorded here for ${journal.name}.`} Its citation style is still applied; check the instructions for anything else.
+            </p>
           )}
           <p className="mt-2 border-t border-line pt-2 text-[11px] text-navy/55">
             Journals change their rules, and article types differ. Check the{" "}
