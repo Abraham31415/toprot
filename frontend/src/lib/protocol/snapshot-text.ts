@@ -33,11 +33,12 @@ export function protocolSnapshotText(s: QualitySnapshot): string {
       ? s.variables.filter((x) => x.variable_name.trim()).map((x) => `  - ${x.variable_name} (${x.variable_type}, ${x.role}${x.unit ? `, ${x.unit}` : ""})`)
       : ["  (none yet)"]),
     `Statistical methods: ${v(s.statistical_methods)}`,
-    `Primary analysis: ${v(s.primary_analysis)}`,
+    // Earlier drafts only: the builder no longer asks for a separate primary analysis or data sources.
+    ...(s.primary_analysis?.trim() ? [`Primary analysis: ${s.primary_analysis}`] : []),
     `Sample size design: ${s.sample_size_inputs?.design_type ?? "(not chosen)"}`,
     `Calculated sample size: ${s.calculated_sample_size ?? "(not calculated)"}`,
     `Data collection methods: ${v(s.data_collection_methods)}`,
-    `Data sources: ${v(s.data_sources)}`,
+    ...(s.data_sources?.trim() ? [`Data sources: ${s.data_sources}`] : []),
     `Data management plan: ${v(s.data_management_plan)}`,
     `Ethical approval body: ${v(s.ethical_approval_body)}`,
     `Consent process: ${v(s.consent_process)}`,

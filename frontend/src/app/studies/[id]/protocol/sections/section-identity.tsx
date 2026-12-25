@@ -29,7 +29,6 @@ export function SectionIdentity({
 }) {
   const [fields, setFields] = useState({
     study_title: version.study_title ?? "",
-    short_title: version.short_title ?? "",
     study_design: version.study_design ?? "",
     principal_investigator_name: version.principal_investigator_name ?? "",
     anticipated_start_date: version.anticipated_start_date ?? "",
@@ -65,13 +64,6 @@ export function SectionIdentity({
     <div className="flex flex-col gap-4">
       <h2 className="text-lg font-semibold text-navy">Study identity</h2>
       <TextAreaField label="Full study title" rows={2} value={fields.study_title} onChange={set("study_title")} disabled={readOnly} />
-      <TextField
-        label="Short title"
-        value={fields.short_title}
-        onChange={set("short_title")}
-        suggest="short_title"
-        disabled={readOnly}
-      />
       {offer && (
         <div role="status" className="rounded-lg border border-cobalt/30 bg-cobalt/5 p-3 text-sm text-navy">
           <p>

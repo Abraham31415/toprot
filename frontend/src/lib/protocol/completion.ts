@@ -59,7 +59,6 @@ function itemsFor(key: SectionKey, s: QualitySnapshot): Item[] {
     case "statistics":
       return [
         ["statistical methods", has(s.statistical_methods)],
-        ["primary analysis", has(s.primary_analysis)],
       ];
     case "sample_size":
       // Qualitative studies, case reports and reviews do not calculate a sample size; the section is then optional.
@@ -68,7 +67,6 @@ function itemsFor(key: SectionKey, s: QualitySnapshot): Item[] {
     case "data_collection":
       return [
         ["data collection methods", has(s.data_collection_methods)],
-        ["data sources", has(s.data_sources)],
         ["data management plan", has(s.data_management_plan)],
       ];
     case "ethics":

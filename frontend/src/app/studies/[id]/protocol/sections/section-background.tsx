@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AiLabel } from "@/components/ai";
 import { Hint } from "@/components/ds/hint";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
-import { BACKGROUND_FIELDS, cleanBackground, isAiDraft, textMark, type Background, type BackgroundKey } from "@/lib/protocol/background";
+import { BACKGROUND_FIELDS, cleanBackground, foldBurden, isAiDraft, textMark, type Background, type BackgroundKey } from "@/lib/protocol/background";
 import type { FieldDraft, Place } from "@/lib/protocol/background-ai";
 import { citedSentenceOf, moveCitation, partParagraphs, splitSentences, type FieldCite } from "@/lib/protocol/background-cites";
 import { countryName, siteRegion } from "@/lib/protocol/sites";
@@ -33,7 +33,8 @@ export function SectionBackground({
   references: ReferenceOption[];
   literatureReview?: LiteratureReviewLink | null;
 }) {
-  const [bg, setBg] = useState<Background>(() => cleanBackground(version.background));
+  // An earlier protocol's three burden boxes open as the one box; the new shape is stored at the next save.
+  const [bg, setBg] = useState<Background>(() => foldBurden(cleanBackground(version.background)));
   const [scope, setScope] = useState(version.scope ?? "");
   const patch = { background: cleanBackground(bg), scope };
   const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
@@ -75,9 +76,9 @@ export function SectionBackground({
         <h2 className="text-lg font-semibold text-navy">Background and scope</h2>
         <Hint className="mt-1" label="How this section works">
           <p>Write each part in a few sentences. The full protocol download joins them into three sections: Background (the burden and what is known), Problem statement (the problem and the gap) and Justification.</p>
-          <p>Cite papers from the project&apos;s References under each part. Find papers searches Europe PMC, OpenAlex and Semantic Scholar, by worldwide, your region or your country for the burden parts, and saves what you pick to References. Draft writes a part only from the papers filed to this project, and leaves out any figure it cannot find in the paper it cites.</p>
+          <p>Cite papers from the project&apos;s References under each part. Find papers searches Europe PMC, OpenAlex and Semantic Scholar, worldwide, in your region or in your country, and saves what you pick to References. Draft writes a part only from the papers filed to this project, and leaves out any figure it cannot find in the paper it cites.</p>
           <p>Each citation goes inside the sentence it supports, before the full stop. Under each cited paper, choose that sentence; a drafted part has them chosen already.</p>
-          <p>The burden figures and the scope are optional.</p>
+          <p>The burden of the problem and the scope are optional.</p>
         </Hint>
       </div>
       {BACKGROUND_FIELDS.map((f) => (
