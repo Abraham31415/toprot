@@ -33,25 +33,87 @@ async function planForProduct(db: SupabaseClient, productId: string): Promise<{ 
   return { plan: String(data.product_key), interval: data.kind === "plan_annual" ? "year" : "month" };
 }
 
+/** How long after we start an upgrade an unmatched plan-change charge is retried rather than ignored. */
+const PLAN_CHANGE_RETRY_MS = 60 * 60 * 1000;
+/** A pending upgrade on the subscription is matched to its charge for this long after it was started. */
+const PLAN_CHANGE_MATCH_MS = 24 * 60 * 60 * 1000;
+
+/** Database trouble while matching a charge to its order: Dodo retries rather than the charge being dropped as not ours. */
+const lookupFailed = () => new DodoError("Could not look up the order.", true);
+
+/** The upgrade order a plan-change charge pays for, or null. */
+async function planChangeOrder(db: SupabaseClient, p: VerifiedPayment, metaRef: string | null): Promise<string | null> {
+  // 1. The payment id Dodo returned when we asked for the change (stored once changePlan answered).
+  const { data: mine, error: e1 } = await db.from("payments").select("tx_ref").eq("provider", "dodo").eq("meta->>provider_payment_id", p.paymentId).maybeSingle();
+  if (e1) throw lookupFailed();
+  if (typeof mine?.tx_ref === "string") return mine.tx_ref;
+  // 2. Our reference, only when it names a plan-change order (not the subscription's first checkout, copied onto later charges).
+  //    The subscription is checked against the order later, as for any upgrade.
+  if (metaRef) {
+    const { data: o, error: e2 } = await db.from("payments").select("meta").eq("tx_ref", metaRef).maybeSingle();
+    if (e2) throw lookupFailed();
+    if ((o?.meta as { plan_change?: unknown } | null)?.plan_change === true) return metaRef;
+  }
+  // 3. The pending upgrade we started on this subscription, newest first: written before we ask Dodo for the change, so it exists
+  //    even when the charge arrives before we have stored its payment id.
+  if (!p.subscriptionId) return null;
+  const since = new Date(Date.now() - PLAN_CHANGE_MATCH_MS).toISOString();
+  const { data: pending, error: e3 } = await db.from("payments").select("tx_ref").eq("provider", "dodo").eq("status", "pending").eq("kind", "subscription")
+    .eq("meta->>plan_change", "true").eq("meta->>provider_subscription_id", p.subscriptionId).gte("created_at", since)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (e3) throw lookupFailed();
+  return typeof pending?.tx_ref === "string" ? pending.tx_ref : null;
+}
+
+/** Whether we started an upgrade on this subscription within the last `withinMs`, in any state. */
+async function recentPlanChangeOrder(db: SupabaseClient, subscriptionId: string, withinMs: number): Promise<boolean> {
+  const since = new Date(Date.now() - withinMs).toISOString();
+  const { data, error } = await db.from("payments").select("tx_ref").eq("provider", "dodo").eq("kind", "subscription").eq("meta->>plan_change", "true")
+    .eq("meta->>provider_subscription_id", subscriptionId).gte("created_at", since).limit(1).maybeSingle();
+  if (error) throw lookupFailed();
+  return typeof data?.tx_ref === "string";
+}
+
 export async function fulfilDodoPayment(db: SupabaseClient, cfg: DodoConfig, input: { paymentId: string; eventKey?: string | null }, f: Fetch = fetch): Promise<DodoOutcome> {
   // Throws DodoError(retryable) on network or provider trouble, so a webhook can ask Dodo to retry.
   const p: VerifiedPayment = await getPayment(cfg, input.paymentId, f);
   const waiting = ["processing", "requires_customer_action", "requires_merchant_action", "requires_payment_method", "requires_confirmation", "requires_capture", "partially_captured", "partially_captured_and_capturable", "unknown"];
   if (waiting.includes(p.status)) return { outcome: "pending" };
 
-  // Which of our orders is this? A first payment or an upgrade carries our reference; a renewal is identified by its subscription.
-  let txRef = typeof p.metadata.toprot_tx_ref === "string" && TX_REF.test(p.metadata.toprot_tx_ref) ? p.metadata.toprot_tx_ref : null;
+  // Which of our orders is this? Dodo's charge_type decides first, because Dodo may copy the subscription's checkout metadata (our
+  // reference to the FIRST order) onto later charges: trusting that reference would match a renewal to the first, already-paid order
+  // ("duplicate", period not extended) and an upgrade to the wrong product ("product_mismatch").
+  //   renewal      always the renewal path, whatever the metadata says
+  //   plan_change  the upgrade order we started: by the payment id Dodo gave us, by our reference when it names a plan change, or the
+  //                pending plan change on this subscription (Dodo can report the charge before we have stored its payment id)
+  //   otherwise    our reference (a first payment or a pack); none, or one whose order was already paid by another charge on this
+  //                subscription, is a renewal
+  const metaRef = typeof p.metadata.toprot_tx_ref === "string" && TX_REF.test(p.metadata.toprot_tx_ref) ? p.metadata.toprot_tx_ref : null;
+  let txRef: string | null = null;
   let isRenewal = false;
   let sub: SubscriptionInfo | null = null;
-  if (!txRef && p.chargeType === "plan_change" && p.subscriptionId) {
-    // An upgrade whose charge does not carry our reference: matched by the payment id Dodo returned when we asked for the change.
-    const { data: mine } = await db.from("payments").select("tx_ref").eq("provider", "dodo").eq("meta->>provider_payment_id", p.paymentId).maybeSingle();
-    if (typeof mine?.tx_ref === "string") txRef = mine.tx_ref;
-    else {
+  if (p.chargeType === "plan_change") {
+    txRef = await planChangeOrder(db, p, metaRef);
+    if (!txRef) {
+      // Our own upgrade started in the last hour may still be recording: ask Dodo to retry. Dodo's payment fields this code reads carry
+      // no creation time, so the clock is our own plan-change order on this subscription.
+      if (p.subscriptionId && (await recentPlanChangeOrder(db, p.subscriptionId, PLAN_CHANGE_RETRY_MS))) {
+        throw new DodoError("The plan change is not recorded yet.", true);
+      }
       // A plan change made somewhere other than our billing page is not a renewal: recording it as one would compare a prorated
       // charge with a whole period's price, or extend the period. Leave it for a person to look at.
       console.error(JSON.stringify({ evt: "dodo_unmatched_plan_change", payment: p.paymentId }));
       return { outcome: "ignored" };
+    }
+  } else if (p.chargeType !== "renewal" && metaRef) {
+    txRef = metaRef;
+    if (p.subscriptionId) {
+      // A charge on a subscription whose reference names an order that another charge already paid is a later charge on that
+      // subscription carrying the first checkout's metadata: a renewal, not a repeat of the first payment.
+      const { data: prior, error } = await db.from("payments").select("status, provider_transaction_id").eq("tx_ref", metaRef).maybeSingle();
+      if (error) throw lookupFailed();
+      const paidBy = typeof prior?.provider_transaction_id === "string" ? prior.provider_transaction_id : null;
+      if (prior?.status === "succeeded" && paidBy && paidBy !== p.paymentId) txRef = null;
     }
   }
   if (!txRef) {
