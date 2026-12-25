@@ -27,7 +27,7 @@ describe("Data Studio limits", () => {
     expect(Number(rows.free.max_account_storage_bytes)).toBe(250 * MB);
     expect(Number(rows.pro.max_account_storage_bytes)).toBe(5 * GB);
     expect(Number(rows.advanced.max_account_storage_bytes)).toBe(20 * GB);
-    expect(Number(rows.team.max_account_storage_bytes)).toBe(50 * GB);
+    expect(Number(rows.team.max_account_storage_bytes)).toBe(20 * GB); // 20270312090000_team_storage_20gb.sql
     expect([rows.free.can_combine, rows.pro.can_combine, rows.advanced.can_combine, rows.team.can_combine]).toEqual([false, true, true, true]);
     for (const k of ["max_datasets_per_project", "max_rows", "max_columns", "max_upload_bytes", "max_project_storage_bytes", "max_versions_per_dataset", "max_analyses_per_day", "method_tier"]) {
       expect(String(rows.team[k]), k).toBe(String(rows.advanced[k]));
@@ -74,7 +74,7 @@ describe("account-wide storage usage", () => {
     await version(await dataset(personal, owner.id), personal, 5 * MB);
     expect(await usage(t1)).toMatchObject({ scope: "team", plan: "team", project_bytes: 3 * MB, account_bytes: 7 * MB });
     expect(await usage(personal)).toMatchObject({ scope: "personal", account_bytes: 5 * MB });
-    expect(await db.rpc("ds_project_limits", { p_study: t1 })).toMatchObject({ max_account_storage_bytes: 50 * GB, can_combine: true });
+    expect(await db.rpc("ds_project_limits", { p_study: t1 })).toMatchObject({ max_account_storage_bytes: 20 * GB, can_combine: true });
   });
 
   it("is callable by the server only", async () => {

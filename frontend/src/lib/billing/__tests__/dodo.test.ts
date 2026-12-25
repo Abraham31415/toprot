@@ -228,13 +228,16 @@ describe("verifyDodoWebhook (Standard Webhooks)", () => {
 
 // ---- Fulfilment ----
 
-type Order = { kind: string; product_key: string; meta?: Record<string, unknown>; team_id?: string } | null;
+type Order = { kind: string; product_key: string; meta?: Record<string, unknown>; team_id?: string; status?: string; provider_transaction_id?: string | null } | null;
 type Call = { fn: string; args: Record<string, unknown> };
 /**
  * products: Dodo ids by mapping kind ("plan", "pack", "addon", ...), overriding productId for that kind.
  * planOf: our plan mapping by Dodo product id (a lookup by product_id). byProviderPayment: orders found by the Dodo payment id kept in meta.
+ * pendingBySub: the pending plan-change order on a subscription. recentBySub: any plan-change order on it started recently.
+ * orders: orders by tx_ref (otherwise every order lookup answers `order`). lookupError: the payments lookups fail.
  */
-function fakeDb(opts: { order?: Order; productId?: string | null; products?: Record<string, string | null>; planOf?: Record<string, { kind: string; product_key: string }>; byProviderPayment?: Record<string, { tx_ref: string }>; rpc?: Record<string, unknown>; rpcError?: string } = {}) {
+function fakeDb(opts: { order?: Order; orders?: Record<string, Order>; productId?: string | null; products?: Record<string, string | null>; planOf?: Record<string, { kind: string; product_key: string }>; byProviderPayment?: Record<string, { tx_ref: string }>;
+  pendingBySub?: Record<string, { tx_ref: string }>; recentBySub?: Record<string, { tx_ref: string }>; lookupError?: boolean; rpc?: Record<string, unknown>; rpcError?: string } = {}) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   const db = {
     calls,
@@ -249,8 +252,17 @@ function fakeDb(opts: { order?: Order; productId?: string | null; products?: Rec
         let kind: string | null = null;
         const filters: Record<string, string> = {};
         q.eq = (col: string, val: string) => { filters[col] = val; if (col === "kind") kind = val; return q; };
+        q.gte = (col: string, val: string) => { filters[`${col}>=`] = val; return q; };
+        q.order = () => q;
+        q.limit = () => q;
         q.maybeSingle = async () => {
+          if (table === "payments" && opts.lookupError) return { data: null, error: { message: "db down" } };
           if (table === "payments" && "meta->>provider_payment_id" in filters) return { data: opts.byProviderPayment?.[filters["meta->>provider_payment_id"]] ?? null };
+          if (table === "payments" && "meta->>provider_subscription_id" in filters) {
+            const sub = filters["meta->>provider_subscription_id"];
+            return { data: (filters.status === "pending" ? opts.pendingBySub?.[sub] : opts.recentBySub?.[sub]) ?? null };
+          }
+          if (table === "payments" && opts.orders && "tx_ref" in filters) return { data: opts.orders[filters.tx_ref] ?? null };
           if (table === "billing_provider_products" && "product_id" in filters) return { data: opts.planOf?.[filters.product_id] ?? null };
           if (table === "payments") return { data: opts.order === undefined ? { kind: "pack", product_key: "credits_2000" } : opts.order };
           const id = kind && opts.products && kind in opts.products ? opts.products[kind] : opts.productId === undefined ? "pdt_pack2000" : opts.productId;
@@ -362,6 +374,30 @@ describe("fulfilDodoPayment", () => {
       expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(pay({ metadata: {}, subscription_id: "sub_zzz" }), subResp("pdt_x")).f)).toEqual({ outcome: "ignored" });
       expect(db.calls.map((c) => c.fn)).toEqual(["billing_start_renewal_payment", "team_start_renewal_payment"]);
     });
+    // Dodo may copy the subscription's checkout metadata (our reference to the FIRST order) onto later charges.
+    const RENEW = "renewal-dodo-pay_2" + "0".repeat(8);
+    const renewOk = { billing_start_renewal_payment: { ok: true, tx_ref: RENEW }, billing_fulfill_payment: { ok: true, status: "succeeded", kind: "subscription" } };
+    const later = (over: Record<string, unknown> = {}) => pay({ payment_id: "pay_2", total_amount: 799, subscription_id: "sub_1", product_cart: null, ...over });
+    it("records a renewal as a renewal even when it carries the first order's reference", async () => {
+      const db = fakeDb({ order, productId: "pdt_pro", rpc: renewOk });
+      expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(later({ charge_type: "renewal" }), subResp()).f)).outcome).toBe("fulfilled");
+      expect(db.calls.map((c) => c.fn)).toEqual(["billing_start_renewal_payment", "billing_fulfill_payment"]);
+      expect(db.calls[1].args).toMatchObject({ p_tx_ref: RENEW, p_provider_txn: "pay_2" });
+    });
+    it("treats a charge whose reference names an order another charge already paid as a renewal, when Dodo gives no charge type", async () => {
+      const db = fakeDb({ order: { ...order, status: "succeeded", provider_transaction_id: "pay_1" }, productId: "pdt_pro", rpc: renewOk });
+      expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(later(), subResp()).f)).outcome).toBe("fulfilled");
+      expect(db.calls.map((c) => c.fn)).toEqual(["billing_start_renewal_payment", "billing_fulfill_payment"]);
+      expect(db.calls[1].args.p_tx_ref).toBe(RENEW);
+    });
+    it("keeps a repeated delivery of the first payment on its own order", async () => {
+      const db = fakeDb({ order: { ...order, status: "succeeded", provider_transaction_id: "pay_1" }, productId: "pdt_pro", rpc: { billing_fulfill_payment: { ok: true, duplicate: true, status: "succeeded" } } });
+      expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_1" }, fetchOf(pay({ total_amount: 799, subscription_id: "sub_1", product_cart: null, charge_type: "new" }), subResp()).f)).toEqual({ outcome: "duplicate" });
+      expect(db.calls.map((c) => [c.fn, c.args.p_tx_ref])).toEqual([["billing_fulfill_payment", REF]]);
+    });
+    it("asks Dodo to retry when the order lookup fails, rather than dropping the charge", async () => {
+      await expect(fulfilDodoPayment(fakeDb({ order, lookupError: true }), CFG, { paymentId: "pay_2" }, fetchOf(later(), subResp()).f)).rejects.toMatchObject({ retryable: true });
+    });
     it("does not start a renewal for a payment that did not succeed", async () => {
       const db = fakeDb();
       expect(await fulfilDodoPayment(db, CFG, { paymentId: "pay_2" }, fetchOf(pay({ metadata: {}, subscription_id: "sub_1", status: "failed" })).f)).toEqual({ outcome: "ignored" });
@@ -402,6 +438,22 @@ describe("fulfilDodoPayment", () => {
       expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge({ metadata: {} }), subOn("pdt_adv")).f)).outcome).toBe("fulfilled");
       expect(db.calls.map((c) => c.fn)).toEqual(["billing_fulfill_payment"]);
       expect(db.calls[0].args.p_tx_ref).toBe(UP);
+    });
+    it("matches an upgrade charge carrying the first checkout's reference to the pending upgrade on that subscription", async () => {
+      const first: Order = { kind: "subscription", product_key: "pro", status: "succeeded", provider_transaction_id: "pay_1" };
+      const db = fakeDb({ orders: { [REF]: first, [UP]: order }, products: { plan: "pdt_adv" }, pendingBySub: { sub_1: { tx_ref: UP } }, rpc: ok });
+      expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge({ metadata: { toprot_tx_ref: REF } }), subOn("pdt_adv")).f)).outcome).toBe("fulfilled");
+      expect(db.calls.map((c) => [c.fn, c.args.p_tx_ref])).toEqual([["billing_fulfill_payment", UP]]);
+    });
+    it("matches an upgrade charge that arrives before its payment id is stored, by the pending upgrade on the subscription", async () => {
+      const db = fakeDb({ orders: { [UP]: order }, products: { plan: "pdt_adv" }, pendingBySub: { sub_1: { tx_ref: UP } }, rpc: ok });
+      expect((await fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge({ metadata: {} }), subOn("pdt_adv")).f)).outcome).toBe("fulfilled");
+      expect(db.calls[0].args.p_tx_ref).toBe(UP);
+    });
+    it("asks Dodo to retry an unmatched upgrade charge while an upgrade we started on that subscription is under an hour old", async () => {
+      const db = fakeDb({ order, products: { plan: "pdt_adv" }, recentBySub: { sub_1: { tx_ref: UP } }, rpc: ok });
+      await expect(fulfilDodoPayment(db, CFG, { paymentId: "pay_up" }, fetchOf(charge({ metadata: {} }), subOn("pdt_adv")).f)).rejects.toMatchObject({ retryable: true });
+      expect(db.calls).toHaveLength(0);
     });
     it("ignores a plan change made elsewhere (no reference, no matching order) instead of recording it as a renewal", async () => {
       const db = fakeDb({ order, products: { plan: "pdt_adv" }, rpc: ok });

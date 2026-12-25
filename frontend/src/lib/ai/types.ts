@@ -64,6 +64,7 @@ export type AiErrorCode =
   | "platform_budget_exceeded"
   | "platform_monthly_budget_exceeded"
   | "op_cost_too_high"
+  | "confirm_cost" // above the per-operation ceiling on the preferred model: the person confirms the higher credit cost first
   | "too_many_concurrent"
   | "rate_limited"
   | "duplicate_in_flight"
@@ -78,7 +79,7 @@ export type AiErrorCode =
 
 export type AiOutcome<T> =
   | { ok: true; value: T; model: string; chargedCredits: number; eventId: string }
-  | { ok: false; code: AiErrorCode; message: string; eventId?: string };
+  | { ok: false; code: AiErrorCode; message: string; eventId?: string; /** confirm_cost only: the worst-case credits to confirm. */ confirmCredits?: number };
 
 /** Throw from a call to say how it failed, optionally with usage that is already known. */
 export class AiCallFailure extends Error {
@@ -111,6 +112,8 @@ export const USER_MESSAGES: Record<AiErrorCode, string> = {
   platform_budget_exceeded: "AI features have reached today's capacity. Please try again tomorrow. Nothing was charged.",
   platform_monthly_budget_exceeded: "AI features have reached this month's capacity. Please try again next month. Nothing was charged.",
   op_cost_too_high: "This request is too large for a single AI operation.",
+  // The real message carries the number (confirmCostMessage in cost-confirm.ts); this is only the fallback.
+  confirm_cost: "This is a large request and uses more credits than usual. Run it?",
   too_many_concurrent: "You already have AI requests running. Wait for them to finish and try again.",
   rate_limited: "You're sending AI requests too quickly. Wait a minute and try again.",
   duplicate_in_flight: "This request is already being processed.",

@@ -40,18 +40,21 @@ describe("routing", () => {
     const c = routeCandidates(config(1_000_000), 10_000);
     expect(c.map((x) => x.model.model_id)).toEqual(["opus", "sonnet", "haiku"]);
   });
-  it("drops models whose worst case exceeds the per-operation ceiling", () => {
+  it("keeps a model whose worst case exceeds the per-operation ceiling, marked overCap (no downgrade)", () => {
     const c = routeCandidates(config(60_000), 10_000);
-    expect(c.map((x) => x.model.model_id)).not.toContain("opus");
-    expect(c.length).toBeGreaterThan(0);
+    expect(c[0].model.model_id).toBe("opus");
+    expect(c[0].overCap).toBe(true);
+    expect(c.find((x) => x.model.model_id === "haiku")?.overCap).toBe(false);
   });
   it("skips models that cannot take the input size", () => {
     const big = config(10_000_000);
     const c = routeCandidates(big, 300_000); // ~120k tokens > haiku's 100k
     expect(c.map((x) => x.model.model_id)).not.toContain("haiku");
   });
-  it("returns nothing when no model is affordable for one operation", () => {
-    expect(routeCandidates(config(100), 10_000)).toEqual([]);
+  it("marks every model overCap rather than returning nothing when none fits the ceiling", () => {
+    const c = routeCandidates(config(100), 10_000);
+    expect(c.map((x) => x.model.model_id)).toEqual(["opus", "sonnet", "haiku"]);
+    expect(c.every((x) => x.overCap)).toBe(true);
   });
 });
 

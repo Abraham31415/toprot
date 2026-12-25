@@ -151,7 +151,7 @@ role-based permissions, team administration), not exclusive access to statistica
 | Cells per dataset (all plans, fixed in code) | 3,000,000 | 3,000,000 | 3,000,000 | 3,000,000 |
 | Upload size | 5 MB | 25 MB | 50 MB | 50 MB |
 | Project storage | 25 MB | 500 MB | 1 GB | 1 GB |
-| Account storage (all projects) | 250 MB | 5 GB | 20 GB | 50 GB shared by the team |
+| Account storage (all projects) | 250 MB | 5 GB | 20 GB | 20 GB shared by the team |
 | Merge and append datasets | no | yes | yes | yes |
 | Versions per dataset | 20 | 200 | 500 | 500 |
 | Analyses per person per project per day | 60 | 600 | 1,500 | 1,500 |
@@ -160,7 +160,7 @@ role-based permissions, team administration), not exclusive access to statistica
 | Exports | CSV | CSV, SVG, PNG, Python | CSV, SVG, PNG, Python | CSV, SVG, PNG, Python |
 | AI analyst | no | yes (AI credits) | yes (AI credits) | yes (AI credits) |
 
-**Team limits equal Advanced** (`20261202090000_ds_account_storage.sql`), except that the account storage total is 50 GB shared by the team.
+**Team limits equal Advanced** (`20261202090000_ds_account_storage.sql`), except that the account storage total (20 GB, `20270312090000_team_storage_20gb.sql`) is shared by the team.
 
 **Account storage.** Every import and every saved version (cleaning, restore, merge, append) is checked against two totals: the project's
 storage and the account's. The account is whoever's plan governs the project: an active team's projects count against the team's shared

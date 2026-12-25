@@ -1,5 +1,6 @@
 import { dispatchPendingAlerts, type AlertSender } from "./alerts";
 import { costMicroUsd } from "./cost";
+import { COST_APPROVAL_COOKIE, confirmCostMessage, creditsFor, parseCostApproval } from "./cost-confirm";
 import { monthlyBudgetExceeded } from "./monthly";
 import * as ledger from "./ledger";
 import { BudgetGuard } from "./limits";
@@ -48,9 +49,25 @@ export interface RunOptions<T> {
    */
   fundingTeamId?: string | null;
   studyId?: string | null;
+  /**
+   * The person agreed to a cost above the feature's per-operation ceiling, up to this many credits. Unset: the approval cookie that
+   * the confirm prompt sets (cost-confirm.ts) is read instead. Without an agreement covering the worst case, such a request returns
+   * confirm_cost and nothing is reserved or run.
+   */
+  confirmedMaxCredits?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 90_000;
+
+/** The credits the person agreed to in the confirm prompt, from this request's cookie. Null outside a request or when unset. */
+async function cookieCostApproval(): Promise<number | null> {
+  try {
+    const { cookies } = await import("next/headers");
+    return parseCostApproval((await cookies()).get(COST_APPROVAL_COOKIE)?.value);
+  } catch {
+    return null;
+  }
+}
 
 function fail<T>(code: AiErrorCode, eventId?: string): AiOutcome<T> {
   return { ok: false, code, message: USER_MESSAGES[code], eventId };
@@ -76,7 +93,7 @@ async function withRetries<R>(fn: () => Promise<R>, attempts: number, delayMs: n
 /**
  * Runs one metered AI operation:
  *   1. load limits and prices from the database (fail closed if unavailable)
- *   2. reject oversize input, route to the cheapest acceptable model chain
+ *   2. reject oversize input, pick the preferred model that can take it, and ask first when it is above the per-operation ceiling
  *   3. atomically reserve credits (and platform budget) BEFORE calling the provider
  *   4. run the call under a hard timeout and cost guard
  *   5. settle against the provider's ACTUAL reported usage (retrying the settle if needed)
@@ -117,8 +134,19 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
 
   // Reserve the preferred model only. There is no automatic downgrade: when the person's credits (or the team's) or the platform's
   // remaining budget cannot cover its worst case, the request is refused (insufficient_credits / platform_budget_exceeded) rather
-  // than silently answered by a cheaper model. (Routing, above, still skips models that cannot take the input size or exceed the per-operation cost ceiling.)
+  // than silently answered by a cheaper model. Routing, above, skips only models that cannot take the input size.
   const chosen = candidates[0];
+
+  // Above the per-operation ceiling: stay on the preferred model, but only once the person has agreed to the higher credit cost.
+  // Until then nothing is reserved or run, and they are shown the estimate (worst case, so the real charge is usually lower).
+  if (chosen.overCap) {
+    const credits = creditsFor(chosen.worstCaseMicroUsd, config.credit_value_micro_usd);
+    const approved = opts.confirmedMaxCredits !== undefined ? opts.confirmedMaxCredits : await cookieCostApproval();
+    if (approved === null || !Number.isFinite(approved) || approved < credits) {
+      return { ok: false, code: "confirm_cost", message: confirmCostMessage(credits), confirmCredits: credits };
+    }
+    log("ai_over_cap_confirmed", { userId, feature, model: chosen.model.model_id, credits });
+  }
   let r: ledger.ReserveOk | ledger.ReserveFail;
   try {
     r = teamId
@@ -138,6 +166,7 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
   const reserved = r;
 
   const eventId = reserved.eventId;
+  // The guard allows up to the reserved worst case: the feature ceiling, or the higher cost the person confirmed.
   const guard = new BudgetGuard(config.feature, chosen.model, chosen.worstCaseMicroUsd);
   const controller = new AbortController();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;

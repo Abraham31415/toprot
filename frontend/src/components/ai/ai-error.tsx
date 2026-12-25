@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { USER_MESSAGES } from "@/lib/ai/types";
+import { parseConfirmCostCredits } from "@/lib/ai/cost-confirm";
+import { AiCostConfirm } from "./ai-cost-confirm";
 
-// One way to show an AI problem. When the fix is to buy credits or change plan, the message carries the link that does it.
+// One way to show an AI problem. When the fix is to buy credits or change plan, the message carries the link that does it. A large
+// request's "about N credits, run it?" is shown as a Run / Cancel question instead (AiCostConfirm).
 
 const BUY = new Set<string>([USER_MESSAGES.insufficient_credits]);
 const PLANS = new Set<string>([USER_MESSAGES.plan_required]);
@@ -21,6 +24,9 @@ export function aiErrorAction(message: string): { href: string; label: string } 
 
 export function AiError({ message, className = "" }: { message: string | null | undefined; className?: string }) {
   if (!message) return null;
+  // A large request is a question, not a problem: ask whether to spend the higher credit cost.
+  const credits = parseConfirmCostCredits(message);
+  if (credits !== null) return <AiCostConfirm credits={credits} className={className} />;
   const action = aiErrorAction(message);
   return (
     <div role="alert" className={`flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2.5 text-sm text-red-800 ${className}`}>
