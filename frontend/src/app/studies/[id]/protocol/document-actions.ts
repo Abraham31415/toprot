@@ -1,6 +1,7 @@
 "use server";
 
-import { cleanFramework, type Framework } from "@/lib/protocol/framework";
+import type { Framework } from "@/lib/protocol/framework";
+import { currentFramework, type ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
 import { revalidatePath } from "next/cache";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
@@ -57,7 +58,9 @@ export async function buildProtocolDocument(studyId: string, versionId: string):
   }
   revalidatePath(`/studies/${studyId}/protocol`);
   revalidatePath(`/studies/${studyId}/writing`);
-  const fw = cleanFramework(version.conceptual_framework);
+  // The picture shows each box's variable by its current name, even if the framework was not opened since a rename.
+  const { data: vars } = await db.from("protocol_variables").select("variable_name, variable_slug, variable_type, role").eq("protocol_version_id", versionId);
+  const fw = currentFramework({ conceptual_framework: version.conceptual_framework, variables: (vars ?? []) as ProtocolSnapshot["variables"] });
   return { id, framework: fw.boxes.length ? fw : null };
 }
 
