@@ -756,7 +756,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
               )}
               {tab === "style" && (
                 <>
-                  <JournalPanel manuscriptId={id} initial={manuscript.targetJournal} readOnly={readOnly} doc={docSnap} citedCount={citedCount}
+                  <JournalPanel manuscriptId={id} initial={manuscript.targetJournal} readOnly={readOnly} doc={docSnap} template={manuscript.template} title={title} citedCount={citedCount}
                     layout={layout} onLayout={(l) => { setLayout(l); saveLayout(id, l); }} onStyle={styleState.setStyleId}
                     onInsert={(nodes) => { if (editor) editor.chain().focus().insertContentAt(editor.state.doc.content.size, nodes).scrollIntoView().run(); }}
                     onMessage={setMessage} />
