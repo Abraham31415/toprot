@@ -7,6 +7,7 @@ import { fetchVerifiedWorks, type WorkRef } from "@/lib/literature/search";
 import { workToRef } from "@/lib/literature/convert";
 import { refToRowFields, rowToRef, type RefRow } from "@/lib/refs/convert";
 import { findDuplicates } from "@/lib/refs/dedupe";
+import { isSourceCheckError, referenceSaveError } from "@/lib/refs/sources";
 import { listWritableStudies, requireProject } from "@/lib/collab/access";
 import { designHint } from "@/lib/evidence/model";
 import { isUuid } from "@/lib/collab/roles";
@@ -113,15 +114,18 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
     }
     const fields = refToRowFields(ref, work.source);
     const newId = crypto.randomUUID();
-    const { error } = await supabase.from("study_references").insert({
+    const row = {
       id: newId, study_id: studyId, ...fields,
       openalex_id: work.openalexId ?? null,
       is_open_access: work.openAccess ? work.openAccess.isOa : null,
       open_access_url: work.openAccess?.isOa ? work.openAccess.url ?? null : null,
       collection_id: collectionId,
       display_order: order++,
-    });
-    if (error) { out.failed.push({ title: work.title, reason: error.message }); continue; }
+    };
+    let { error } = await supabase.from("study_references").insert(row);
+    // Before the source-list SQL has been run, Europe PMC and Semantic Scholar records are saved as "import" rather than lost.
+    if (isSourceCheckError(error)) ({ error } = await supabase.from("study_references").insert({ ...row, source: "import" }));
+    if (error) { out.failed.push({ title: work.title, reason: referenceSaveError(error) }); continue; }
     pool.push(ref);
     poolIds.push(newId);
     ids[i] = newId;

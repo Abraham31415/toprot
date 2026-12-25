@@ -1,6 +1,7 @@
 "use server";
 
 import { requireProject } from "@/lib/collab/access";
+import { referenceSaveError } from "@/lib/refs/sources";
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
@@ -184,7 +185,7 @@ export async function addReference(studyId: string, metadata: ReferenceMetadata)
     display_order: count ?? 0,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: referenceSaveError(error) };
   revalidatePath(`/studies/${studyId}/references`);
   return {};
 }
@@ -284,7 +285,7 @@ export async function importReferences(studyId: string, items: ImportItem[], sou
     const part = batch.slice(i, i + 100);
     let { error } = await w.supabase.from("study_references").insert(part);
     if (missingIsbnColumns(error)) ({ error } = await w.supabase.from("study_references").insert(part.map(withoutIsbn)));
-    if (error) return { ...out, error: error.message };
+    if (error) return { ...out, error: referenceSaveError(error) };
     out.saved += part.length;
   }
   if (out.saved || out.collections) touched(studyId);
@@ -299,7 +300,7 @@ export async function updateReference(studyId: string, referenceId: string, patc
   if (!c.ok) return { error: c.error };
   let { error } = await w.supabase.from("study_references").update(c.fields).eq("id", referenceId).eq("study_id", studyId);
   if (missingIsbnColumns(error) && Object.keys(withoutIsbn(c.fields)).length) ({ error } = await w.supabase.from("study_references").update(withoutIsbn(c.fields)).eq("id", referenceId).eq("study_id", studyId));
-  if (error) return { error: error.message };
+  if (error) return { error: referenceSaveError(error) };
   touched(studyId);
   return {};
 }

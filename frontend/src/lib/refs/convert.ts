@@ -1,4 +1,5 @@
 import { normalizeDoi, normalizePages, parsePersonName, personToLegacy, sanitizeRef, type Person, type Ref, type RefType } from "./model";
+import { referenceSource } from "./sources";
 
 /** The database row shape (study_references), including the v2 columns. */
 export type RefRow = {
@@ -57,7 +58,7 @@ export function refToRowFields(ref: Ref, source: string): Omit<RefRow, "id" | "t
     authors: r.authors.map(personToLegacy).filter(Boolean),
     title: r.title, journal: r.journal ?? null, year: r.year ?? null, volume: r.volume ?? null, issue: r.issue ?? null, pages: r.pages ?? null,
     work_type: r.type, abstract: r.abstract ?? null, url: r.url ?? null, publisher: r.publisher ?? null, issn: r.issn ?? null,
-    language: r.language ?? null, notes: r.notes ?? null, keywords: r.keywords ?? [], source,
+    language: r.language ?? null, notes: r.notes ?? null, keywords: r.keywords ?? [], source: referenceSource(source),
     author_details: r.authors.length ? r.authors : null,
     // Sent only when there is a value, so references without them still save before the ISBN/edition SQL has been run.
     ...(r.isbn ? { isbn: r.isbn } : {}),
