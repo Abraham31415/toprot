@@ -476,6 +476,17 @@ export const TEMPLATES: Template[] = [
 export const REPORT_TEMPLATES = new Set<TemplateId>(["thesis", "dissertation", "review_report", "study_report"]);
 export const isReportTemplate = (id: TemplateId) => REPORT_TEMPLATES.has(id);
 
+/** The journal-style documents the Manuscript builder makes. Reports belong to the Dissertation builder; proposals and blanks to neither. */
+const ARTICLE_TEMPLATES = new Set<TemplateId>([
+  "original_article", "observational_article", "trial_article", "diagnostic_accuracy_article", "qualitative_article",
+  "systematic_review", "case_report", "narrative_review", "conference_abstract",
+]);
+
+/** The Writing page a document returns to: the Manuscript builder's for an article, the default (first stage holding Writing) otherwise. */
+export function writingListHref(studyId: string, id: TemplateId): string {
+  return ARTICLE_TEMPLATES.has(id) ? `/studies/${studyId}/writing?stage=manuscript` : `/studies/${studyId}/writing`;
+}
+
 export const TEMPLATE_IDS = TEMPLATES.map((t) => t.id) as TemplateId[];
 export const isTemplateId = (v: unknown): v is TemplateId => typeof v === "string" && (TEMPLATE_IDS as string[]).includes(v);
 export const getTemplate = (id: TemplateId): Template => TEMPLATES.find((t) => t.id === id) ?? TEMPLATES[0];

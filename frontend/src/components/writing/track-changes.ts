@@ -50,11 +50,27 @@ declare module "@tiptap/core" {
   }
 }
 
+/**
+ * Whether a node carries suggestion marks of its own: text, and inline atoms such as a citation or a line break. A citation added or
+ * removed in Suggest edits is a change like any word, so Accept all never leaves an orphan citation behind.
+ */
+export function isTracked(node: PMNode): boolean {
+  return node.isText || (node.isInline && node.isAtom);
+}
+
+/** How a change shows in the list of changes: the text itself, or a short name for an inline atom. */
+function changeText(node: PMNode): string {
+  if (node.isText) return node.text ?? "";
+  if (node.type.name === "citation") return "[citation]";
+  if (node.type.name === "hardBreak") return " ";
+  return `[${node.type.name}]`;
+}
+
 /** Removes the text that this author suggested adding: deleting your own suggestion simply takes it away. */
 function withoutOwnInsertions(fragment: Fragment, insertion: MarkType, authorId: string): Fragment {
   const out: PMNode[] = [];
   fragment.forEach((node) => {
-    if (node.isText) {
+    if (isTracked(node)) {
       const own = node.marks.some((m) => m.type === insertion && m.attrs.by === authorId);
       if (!own) out.push(node);
       return;
@@ -64,9 +80,10 @@ function withoutOwnInsertions(fragment: Fragment, insertion: MarkType, authorId:
   return Fragment.fromArray(out);
 }
 
-function textSize(fragment: Fragment): number {
+/** The size of what a deletion would keep: text and inline atoms (a lone citation is worth keeping as a suggested deletion). */
+function trackedSize(fragment: Fragment): number {
   let n = 0;
-  fragment.descendants((node) => { if (node.isText) n += node.nodeSize; });
+  fragment.descendants((node) => { if (isTracked(node)) n += node.nodeSize; });
   return n;
 }
 
@@ -74,7 +91,7 @@ function textSize(fragment: Fragment): number {
 function markRange(tr: Transaction, from: number, to: number, type: MarkType, attrs: Record<string, unknown>): void {
   if (to <= from) return;
   tr.doc.nodesBetween(from, to, (node, pos) => {
-    if (!node.isText) return;
+    if (!isTracked(node)) return;
     if (node.marks.some((m) => m.type === type)) return;
     tr.addMark(Math.max(from, pos), Math.min(to, pos + node.nodeSize), type.create(attrs));
   });
@@ -98,7 +115,7 @@ export function trackTransaction(t: Transaction, oldState: EditorState, newState
     if (to > from) {
       const removed = t.docs[i].slice(from, to);
       const kept = withoutOwnInsertions(removed.content, insertion, author.id);
-      if (textSize(kept) > 0) {
+      if (trackedSize(kept) > 0) {
         const back = new Slice(kept, removed.openStart, removed.openEnd);
         const before = tr.doc.content.size;
         tr.replace(insFrom, insFrom, back);
@@ -131,13 +148,13 @@ export function trackTransaction(t: Transaction, oldState: EditorState, newState
 export function listChanges(doc: PMNode): Change[] {
   const out: Change[] = [];
   doc.descendants((node, pos) => {
-    if (!node.isText) return;
+    if (!isTracked(node)) return;
     const mark = node.marks.find((m) => m.type.name === "deletion") ?? node.marks.find((m) => m.type.name === "insertion");
     if (!mark) return;
     const kind = mark.type.name as ChangeKind;
     const prev = out[out.length - 1];
-    if (prev && prev.kind === kind && prev.by === mark.attrs.by && prev.to === pos) { prev.to = pos + node.nodeSize; prev.text += node.text ?? ""; return; }
-    out.push({ kind, from: pos, to: pos + node.nodeSize, by: mark.attrs.by ?? null, name: String(mark.attrs.name ?? "Someone"), at: mark.attrs.at ?? null, text: node.text ?? "" });
+    if (prev && prev.kind === kind && prev.by === mark.attrs.by && prev.to === pos) { prev.to = pos + node.nodeSize; prev.text += changeText(node); return; }
+    out.push({ kind, from: pos, to: pos + node.nodeSize, by: mark.attrs.by ?? null, name: String(mark.attrs.name ?? "Someone"), at: mark.attrs.at ?? null, text: changeText(node) });
   });
   return out;
 }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { NavigationDropdown, type NavItem } from "@/components/ds/nav";
 import { createClient } from "@/lib/supabase/server";
 import { STAGE_LABEL, effectiveStage, resolvePathway, stagePosition, stagePurpose } from "@/lib/protocol/pathways";
-import { TAB_LABEL, stageHref, stageOfTab, stageTabs, tabHref, toolTabs, type TabSlug } from "@/lib/protocol/stage-tabs";
+import { TAB_LABEL, shownStage, stageHref, stageTabHref, stageTabs, tabHref, toolTabs, type TabSlug } from "@/lib/protocol/stage-tabs";
 import { recNotice, type RecState } from "@/lib/protocol/rec";
 
 // The project's navigation, grouped into the five stages of a study (Research Project, Full protocol builder, Research execution,
@@ -44,10 +44,11 @@ async function projectInfo(studyId: string): Promise<{ studyDesign: string | nul
   };
 }
 
-export async function StudyNav({ studyId, active }: { studyId: string; active: TabSlug }) {
+/** stage: the stage named in the page's address (?stage=manuscript), for a tab that sits in two stages. */
+export async function StudyNav({ studyId, active, stage }: { studyId: string; active: TabSlug; stage?: string | null }) {
   const { kind, ...info } = await projectInfo(studyId);
   if (kind === "collection") return <CollectionNav studyId={studyId} active={active} />;
-  return <StageNavView studyId={studyId} active={active} {...info} />;
+  return <StageNavView studyId={studyId} active={active} stage={stage} {...info} />;
 }
 
 /** A data collection project's navigation (PR 25): no stages, only its questionnaires and Data Studio, and the tools. */
@@ -73,9 +74,11 @@ export function CollectionNav({ studyId, active }: { studyId: string; active: Ta
 }
 
 /** The navigation itself. Kept apart from the lookup so it can be rendered in tests. */
-export function StageNavView({ studyId, active, studyDesign, storedStage = null, pathway = null, stageSettings, recState = null }: {
+export function StageNavView({ studyId, active, stage = null, studyDesign, storedStage = null, pathway = null, stageSettings, recState = null }: {
   studyId: string;
   active: TabSlug;
+  /** The stage named in the page's address, used when it holds the tab (Writing is in both the Dissertation and Manuscript builders). */
+  stage?: string | null;
   studyDesign: string | null;
   /** studies.stage: where the project is. Stages after it are drawn lighter and marked not started. */
   storedStage?: string | null;
@@ -87,7 +90,7 @@ export function StageNavView({ studyId, active, studyDesign, storedStage = null,
   const resolved = resolvePathway({ studyDesign, pathway, stageSettings });
   const pathwayId = resolved.pathway?.id ?? null;
   const { stages } = resolved;
-  const { stage: current, onPath } = stageOfTab(active, stages, pathwayId);
+  const { stage: current, onPath } = shownStage(active, stage, stages, pathwayId);
   const position = stagePosition(stages, current);
   // Before the stage column exists, the stage being viewed stands in for the project's stage.
   const reached = stages.indexOf(storedStage ? effectiveStage(storedStage, stages) : current);
@@ -151,7 +154,7 @@ export function StageNavView({ studyId, active, studyDesign, storedStage = null,
           {stageTabs(current, pathwayId).map((tab) => (
             <Link
               key={tab.slug}
-              href={tabHref(studyId, tab.slug)}
+              href={stageTabHref(studyId, tab.slug, current, pathwayId)}
               aria-current={active === tab.slug ? "page" : undefined}
               className={`whitespace-nowrap px-3 py-2 text-sm font-medium ${
                 active === tab.slug ? "border-b-2 border-cobalt text-teal-ink" : "text-navy/65 hover:text-navy"

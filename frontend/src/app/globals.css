@@ -233,3 +233,6 @@ body {
 /* Suggested edits (track changes) in Writing: additions underlined in green, deletions struck through in red. */
 .tc-ins { color: #0f6b4f; text-decoration: underline; text-decoration-color: #2f9e7a; text-decoration-thickness: 2px; background: rgb(47 158 122 / 0.08); }
 .tc-del { color: #a32020; text-decoration: line-through; background: rgb(163 32 32 / 0.06); }
+/* A suggested citation is a button, which does not inherit the line from <ins> or <del>, so it gets its own. */
+.tc-ins [data-citation] { color: inherit; text-decoration: underline; text-decoration-color: #2f9e7a; text-decoration-thickness: 2px; }
+.tc-del [data-citation] { color: inherit; text-decoration: line-through; }

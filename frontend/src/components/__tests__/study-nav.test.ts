@@ -63,6 +63,21 @@ describe("study stage navigation", () => {
     expect(renderToStaticMarkup(createElement(StageNavView, { studyId: "s1", active: "protocol", studyDesign: "Analytical cross-sectional study", recState: "not_approved" }))).not.toContain("not marked REC approved");
   });
 
+  it("shows the Manuscript builder's own tabs on Writing when the address names that stage", () => {
+    const view = (stage: string | null) => renderToStaticMarkup(createElement(StageNavView, { studyId: "s1", active: "writing", stage, studyDesign: "Analytical cross-sectional study" }));
+    const ms = view("manuscript");
+    expect(ms).toContain("Stage 5 of 5: Manuscript builder");
+    expect(ms).toMatch(/aria-current="step"[^>]*>[\s\S]*?Manuscript builder/);
+    expect(ms).toContain('href="/studies/s1/checklists"');
+    expect(ms).toContain('href="/studies/s1/package"');
+    expect(ms).toContain('href="/studies/s1/writing?stage=manuscript"');
+    expect(ms).not.toContain('href="/studies/s1/deviation-report"');
+    const diss = view(null);
+    expect(diss).toContain("Stage 4 of 5: Dissertation builder");
+    expect(diss).toContain('href="/studies/s1/deviation-report"');
+    expect(diss).not.toContain('href="/studies/s1/package"');
+  });
+
   it("gives a data collection project only its questionnaires and Data Studio, with no stages", () => {
     const out = renderToStaticMarkup(createElement(CollectionNav, { studyId: "s1", active: "questionnaires" }));
     expect(out).toContain("Data collection project");

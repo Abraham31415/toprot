@@ -32,6 +32,12 @@ function renderText(n: DocNode): string {
   return out;
 }
 
+/** A citation or line break added or removed in Suggest edits, shown the way suggested text is: inside <ins> or <del>. */
+function tracked(n: DocNode, html: string): string {
+  const change = n.marks?.find((m) => m.type === "deletion") ?? n.marks?.find((m) => m.type === "insertion");
+  return change ? `<${change.type === "deletion" ? "del" : "ins"}>${html}</${change.type === "deletion" ? "del" : "ins"}>` : html;
+}
+
 /** Renders the manuscript as a standalone article body (used for print / Save as PDF and for the HTML preview). */
 export function renderBody(doc: Doc, fmt: FormattedManuscript | null, opts: RenderOptions): string {
   let citeIdx = 0, figN = 0, noteN = 0;
@@ -39,12 +45,12 @@ export function renderBody(doc: Doc, fmt: FormattedManuscript | null, opts: Rend
   const inline = (n: DocNode): string => {
     switch (n.type) {
       case "text": return renderText(n);
-      case "hardBreak": return "<br>";
+      case "hardBreak": return tracked(n, "<br>");
       case "citation": {
         const label = fmt?.labels[citeIdx++] ?? "";
-        if (!label) return '<span class="cite-missing">[missing reference]</span>';
-        if (fmt?.kind === "note") { notes.push(label); return `<sup class="fn">${++noteN}</sup>`; }
-        return `<span class="cite">${label}</span>`;
+        if (!label) return tracked(n, '<span class="cite-missing">[missing reference]</span>');
+        if (fmt?.kind === "note") { notes.push(tracked(n, label)); return tracked(n, `<sup class="fn">${++noteN}</sup>`); }
+        return tracked(n, `<span class="cite">${label}</span>`);
       }
       default: return (n.content ?? []).map(inline).join("");
     }

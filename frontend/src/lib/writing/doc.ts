@@ -134,6 +134,11 @@ function cleanNode(n: unknown, depth: number, budget: Budget, manuscriptId: stri
   }
   const attrs = cleanAttrs(node, manuscriptId);
   if (attrs) out.attrs = attrs;
+  // A citation or line break added or removed in Suggest edits keeps its suggestion mark; other formatting on them is dropped.
+  if (type === "citation" || type === "hardBreak") {
+    const change = cleanMarks(node.marks)?.filter((m) => m.type === "insertion" || m.type === "deletion");
+    if (change?.length) out.marks = change;
+  }
   if (node.content !== undefined) {
     if (!Array.isArray(node.content)) throw new DocError("Invalid content.");
     if (type === "horizontalRule" || type === "hardBreak" || type === "figure" || type === "citation") throw new DocError(`${type} cannot hold content.`);
