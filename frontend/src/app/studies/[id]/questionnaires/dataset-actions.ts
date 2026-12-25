@@ -5,6 +5,7 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { questionsOf } from "@/lib/data-collection/entry";
 import { responsesToDataset, type ResponseRow } from "@/lib/data-collection/to-dataset";
+import { alignResponses, linksToMove, movedKeys, type VersionQuestions } from "@/lib/data-collection/versions";
 import { admin, audit, getVersion, loadVersionData, projectLimits, writeVersion, type VersionRow } from "@/lib/datastudio/server";
 import { isFormBase, replayCleaning, stepsSinceBase } from "@/lib/datastudio/replay";
 import { DataError } from "@/lib/datastudio/types";
@@ -35,13 +36,21 @@ export async function responsesToDatasetAction(studyId: string, formId: string, 
 
     const rows: ResponseRow[] = [];
     for (let from = 0; ; from += PAGE) {
-      const { data, error } = await db.from("dc_responses").select("record_number, created_at, source, answers").eq("form_id", formId).neq("status", "void").order("record_number").range(from, from + PAGE - 1);
+      const { data, error } = await db.from("dc_responses").select("record_number, created_at, source, answers, questionnaire_version_id").eq("form_id", formId).neq("status", "void").order("record_number").range(from, from + PAGE - 1);
       if (error) throw new DataError("The responses could not be read. Try again.");
       rows.push(...((data ?? []) as ResponseRow[]));
       if (!data || data.length < PAGE) break;
     }
     if (!rows.length) throw new DataError("There are no responses to convert yet.");
-    const { dataset, extraColumns } = responsesToDataset(qs, rows);
+    // Responses entered on an older version keep their answers in the same columns when only the wording changed (lib/data-collection/versions.ts).
+    const olderIds = [...new Set(rows.map((r) => r.questionnaire_version_id).filter((v): v is string => !!v && v !== form.questionnaire_version_id))];
+    const older = new Map<string, VersionQuestions>();
+    if (olderIds.length) {
+      const { data: vs, error } = await db.from("study_questionnaire_versions").select("id, definition, version_number").in("id", olderIds);
+      if (error) throw new DataError("The questionnaire's earlier versions could not be read. Try again.");
+      for (const v of vs ?? []) { const q = questionsOf(v.definition); if (q) older.set(v.id as string, { questions: q, number: v.version_number as number }); }
+    }
+    const { dataset, extraColumns } = responsesToDataset(qs, alignResponses(qs, form.questionnaire_version_id as string, older, rows));
     const limits = await projectLimits(studyId);
     const description = `${rows.length} response${rows.length === 1 ? "" : "s"} from the form "${form.title}" (questionnaire version ${version?.version_number ?? "?"})${extraColumns.length ? `; ${extraColumns.length} column${extraColumns.length === 1 ? "" : "s"} from older questionnaire versions kept` : ""}.`;
     const importReport = { source: "form", form_id: formId, ...(await responseMark(formId)) };
@@ -64,6 +73,16 @@ export async function responsesToDatasetAction(studyId: string, formId: string, 
       if (cleaned) {
         await writeVersion({ studyId, datasetId, userId: a.userId, data: cleaned.dataset, parent: raw, operations: cleaned.operations, description: `Cleaning applied again to the updated responses (${cleaned.operations.length} step${cleaned.operations.length === 1 ? "" : "s"}).`, limits });
         reapplied = cleaned.operations.length;
+      }
+      // Links to a column from an earlier version whose answers now sit in the current version's column follow them there.
+      const moved = movedKeys(qs, older.values());
+      if (moved.size) {
+        const { data: links } = await db.from("ds_variable_mappings").select("variable_slug, column_name").eq("study_id", studyId).eq("dataset_id", datasetId);
+        const columns = new Set((cleaned?.dataset ?? dataset).variables.map((v) => v.name));
+        const now = new Date().toISOString();
+        for (const l of linksToMove((links ?? []).map((m) => ({ slug: m.variable_slug as string, column: m.column_name as string })), moved, columns)) {
+          await db.from("ds_variable_mappings").update({ column_name: l.column, updated_by: a.userId, updated_at: now }).eq("study_id", studyId).eq("variable_slug", l.slug).eq("dataset_id", datasetId);
+        }
       }
       const { count } = await db.from("ds_analyses").select("id", { count: "exact", head: true }).eq("dataset_id", datasetId).eq("status", "completed");
       staleResults = count ?? 0;

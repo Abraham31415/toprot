@@ -4,7 +4,7 @@ import type { Cell, Dataset, Measure, VarType, Variable } from "@/lib/datastudio
 // Responses to a Data Studio dataset (reorganisation plan, PR 23). One row per response, one column per questionnaire variable (the
 // codebook's columns), with the codebook carried as variable labels, value labels, ranges and missing codes. Pure, for tests.
 
-export type ResponseRow = { record_number: number; created_at: string; source: string; answers: Record<string, unknown> };
+export type ResponseRow = { record_number: number; created_at: string; source: string; answers: Record<string, unknown>; questionnaire_version_id?: string | null };
 
 const SCALE_TYPES = new Set(["integer", "number"]);
 

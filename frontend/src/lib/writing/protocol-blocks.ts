@@ -2,7 +2,8 @@ import type { DocNode } from "./doc";
 import { DESIGN_TOPICS, topicAnswers, type DesignTopic } from "@/lib/protocol/design-details";
 import { cleanSites, sitesPhrase } from "@/lib/protocol/sites";
 import { objectiveSizeText } from "@/lib/protocol/objective-sample-size";
-import { cleanFramework, frameworkText } from "@/lib/protocol/framework";
+import { cleanFramework, frameworkText, withVariableNames, type Framework } from "@/lib/protocol/framework";
+import type { VariableRole } from "@/lib/protocol/types";
 import { frontSections } from "@/lib/protocol/background";
 import { cleanAnalysisPlan } from "@/lib/protocol/objective-links";
 import { sizedObjectives } from "@/lib/protocol/objective-sample-size";
@@ -95,7 +96,7 @@ export type ProtocolSnapshot = {
   /** Design-specific answers; only the fields of the current study design are used. */
   design_details?: Record<string, string> | null;
   objectives?: { objective_type: "primary" | "secondary"; description: string; research_question?: string | null; ref?: string | null }[];
-  variables?: { variable_name: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
+  variables?: { variable_name: string; variable_slug?: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
 };
 
 // ---- Building the content ----
@@ -143,6 +144,12 @@ function settingContent(p: ProtocolSnapshot): DocNode[] {
 
 const ROLE_ORDER: [string, string][] = [["outcome", "Outcome variables"], ["exposure", "Exposure variables"], ["covariate", "Covariates"], ["other", "Other variables"]];
 
+/** The stored framework with each box showing its variable's current name (boxes link to variables by slug, so a rename carries through). */
+export function currentFramework(p: Pick<ProtocolSnapshot, "conceptual_framework" | "variables">): Framework {
+  const vars = (p.variables ?? []).filter((v) => v.variable_slug).map((v) => ({ variable_slug: v.variable_slug!, variable_name: v.variable_name, role: v.role as VariableRole }));
+  return withVariableNames(cleanFramework(p.conceptual_framework), vars);
+}
+
 function variableLine(v: NonNullable<ProtocolSnapshot["variables"]>[number]): string {
   const extra = [v.variable_type, clean(v.unit) && `unit: ${clean(v.unit)}`, clean(v.measurement_timepoint) && `measured at ${clean(v.measurement_timepoint)}`].filter(Boolean).join("; ");
   const desc = clean(v.description);
@@ -188,11 +195,14 @@ function analysisPlanContent(p: ProtocolSnapshot): DocNode[] {
   const out: DocNode[] = [];
   const objectives = sizedObjectives((p.objectives ?? []).map((o) => ({ ...o, description: o.description ?? "" })));
   const plan = cleanAnalysisPlan(p.analysis_plan);
+  // Planned outcomes and exposures are stored by variable slug: show the variable's current name (older free text stays as written).
+  const names = new Map((p.variables ?? []).filter((v) => v.variable_slug && clean(v.variable_name)).map((v) => [v.variable_slug!, clean(v.variable_name)]));
+  const name = (slug: string) => names.get(slug) ?? slug;
   for (const o of objectives) {
     const rows = plan.filter((a) => a.objective_ref === o.ref);
     if (!rows.length) continue;
     out.push(para(txt(`${o.label}: `, true), txt(sentence(clean(o.description)))));
-    out.push(list(rows.map((a) => [a.outcome && `Outcome: ${a.outcome}`, a.exposure && `exposure: ${a.exposure}`, a.method && `method: ${a.method}`].filter(Boolean).join("; "))));
+    out.push(list(rows.map((a) => [a.outcome && `Outcome: ${name(a.outcome)}`, a.exposure && `exposure: ${name(a.exposure)}`, a.method && `method: ${a.method}`].filter(Boolean).join("; "))));
   }
   out.push(...labelled("Statistical methods", p.statistical_methods), ...labelled("Software", p.analysis_software));
   if (p.significance_level) out.push(para(txt("Significance level: ", true), txt(`p < ${p.significance_level}.`)));
@@ -306,7 +316,7 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
     case "questionnaires":
       return questionnairesContent(p.questionnaires ?? []);
     case "conceptual_framework":
-      return frameworkText(cleanFramework(p.conceptual_framework)).map((l) => para(txt(l)));
+      return frameworkText(currentFramework(p)).map((l) => para(txt(l)));
     case "variables": {
       const vars = (p.variables ?? []).filter((v) => v.role !== "identifier" && clean(v.variable_name));
       return ROLE_ORDER.flatMap(([role, label]) => {

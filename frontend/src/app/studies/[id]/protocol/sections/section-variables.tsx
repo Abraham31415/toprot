@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { VariableRole, VariableRow, VariableType } from "@/lib/protocol/types";
 import { VARIABLE_ROLES, VARIABLE_TYPES } from "@/lib/protocol/types";
-import { slugify, uniqueSlug } from "@/lib/protocol/slug";
+import { assignSlugs, slugify } from "@/lib/protocol/slug";
 import { SaveBar } from "./form-controls";
 import { PickSuggestions, SuggestButton, useSuggest } from "./ai-suggest";
 import { useSaveController } from "./use-section-save";
@@ -13,6 +13,10 @@ import { objectiveLabels } from "@/lib/protocol/options";
 import { cleanRefs, objectiveOptions } from "@/lib/protocol/objective-links";
 
 type DraftVariable = {
+  /** Identifies the row while editing: the stored row's id, or a new one for rows added here. */
+  key: string;
+  /** The stored slug. Links (framework, analyses, Data Studio, questionnaires) use it, so it stays when the name changes. "" for new rows. */
+  variable_slug: string;
   variable_name: string;
   variable_type: VariableType;
   role: VariableRole;
@@ -25,8 +29,13 @@ type DraftVariable = {
   value_labels: Record<string, string> | null;
 };
 
+let newRows = 0;
+const newKey = () => `new-${++newRows}`;
+
 function toDraft(v: VariableRow): DraftVariable {
   return {
+    key: v.id || newKey(),
+    variable_slug: v.variable_slug ?? "",
     variable_name: v.variable_name,
     variable_type: v.variable_type,
     role: v.role,
@@ -56,6 +65,8 @@ const ROLE_LABELS: Record<VariableRole, string> = {
 };
 
 const emptyDraft = (): DraftVariable => ({
+  key: newKey(),
+  variable_slug: "",
   variable_name: "",
   variable_type: "continuous",
   role: "other",
@@ -85,16 +96,18 @@ export function SectionVariables({
   const { snapshot } = useProtocolLive();
   const options = objectiveOptions(snapshot.objectives, objectiveLabels(snapshot.study_design));
   const validRefs = new Set(options.map((o) => o.ref));
+  // Slugs given to rows added here once they are saved, by row key, so a later rename keeps them too. A ref, not state, so recording
+  // them does not change the form value and start another save.
+  const savedSlugs = useRef(new Map<string, string>());
+  const slugsOf = (list: DraftVariable[]) => assignSlugs(list.map((d) => ({ variable_name: d.variable_name, variable_slug: d.variable_slug || savedSlugs.current.get(d.key) || "" })));
   // Variables are saved with a replace-all write, which is atomic in the database (one transaction), so it
   // is safe to autosave; a failed save leaves the previous rows intact.
   const { save, pending, savedAt, error, dirty } = useSaveController(
     async (current: DraftVariable[]) => {
-      const taken = new Set<string>();
-      const payload = current
-        .filter((d) => d.variable_name.trim())
-        .map((d) => {
-          const slug = uniqueSlug(d.variable_name, taken);
-          taken.add(slug);
+      const slugs = slugsOf(current);
+      const kept = current.map((d, i) => ({ d, slug: slugs[i] })).filter(({ d }) => d.variable_name.trim());
+      const payload = kept
+        .map(({ d, slug }) => {
           return {
             variable_name: d.variable_name.trim(),
             variable_slug: slug,
@@ -108,7 +121,9 @@ export function SectionVariables({
           };
         });
       const result = await saveVariables(versionId, studyId, payload);
-      return result.error ? { error: result.error } : { savedAt: Date.now() };
+      if (result.error) return { error: result.error };
+      for (const { d, slug } of kept) if (!d.variable_slug) savedSlugs.current.set(d.key, slug);
+      return { savedAt: Date.now() };
     },
     // Links to objectives that were since removed are dropped. (Done here, not in the save function, which keeps the first render's values.)
     readOnly ? null : drafts.map((d) => ({ ...d, objective_refs: d.objective_refs.filter((r) => validRefs.has(r)) })),
@@ -122,12 +137,11 @@ export function SectionVariables({
 
   function recompute(next: DraftVariable[]) {
     setDrafts(next);
-    const taken = new Set<string>();
+    const slugs = slugsOf(next);
     const rows: VariableRow[] = next.map((d, i) => {
-      const slug = d.variable_name.trim() ? uniqueSlug(d.variable_name, taken) : "";
-      if (slug) taken.add(slug);
+      const slug = slugs[i];
       return {
-        id: variables[i]?.id ?? `draft-${i}`,
+        id: d.key,
         variable_name: d.variable_name,
         variable_slug: slug || slugify(`var_${i + 1}`),
         variable_type: d.variable_type,
@@ -184,7 +198,7 @@ export function SectionVariables({
 
       <div className="flex flex-col gap-3">
         {drafts.map((d, i) => (
-          <div key={i} className="flex flex-col gap-2 rounded-lg border border-line p-3">
+          <div key={d.key} className="flex flex-col gap-2 rounded-lg border border-line p-3">
             <div className="flex gap-2">
               <input
                 value={d.variable_name}

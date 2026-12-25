@@ -120,3 +120,35 @@ describe("sample size per objective", () => {
   });
 });
 
+
+describe("renamed variables in the protocol document", () => {
+  const ref = "11111111-1111-4111-8111-111111111111";
+  const R: ProtocolSnapshot = {
+    ...P,
+    objectives: [{ objective_type: "secondary", description: "To compare birth weight by smoking", ref }],
+    variables: [
+      { variable_name: "Birth weight of the baby", variable_slug: "birth_weight", variable_type: "continuous", role: "outcome" },
+      { variable_name: "Maternal smoking", variable_slug: "smoking", variable_type: "binary", role: "exposure" },
+    ],
+    analysis_plan: [{ objective_ref: ref, outcome: "birth_weight", exposure: "smoking", method: "t-test" }, { objective_ref: ref, outcome: "free text outcome", exposure: "", method: "" }],
+    conceptual_framework: {
+      boxes: [
+        { id: "a", variable: "smoking", label: "Smoking", group: "independent", x: 20, y: 60 },
+        { id: "b", variable: "birth_weight", label: "Birth weight", group: "dependent", x: 600, y: 60 },
+      ],
+      arrows: [{ from: "a", to: "b" }],
+    },
+  };
+
+  it("names planned outcomes and exposures by the variable's current name, not its slug", () => {
+    const text = contentText(buildBlockContent("analysis_plan", R));
+    expect(text).toContain("Outcome: Birth weight of the baby; exposure: Maternal smoking; method: t-test");
+    expect(text).toContain("Outcome: free text outcome");
+  });
+
+  it("labels framework boxes with the variable's current name", () => {
+    const text = contentText(buildBlockContent("conceptual_framework", R));
+    expect(text).toContain("Maternal smoking → Birth weight of the baby");
+    expect(text).not.toContain("Smoking →");
+  });
+});
