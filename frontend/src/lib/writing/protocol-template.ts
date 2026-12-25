@@ -16,6 +16,11 @@ const REVIEW_METHODS: ProtocolBlockId[] = ["review_sources", "review_search", "r
 // __tests__/protocol-coverage.test.ts checks this and lists the deliberate exceptions.
 export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolBlockId[]>>> = {
   protocol: {
+    "Declaration": ["declaration"],
+    "Approval": ["approval"],
+    "List of abbreviations": ["abbreviations"],
+    "Operational definitions": ["operational_definitions"],
+    "Abstract": ["abstract"],
     "Background": ["background_section"],
     "Problem statement": ["problem_statement"],
     "Justification": ["justification"],
@@ -24,14 +29,18 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Conceptual framework": ["conceptual_framework"],
     "Scope of the study": ["scope"],
     "Study design": ["study_design", ...DESIGN_SPECIFIC],
-    "Study setting": ["setting"],
+    "Study setting": ["site_setting"],
+    "Study period": ["study_period"],
     "Study population and eligibility": ["population", "cases_controls"],
-    "Sample size and sampling": ["sample_size", "sampling"],
+    "Sample size": ["sample_size"],
+    "Sampling procedure": ["sampling", "site_allocation"],
     "Study variables": ["variables", "outcome_definition"],
     "Data collection": ["data_collection", "qualitative_collection", ...REVIEW_METHODS, "case_timeline"],
     "Quality control": ["quality_control"],
     "Data management and analysis": ["analysis", "qualitative_analysis", "review_synthesis"],
     "Ethical considerations": ["ethics", "monitoring", "case_consent"],
+    "Study limitations": ["limitations"],
+    "Dissemination of results": ["dissemination"],
     "Appendix 1: Consent form": ["consent_form"],
     "Appendix 2: Questionnaires": ["questionnaires"],
     "Appendix 3: Data management plan": ["data_management_plan"],
@@ -50,6 +59,8 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Quality control": ["quality_control"],
     "Data management and analysis": ["analysis", "qualitative_analysis", "review_synthesis"],
     "Ethical considerations": ["ethics", "monitoring", "case_consent"],
+    "Limitations": ["limitations"],
+    "Dissemination plan": ["dissemination"],
   },
   // Also used for mixed-methods studies, so the qualitative parts have a place here too.
   original_article: {

@@ -47,7 +47,15 @@ const LIT_REVIEW_SECTIONS: Section[] = [
 // The full study protocol (reorganisation plan, PR 14), filled from the protocol builder: chapter one from the builder's parts,
 // chapter two from the literature review document, chapter three from the methods, and the appendices. References come before the
 // appendices (lib/writing/doc.ts referencesHeadingIndex).
+const FRONT_HINT = "Filled from the protocol builder's Protocol document step. Edit it there and tap Update from protocol, or write here.";
 const PROTOCOL_SECTIONS: Section[] = [
+  // Front matter, as a university proposal sets it out. The title page, table of contents and lists of tables and figures come from
+  // the export's page layout, which building the document fills in.
+  { title: "Declaration", level: 1, hint: FRONT_HINT },
+  { title: "Approval", level: 1, hint: FRONT_HINT },
+  { title: "List of abbreviations", level: 1, hint: FRONT_HINT },
+  { title: "Operational definitions", level: 1, hint: FRONT_HINT },
+  { title: "Abstract", level: 1, hint: "Background, objectives, methods and expected use of the results, usually within 300 words. Easiest written last." },
   { title: "Chapter one: Introduction", level: 1 },
   { title: "Background", level: 2 },
   { title: "Problem statement", level: 2 },
@@ -60,13 +68,17 @@ const PROTOCOL_SECTIONS: Section[] = [
   { title: "Chapter three: Methodology", level: 1 },
   { title: "Study design", level: 2 },
   { title: "Study setting", level: 2 },
+  { title: "Study period", level: 2 },
   { title: "Study population and eligibility", level: 2 },
-  { title: "Sample size and sampling", level: 2 },
+  { title: "Sample size", level: 2 },
+  { title: "Sampling procedure", level: 2 },
   { title: "Study variables", level: 2 },
   { title: "Data collection", level: 2 },
   { title: "Quality control", level: 2 },
   { title: "Data management and analysis", level: 2 },
   { title: "Ethical considerations", level: 2 },
+  { title: "Study limitations", level: 2 },
+  { title: "Dissemination of results", level: 2 },
   { title: "References", level: 1 },
   { title: "Appendices", level: 1 },
   { title: "Appendix 1: Consent form", level: 2 },
@@ -467,7 +479,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "protocol",
     name: "Study protocol",
-    description: "The full protocol from the protocol builder: introduction, literature review, methodology, references and appendices.",
+    description: "The full protocol from the protocol builder: front matter, introduction, literature review, methodology, references and appendices.",
     sections: PROTOCOL_SECTIONS,
   },
 ];

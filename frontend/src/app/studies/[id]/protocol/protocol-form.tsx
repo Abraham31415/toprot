@@ -1,7 +1,7 @@
 "use client";
 
 import type { StudySite } from "@/lib/protocol/sites";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
 import { SECTION_LABELS, buildInitialSnapshot, hiddenSections, sectionLabelFor, visibleSections, type QualitySnapshot, type SectionKey } from "@/lib/protocol/quality";
 import { computeCompletion } from "@/lib/protocol/completion";
@@ -16,6 +16,7 @@ import { SectionStatistics } from "./sections/section-statistics";
 import { SectionSampleSize } from "./sections/section-sample-size";
 import { ConceptualFramework } from "./sections/conceptual-framework";
 import { ProtocolDocumentCard, type ProtocolDocumentLink } from "./sections/protocol-document-card";
+import { FrontMatterForm } from "./sections/front-matter-form";
 import { SectionDataCollection } from "./sections/section-data-collection";
 import { SectionEthics } from "./sections/section-ethics";
 import { SectionDesign } from "./sections/section-design";
@@ -214,6 +215,7 @@ export function ProtocolForm({
             {active === "document" && (
               <div className="flex flex-col gap-4">
                 <h2 className="text-lg font-semibold text-navy">Protocol document</h2>
+                <FrontMatterForm version={version} studyId={studyId} readOnly={readOnly} variables={variables} />
                 <ProtocolDocumentCard studyId={studyId} versionId={version.id} readOnly={readOnly} doc={protocolDocument} />
               </div>
             )}

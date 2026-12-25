@@ -9,6 +9,8 @@ import { placeCitations } from "@/lib/protocol/background-cites";
 import { cleanAnalysisPlan } from "@/lib/protocol/objective-links";
 import { sizedObjectives } from "@/lib/protocol/objective-sample-size";
 import type { QuestionnaireAppendix } from "@/lib/package/questionnaires";
+import { cleanFrontMatter, sortedAbbreviations } from "@/lib/protocol/front-matter";
+import { allocationRows } from "@/lib/protocol/sites";
 
 // Protocol blocks: parts of the study's protocol placed in a manuscript, worded from the protocol fields and nothing else.
 // A block stays linked to the protocol ("From protocol: Eligibility, version 3"), so "Update from protocol" can bring in later
@@ -36,6 +38,17 @@ export const PROTOCOL_BLOCKS = [
   { id: "analysis", label: "Statistical analysis" },
   { id: "ethics", label: "Ethical considerations" },
   { id: "methods_paragraph", label: "Methods summary paragraph" },
+  // The full protocol document's own parts (20270316090000): front matter, chapter three's extra headings, and the site allocation.
+  { id: "declaration", label: "Declaration" },
+  { id: "approval", label: "Approval" },
+  { id: "abbreviations", label: "List of abbreviations" },
+  { id: "operational_definitions", label: "Operational definitions" },
+  { id: "abstract", label: "Abstract" },
+  { id: "site_setting", label: "Study site and setting" },
+  { id: "study_period", label: "Study period" },
+  { id: "site_allocation", label: "Sample allocation across sites" },
+  { id: "limitations", label: "Study limitations" },
+  { id: "dissemination", label: "Dissemination of results" },
 ] as const;
 
 /**
@@ -101,6 +114,10 @@ export type ProtocolSnapshot = {
   confidentiality_plan?: string | null;
   /** Design-specific answers; only the fields of the current study design are used. */
   design_details?: Record<string, string> | null;
+  /** Title page details, declaration, abstract, abbreviations and operational definitions (lib/protocol/front-matter.ts). */
+  front_matter?: unknown;
+  study_limitations?: string | null;
+  dissemination_plan?: string | null;
   objectives?: { objective_type: "primary" | "secondary"; description: string; research_question?: string | null; ref?: string | null }[];
   variables?: { variable_name: string; variable_slug?: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
 };
@@ -116,6 +133,15 @@ const list = (items: string[], ordered = false): DocNode => ({
   content: items.map((i) => ({ type: "listItem", content: [para(txt(i))] })),
 });
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+const cell = (text: string, header = false, bold = false): DocNode => ({ type: header ? "tableHeader" : "tableCell", attrs: { colspan: 1, rowspan: 1 }, content: [para(txt(text, bold))] });
+/** A table with a header row. Its bold caption, when given, goes on the line above, where exports number it ("Table 2."). */
+function table(headers: string[], body: string[][], caption?: string, boldLast = false): DocNode[] {
+  const rows: DocNode[] = [
+    { type: "tableRow", content: headers.map((h) => cell(h, true)) },
+    ...body.map((r, i) => ({ type: "tableRow", content: r.map((c) => cell(c, false, boldLast && i === body.length - 1)) })),
+  ];
+  return [...(caption ? [para(txt(caption, true))] : []), { type: "table", content: rows }];
+}
 
 /** A labelled field. A long answer written in paragraphs keeps its paragraphs, with the label on the first. */
 function labelled(label: string, value: string | null | undefined): DocNode[] {
@@ -145,6 +171,44 @@ function settingContent(p: ProtocolSnapshot): DocNode[] {
     ...labelled("Planned sample size by site", sized),
     ...labelled("Setting", p.setting),
     ...labelled("Study period", period),
+  ];
+}
+
+/** The study period alone, from the anticipated start and end dates. */
+function periodText(p: ProtocolSnapshot): string {
+  const start = dateText(p.anticipated_start_date), end = dateText(p.anticipated_end_date);
+  return start && end ? `The study will be conducted from ${start} to ${end}.` : start ? `The study will start on ${start}.` : end ? `The study will be completed by ${end}.` : "";
+}
+
+/** The sites' proportional allocation table (lib/protocol/sites.ts), once every site has a weekly flow and a planned sample size. */
+function allocationContent(p: ProtocolSnapshot): DocNode[] {
+  const rows = allocationRows(cleanSites(p.sites, p.site));
+  if (!rows) return [];
+  const total = rows.reduce((n, r) => n + r.sample, 0), flow = rows.reduce((n, r) => n + r.flow, 0);
+  const num = (n: number) => n.toLocaleString("en-GB", { maximumFractionDigits: 1 });
+  return [
+    para(txt("The sample size will be shared across the study sites in proportion to each site's expected number of eligible patients a week.")),
+    ...table(
+      ["Study site", "Eligible patients a week", "Proportion of combined flow", "Planned sample size"],
+      [...rows.map((r) => [r.site, num(r.flow), r.proportion.toFixed(3), r.sample.toLocaleString("en-GB")]), ["Total", num(flow), "1.000", total.toLocaleString("en-GB")]],
+      "Proportional allocation of the sample size across study sites",
+      true,
+    ),
+  ];
+}
+
+/** The approval page: each named supervisor with spaces to sign and date. */
+function approvalContent(p: ProtocolSnapshot): DocNode[] {
+  const named = (cleanFrontMatter(p.front_matter).supervisors ?? []).filter((s) => s.name);
+  if (!named.length) return [];
+  const kind = /review/i.test(p.study_design ?? "") ? "protocol" : "research proposal";
+  return [
+    para(txt(`This ${kind} has been submitted with the approval of the following ${named.length === 1 ? "supervisor" : "supervisors"}.`)),
+    ...named.flatMap((s) => [
+      para(txt(s.name, true)),
+      ...(s.qualifications ? [para(txt(s.qualifications))] : []),
+      para(txt("Signature: ______________________  Date: ______________")),
+    ]),
   ];
 }
 
@@ -350,6 +414,37 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
         ...labelled("Ethical approval", p.ethical_approval_body), ...labelled("Consent", p.consent_process),
         ...labelled("Risks and benefits", p.risks_and_benefits), ...labelled("Confidentiality", p.confidentiality_plan),
       ];
+    case "declaration": {
+      const fm = cleanFrontMatter(p.front_matter);
+      if (!fm.declaration) return [];
+      return [...paragraphs(fm.declaration), para(txt("Signature: ______________________  Date: ______________"))];
+    }
+    case "approval":
+      return approvalContent(p);
+    case "abstract":
+      return paragraphs(cleanFrontMatter(p.front_matter).abstract);
+    case "abbreviations": {
+      const list = sortedAbbreviations(cleanFrontMatter(p.front_matter));
+      return list.length ? table(["Abbreviation", "Meaning"], list.map((a) => [a.short, a.meaning])) : [];
+    }
+    case "operational_definitions":
+      return (cleanFrontMatter(p.front_matter).definitions ?? []).filter((d) => d.term && d.definition)
+        .map((d) => para(txt(`${d.term}: `, true), txt(sentence(d.definition.replace(/\s*\n\s*/g, " ")))));
+    case "site_setting": {
+      const sites = cleanSites(p.sites, p.site).filter((s) => s.name);
+      const sized = sites.length > 1 && sites.every((s) => s.sample_size) && !allocationRows(sites) ? sites.map((s) => `${s.name} ${s.sample_size!.toLocaleString("en-GB")}`).join("; ") : "";
+      return [...labelled(sites.length > 1 ? "Study sites" : "Study site", sitesPhrase(sites) || p.site), ...labelled("Planned sample size by site", sized), ...paragraphs(p.setting)];
+    }
+    case "study_period": {
+      const t = periodText(p);
+      return t ? [para(txt(t))] : [];
+    }
+    case "site_allocation":
+      return allocationContent(p);
+    case "limitations":
+      return paragraphs(p.study_limitations);
+    case "dissemination":
+      return paragraphs(p.dissemination_plan);
     case "methods_paragraph": {
       const s = methodsSentences(p);
       return s.length ? [para(txt(s.join(" ")))] : [];
@@ -380,4 +475,5 @@ export function protocolBlockNode(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
   return { type: "protocolBlock", attrs: { field: id, version: p.version, hash: textHash(contentText(content)) }, content };
 }
 
-export const PROTOCOL_BLOCK_CHILDREN = new Set(["paragraph", "bulletList", "orderedList"]);
+/** What a protocol block may hold. Tables came with the site allocation, abbreviations, budget and timeline (20270316090000). */
+export const PROTOCOL_BLOCK_CHILDREN = new Set(["paragraph", "bulletList", "orderedList", "table"]);

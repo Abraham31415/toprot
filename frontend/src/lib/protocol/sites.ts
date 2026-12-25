@@ -13,6 +13,8 @@ export type StudySite = {
   city?: string;
   /** Planned participants at this site. */
   sample_size?: number | null;
+  /** Expected eligible patients a week at this site, for sharing the sample size across sites in proportion to their flow. */
+  flow?: number | null;
   /** A UN subregion chosen by hand, in place of the one that follows from the country. */
   region?: string;
 };
@@ -83,6 +85,8 @@ export function cleanSites(raw: unknown, legacySite?: string | null): StudySite[
       if (city) site.city = city;
       const n = typeof x.sample_size === "number" ? x.sample_size : typeof x.sample_size === "string" && x.sample_size.trim() ? Number(x.sample_size) : NaN;
       if (Number.isInteger(n) && n > 0 && n <= 10_000_000) site.sample_size = n;
+      const f = typeof x.flow === "number" ? x.flow : typeof x.flow === "string" && x.flow.trim() ? Number(x.flow) : NaN;
+      if (Number.isFinite(f) && f > 0 && f <= 1_000_000) site.flow = Math.round(f * 10) / 10;
       const region = text(x.region, 60);
       if (REGIONS.includes(region)) site.region = region;
       if (site.name || site.country || site.city) out.push(site);
@@ -109,6 +113,30 @@ export function sitesSampleCheck(sites: StudySite[], total: number | null | unde
   if (sites.length < 2 || !sized.length) return null;
   const sum = sized.reduce((n, s) => n + (s.sample_size ?? 0), 0);
   return { sum, differs: !!total && sum !== total };
+}
+
+/**
+ * The sample size shared across sites in proportion to each site's expected weekly patient flow, as whole participants that add up to
+ * the total (largest remainder: each site gets its share rounded down, then the sites with the largest leftover fractions get one more).
+ * Null unless there are two or more sites, every site has a flow, and the total is a positive whole number.
+ */
+export function allocateByFlow(sites: StudySite[], total: number | null | undefined): number[] | null {
+  if (sites.length < 2 || !total || !Number.isInteger(total) || total < 1 || sites.some((s) => !s.flow || s.flow <= 0)) return null;
+  const sum = sites.reduce((n, s) => n + (s.flow ?? 0), 0);
+  const exact = sites.map((s) => (total * (s.flow ?? 0)) / sum);
+  const out = exact.map(Math.floor);
+  let left = total - out.reduce((a, b) => a + b, 0);
+  const order = exact.map((x, i) => ({ i, frac: x - Math.floor(x) })).sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const { i } of order) { if (left <= 0) break; out[i]++; left--; }
+  return out;
+}
+
+/** The allocation as table rows: site, weekly flow, its proportion of the combined flow, and its planned sample size. */
+export function allocationRows(sites: StudySite[]): { site: string; flow: number; proportion: number; sample: number }[] | null {
+  const named = sites.filter((s) => s.name);
+  if (named.length < 2 || named.some((s) => !s.flow || !s.sample_size)) return null;
+  const sum = named.reduce((n, s) => n + (s.flow ?? 0), 0);
+  return named.map((s) => ({ site: s.name, flow: s.flow!, proportion: s.flow! / sum, sample: s.sample_size! }));
 }
 
 /** Whether any site is in this country (two-letter code). */

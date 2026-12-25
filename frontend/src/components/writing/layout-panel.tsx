@@ -40,11 +40,14 @@ export function LayoutPanel({ manuscriptId, layout, setLayout, onClose, myOrcid 
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-navy">
         <label className="flex items-center gap-2"><input type="checkbox" checked={layout.justify} onChange={(e) => set({ justify: e.target.checked })} /> Justify paragraphs</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={layout.toc} onChange={(e) => set({ toc: e.target.checked })} /> Table of contents (Word only; Word asks to update it when the file opens)</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={!!layout.lot} onChange={(e) => set({ lot: e.target.checked })} /> List of tables (Word only)</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={!!layout.lof} onChange={(e) => set({ lof: e.target.checked })} /> List of figures (Word only)</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={!!tp} onChange={(e) => set({ titlePage: e.target.checked ? (tp ?? {}) : null })} /> Title page</label>
       </div>
       {tp && (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <div><label htmlFor="ly-author" className="block text-xs text-navy/70">Your name</label><input id="ly-author" className={field} maxLength={200} value={tp.author ?? ""} onChange={(e) => setTp({ author: e.target.value })} /></div>
+          <div><label htmlFor="ly-reg" className="block text-xs text-navy/70">Registration number</label><input id="ly-reg" className={field} maxLength={80} placeholder="For a student's thesis or proposal" value={tp.registration ?? ""} onChange={(e) => setTp({ registration: e.target.value })} /></div>
           <div><label htmlFor="ly-aff" className="block text-xs text-navy/70">Your affiliation</label><input id="ly-aff" className={field} maxLength={300} placeholder="Department, institution" value={tp.affiliation ?? ""} onChange={(e) => setTp({ affiliation: e.target.value })} /></div>
           <div className="sm:col-span-2">
             <OrcidField id="ly-orcid" label="Your ORCID iD" value={tp.orcid} suggested={myOrcid}
@@ -54,8 +57,8 @@ export function LayoutPanel({ manuscriptId, layout, setLayout, onClose, myOrcid 
           <CoAuthors list={tp.coAuthors ?? []} onChange={(coAuthors) => setTp({ coAuthors })} />
           <div><label htmlFor="ly-date" className="block text-xs text-navy/70">Date</label><input id="ly-date" className={field} maxLength={60} placeholder="e.g. December 2026" value={tp.date ?? ""} onChange={(e) => setTp({ date: e.target.value })} /></div>
           <div className="sm:col-span-2"><label htmlFor="ly-statement" className="block text-xs text-navy/70">Submission statement</label><textarea id="ly-statement" rows={2} className={field} maxLength={500} placeholder="As your university words it, e.g. A dissertation submitted in partial fulfilment of the requirements for the award of ..." value={tp.statement ?? ""} onChange={(e) => setTp({ statement: e.target.value })} /></div>
-          <div><label htmlFor="ly-sup" className="block text-xs text-navy/70">Supervisors</label><input id="ly-sup" className={field} maxLength={500} value={tp.supervisors ?? ""} onChange={(e) => setTp({ supervisors: e.target.value })} /></div>
-          <div><label htmlFor="ly-inst" className="block text-xs text-navy/70">Institution</label><input id="ly-inst" className={field} maxLength={300} value={tp.institution ?? ""} onChange={(e) => setTp({ institution: e.target.value })} /></div>
+          <div><label htmlFor="ly-sup" className="block text-xs text-navy/70">Supervisors (one line each)</label><textarea id="ly-sup" rows={3} className={field} maxLength={800} value={tp.supervisors ?? ""} onChange={(e) => setTp({ supervisors: e.target.value })} /></div>
+          <div><label htmlFor="ly-inst" className="block text-xs text-navy/70">Institution (one line each)</label><textarea id="ly-inst" rows={3} className={field} maxLength={600} value={tp.institution ?? ""} onChange={(e) => setTp({ institution: e.target.value })} /></div>
         </div>
       )}
       <button type="button" onClick={() => set(DEFAULT_LAYOUT)} className="mt-3 text-xs text-navy/60 underline">Reset to the standard layout</button>

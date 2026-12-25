@@ -9,6 +9,8 @@ import { FIGURE_PATH, countWords, validateDoc, type Doc } from "@/lib/writing/do
 import { buildTemplateDoc } from "@/lib/writing/templates";
 import { loadProtocolSnapshot } from "@/lib/writing/protocol-snapshot";
 import { insertChapterTwo, insertFrameworkFigure } from "@/lib/writing/protocol-document";
+import { cleanFrontMatter, supervisorLines } from "@/lib/protocol/front-matter";
+import type { TitlePage } from "@/lib/writing/layout";
 
 // The full protocol document (reorganisation plan, PR 14): the last step of the protocol builder fills a Writing document from the
 // protocol, which the researcher edits in their own words and downloads as Word or PDF from Writing. No supervisor is needed.
@@ -16,18 +18,23 @@ import { insertChapterTwo, insertFrameworkFigure } from "@/lib/writing/protocol-
 /**
  * Builds the protocol document for the draft version and links it. Chapter two comes in from the literature review document, if
  * there is one. When the version already has a protocol document that still exists, that one is returned instead.
- * `framework`, when it has boxes, is drawn by the client and added as a picture (addFrameworkFigure); it says whether the client should add the conceptual framework's picture (addFrameworkFigure).
+ * With `fresh`, a new document is built and linked even when there is one; the earlier one stays in Writing.
+ * `framework`, when it has boxes, is drawn by the client and added as a picture (addFrameworkFigure). `titlePage` is the title page
+ * from the protocol's front matter, which the client puts in the new document's page layout for Word and PDF.
  */
-export async function buildProtocolDocument(studyId: string, versionId: string): Promise<{ id?: string; framework?: Framework | null; error?: string }> {
+export async function buildProtocolDocument(studyId: string, versionId: string, fresh = false): Promise<{ id?: string; framework?: Framework | null; titlePage?: TitlePage; error?: string }> {
   if (!isUuid(studyId) || !isUuid(versionId)) return { error: "Invalid request." };
   const a = await requireProject(studyId, "write");
   if (!a.ok) return { error: a.error };
   const db = a.supabase;
   const { data: v } = await db.from("protocol_versions").select("*").eq("id", versionId).eq("study_id", studyId).maybeSingle();
   if (!v) return { error: "That protocol version was not found." };
-  const version = v as { status: string; study_title?: string | null; protocol_document_id?: string | null; literature_review_id?: string | null; conceptual_framework?: { boxes?: unknown[] } | null };
+  const version = v as {
+    status: string; study_title?: string | null; principal_investigator_name?: string | null; protocol_document_id?: string | null;
+    literature_review_id?: string | null; conceptual_framework?: { boxes?: unknown[] } | null; front_matter?: unknown;
+  };
   if (!("protocol_document_id" in version)) return { error: "The protocol document cannot be built yet: the database update for it has not been applied." };
-  if (version.protocol_document_id) {
+  if (version.protocol_document_id && !fresh) {
     const { data: existing } = await db.from("manuscripts").select("id").eq("id", version.protocol_document_id).maybeSingle();
     if (existing) return { id: existing.id as string };
   }
@@ -43,7 +50,8 @@ export async function buildProtocolDocument(studyId: string, versionId: string):
     console.error("buildProtocolDocument: content did not validate", e);
     content = buildTemplateDoc("protocol");
   }
-  const title = `${String(version.study_title ?? "").trim() || "Study"} protocol`.slice(0, 200);
+  // The study's title alone, as it shows on the title page.
+  const title = (String(version.study_title ?? "").trim() || "Study protocol").slice(0, 200);
   const { data: ms, error } = await db.from("manuscripts")
     .insert({ study_id: studyId, title, template: "protocol", content, word_count: countWords(content), created_by: a.userId })
     .select("id").single();
@@ -61,7 +69,22 @@ export async function buildProtocolDocument(studyId: string, versionId: string):
   // The picture shows each box's variable by its current name, even if the framework was not opened since a rename.
   const { data: vars } = await db.from("protocol_variables").select("variable_name, variable_slug, variable_type, role").eq("protocol_version_id", versionId);
   const fw = currentFramework({ conceptual_framework: version.conceptual_framework, variables: (vars ?? []) as ProtocolSnapshot["variables"] });
-  return { id, framework: fw.boxes.length ? fw : null };
+  return { id, framework: fw.boxes.length ? fw : null, titlePage: protocolTitlePage(version) };
+}
+
+/** The title page from the protocol: the principal investigator, registration number, statement, supervisors, institution and date. */
+function protocolTitlePage(v: { principal_investigator_name?: string | null; front_matter?: unknown }): TitlePage {
+  const fm = cleanFrontMatter(v.front_matter);
+  const tp: TitlePage = {};
+  const author = String(v.principal_investigator_name ?? "").trim();
+  if (author) tp.author = author.slice(0, 200);
+  if (fm.registration_number) tp.registration = fm.registration_number;
+  if (fm.statement) tp.statement = fm.statement.replace(/\s+/g, " ").slice(0, 500);
+  const sup = supervisorLines(fm);
+  if (sup.length) tp.supervisors = sup.join("\n");
+  if (fm.institution) tp.institution = fm.institution;
+  if (fm.date) tp.date = fm.date;
+  return tp;
 }
 
 /** Puts the conceptual framework's picture, already uploaded by the browser into the document's own folder, under its heading. */

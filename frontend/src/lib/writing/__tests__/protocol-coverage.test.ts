@@ -32,6 +32,10 @@ const NOT_SECTION_BLOCKS: ProtocolBlockId[] = [
   "conceptual_framework",
   // The study protocol template's own parts (reorganisation plan, PR 14), placed there: the introduction's parts and the appendices.
   "background_section", "problem_statement", "justification", "scope", "consent_form", "questionnaires", "data_management_plan", "analysis_plan",
+  // The full protocol document's front matter and chapter three parts (20270316090000), placed there; the proposal template has
+  // Limitations and Dissemination plan headings for the last two as well. Journal articles and reports have none of them.
+  "declaration", "approval", "abbreviations", "operational_definitions", "abstract", "site_setting", "study_period", "site_allocation",
+  "limitations", "dissemination",
 ];
 
 /** A sample design for each family. */

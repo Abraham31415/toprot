@@ -1,7 +1,7 @@
 import { orcidUrl } from "@/lib/orcid/orcid";
 import { referencesHeadingIndex, safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
-import { DEFAULT_LAYOUT, MARGINS, titlePageAuthors, type Layout } from "./layout";
+import { DEFAULT_LAYOUT, MARGINS, titleLines, titlePageAuthors, type Layout } from "./layout";
 import { numberTables } from "./numbering";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -134,7 +134,7 @@ ${l.justify ? "p { text-align: justify; }" : ""}
 export function renderPrintDocument(doc: Doc, fmt: FormattedManuscript | null, opts: RenderOptions & { subtitle?: string; layout?: Layout }): string {
   const l = opts.layout ?? DEFAULT_LAYOUT, tp = l.titlePage;
   const head = tp
-    ? `<section class="title-page"><h1>${esc(opts.title)}</h1>${titlePageAuthors(tp).map((a) => `<div class="author-block"><p class="author">${esc(a.name)}</p>${a.affiliation ? `<p class="affiliation">${esc(a.affiliation)}</p>` : ""}${a.orcid ? `<p class="orcid">ORCID iD: <a href="${orcidUrl(a.orcid)}">${orcidUrl(a.orcid)}</a></p>` : ""}</div>`).join("")}${tp.statement ? `<p>${esc(tp.statement)}</p>` : ""}${tp.supervisors ? `<p>${esc(tp.supervisors)}</p>` : ""}${tp.institution ? `<p class="institution">${esc(tp.institution)}</p>` : ""}${tp.date ? `<p>${esc(tp.date)}</p>` : ""}</section>`
+    ? `<section class="title-page"><h1>${esc(opts.title)}</h1>${titlePageAuthors(tp).map((a, i) => `<div class="author-block"><p class="author">${esc(a.name)}</p>${a.affiliation ? `<p class="affiliation">${esc(a.affiliation)}</p>` : ""}${a.orcid ? `<p class="orcid">ORCID iD: <a href="${orcidUrl(a.orcid)}">${orcidUrl(a.orcid)}</a></p>` : ""}${i === 0 && tp.registration ? `<p>Reg. No: ${esc(tp.registration)}</p>` : ""}</div>`).join("")}${tp.statement ? `<p>${esc(tp.statement)}</p>` : ""}${tp.supervisors ? `<p>${titleLines(tp.supervisors).map(esc).join("<br>")}</p>` : ""}${tp.institution ? `<p class="institution">${titleLines(tp.institution).map(esc).join("<br>")}</p>` : ""}${tp.date ? `<p>${esc(tp.date)}</p>` : ""}</section>`
     : `<h1 class="title">${esc(opts.title)}</h1>${opts.subtitle ? `<p style="text-align:center;color:#444">${esc(opts.subtitle)}</p>` : ""}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(opts.title)}</title><style>${PRINT_CSS}\n${layoutCss(l)}</style></head><body>${head}${renderBody(numberTables(doc), fmt, opts)}</body></html>`;
 }

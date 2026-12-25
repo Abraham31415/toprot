@@ -49,6 +49,7 @@ async function loadScoped(supabase: Client, studyId: string, scope: Scope): Prom
     "sites", // 20270112090000
     "objective_sample_sizes", // 20270113090000
     "conceptual_framework", // 20270115090000
+    "front_matter, study_limitations, dissemination_plan, budget, work_plan, extra_appendices", // 20270316090000
   ];
   let v: unknown = null;
   for (let n = OPTIONAL.length; n >= 0; n--) {
