@@ -43,6 +43,12 @@ const CONTENT_COLUMNS = [
   "literature_review_id",
   "conceptual_framework",
   "protocol_document_id",
+  "front_matter",
+  "study_limitations",
+  "dissemination_plan",
+  "budget",
+  "work_plan",
+  "extra_appendices",
 ] as const;
 
 async function supersedeCurrentlyRegistered(

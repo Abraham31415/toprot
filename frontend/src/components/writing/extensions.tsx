@@ -169,7 +169,7 @@ function ProtocolBlockView(props: ReactNodeViewProps) {
 export const ProtocolBlock = Node.create({
   name: "protocolBlock",
   group: "block",
-  content: "(paragraph|bulletList|orderedList)+",
+  content: "(paragraph|bulletList|orderedList|table)+",
   defining: true,
   isolating: true,
   addAttributes() {

@@ -145,7 +145,7 @@ function cleanNode(n: unknown, depth: number, budget: Budget, manuscriptId: stri
     out.content = node.content.map((c) => cleanNode(c, depth + 1, budget, manuscriptId));
   }
   if (type === "protocolBlock" && (!out.content?.length || out.content.some((c) => !PROTOCOL_BLOCK_CHILDREN.has(c.type)))) {
-    throw new DocError("A protocol block can only hold paragraphs and lists.");
+    throw new DocError("A protocol block can only hold paragraphs, lists and tables.");
   }
   return out;
 }

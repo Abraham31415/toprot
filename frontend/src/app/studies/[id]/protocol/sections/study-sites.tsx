@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ProtocolVersionRow } from "@/lib/protocol/types";
 import { UGANDA_SITE_OPTIONS, type OptionGroup } from "@/lib/protocol/options";
 import {
-  REGIONS, cleanSites, countryList, regionOf, rorSearchUrl, siteFromRor, siteLabel, siteRegion, sitesSampleCheck, sitesText, type StudySite,
+  REGIONS, allocateByFlow, cleanSites, countryList, regionOf, rorSearchUrl, siteFromRor, siteLabel, siteRegion, sitesSampleCheck, sitesText, type StudySite,
 } from "@/lib/protocol/sites";
 import { Hint } from "@/components/ds/hint";
 import { ComboInput, SaveBar } from "./form-controls";
@@ -41,6 +41,8 @@ export function StudySites({ version, studyId, readOnly, remembered = [] }: {
   const set = (i: number, p: Partial<StudySite>) => setSites((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...p } : s)));
   const check = sitesSampleCheck(clean, snapshot.calculated_sample_size);
   const first = clean[0];
+  // Shares the study's sample size across the sites by their weekly patient flow, once every site has one.
+  const allocation = clean.length === sites.length ? allocateByFlow(clean, snapshot.calculated_sample_size) : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -49,6 +51,7 @@ export function StudySites({ version, studyId, readOnly, remembered = [] }: {
         <Hint className="mt-1">
           <p>Search the Research Organization Registry, a free worldwide list of hospitals, universities and institutes, or type a site that is not listed and choose its country. Your sites are suggested again in later projects.</p>
           <p>For more than one site, give each its planned sample size. The first site&apos;s country and region tell the AI where to look for local and regional figures.</p>
+          <p>To share the sample size across sites in proportion to their patient numbers, give each site its expected eligible patients a week, then tap Share by patient flow. The protocol document shows the allocation as a table under Sampling procedure.</p>
         </Hint>
       </div>
       {sites.map((s, i) => (
@@ -76,6 +79,15 @@ export function StudySites({ version, studyId, readOnly, remembered = [] }: {
             {REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
+      )}
+      {allocation && !readOnly && allocation.some((n, i) => clean[i]?.sample_size !== n) && (
+        <button
+          type="button"
+          onClick={() => setSites(clean.map((site, i) => ({ ...site, sample_size: allocation[i] })))}
+          className="self-start rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-navy/85 hover:bg-navy/5"
+        >
+          Share by patient flow ({snapshot.calculated_sample_size?.toLocaleString("en-GB")})
+        </button>
       )}
       {check?.differs && (
         <p className="text-xs text-amber-800">The sites add up to {check.sum.toLocaleString("en-GB")}, but the sample size is {snapshot.calculated_sample_size?.toLocaleString("en-GB")}.</p>
@@ -141,7 +153,7 @@ function SiteRow({ index, site, many, readOnly, remembered, countries, onChange,
             placeholder="Search or type a hospital, university or clinic"
             onChange={(v) => {
               const picked = byLabel.get(v);
-              if (picked) { onChange({ ...picked, sample_size: site.sample_size, region: undefined }); return; }
+              if (picked) { onChange({ ...picked, sample_size: site.sample_size, flow: site.flow, region: undefined }); return; }
               // A name from the Ugandan list keeps the country already chosen.
               onChange({ name: v, ror_id: undefined });
               setQuery(v);
@@ -154,12 +166,23 @@ function SiteRow({ index, site, many, readOnly, remembered, countries, onChange,
           </button>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className={`grid grid-cols-1 gap-2 ${many ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
         <select value={site.country ?? ""} disabled={readOnly} aria-label={`Site ${index + 1} country`} onChange={(e) => onChange({ country: e.target.value || undefined, region: undefined })} className={control}>
           <option value="">Country…</option>
           {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
         </select>
         <input value={site.city ?? ""} disabled={readOnly} aria-label={`Site ${index + 1} city`} placeholder="City or district" onChange={(e) => onChange({ city: e.target.value })} className={control} />
+        {many && (
+          <input
+            value={site.flow ?? ""}
+            disabled={readOnly}
+            inputMode="numeric"
+            aria-label={`Site ${index + 1} eligible patients a week`}
+            placeholder="Patients a week"
+            onChange={(e) => { const n = parseInt(e.target.value.replace(/\D/g, ""), 10); onChange({ flow: Number.isFinite(n) && n > 0 ? n : null }); }}
+            className={control}
+          />
+        )}
         <input
           value={site.sample_size ?? ""}
           disabled={readOnly}

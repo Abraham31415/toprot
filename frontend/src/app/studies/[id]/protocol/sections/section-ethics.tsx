@@ -86,6 +86,40 @@ export function SectionEthics({
         auto
         disabled={readOnly}
       />
+      <LimitationsAndDissemination version={version} studyId={studyId} readOnly={readOnly} />
+    </div>
+  );
+}
+
+/**
+ * Chapter three's last two parts (20270316090000). Saved on their own, so the ethics fields above still save before the database
+ * update for these is applied.
+ */
+function LimitationsAndDissemination({ version, studyId, readOnly }: { version: ProtocolVersionRow; studyId: string; readOnly: boolean }) {
+  const [fields, setFields] = useState({
+    study_limitations: version.study_limitations ?? "",
+    dissemination_plan: version.dissemination_plan ?? "",
+  });
+  const patch = { study_limitations: fields.study_limitations || null, dissemination_plan: fields.dissemination_plan || null };
+  const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
+  return (
+    <div className="flex flex-col gap-4 border-t border-line pt-4">
+      <h3 className="text-base font-semibold text-navy">Limitations and dissemination</h3>
+      <TextAreaField
+        label="Study limitations"
+        value={fields.study_limitations}
+        onChange={(v) => setFields((f) => ({ ...f, study_limitations: v }))}
+        placeholder="What could weaken the findings, and how you will reduce it"
+        disabled={readOnly}
+      />
+      <TextAreaField
+        label="Dissemination of results"
+        value={fields.dissemination_plan}
+        onChange={(v) => setFields((f) => ({ ...f, dissemination_plan: v }))}
+        placeholder="Who will hear the results and how, for example the department, the study sites, a conference and a journal"
+        disabled={readOnly}
+      />
+      <SaveBar onSave={save} pending={pending} savedAt={savedAt} error={error} dirty={dirty} auto disabled={readOnly} />
     </div>
   );
 }

@@ -8,9 +8,13 @@ export type FontName = (typeof FONTS)[number];
 export type TitlePage = {
   /** The author's name as it should appear. */
   author?: string;
+  /** A student's registration number, under their name. */
+  registration?: string;
   /** For example "A dissertation submitted in partial fulfilment of the requirements for the award of ...". */
   statement?: string;
+  /** One or more lines, for example the university, college and department. */
   institution?: string;
+  /** One or more lines, for example "SUPERVISORS", then each name with their qualifications. */
   supervisors?: string;
   date?: string;
   /** The author's ORCID iD, shown under their name: their linked iD, or one they typed and filled from ORCID. */
@@ -33,6 +37,9 @@ export type Layout = {
   justify: boolean;
   /** A table of contents built by Word from the headings (Word asks to update fields when the file opens). Word only. */
   toc: boolean;
+  /** Lists of tables and of figures after the table of contents, built by Word from the numbered captions. Word only. */
+  lot?: boolean;
+  lof?: boolean;
   titlePage: TitlePage | null;
 };
 
@@ -46,6 +53,11 @@ export const MARGINS: Record<Layout["margins"], { top: number; bottom: number; l
 };
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+/** Text that keeps its line breaks (at most 12 lines), with spaces inside each line tidied and empty lines dropped. */
+const multi = (v: unknown, max: number) =>
+  typeof v === "string" ? v.replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 12).join("\n").slice(0, max) : "";
+/** A title page field as its lines. */
+export const titleLines = (v: string | undefined): string[] => (v ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
 
 function cleanCoAuthors(list: unknown[]): CoAuthor[] {
   return list.slice(0, MAX_CO_AUTHORS).flatMap((v) => {
@@ -68,7 +80,8 @@ export function cleanLayout(input: unknown): Layout {
   const o = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   const tp = (typeof o.titlePage === "object" && o.titlePage !== null ? o.titlePage : null) as Record<string, unknown> | null;
   const titlePage = tp ? {
-    author: str(tp.author, 200), statement: str(tp.statement, 500), institution: str(tp.institution, 300), supervisors: str(tp.supervisors, 500), date: str(tp.date, 60),
+    author: str(tp.author, 200), statement: str(tp.statement, 500), institution: multi(tp.institution, 600), supervisors: multi(tp.supervisors, 800), date: str(tp.date, 60),
+    ...(str(tp.registration, 80) ? { registration: str(tp.registration, 80) } : {}),
     ...(typeof tp.orcid === "string" && isValidOrcid(tp.orcid) ? { orcid: tp.orcid } : {}),
     ...(str(tp.affiliation, 300) ? { affiliation: str(tp.affiliation, 300) } : {}),
     ...(Array.isArray(tp.coAuthors) && tp.coAuthors.length ? { coAuthors: cleanCoAuthors(tp.coAuthors) } : {}),
@@ -80,6 +93,8 @@ export function cleanLayout(input: unknown): Layout {
     margins: o.margins === "normal" || o.margins === "binding" || o.margins === "default" ? o.margins : DEFAULT_LAYOUT.margins,
     justify: o.justify === true,
     toc: o.toc === true,
+    ...(o.lot === true ? { lot: true } : {}),
+    ...(o.lof === true ? { lof: true } : {}),
     titlePage,
   };
 }

@@ -55,6 +55,16 @@ export type ProtocolVersionRow = {
   conceptual_framework?: unknown;
   /** The Writing document that holds the full protocol (20270116090000). */
   protocol_document_id?: string | null;
+  /** Title page details, declaration, abstract, abbreviations and operational definitions (lib/protocol/front-matter.ts, 20270316090000). */
+  front_matter?: unknown;
+  /** Chapter three's study limitations and dissemination of results (20270316090000). */
+  study_limitations?: string | null;
+  dissemination_plan?: string | null;
+  /** The budget appendix (lib/protocol/budget.ts) and the work plan and timeline (lib/protocol/work-plan.ts), 20270316090000. */
+  budget?: unknown;
+  work_plan?: unknown;
+  /** Further appendices of the researcher's own, such as grading scales: [{ title, text }] (20270316090000). */
+  extra_appendices?: unknown;
 
   target_population: string | null;
   setting: string | null;

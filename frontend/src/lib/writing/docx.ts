@@ -1,12 +1,12 @@
 import {
   AlignmentType, DeletedTextRun, Document, ExternalHyperlink, Footer, FootnoteReference, FootnoteReferenceRun, HeadingLevel, ImageRun, InsertedTextRun, LevelFormat, PageBreak, Paragraph, PageNumber,
-  ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType, type IRunOptions,
+  SequentialIdentifier, ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType, type IRunOptions,
 } from "docx";
-import { DEFAULT_LAYOUT, MARGINS, titlePageAuthors, type Layout } from "./layout";
+import { DEFAULT_LAYOUT, MARGINS, titleLines, titlePageAuthors, type Layout } from "./layout";
 import { orcidUrl } from "@/lib/orcid/orcid";
 import { referencesHeadingIndex, safeHref, type Doc, type DocNode } from "./doc";
 import type { FormattedManuscript } from "./format";
-import { numberTables } from "./numbering";
+import { contentsIndex, numberTables } from "./numbering";
 
 export type FigureImage = { data: Uint8Array; type: "png" | "jpg" | "gif" };
 export type DocxOptions = {
@@ -146,8 +146,13 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
   const block = (n: DocNode, listCtx?: { ref: string; level: number; bullet: boolean }): Block[] => {
     switch (n.type) {
       case "paragraph": {
+        // With a list of tables, a numbered table title gets its number as a field, which Word's list of tables picks up.
+        const first = n.content?.[0];
+        const seq = layout.lot && n.attrs?.caption === "table" && /^Table \d+\.\s?$/.test(first?.text ?? "");
         const p = new Paragraph({
-          children: inlines(n),
+          children: seq
+            ? [new TextRun({ text: "Table ", bold: true, font: FONT }), new SequentialIdentifier("Table"), new TextRun({ text: first!.text!.endsWith(" ") ? ". " : ".", bold: true, font: FONT }), ...(n.content ?? []).slice(1).flatMap((c) => inline(c))]
+            : inlines(n),
           ...(layout.justify && !listCtx ? { alignment: AlignmentType.JUSTIFIED } : {}),
           ...(listCtx ? (listCtx.bullet ? { bullet: { level: listCtx.level } } : { numbering: { reference: listCtx.ref, level: listCtx.level } }) : {}),
         });
@@ -196,7 +201,11 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
           const scale = Math.min(1, MAX_IMG_WIDTH / w);
           out.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: img.type, data: img.data, transformation: { width: Math.round(w * scale), height: Math.round(h * scale) }, altText: { name: "Figure", description: String(n.attrs?.alt ?? "") || `Figure ${figN}`, title: `Figure ${figN}` } })] }));
         } else out.push(new Paragraph({ children: [new TextRun({ text: "[image not available]", font: FONT, italics: true })] }));
-        out.push(new Paragraph({ children: [new TextRun({ text: `Figure ${figN}. `, bold: true, font: FONT, size: 22 }), new TextRun({ text: String(n.attrs?.caption ?? ""), font: FONT, size: 22 })] }));
+        // With a list of figures, the number is a field, which Word's list of figures picks up.
+        const label = layout.lof
+          ? [new TextRun({ text: "Figure ", bold: true, font: FONT, size: 22 }), new SequentialIdentifier("Figure"), new TextRun({ text: ". ", bold: true, font: FONT, size: 22 })]
+          : [new TextRun({ text: `Figure ${figN}. `, bold: true, font: FONT, size: 22 })];
+        out.push(new Paragraph({ children: [...label, new TextRun({ text: String(n.attrs?.caption ?? ""), font: FONT, size: 22 })] }));
         return out;
       }
       default: return [];
@@ -214,20 +223,26 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
       front.push(centred(a.name, i === 0 ? SIZE + 4 : SIZE + 2, { bold: true, before: i === 0 ? 600 : 240 }));
       if (a.affiliation) front.push(centred(a.affiliation, SIZE, { before: 0 }));
       if (a.orcid) front.push(centred(`ORCID iD: ${orcidUrl(a.orcid)}`, SIZE, { before: 0 }));
+      if (i === 0 && tp.registration) front.push(centred(`Reg. No: ${tp.registration}`, SIZE, { before: 0 }));
     });
     if (tp.statement) front.push(centred(tp.statement, SIZE, { before: 1200 }));
-    if (tp.supervisors) front.push(centred(tp.supervisors, SIZE, { before: 600 }));
-    if (tp.institution) front.push(centred(tp.institution, SIZE, { bold: true, before: 1200 }));
+    titleLines(tp.supervisors).forEach((l, i) => front.push(centred(l, SIZE, { bold: i === 0 && /^supervisors?:?$/i.test(l), before: i === 0 ? 600 : 0 })));
+    titleLines(tp.institution).forEach((l, i) => front.push(centred(l, SIZE, { bold: true, before: i === 0 ? 1200 : 0 })));
     if (tp.date) front.push(centred(tp.date, SIZE, { before: 200 }));
     front.push(new Paragraph({ children: [new PageBreak()] }));
   } else {
     front.push(new Paragraph({ heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER, children: [new TextRun({ text: opts.title, font: FONT, bold: true, size: 40 })] }));
   }
-  if (layout.toc) {
-    front.push(new Paragraph({ children: [new TextRun({ text: "Table of contents", font: FONT, bold: true, size: 32 })], spacing: { after: 200 } }));
-    front.push(new TableOfContents("Table of contents", { hyperlink: true, headingStyleRange: "1-3" }));
-    front.push(new Paragraph({ children: [new PageBreak()] }));
-  }
+  // The table of contents and the lists of tables and figures, each on its own page. They go after any declaration and approval
+  // pages at the start (contentsIndex), as a thesis or proposal sets them out.
+  const contents: (Block | TableOfContents)[] = [];
+  const contentsPage = (title: string, toc: TableOfContents) => {
+    contents.push(new Paragraph({ children: [new TextRun({ text: title, font: FONT, bold: true, size: 32 })], spacing: { after: 200 } }), toc, new Paragraph({ children: [new PageBreak()] }));
+  };
+  if (layout.toc) contentsPage("Table of contents", new TableOfContents("Table of contents", { hyperlink: true, headingStyleRange: "1-3" }));
+  if (layout.lot) contentsPage("List of tables", new TableOfContents("List of tables", { hyperlink: true, captionLabelIncludingNumbers: "Table" }));
+  if (layout.lof) contentsPage("List of figures", new TableOfContents("List of figures", { hyperlink: true, captionLabelIncludingNumbers: "Figure" }));
+  const contentsAt = contents.length ? contentsIndex(doc) : 0;
   const entries = fmt?.bibliographyHtml ?? [];
   // Hanging indent, as most reference styles use. Numbered styles keep their number as part of the entry text.
   const refList = () => entries.map((html) => new Paragraph({ children: htmlToRuns(bibEntryHtml(html), {}, FONT), indent: { left: 540, hanging: 540 }, spacing: { after: 120 } }));
@@ -235,9 +250,11 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
   const at = referencesHeadingIndex(doc);
   const children: (Block | TableOfContents)[] = [...front];
   doc.content.forEach((b, i) => {
+    if (i === contentsAt) children.push(...(i > 0 ? [new Paragraph({ children: [new PageBreak()] })] : []), ...contents);
     children.push(...block(b));
     if (i === at) children.push(...refList());
   });
+  if (contents.length && contentsAt >= doc.content.length) children.push(...contents);
   if (at < 0 && entries.length) {
     children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: opts.bibliographyHeading ?? "References", font: FONT })] }));
     children.push(...refList());
@@ -256,7 +273,7 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
     numbering,
     footnotes,
     // A table of contents is a field: Word fills it in when it asks to update fields on opening.
-    ...(layout.toc ? { features: { updateFields: true } } : {}),
+    ...(layout.toc || layout.lot || layout.lof ? { features: { updateFields: true } } : {}),
     styles: {
       default: { document: { run: { font: FONT, size: SIZE }, paragraph: { spacing: { line: Math.round(240 * layout.lineSpacing), after: 120 } } } },
       paragraphStyles: [

@@ -88,10 +88,11 @@ describe("protocol blocks in stored manuscripts", () => {
     expect(blockLabel("design_setting")).toBe("Study design and setting");
     expect(PROTOCOL_BLOCKS.some((b) => (b.id as string) === "design_setting")).toBe(false); // not offered for new text
   });
-  it("are refused with an unknown field or with content other than paragraphs and lists", () => {
-    expect(() => validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "budget" }, content: [{ type: "paragraph" }] }] })).toThrow(/unknown part/);
-    expect(() => validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "ethics" }, content: [{ type: "table", content: [] }] }] })).toThrow(/paragraphs and lists/);
-    expect(() => validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "ethics" }, content: [] }] })).toThrow(/paragraphs and lists/);
+  it("are refused with an unknown field or with content other than paragraphs, lists and tables", () => {
+    expect(() => validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "no_such_part" }, content: [{ type: "paragraph" }] }] })).toThrow(/unknown part/);
+    expect(() => validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "ethics" }, content: [{ type: "heading", attrs: { level: 2 } }] }] })).toThrow(/paragraphs, lists and tables/);
+    expect(() => validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "ethics" }, content: [] }] })).toThrow(/paragraphs, lists and tables/);
+    expect(validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "abbreviations" }, content: [{ type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", content: [{ type: "paragraph" }] }] }] }] }] }).content[0].content?.[0].type).toBe("table");
     expect(validateDoc({ type: "doc", content: [{ type: "protocolBlock", attrs: { field: "ethics", version: -2, hash: "<x>" }, content: [{ type: "paragraph" }] }] }).content[0].attrs).toEqual({ field: "ethics", version: 1, hash: "00000000" });
   });
   it("export to PDF and Word as ordinary paragraphs and lists", async () => {
