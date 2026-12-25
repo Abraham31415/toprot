@@ -26,7 +26,7 @@ import type { PickRef } from "./citation-dialog";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { LinkedFigureDialog, updateLinkedFigures } from "./linked-figure";
 import { placeAmendments, ResultsByObjectiveDialog } from "./results-by-objective";
-import { isReportTemplate } from "@/lib/writing/templates";
+import { isReportTemplate, writingListHref } from "@/lib/writing/templates";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
 import type { CommentDraft } from "./comments-panel";
 import type { AiTool } from "./ai-panel";
@@ -516,7 +516,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   return (
     <div className="mx-auto w-full max-w-[1400px] px-3 pb-16 pt-4 sm:px-6">
       <div className="flex flex-wrap items-center gap-2">
-        <Link href={`/studies/${studyId}/writing`} className="inline-flex items-center gap-1 text-sm text-navy/70 hover:text-cobalt"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Manuscripts</Link>
+        <Link href={writingListHref(studyId, manuscript.template)} className="inline-flex items-center gap-1 text-sm text-navy/70 hover:text-cobalt"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Manuscripts</Link>
         <span className="text-navy/30" aria-hidden="true">/</span>
         <label htmlFor="ms-title" className="sr-only">Manuscript title</label>
         <input id="ms-title" value={title} maxLength={200} readOnly={readOnly} onChange={(e) => { setTitle(e.target.value); titleRef.current = e.target.value; markDirty(); }}

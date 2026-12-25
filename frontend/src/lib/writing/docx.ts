@@ -1,6 +1,6 @@
 import {
-  AlignmentType, DeletedTextRun, Document, ExternalHyperlink, Footer, FootnoteReferenceRun, HeadingLevel, ImageRun, InsertedTextRun, LevelFormat, PageBreak, Paragraph, PageNumber,
-  ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType,
+  AlignmentType, DeletedTextRun, Document, ExternalHyperlink, Footer, FootnoteReference, FootnoteReferenceRun, HeadingLevel, ImageRun, InsertedTextRun, LevelFormat, PageBreak, Paragraph, PageNumber,
+  ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType, type IRunOptions,
 } from "docx";
 import { DEFAULT_LAYOUT, MARGINS, titlePageAuthors, type Layout } from "./layout";
 import { orcidUrl } from "@/lib/orcid/orcid";
@@ -30,18 +30,23 @@ type Fmt = { bold?: boolean; italics?: boolean; underline?: boolean; sup?: boole
 
 /** Turns the small subset of HTML that CSL produces (i, b, sup, sub, span with font styles) into Word runs. */
 export function htmlToRuns(html: string, base: Fmt = {}, font: string = FONT): TextRun[] {
-  const runs: TextRun[] = [];
+  return htmlToRunOptions(html, base, font).map((o) => new TextRun(o));
+}
+
+/** The runs htmlToRuns makes, as options, so a suggested citation can become tracked runs instead. */
+function htmlToRunOptions(html: string, base: Fmt = {}, font: string = FONT): IRunOptions[] {
+  const runs: IRunOptions[] = [];
   const stack: Fmt[] = [base];
   const re = /<(\/?)([a-z][a-z0-9]*)\b([^>]*)>|([^<]+)/gi;
   for (const m of html.matchAll(re)) {
     if (m[4] !== undefined) {
       const f = stack[stack.length - 1];
       const text = decode(m[4]);
-      if (text) runs.push(new TextRun({ text, font, bold: f.bold, italics: f.italics, underline: f.underline ? {} : undefined, superScript: f.sup, subScript: f.sub, smallCaps: f.smallCaps }));
+      if (text) runs.push({ text, font, bold: f.bold, italics: f.italics, underline: f.underline ? {} : undefined, superScript: f.sup, subScript: f.sub, smallCaps: f.smallCaps });
       continue;
     }
     const closing = m[1] === "/", tag = m[2].toLowerCase(), attrs = m[3] ?? "";
-    if (tag === "br") { runs.push(new TextRun({ break: 1 })); continue; }
+    if (tag === "br") { runs.push({ break: 1 }); continue; }
     if (closing) { if (stack.length > 1) stack.pop(); continue; }
     const cur = { ...stack[stack.length - 1] };
     if (tag === "i" || tag === "em") cur.italics = true;
@@ -111,16 +116,27 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
       const run = new TextRun(runOpts);
       return [href ? new ExternalHyperlink({ link: href, children: [run] }) : run];
     }
-    if (n.type === "hardBreak") return [new TextRun({ break: 1 })];
+    // A citation or line break added or removed in Suggest edits goes to Word as a tracked change too, like suggested text.
+    const change = n.marks?.find((m) => m.type === "deletion") ?? n.marks?.find((m) => m.type === "insertion");
+    const track = (o: IRunOptions) => {
+      const meta = { id: ++changeId, author: String(change!.attrs?.name ?? "ToProt"), date: String(change!.attrs?.at ?? new Date().toISOString()) };
+      return change!.type === "deletion" ? new DeletedTextRun({ ...o, ...meta }) : new InsertedTextRun({ ...o, ...meta });
+    };
+    if (n.type === "hardBreak") return [change ? track({ break: 1 }) : new TextRun({ break: 1 })];
     if (n.type === "citation") {
       const label = fmt?.labels[citeIdx++] ?? "";
-      if (!label) return [new TextRun({ text: "[missing reference]", font: FONT, color: "B00020" })];
+      if (!label) {
+        const missing = { text: "[missing reference]", font: FONT, color: "B00020" };
+        return [change ? track(missing) : new TextRun(missing)];
+      }
       if (fmt?.kind === "note") {
         const id = Object.keys(footnotes).length + 1;
         footnotes[id] = { children: [new Paragraph({ children: htmlToRuns(label, {}, FONT) })] };
-        return [new FootnoteReferenceRun(id)];
+        // Accepting a deleted note reference in Word removes its footnote with it.
+        return [change ? track({ style: "FootnoteReference", children: [new FootnoteReference(id)] }) : new FootnoteReferenceRun(id)];
       }
-      return htmlToRuns(label, marks, FONT);
+      const runs = htmlToRunOptions(label, marks, FONT);
+      return change ? runs.map(track) : runs.map((o) => new TextRun(o));
     }
     return (n.content ?? []).flatMap((c) => inline(c, marks));
   };

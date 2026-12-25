@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PATHWAY_IDS, STAGE_ORDER, resolvePathway, type PathwayId } from "../pathways";
-import { TAB_SLUGS, stageHref, stageOfTab, stageTabs, tabHref, toolTabs } from "../stage-tabs";
+import { TAB_SLUGS, shownStage, stageHref, stageOfTab, stageTabHref, stageTabs, tabHref, toolTabs, type TabSlug } from "../stage-tabs";
 
 const pathways: (PathwayId | null)[] = [null, ...PATHWAY_IDS];
 const studyRoutes = path.resolve(__dirname, "../../../app/studies/[id]");
@@ -84,7 +84,73 @@ describe("stage of a tab", () => {
     expect(stageHref("s1", "protocol", "full_study")).toBe("/studies/s1/protocol");
     expect(stageHref("s1", "execution", "evidence_synthesis")).toBe("/studies/s1/screening");
     expect(stageHref("s1", "project", null)).toBe("/studies/s1");
+    expect(stageHref("s1", "dissertation", "full_study")).toBe("/studies/s1/writing");
+    expect(stageHref("s1", "manuscript", "full_study")).toBe("/studies/s1/writing?stage=manuscript");
+    expect(stageHref("s1", "manuscript", "direct_manuscript")).toBe("/studies/s1/writing");
     expect(tabHref("s1", "overview")).toBe("/studies/s1");
     expect(tabHref("s1", "data")).toBe("/studies/s1/data");
+  });
+});
+
+describe("opening a stage from the overview", () => {
+  // What a stage link opens: the tab in its path, and the stage named in its query, as the page reads them.
+  const open = (href: string) => {
+    const url = new URL(href, "https://x.test");
+    const slug = (url.pathname.split("/")[3] ?? "overview") as TabSlug;
+    return { slug, stage: url.searchParams.get("stage") };
+  };
+  const designs = [null, "Analytical cross-sectional study", "Prospective cohort study", "Randomised controlled trial (parallel group)", "Systematic review", "Secondary data analysis", "Case report", "Narrative review"];
+
+  it("covers every pathway", () => {
+    expect(new Set(designs.map((d) => resolvePathway({ studyDesign: d }).pathway?.id ?? null))).toEqual(new Set([null, ...PATHWAY_IDS]));
+  });
+
+  it("lands on a page whose highlighted stage is the stage that was opened, on every pathway", () => {
+    for (const design of designs) {
+      const { stages, pathway } = resolvePathway({ studyDesign: design });
+      const id = pathway?.id ?? null;
+      for (const s of stages) {
+        const { slug, stage } = open(stageHref("s1", s, id));
+        expect(shownStage(slug, stage, stages, id), `${design} > ${s}`).toEqual({ stage: s, onPath: true });
+      }
+    }
+  });
+
+  it("keeps the stage when moving along its own tab row", () => {
+    for (const design of designs) {
+      const { stages, pathway } = resolvePathway({ studyDesign: design });
+      const id = pathway?.id ?? null;
+      for (const s of stages) {
+        for (const t of stageTabs(s, id)) {
+          const { slug, stage } = open(stageTabHref("s1", t.slug, s, id));
+          expect(shownStage(slug, stage, stages, id).stage, `${design} > ${s} > ${t.slug}`).toBe(s);
+        }
+      }
+    }
+  });
+
+  it("gives the Manuscript builder its own tabs, with Checklists and Publication package, on every path", () => {
+    for (const design of designs) {
+      const { stages, pathway } = resolvePathway({ studyDesign: design });
+      const id = pathway?.id ?? null;
+      expect(stages).toContain("manuscript");
+      const { slug, stage } = open(stageHref("s1", "manuscript", id));
+      const shown = shownStage(slug, stage, stages, id).stage;
+      expect(shown).toBe("manuscript");
+      const row = stageTabs(shown, id).map((t) => t.slug);
+      expect(row).toEqual(expect.arrayContaining(["writing", "checklists", "package"]));
+      expect(shownStage("checklists", null, stages, id).stage).toBe("manuscript");
+      expect(shownStage("package", null, stages, id).stage).toBe("manuscript");
+    }
+  });
+
+  it("keeps the Dissertation builder on Writing without a stage in the address, and ignores a stage that does not hold the tab", () => {
+    const { stages } = resolvePathway({ studyDesign: "Analytical cross-sectional study" });
+    expect(shownStage("writing", null, stages, "full_study").stage).toBe("dissertation");
+    expect(shownStage("writing", "dissertation", stages, "full_study").stage).toBe("dissertation");
+    expect(shownStage("writing", "manuscript", stages, "full_study").stage).toBe("manuscript");
+    expect(shownStage("writing", "execution", stages, "full_study").stage).toBe("dissertation");
+    expect(shownStage("writing", "nonsense", stages, "full_study").stage).toBe("dissertation");
+    expect(shownStage("data", "manuscript", stages, "full_study").stage).toBe("execution");
   });
 });

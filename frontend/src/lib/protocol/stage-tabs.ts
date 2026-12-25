@@ -1,4 +1,4 @@
-import { STAGE_ORDER, type PathwayId, type StageId } from "./pathways";
+import { PATHWAYS, STAGE_ORDER, isStageId, type PathwayId, type StageId } from "./pathways";
 
 // Which project tabs sit under which of the five stages. Every tab keeps its own URL (/studies/[id]/<slug>; the overview is /studies/[id]), so old links and
 // bookmarks still work; the stage is worked out from the tab being shown. A few tabs move with the pathway: on a systematic review
@@ -84,7 +84,31 @@ export function tabHref(studyId: string, tab: TabSlug): string {
   return tab === "overview" ? `/studies/${studyId}` : `/studies/${studyId}/${tab}`;
 }
 
-/** Where a stage link goes: the stage's first tab. */
+/** The stages a pathway can show, switched-off optional ones included; every stage before a design is chosen. */
+function pathwayStages(pathway: PathwayId | null): readonly StageId[] {
+  return pathway ? PATHWAYS[pathway].stages.map((s) => s.id) : STAGE_ORDER;
+}
+
+/**
+ * A tab's address inside a given stage. A tab held by two stages (Writing sits in both the Dissertation builder and the Manuscript
+ * builder) would otherwise open under the first of them, so the later stage is named in the address: /writing?stage=manuscript.
+ */
+export function stageTabHref(studyId: string, tab: TabSlug, stage: StageId, pathway: PathwayId | null): string {
+  const first = pathwayStages(pathway).find((s) => stageTabs(s, pathway).some((t) => t.slug === tab));
+  const href = tabHref(studyId, tab);
+  return first && first !== stage ? `${href}?stage=${stage}` : href;
+}
+
+/** Where a stage link goes: the stage's first tab, opened in that stage. */
 export function stageHref(studyId: string, stage: StageId, pathway: PathwayId | null): string {
-  return tabHref(studyId, stageTabs(stage, pathway)[0].slug);
+  return stageTabHref(studyId, stageTabs(stage, pathway)[0].slug, stage, pathway);
+}
+
+/**
+ * The stage a page is shown under. A stage named in the address (?stage=manuscript) wins when it is on the project's path and holds
+ * the tab; otherwise the stage is worked out from the tab, as stageOfTab does.
+ */
+export function shownStage(tab: TabSlug, requested: unknown, stages: readonly StageId[], pathway: PathwayId | null): { stage: StageId; onPath: boolean } {
+  if (isStageId(requested) && stages.includes(requested) && stageTabs(requested, pathway).some((t) => t.slug === tab)) return { stage: requested, onPath: true };
+  return stageOfTab(tab, stages, pathway);
 }

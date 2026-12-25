@@ -92,4 +92,71 @@ describe("Suggest edits (track changes)", () => {
     expect(html).toContain("<del>small</del>");
     expect(html).toContain("<ins>large</ins>");
   });
+
+  describe("citations", () => {
+    const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    // "Old claim " (1-11), a citation (11-12), " stays." (12-19).
+    const withCitation = () => {
+      const el = document.createElement("div");
+      document.body.appendChild(el);
+      return new Editor({ element: el, extensions: buildExtensions(""), content: { type: "doc", content: [{ type: "paragraph", content: [
+        { type: "text", text: "Old claim " }, { type: "citation", attrs: { items: [{ id: A }] } }, { type: "text", text: " stays." },
+      ] }] } });
+    };
+    const citations = (e: Editor) => {
+      const out: { id: string; marks: string[] }[] = [];
+      e.state.doc.descendants((n) => { if (n.type.name === "citation") out.push({ id: n.attrs.items[0].id, marks: n.marks.map((m) => m.type.name) }); });
+      return out;
+    };
+
+    it("deleting a sentence with a citation marks the citation too, so Accept all leaves no orphan citation", () => {
+      const e = withCitation(); suggest(e);
+      e.commands.deleteRange({ from: 1, to: 12 });
+      expect(citations(e)).toEqual([{ id: A, marks: ["deletion"] }]);
+      expect(listChanges(e.state.doc)).toMatchObject([{ kind: "deletion", text: "Old claim [citation]", by: ME.id }]);
+      e.storage.trackChanges.enabled = false;
+      e.view.dispatch(resolveChanges(e.state, "accept"));
+      expect(citations(e)).toEqual([]);
+      expect(plain(e)).toBe(" stays.");
+    });
+
+    it("deleting only a citation keeps it as a suggested deletion that can be rejected", () => {
+      const e = withCitation(); suggest(e);
+      e.commands.deleteRange({ from: 11, to: 12 });
+      expect(citations(e)).toEqual([{ id: A, marks: ["deletion"] }]);
+      expect(listChanges(e.state.doc)).toMatchObject([{ kind: "deletion", text: "[citation]" }]);
+      e.view.dispatch(resolveChanges(e.state, "reject"));
+      expect(citations(e)).toEqual([{ id: A, marks: [] }]);
+      expect(listChanges(e.state.doc)).toEqual([]);
+    });
+
+    it("lists an added citation as an insertion; rejecting removes it, and deleting your own simply takes it away", () => {
+      const e = withCitation(); suggest(e);
+      e.commands.insertContentAt(19, { type: "citation", attrs: { items: [{ id: B }] } });
+      expect(listChanges(e.state.doc)).toMatchObject([{ kind: "insertion", text: "[citation]", by: ME.id }]);
+      const [ins] = listChanges(e.state.doc);
+      e.view.dispatch(resolveChanges(e.state, "reject", ins));
+      expect(citations(e).map((c) => c.id)).toEqual([A]);
+      e.commands.insertContentAt(19, { type: "citation", attrs: { items: [{ id: B }] } });
+      e.commands.deleteRange({ from: 19, to: 20 });
+      expect(citations(e).map((c) => c.id)).toEqual([A]);
+      expect(listChanges(e.state.doc)).toEqual([]);
+    });
+
+    it("saves a suggested citation's mark and prints it struck through like deleted text", () => {
+      const e = withCitation(); suggest(e);
+      e.commands.deleteRange({ from: 11, to: 12 });
+      const doc = validateDoc(e.getJSON(), null);
+      const cite = doc.content[0].content!.find((n) => n.type === "citation")!;
+      expect(cite.marks).toMatchObject([{ type: "deletion", attrs: { by: ME.id, name: "Ann Lee" } }]);
+      // Other formatting on a citation is still dropped.
+      const bold = validateDoc({ type: "doc", content: [{ type: "paragraph", content: [{ type: "citation", attrs: { items: [{ id: A }] }, marks: [{ type: "bold" }] }] }] }, null);
+      expect(bold.content[0].content![0].marks).toBeUndefined();
+      const html = renderBody(doc, { labels: ["(Smith 2020)"], kind: "in-text", bibliographyHtml: [], bibliographyText: [], missing: [] } as never, { title: "T" });
+      expect(html).toContain('<del><span class="cite">(Smith 2020)</span></del>');
+      const notes = renderBody(doc, { labels: ["Smith, 2020."], kind: "note", bibliographyHtml: [], bibliographyText: [], missing: [] } as never, { title: "T" });
+      expect(notes).toContain('<del><sup class="fn">1</sup></del>');
+      expect(notes).toContain("<li><del>Smith, 2020.</del></li>");
+    });
+  });
 });
