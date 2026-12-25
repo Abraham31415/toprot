@@ -2,11 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { setManuscriptJournal } from "@/app/studies/[id]/writing/actions";
+import { setManuscriptCustomJournal, setManuscriptJournal } from "@/app/studies/[id]/writing/actions";
 import { ARTICLE_TYPE_LABEL, articleTypeFor, getJournal, journalFit, JOURNALS, limitsFor, missingSections, sectionNodes, submissionLayout, type FitStatus } from "@/lib/writing/journals";
 import type { Doc, DocNode } from "@/lib/writing/doc";
 import type { Layout } from "@/lib/writing/layout";
 import { Hint } from "@/components/ds/hint";
+import { CUSTOM_JOURNAL_ID, customLimits, EMPTY_CUSTOM_JOURNAL, type CustomJournal } from "@/lib/writing/custom-journal";
+import { CustomJournalForm } from "./custom-journal-form";
 
 // The Journal tab: choose the journal a manuscript is for. Choosing one sets its citation style and the submission layout for export,
 // and lists how the manuscript fits the journal's limits, with a button to add the sections it asks for.
@@ -19,8 +21,10 @@ const LOOK: Record<FitStatus, { mark: string; cls: string }> = {
 };
 const publishers = [...new Set(JOURNALS.map((j) => j.publisher))].sort();
 
-export function JournalPanel({ manuscriptId, initial, readOnly, doc, template, title, citedCount, layout, onLayout, onStyle, onInsert, onMessage }: {
+export function JournalPanel({ manuscriptId, initial, initialCustom = null, readOnly, doc, template, title, citedCount, layout, onLayout, onStyle, onInsert, onMessage }: {
   manuscriptId: string; initial: string | null; readOnly: boolean; doc: Doc;
+  /** A journal not in the list, with the limits typed in from its instructions ("Another journal"). */
+  initialCustom?: CustomJournal | null;
   /** The manuscript's Writing template, which says the article type (original research, case report or review). */
   template: string;
   title: string;
@@ -34,27 +38,53 @@ export function JournalPanel({ manuscriptId, initial, readOnly, doc, template, t
   onMessage: (m: string) => void;
 }) {
   const [journalId, setJournalId] = useState<string | null>(initial);
+  const [custom, setCustom] = useState<CustomJournal | null>(initialCustom);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const journal = getJournal(journalId);
   const type = articleTypeFor(template);
-  const limits = journal ? limitsFor(journal, type) : null;
+  const isCustom = journalId === CUSTOM_JOURNAL_ID;
+  const journal = isCustom ? undefined : getJournal(journalId);
+  // What the check needs, whether the journal is in the list or typed in.
+  const typedIn = useMemo(() => (custom ? customLimits(custom) : null), [custom]);
+  const view = journal ? { name: journal.name, url: journal.url, limits: limitsFor(journal, type), declined: journal.declines?.[type] }
+    : isCustom && custom ? { name: custom.name, url: custom.url, limits: typedIn, declined: undefined } : null;
+  const limits = view?.limits ?? null;
   const fit = useMemo(() => (limits ? journalFit(doc, limits, citedCount, { type, title }) : []), [doc, limits, citedCount, type, title]);
   const missing = limits ? missingSections(doc, limits) : [];
   const issues = fit.filter((f) => f.status === "over" || f.status === "missing").length;
+  const showForm = isCustom && !readOnly && (editing || !custom);
+
+  const apply = (name: string, styleId: string | null) => {
+    if (styleId) onStyle(styleId);
+    onLayout(submissionLayout(layout));
+    onMessage(styleId ? `Citations now follow ${name}'s style, and Word and PDF exports are double-spaced, 12 pt, for submission.`
+      : "Word and PDF exports are now double-spaced, 12 pt, for submission. The citation style stays as it is.");
+  };
 
   const choose = async (id: string) => {
     const next = id || null;
     const prev = journalId;
-    setJournalId(next); setError(null);
+    setJournalId(next); setError(null); setEditing(false);
+    // "Another journal" is saved with its details; until they are filled in, nothing changes.
+    if (next === CUSTOM_JOURNAL_ID && !custom) return;
     const j = getJournal(next);
-    if (j && !readOnly) {
-      onStyle(j.styleId);
-      onLayout(submissionLayout(layout));
-      onMessage(`Citations now follow ${j.name}'s style, and Word and PDF exports are double-spaced, 12 pt, for submission.`);
+    if (!readOnly) {
+      if (j) apply(j.name, j.styleId);
+      else if (next === CUSTOM_JOURNAL_ID && custom) apply(custom.name, custom.styleId);
     }
     if (readOnly) return;
     const r = await setManuscriptJournal(manuscriptId, next);
     if (r.error) { setError(r.error); setJournalId(prev); }
+  };
+
+  const saveCustom = async (c: CustomJournal) => {
+    setSaving(true); setError(null);
+    const r = await setManuscriptCustomJournal(manuscriptId, c);
+    setSaving(false);
+    if (r.error) { setError(r.error); return; }
+    setCustom(c); setEditing(false);
+    apply(c.name, c.styleId);
   };
 
   return (
@@ -64,21 +94,27 @@ export function JournalPanel({ manuscriptId, initial, readOnly, doc, template, t
         <select id="ms-journal" value={journalId ?? ""} disabled={readOnly} onChange={(e) => void choose(e.target.value)}
           className="mt-1 w-full rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none">
           <option value="">None chosen</option>
+          <option value={CUSTOM_JOURNAL_ID}>{custom ? `${custom.name} (typed in)` : "Another journal: type in its limits"}</option>
           {publishers.map((p) => (
             <optgroup key={p} label={p}>
               {JOURNALS.filter((j) => j.publisher === p).map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
             </optgroup>
           ))}
         </select>
-        {!journal && <Hint label="About this" className="mt-1">Choose the journal you will submit to. Its citation style and a submission layout are applied, and the manuscript is checked against the journal&apos;s limits and the sections it asks for. A case report or review is checked against the journal&apos;s rules for that article type, where they are recorded. You can still change the style below.</Hint>}
+        {!view && !showForm && <Hint label="About this" className="mt-1">Choose the journal you will submit to. Its citation style and a submission layout are applied, and the manuscript is checked against the journal&apos;s limits and the sections it asks for. A case report or review is checked against the journal&apos;s rules for that article type, where they are recorded. For a journal not in the list, choose Another journal and type in its limits. You can still change the style below.</Hint>}
       </div>
 
-      {journal && (
+      {showForm && (
+        <CustomJournalForm initial={custom ?? EMPTY_CUSTOM_JOURNAL} articleLabel={ARTICLE_TYPE_LABEL[type]} busy={saving} onSave={(c) => void saveCustom(c)}
+          onCancel={custom ? () => setEditing(false) : undefined} />
+      )}
+
+      {view && !showForm && (
         <div className="rounded-md border border-line p-2.5 text-xs">
           {limits ? (
             <>
               <div className="flex items-baseline justify-between gap-2">
-                <p className="font-medium text-navy">Fit for {journal.name}</p>
+                <p className="font-medium text-navy">Fit for {view.name}</p>
                 <span className={issues ? "text-amber-800" : "text-emerald-700"}>{issues ? `${issues} to fix` : "Looks ready"}</span>
               </div>
               <p className="mt-0.5 text-[11px] text-navy/55">Checked as {ARTICLE_TYPE_LABEL[type]}.</p>
@@ -100,13 +136,20 @@ export function JournalPanel({ manuscriptId, initial, readOnly, doc, template, t
             </>
           ) : (
             <p className="text-navy/75">
-              {journal.declines?.[type] ?? `No limits for ${ARTICLE_TYPE_LABEL[type]} are recorded here for ${journal.name}.`} Its citation style is still applied; check the instructions for anything else.
+              {view.declined ?? `No limits for ${ARTICLE_TYPE_LABEL[type]} are recorded here for ${view.name}.`} Its citation style is still applied; check the instructions for anything else.
             </p>
           )}
+          {isCustom && !readOnly && (
+            <button type="button" onClick={() => setEditing(true)} className="mt-2 block text-[11px] text-cobalt underline">Edit the journal&apos;s details</button>
+          )}
           <p className="mt-2 border-t border-line pt-2 text-[11px] text-navy/55">
-            Journals change their rules, and article types differ. Check the{" "}
-            <a href={journal.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-cobalt underline">instructions for authors<ExternalLink className="h-3 w-3" aria-hidden="true" /></a>{" "}
-            before you submit. Many journals also ask for line numbers, which you add in Word.
+            Journals change their rules, and article types differ.{" "}
+            {view.url ? (
+              <>Check the{" "}
+                <a href={view.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-cobalt underline">instructions for authors<ExternalLink className="h-3 w-3" aria-hidden="true" /></a>{" "}
+                before you submit.</>
+            ) : "Check the journal's instructions for authors before you submit."}{" "}
+            Many journals also ask for line numbers, which you add in Word.
           </p>
         </div>
       )}

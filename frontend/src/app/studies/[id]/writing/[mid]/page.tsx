@@ -7,6 +7,7 @@ import type { RefRow } from "@/lib/refs/convert";
 import type { Doc } from "@/lib/writing/doc";
 import type { TemplateId } from "@/lib/writing/templates";
 import { isJournalId } from "@/lib/writing/journals";
+import { CUSTOM_JOURNAL_ID, parseCustomJournal } from "@/lib/writing/custom-journal";
 import { isUuid } from "@/lib/refs/validate";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
@@ -22,7 +23,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
   const supabase = await createClient();
 
   // Every lookup starts at once; only the highlights wait on the filed PDFs, so the editor costs about three round trips instead of eight.
-  const [profile, { data: study }, { data: ms }, { data: refs }, { data: evidence }, pdfs, role, { data: tj }, { data: linked }] = await Promise.all([
+  const [profile, { data: study }, { data: ms }, { data: refs }, { data: evidence }, pdfs, role, { data: tj }, { data: linked }, { data: cj }] = await Promise.all([
     getCurrentProfile(),
     supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single(),
     supabase.from("manuscripts").select("id, study_id, title, template, style_id, revision, content").eq("id", mid).eq("study_id", studyId).single(),
@@ -34,17 +35,20 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
     // Read on its own, so the editor still opens if the target_journal column has not been added to this database yet.
     supabase.from("manuscripts").select("target_journal").eq("id", mid).maybeSingle(),
     supabase.rpc("study_linked_references", { p_study: studyId }),
+    // Also on its own, for the same reason: a database without the custom_journal column still opens the editor.
+    supabase.from("manuscripts").select("custom_journal").eq("id", mid).maybeSingle(),
   ]);
+  const customJournal = parseCustomJournal(cj?.custom_journal);
   if (!profile) redirect("/login");
   const notes: Record<string, Cells> = Object.fromEntries((evidence ?? []).map((e) => [e.reference_id as string, cleanCells(e.cells)]));
   if (!study || !ms) notFound();
-  const targetJournal = isJournalId(tj?.target_journal) ? (tj!.target_journal as string) : null;
+  const targetJournal = isJournalId(tj?.target_journal) || (tj?.target_journal === CUSTOM_JOURNAL_ID && customJournal) ? (tj!.target_journal as string) : null;
   const references = [...(refs ?? []), ...((linked as unknown[] | null) ?? []).map((r) => ({ ...(r as object), id: (r as { link_id: string }).link_id }))] as (RefRow & { id: string })[];
 
   return (
     <div className="min-h-screen bg-paper">
       <ManuscriptEditor
-        manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, targetJournal, revision: ms.revision, content: ms.content as Doc }}
+        manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, targetJournal, customJournal, revision: ms.revision, content: ms.content as Doc }}
         references={references}
         notes={notes}
         pdfs={pdfs}
