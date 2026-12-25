@@ -1,5 +1,7 @@
 import type { createClient } from "@/lib/supabase/server";
 import type { ProtocolSnapshot } from "./protocol-blocks";
+import { cleanBackground } from "@/lib/protocol/background";
+import { figuresIn } from "@/lib/protocol/background-cites";
 import { questionnaireAppendices, type QuestionnaireVersionRow } from "@/lib/package/questionnaires";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -73,6 +75,25 @@ async function loadScoped(supabase: Client, studyId: string, scope: Scope): Prom
     })),
     variables: (variables ?? []) as ProtocolSnapshot["variables"],
     questionnaires: questionnaireAppendices((qv ?? []) as QuestionnaireVersionRow[]),
+    background_ref_figures: await refFigures(supabase, studyId, fields.background),
   };
   return { snapshot, versionId: (v as { id: string }).id };
+}
+
+/**
+ * The figures in the title and abstract of each reference the Background cites. A part written before each sentence kept its own
+ * references uses them to put a citation with the sentences that hold one of that paper's figures (lib/protocol/background-cites.ts).
+ */
+async function refFigures(supabase: Client, studyId: string, background: unknown): Promise<Record<string, string[]> | null> {
+  const bg = cleanBackground(background);
+  const ids = [...new Set(Object.values(bg.refs ?? {}).flat())].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 200);
+  if (!ids.length) return null;
+  const { data, error } = await supabase.from("study_references").select("id, title, abstract").eq("study_id", studyId).in("id", ids);
+  if (error || !data) return null;
+  const out: Record<string, string[]> = {};
+  for (const r of data as { id: string; title: string | null; abstract: string | null }[]) {
+    const figs = figuresIn(`${r.title ?? ""}\n${r.abstract ?? ""}`);
+    if (figs.length) out[r.id] = figs.slice(0, 300);
+  }
+  return out;
 }
