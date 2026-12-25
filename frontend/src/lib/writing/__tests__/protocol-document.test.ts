@@ -91,7 +91,10 @@ describe("background parts keep their citations", () => {
     const ref = "0b0c5a10-1d2e-4f3a-9b8c-7d6e5f4a3b2c";
     const nodes = buildBlockContent("problem_statement", { ...P, background: { problem: "Cataract is common", gap: "No local data", refs: { problem: [ref, "not-an-id"] } } });
     expect(nodes).toHaveLength(2);
-    expect(nodes[0].content?.[2]).toEqual({ type: "citation", attrs: { items: [{ id: ref }] } });
+    // The citation sits inside the sentence, before its full stop.
+    expect(nodes[0].content).toEqual([
+      { type: "text", text: "Cataract is common " }, { type: "citation", attrs: { items: [{ id: ref }] } }, { type: "text", text: "." },
+    ]);
     expect(nodes[1].content).toHaveLength(1);
     expect(buildBlockContent("justification", P)).toEqual([]);
   });
