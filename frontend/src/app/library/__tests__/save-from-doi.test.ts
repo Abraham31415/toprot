@@ -7,7 +7,7 @@ const PDF = new TextEncoder().encode("%PDF-1.7 test");
 
 const state: {
   user: { id: string } | null; copies: { url: string; pdfUrl?: string; host: string }[]; fetched: string[]; failUrls: Set<string>;
-  uploads: string[]; stored: Map<string, Uint8Array>; docs: Row[]; updates: Row[]; refs: Row[]; access: Row | null; upserts: Row[]; deletes: number;
+  uploads: string[]; stored: Map<string, Uint8Array>; docs: Row[]; updates: Row[]; refs: Row[]; access: Row | null; upserts: Row[]; deletes: number; libraryDocs?: number;
 } = { user: null, copies: [], fetched: [], failUrls: new Set(), uploads: [], stored: new Map(), docs: [], updates: [], refs: [], access: null, upserts: [], deletes: 0 };
 
 /** A chainable query whose result is decided when it is awaited, from the table and the filters given. */
@@ -53,7 +53,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => userDb }));
 vi.mock("@/lib/pdf/store", () => ({
   PDF_BUCKET: "research-pdfs",
   adminDb: () => ({
-    rpc: async () => ({ data: { plan: "free", max_documents: 100, max_storage_bytes: 1e9, max_file_bytes: 20e6, documents: 0, bytes: 0 }, error: null }),
+    rpc: async () => ({ data: { plan: "free", max_documents: 100, max_storage_bytes: 1e9, max_file_bytes: 20e6, documents: state.libraryDocs ?? 0, bytes: 0 }, error: null }),
     from: () => ({ insert: async (row: Row) => { state.docs.push({ ...row, reference_id: null, study_id: null }); return { error: null }; } }),
   }),
   cleanupAbandonedUploads: async () => 0,
@@ -86,7 +86,7 @@ import { getLibraryAccess, saveLibraryAccess, savePdfFromDoi } from "../actions"
 beforeEach(() => {
   state.user = { id: "u1" };
   state.copies = [{ url: "https://repo.example.org/1", pdfUrl: "https://repo.example.org/1.pdf", host: "repository" }];
-  state.fetched = []; state.failUrls = new Set(); state.uploads = []; state.stored = new Map(); state.docs = []; state.updates = []; state.upserts = []; state.deletes = 0; state.access = null;
+  state.fetched = []; state.failUrls = new Set(); state.uploads = []; state.stored = new Map(); state.docs = []; state.updates = []; state.upserts = []; state.deletes = 0; state.access = null; state.libraryDocs = 0;
   state.refs = [{ id: REF, study_id: STUDY, title: "A study of things", doi: "10.1000/xyz" }];
 });
 
@@ -111,11 +111,16 @@ describe("savePdfFromDoi", () => {
   });
   it("says so when there is no free PDF, or only a web page, and fetches nothing", async () => {
     state.copies = [];
-    expect(await savePdfFromDoi("10.1000/xyz")).toEqual({ ok: false, error: "No free copy of this paper was found." });
+    expect(await savePdfFromDoi("10.1000/xyz")).toEqual({ ok: false, noCopy: true, error: "No free copy of this paper was found." });
     state.copies = [{ url: "https://publisher.example.com/a", host: "publisher" }];
     expect(await savePdfFromDoi("10.1000/xyz")).toMatchObject({ ok: false, error: expect.stringContaining("web page, not a PDF") });
     expect(state.fetched).toEqual([]);
     expect(state.uploads).toEqual([]);
+  });
+  it("marks a full library, so a run of saves can stop, and fetches nothing", async () => {
+    state.libraryDocs = 100;
+    expect(await savePdfFromDoi("10.1000/xyz")).toMatchObject({ ok: false, limit: true, error: expect.stringContaining("maximum of 100 PDFs") });
+    expect(state.fetched).toEqual([]);
   });
   it("reports a failed download with the way round it", async () => {
     state.failUrls.add("https://repo.example.org/1.pdf");

@@ -16,7 +16,8 @@ import { EMPTY, apiQuery, chosenDbs, limitsText, typedText, externalSearches, lo
 import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeForSend, saveInBatches, sendCollectionName, sendSummary, type SendTally } from "@/lib/literature/send-search";
 import { Hint } from "@/components/ds/hint";
 import { FullText } from "@/components/literature/full-text";
-import { getLibraryAccess, pdfsInLibraryForDois } from "@/app/library/actions";
+import { getLibraryAccess, pdfsInLibraryForDois, savePdfFromDoi } from "@/app/library/actions";
+import { pdfSummaryText, saveFreePdfs, type PdfCandidate } from "@/lib/literature/save-pdfs";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
@@ -84,7 +85,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [saving, setSaving] = useState(false);
   const [logMsg, setLogMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [alsoEvidence, setAlsoEvidence] = useState(true);
-  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string; studyId?: string; evidence?: boolean } | null>(null);
+  const [alsoPdfs, setAlsoPdfs] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string; studyId?: string; evidence?: boolean; library?: boolean } | null>(null);
   const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
   const [chase, setChase] = useState<Chase | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -361,6 +363,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     if (!studyId || !chosen.length) return;
     setSaving(true); setSaveMsg(null);
     const total = { saved: 0, skipped: 0, failed: [] as { reason: string }[], addedToEvidence: 0, evidenceError: "" };
+    // Papers now in the project, for "Also save free PDFs to my library".
+    const forPdfs: PdfCandidate[] = [];
     let error = "";
     try {
       for (let i = 0; i < chosen.length; i += SAVE_BATCH) {
@@ -368,6 +372,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
         const batch = chosen.slice(i, i + SAVE_BATCH);
         const r = await saveWorksToStudy(studyId, batch.map((w) => ({ doi: w.doi, pmid: w.pmid, openalexId: w.openalexId, epmcId: w.epmcId, s2Id: w.s2Id, source: w.source, title: w.title })), { evidence: alsoEvidence, collectionId: collectionId || null });
         if (r.error) { error = r.error; break; }
+        batch.forEach((w, k) => { const ref = r.referenceIds?.[k]; if (ref) forPdfs.push({ doi: w.doi, referenceId: ref, inLibrary: !!libraryPdfs[normalizeDoi(w.doi) ?? ""] }); });
         total.saved += r.saved; total.skipped += r.skipped.length; total.failed.push(...r.failed); total.addedToEvidence += r.addedToEvidence ?? 0;
         if (r.evidenceError) total.evidenceError = r.evidenceError;
         // A rate limit stops the server's batch; the rest would only fail the same way.
@@ -381,8 +386,17 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
         `${total.saved} saved`, total.skipped ? `${total.skipped} already in the project` : "", total.failed.length ? `${total.failed.length} could not be saved (${total.failed[0].reason})` : "",
         reached < chosen.length ? `${chosen.length - reached} not tried` : "", total.addedToEvidence ? `${total.addedToEvidence} added to the evidence table` : "",
       ].filter(Boolean);
-      setSaveMsg({ ok: !total.failed.length && !total.evidenceError && !error && reached === chosen.length, text: parts.join(", ") + "." + (total.evidenceError ? ` ${total.evidenceError}` : "") + (error ? ` ${error}` : ""), studyId, evidence: total.addedToEvidence > 0 });
+      let text = parts.join(", ") + "." + (total.evidenceError ? ` ${total.evidenceError}` : "") + (error ? ` ${error}` : "");
+      const ok = !total.failed.length && !total.evidenceError && !error && reached === chosen.length;
+      setSaveMsg({ ok, text, studyId, evidence: total.addedToEvidence > 0 });
       if (total.saved) getLiteratureContext(studyId).then((c) => setContext(c)).catch(() => {});
+      if (alsoPdfs && forPdfs.length) {
+        const pdfs = await saveFreePdfs(forPdfs, (doi, referenceId) => savePdfFromDoi(doi, { studyId, referenceId }),
+          (done, all) => setSaveMsg({ ok, text: `${text} Saving free PDFs ${done} of ${all}...`, studyId, evidence: total.addedToEvidence > 0 }));
+        if (Object.keys(pdfs.ids).length) setLibraryPdfs((m) => ({ ...m, ...pdfs.ids }));
+        text = `${text} ${pdfSummaryText(pdfs)}`;
+        setSaveMsg({ ok: ok && !pdfs.limit && !pdfs.failed, text, studyId, evidence: total.addedToEvidence > 0, library: pdfs.saved + pdfs.inLibrary > 0 });
+      }
     }
     setSaving(false);
   }
@@ -732,13 +746,15 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                       </select></div>
                   )}
                   <label className="flex w-full items-center gap-2 text-xs text-navy/75"><input type="checkbox" checked={alsoEvidence} onChange={(e) => setAlsoEvidence(e.target.checked)} /> Also add to the project&apos;s evidence table</label>
+                  <label className="flex w-full items-center gap-2 text-xs text-navy/75"><input type="checkbox" checked={alsoPdfs} onChange={(e) => setAlsoPdfs(e.target.checked)} /> Also save free PDFs to my library
+                    <Hint label="About free PDFs" compact>Only papers with a free, legal copy are downloaded, one at a time. They are filed under this project and count toward your library&apos;s space on your plan. When the library is full, the rest are skipped and counted.</Hint></label>
                   <button type="button" disabled={saving} onClick={save} className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50 sm:w-auto"><FolderPlus className="h-4 w-4" aria-hidden="true" /> {saving ? "Saving..." : `Save ${chosen.length}`}</button>
                 </div>
               )}
               {saveMsg && (
                 <p role="status" className={`mt-2 text-sm ${saveMsg.ok ? "text-teal-ink" : "text-red-700"}`}>
                   {saveMsg.text}
-                  {saveMsg.studyId && <> <Link href={`/studies/${saveMsg.studyId}/references`} className="text-cobalt underline">Open references</Link>{saveMsg.evidence && <> · <Link href={`/studies/${saveMsg.studyId}/evidence`} className="text-cobalt underline">Evidence table</Link></>}</>}
+                  {saveMsg.studyId && <> <Link href={`/studies/${saveMsg.studyId}/references`} className="text-cobalt underline">Open references</Link>{saveMsg.evidence && <> · <Link href={`/studies/${saveMsg.studyId}/evidence`} className="text-cobalt underline">Evidence table</Link></>}{saveMsg.library && <> · <Link href="/library" className="text-cobalt underline">PDF library</Link></>}</>}
                 </p>
               )}
             </div>
