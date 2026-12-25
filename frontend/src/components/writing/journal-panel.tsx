@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { setManuscriptCustomJournal, setManuscriptJournal } from "@/app/studies/[id]/writing/actions";
 import { ARTICLE_TYPE_LABEL, articleTypeFor, getJournal, journalFit, JOURNALS, limitsFor, missingSections, sectionNodes, submissionLayout, type FitStatus } from "@/lib/writing/journals";
@@ -11,6 +11,11 @@ import { CUSTOM_JOURNAL_ID, customLimits, EMPTY_CUSTOM_JOURNAL, type CustomJourn
 import { CustomJournalForm } from "./custom-journal-form";
 import { JournalFitReview } from "./journal-fit-review";
 import type { JournalReview } from "@/lib/writing/journal-review";
+import { citationCheck, type CheckRef } from "@/lib/writing/checks";
+import { guidelineFor, readyList } from "@/lib/writing/ready";
+import { getChecklist } from "@/lib/checklists/data";
+import { getReportingSetup, type ReportingSetup } from "@/app/studies/[id]/writing/ai-actions";
+import { ReadyToSubmit } from "./ready-to-submit";
 
 // The Journal tab: choose the journal a manuscript is for. Choosing one sets its citation style and the submission layout for export,
 // and lists how the manuscript fits the journal's limits, with a button to add the sections it asks for.
@@ -23,7 +28,7 @@ const LOOK: Record<FitStatus, { mark: string; cls: string }> = {
 };
 const publishers = [...new Set(JOURNALS.map((j) => j.publisher))].sort();
 
-export function JournalPanel({ studyId, manuscriptId, initial, initialCustom = null, initialReview = null, canReview, flush, onShow, readOnly, doc, template, title, citedCount, layout, onLayout, onStyle, onInsert, onMessage }: {
+export function JournalPanel({ studyId, manuscriptId, initial, initialCustom = null, initialReview = null, canReview, flush, onShow, styleId, checkRefs, readOnly, doc, template, title, citedCount, layout, onLayout, onStyle, onInsert, onMessage }: {
   manuscriptId: string; initial: string | null; readOnly: boolean; doc: Doc;
   /** A journal not in the list, with the limits typed in from its instructions ("Another journal"). */
   initialCustom?: CustomJournal | null;
@@ -36,6 +41,10 @@ export function JournalPanel({ studyId, manuscriptId, initial, initialCustom = n
   flush: () => Promise<boolean>;
   /** Selects a quote in the editor; false when the words are no longer there. */
   onShow: (quote: string) => boolean;
+  /** The manuscript's citation style now. */
+  styleId: string;
+  /** The project's references, for the citation check in the ready list. */
+  checkRefs: CheckRef[];
   /** The manuscript's Writing template, which says the article type (original research, case report or review). */
   template: string;
   title: string;
@@ -61,10 +70,27 @@ export function JournalPanel({ studyId, manuscriptId, initial, initialCustom = n
   const view = journal ? { name: journal.name, url: journal.url, limits: limitsFor(journal, type), declined: journal.declines?.[type] }
     : isCustom && custom ? { name: custom.name, url: custom.url, limits: typedIn, declined: undefined } : null;
   const limits = view?.limits ?? null;
-  const fit = useMemo(() => (limits ? journalFit(doc, limits, citedCount, { type, title }) : []), [doc, limits, citedCount, type, title]);
+  const fit = limits ? journalFit(doc, limits, citedCount, { type, title }) : [];
   const missing = limits ? missingSections(doc, limits) : [];
   const issues = fit.filter((f) => f.status === "over" || f.status === "missing").length;
   const showForm = isCustom && !readOnly && (editing || !custom);
+
+  // The ready list: results that already exist, gathered in one place.
+  const [review, setReview] = useState<JournalReview | null>(initialReview);
+  const [setup, setSetup] = useState<ReportingSetup | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getReportingSetup(studyId).then((r) => { if (live && r.value) setSetup(r.value); }).catch(() => {});
+    return () => { live = false; };
+  }, [studyId]);
+  const citations = useMemo(() => citationCheck(doc, checkRefs), [doc, checkRefs]);
+  const guideline = getChecklist(guidelineFor(template, setup?.suggested ?? null) ?? "");
+  const ready = readyList({
+    journal: view?.name ?? null, fit: view?.limits ? fit : null,
+    journalStyleId: journal?.styleId ?? (isCustom ? custom?.styleId ?? null : null), styleId,
+    citations, review,
+    reporting: guideline && setup ? { name: guideline.name, total: guideline.items.length, marks: setup.marks[guideline.id] ?? {} } : null,
+  });
 
   const apply = (name: string, styleId: string | null) => {
     if (styleId) onStyle(styleId);
@@ -100,6 +126,7 @@ export function JournalPanel({ studyId, manuscriptId, initial, initialCustom = n
 
   return (
     <div className="space-y-3">
+      <ReadyToSubmit items={ready} />
       <div>
         <label htmlFor="ms-journal" className="block text-xs font-medium text-navy">Target journal</label>
         <select id="ms-journal" value={journalId ?? ""} disabled={readOnly} onChange={(e) => void choose(e.target.value)}
@@ -165,7 +192,7 @@ export function JournalPanel({ studyId, manuscriptId, initial, initialCustom = n
         </div>
       )}
       {view && !showForm && (
-        <JournalFitReview studyId={studyId} manuscriptId={manuscriptId} journalName={view.name} canRun={canReview} initial={initialReview} flush={flush} onShow={onShow} />
+        <JournalFitReview studyId={studyId} manuscriptId={manuscriptId} journalName={view.name} canRun={canReview} review={review} onReview={setReview} flush={flush} onShow={onShow} />
       )}
       {error && <p role="alert" className="rounded bg-red-50 px-2 py-1.5 text-xs text-red-800">{error}</p>}
     </div>

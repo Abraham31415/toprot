@@ -760,7 +760,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
               {tab === "style" && (
                 <>
                   <JournalPanel studyId={studyId} manuscriptId={id} initial={manuscript.targetJournal} initialReview={manuscript.journalReview ?? null} canReview={canComment || !readOnly}
-                    flush={async () => { if (!dirty.current) return true; return doSave(); }} onShow={(q) => !!editor && showQuote(editor, q)} readOnly={readOnly} doc={docSnap} template={manuscript.template} title={title} initialCustom={manuscript.customJournal ?? null} citedCount={citedCount}
+                    flush={async () => { if (!dirty.current) return true; return doSave(); }} onShow={(q) => !!editor && showQuote(editor, q)} styleId={styleState.styleId} checkRefs={checkRefs} readOnly={readOnly} doc={docSnap} template={manuscript.template} title={title} initialCustom={manuscript.customJournal ?? null} citedCount={citedCount}
                     layout={layout} onLayout={(l) => { setLayout(l); saveLayout(id, l); }} onStyle={styleState.setStyleId}
                     onInsert={(nodes) => { if (editor) editor.chain().focus().insertContentAt(editor.state.doc.content.size, nodes).scrollIntoView().run(); }}
                     onMessage={setMessage} />
