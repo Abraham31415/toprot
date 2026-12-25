@@ -260,7 +260,7 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false, studi
             {meaningSearch && (
               <label className="mt-2 flex items-start gap-2 text-xs text-navy/75">
                 <input type="checkbox" className="mt-0.5" checked={byMeaning} onChange={(e) => setByMeaning(e.target.checked)} />
-                <span>Also match by meaning, so &quot;infant mortality&quot; finds &quot;deaths in the first year of life&quot;. Passages are compared using embeddings from Voyage AI.</span>
+                <span>Also match by meaning, so &quot;infant mortality&quot; finds &quot;deaths in the first year of life&quot;.</span>
               </label>
             )}
             {searchNote && <p role="status" className="mt-2 text-xs text-navy/70">{searchNote}</p>}
@@ -280,7 +280,6 @@ export function LibraryView({ docs, userId, limits, meaningSearch = false, studi
 
           <section aria-labelledby="lib-ask-h" className="rounded-md border border-line bg-white p-4">
             <h2 id="lib-ask-h" className="text-sm font-semibold text-navy">Ask your PDFs</h2>
-            <p className="mt-1 text-xs text-navy/65">Every quote is checked against the PDF text.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <label htmlFor="lib-question" className="sr-only">Your question</label>
               <input id="lib-question" className={`${field} flex-1`} value={question} maxLength={1000} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && question.trim().length >= 5 && ask()} placeholder="e.g. What sample size did the authors use, and how did they justify it?" />

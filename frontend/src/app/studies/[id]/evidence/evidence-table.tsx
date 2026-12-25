@@ -300,7 +300,7 @@ function FillPanel({ fill, cells, label, onUse, onClose }: { fill: Fill; cells: 
       <AiLabel className="mb-1.5" note="Suggested by AI from this PDF. Each value comes with the words it was taken from, found in the PDF, but check it before you use it." />
       <div className="flex flex-wrap items-start gap-3">
         <p className="text-sm text-navy">
-          Suggestions from <span className="font-medium">{pdfTitle}</span>. Each comes with the words it was taken from, found in the PDF. Nothing is saved until you choose Use.
+          Suggestions from <span className="font-medium">{pdfTitle}</span>.
         </p>
         <button type="button" onClick={onClose} className="ml-auto text-xs text-navy/60 underline">Close</button>
       </div>

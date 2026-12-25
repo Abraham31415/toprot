@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { numbersIn, traced, type DraftResult, type DraftSource } from "@/lib/writing/ai";
+import { anchorsFrom, type FieldCite } from "./background-cites";
 import { FIELD_BRIEF, BACKGROUND_FIELDS, type BackgroundKey, type PaperScope } from "./background";
 
 // AI help for the protocol's Background, problem statement and justification (reorganisation plan, PR 11). Drafting reuses the
@@ -34,6 +35,8 @@ export type FieldDraft = {
   text: string;
   /** Saved references the kept sentences cite, to add to the field's citations. */
   refIds: string[];
+  /** Which kept sentence cites which references, so each citation is placed inside the sentence it supports. */
+  cites: FieldCite[];
   /** Sentences left out because a figure or claim could not be matched to the paper they cite. */
   leftOut: number;
   /** What the field needs that the filed papers do not give, for the author to fill. */
@@ -51,6 +54,7 @@ export function draftToField(draft: DraftResult, sources: DraftSource[]): FieldD
   const papers = sources.filter((s) => s.kind === "reference" || s.kind === "pdf");
   const kept: string[] = [];
   const refIds = new Set<string>();
+  const cited: DraftResult["paragraphs"][number] = [];
   let leftOut = 0;
   for (const para of draft.paragraphs) {
     const sentences: string[] = [];
@@ -61,10 +65,11 @@ export function draftToField(draft: DraftResult, sources: DraftSource[]): FieldD
       if (s.flags.length || nums.some((n) => !traced(n, pool))) { leftOut++; continue; }
       sentences.push(s.text.trim());
       for (const id of s.refIds) refIds.add(id);
+      cited.push({ ...s, text: s.text.trim() });
     }
     if (sentences.length) kept.push(sentences.join(" "));
   }
-  return { text: kept.join("\n\n"), refIds: [...refIds], leftOut, gaps: draft.gaps };
+  return { text: kept.join("\n\n"), refIds: [...refIds], cites: anchorsFrom(cited), leftOut, gaps: draft.gaps };
 }
 
 // ---- Checking the gap, problem and justification against the objectives ----

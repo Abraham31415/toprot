@@ -92,7 +92,6 @@ export function ResultView({ result, style, canExport, onExport, onSaveChart }: 
           <button type="button" className="inline-flex items-center gap-1 text-xs text-primary hover:underline" onClick={async () => { await navigator.clipboard.writeText(result.methodsText); flash("m"); }}><ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />{copied === "m" ? "Copied" : "Copy"}</button>
         </div>
         <p className="mt-1 text-sm text-ink-soft">{result.methodsText}</p>
-        <p className="type-caption mt-2">Generated from the analysis settings, not by AI.</p>
       </section>
     </article>
   );

@@ -58,8 +58,6 @@ function Point({ p, canSend }: { p: VerifiedPoint; canSend?: CanSend }) {
 
 export const OCR_CAUTION = "This text was read from a scanned page by OCR, which can misread letters and numbers. Check it against the original page before you quote it.";
 
-export const AI_NOTE = "Statements marked with the sparkle are written by AI. Only the green quoted passages are checked word for word against your PDF's extracted text. Page numbers are PDF pages, which can differ from the printed page numbers.";
-
 export function AnswerView({ result, canSend }: { result: AskResult; canSend?: CanSend }) {
   return (
     <section aria-label="Answer" className="mt-4">
@@ -71,7 +69,6 @@ export function AnswerView({ result, canSend }: { result: AskResult; canSend?: C
           {result.note && <p className="mt-2 text-xs text-navy/70">Note from the AI: {result.note}</p>}
         </>
       )}
-      <p className="mt-3 text-xs text-navy/60">{AI_NOTE}</p>
       {result.sources.length > 0 && (
         <details className="mt-3 rounded-md border border-line bg-white p-3 text-sm">
           <summary className="cursor-pointer font-medium text-navy">Passages the answer is based on ({result.sources.length})</summary>
@@ -128,7 +125,7 @@ export function CompareView({ papers, canSend }: { papers: VerifiedPaper[]; canS
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-navy/60">&ldquo;Not stated&rdquo; means the passages read did not say, not that the paper does not. {papers.some((p) => p.cells.some((c) => c.ocr)) ? `${OCR_CAUTION} ` : ""}{AI_NOTE}</p>
+      {papers.some((p) => p.cells.some((c) => c.ocr)) && <p className="mt-2 text-xs text-navy/60">{OCR_CAUTION}</p>}
     </section>
   );
 }

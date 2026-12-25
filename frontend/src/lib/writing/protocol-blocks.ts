@@ -5,6 +5,7 @@ import { objectiveSizeText } from "@/lib/protocol/objective-sample-size";
 import { cleanFramework, frameworkText, withVariableNames, type Framework } from "@/lib/protocol/framework";
 import type { VariableRole } from "@/lib/protocol/types";
 import { frontSections } from "@/lib/protocol/background";
+import { placeCitations } from "@/lib/protocol/background-cites";
 import { cleanAnalysisPlan } from "@/lib/protocol/objective-links";
 import { sizedObjectives } from "@/lib/protocol/objective-sample-size";
 import type { QuestionnaireAppendix } from "@/lib/package/questionnaires";
@@ -88,6 +89,11 @@ export type ProtocolSnapshot = {
   conceptual_framework?: unknown;
   /** Background, problem and justification parts with the references each cites (lib/protocol/background.ts), and the scope. */
   background?: unknown;
+  /**
+   * Figures found in the title and abstract of each reference the Background cites, by reference id. For parts written before each
+   * sentence kept its references: a reference goes with the sentences that hold one of its own figures.
+   */
+  background_ref_figures?: Record<string, string[]> | null;
   scope?: string | null;
   /** Planned analyses, each tied to an objective (lib/protocol/objective-links.ts). */
   analysis_plan?: unknown;
@@ -364,9 +370,16 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
     case "justification": {
       const key = id === "background_section" ? "background" : id;
       const sec = frontSections(p.background).find((x) => x.key === key);
-      return (sec?.parts ?? []).map((part) => {
+      // Each citation inside the sentence it supports, before its full stop; never a group of citations after the part.
+      return (sec?.parts ?? []).flatMap((part) => {
         const refs = part.refs.filter((r) => UUID_RE.test(r)).slice(0, 30);
-        return { type: "paragraph", content: [txt(sentence(clean(part.text).replace(/\s*\n+\s*/g, " "))), ...(refs.length ? [txt(" "), { type: "citation", attrs: { items: refs.map((r) => ({ id: r })) } }] : [])] };
+        return placeCitations({ text: clean(part.text), refs, cites: part.cites, refFigures: p.background_ref_figures ?? {} }).map((segs): DocNode => {
+          const content = segs.map((g): DocNode => ("text" in g ? txt(g.text) : { type: "citation", attrs: { items: g.cite } }));
+          // Each paragraph ends with a full stop, as before.
+          const last = content[content.length - 1];
+          if (last?.type === "text" && last.text && !/[.!?]["'\u201d\u2019)\]]*$/.test(last.text)) last.text = sentence(last.text.trimEnd());
+          return { type: "paragraph", content };
+        });
       });
     }
     case "scope":
