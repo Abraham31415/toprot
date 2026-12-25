@@ -37,9 +37,9 @@ export type Exposure2x2Result = {
   orCi: Interval;
   rd: number;
   rdCi: Interval;
-  /** (p1 - p0) / p1, the attributable fraction among the exposed. */
+  /** (p1 - p0) / p1, the attributable fraction among the exposed (NaN when the exposed risk is 0). */
   afe: number;
-  /** Levin's population attributable fraction using the exposure prevalence in the whole sample. */
+  /** Levin's population attributable fraction using the exposure prevalence in the whole sample, computed as (p - p0) / p (NaN with no outcomes). */
   paf: number;
   nnt: number | null;
   nntNote: string;
@@ -47,33 +47,40 @@ export type Exposure2x2Result = {
 
 /**
  * Exposure-outcome table. Rows: exposed (a = outcome, b = no outcome), unexposed (c, d).
- * A Haldane-Anscombe 0.5 correction is applied to every cell when any cell is zero.
+ * When any cell is zero, a Haldane-Anscombe 0.5 correction is added to every cell for the ratio measures (OR, RR and their intervals) only.
+ * Risks, the risk difference and its Wald interval, the attributable fractions and the NNT use the observed counts.
  */
 export function analyzeExposure(t: Table2x2, conf = 0.95): Exposure2x2Result {
   const z = zCrit(conf);
   const corrected = t.a === 0 || t.b === 0 || t.c === 0 || t.d === 0;
+  // Ratio measures (corrected when a cell is zero).
   const k = corrected ? 0.5 : 0;
-  const a = t.a + k, b = t.b + k, c = t.c + k, d = t.d + k;
-  const n1 = a + b, n0 = c + d;
-  const p1 = a / n1, p0 = c / n0;
-  const rr = p1 / p0;
-  const rrCi = logCi(rr, Math.sqrt(1 / a - 1 / n1 + 1 / c - 1 / n0), z);
-  const or = (a * d) / (b * c);
-  const orCi = logCi(or, Math.sqrt(1 / a + 1 / b + 1 / c + 1 / d), z);
+  const ka = t.a + k, kb = t.b + k, kc = t.c + k, kd = t.d + k;
+  const kn1 = ka + kb, kn0 = kc + kd;
+  const rr = (ka / kn1) / (kc / kn0);
+  const rrCi = logCi(rr, Math.sqrt(1 / ka - 1 / kn1 + 1 / kc - 1 / kn0), z);
+  const or = (ka * kd) / (kb * kc);
+  const orCi = logCi(or, Math.sqrt(1 / ka + 1 / kb + 1 / kc + 1 / kd), z);
+  // Risk-based measures from the observed counts.
+  const n1 = t.a + t.b, n0 = t.c + t.d;
+  const p1 = n1 > 0 ? t.a / n1 : NaN, p0 = n0 > 0 ? t.c / n0 : NaN;
   const rd = p1 - p0;
   const rdSe = Math.sqrt((p1 * (1 - p1)) / n1 + (p0 * (1 - p0)) / n0);
   const rdCi = { lower: rd - z * rdSe, upper: rd + z * rdSe };
-  const pe = n1 / (n1 + n0);
-  const paf = (pe * (rr - 1)) / (1 + pe * (rr - 1));
+  const pAll = (t.a + t.c) / (n1 + n0);
+  // (p - p0) / p equals Levin's Pe(RR - 1) / (1 + Pe(RR - 1)) with Pe the sample exposure prevalence, and stays defined when p0 = 0.
+  const paf = pAll > 0 ? (pAll - p0) / pAll : NaN;
+  const afe = p1 > 0 ? (p1 - p0) / p1 : NaN;
   let nnt: number | null = null;
   let nntNote = "";
-  if (rd === 0) nntNote = "Risk difference is zero, so NNT/NNH is not defined.";
+  if (!Number.isFinite(rd)) nntNote = "A risk is not defined, so NNT/NNH is not defined.";
+  else if (rd === 0) nntNote = "Risk difference is zero, so NNT/NNH is not defined.";
   else {
     nnt = 1 / Math.abs(rd);
     nntNote = rd < 0 ? "Number needed to treat (exposure lowers risk)." : "Number needed to harm (exposure raises risk).";
     if (rdCi.lower < 0 && rdCi.upper > 0) nntNote += " The risk difference interval includes 0, so the NNT/NNH interval is not finite.";
   }
-  return { corrected, riskExposed: p1, riskUnexposed: p0, rr, rrCi, or, orCi, rd, rdCi, afe: (p1 - p0) / p1, paf, nnt, nntNote };
+  return { corrected, riskExposed: p1, riskUnexposed: p0, rr, rrCi, or, orCi, rd, rdCi, afe, paf, nnt, nntNote };
 }
 
 export type DiagnosticResult = {

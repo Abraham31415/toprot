@@ -67,29 +67,32 @@ export function LinkedTableDialog({ studyId, editor, onClose, onMessage }: { stu
 
 /** Replaces every linked table in the document with the current contents of its saved analysis. Returns a summary for the user. */
 export async function updateLinkedTables(studyId: string, editor: Editor): Promise<string> {
-  const found: { pos: number; size: number; analysisId: string; tableIndex: number }[] = [];
+  const found: { pos: number; analysisId: string; tableIndex: number }[] = [];
   editor.state.doc.descendants((node, pos) => {
     if (node.type.name === "table" && typeof node.attrs.linkedAnalysis === "string") {
-      found.push({ pos, size: node.nodeSize, analysisId: node.attrs.linkedAnalysis, tableIndex: Number(node.attrs.linkedTable ?? 0) });
+      found.push({ pos, analysisId: node.attrs.linkedAnalysis, tableIndex: Number(node.attrs.linkedTable ?? 0) });
       return false;
     }
     return true;
   });
   if (!found.length) return "This manuscript has no linked tables.";
   const fresh = await Promise.all(found.map((f) => getLinkedTable(studyId, f.analysisId, f.tableIndex)));
-  let tr = editor.state.tr, updated = 0, missing = 0, moved = 0, stale = 0;
+  let tr = editor.state.tr, updated = 0, missing = 0, moved = 0, stale = 0, shifted = 0;
   // Replace from the end so earlier positions stay valid.
   for (let k = found.length - 1; k >= 0; k--) {
     const t = fresh[k].table;
     if (!t) { missing++; continue; }
+    // The manuscript may have changed while the tables loaded: only replace the table if it is still where it was.
+    const now = tr.doc.nodeAt(found[k].pos);
+    if (!now || now.type.name !== "table" || now.attrs.linkedAnalysis !== found[k].analysisId) { shifted++; continue; }
     // A table whose analysis was re-run on newer data now points to the newest run.
     const link = { analysisId: t.analysisId ?? found[k].analysisId, tableIndex: t.tableIndex ?? found[k].tableIndex };
     if (link.analysisId !== found[k].analysisId) moved++;
     if (t.stale) stale++;
     const json = linkedTableNode(t, link, fmt);
-    tr = tr.replaceWith(found[k].pos, found[k].pos + found[k].size, editor.schema.nodeFromJSON(json));
+    tr = tr.replaceWith(found[k].pos, found[k].pos + now.nodeSize, editor.schema.nodeFromJSON(json));
     updated++;
   }
   if (updated) editor.view.dispatch(tr);
-  return `${updated} linked table${updated === 1 ? "" : "s"} updated${moved ? ` (${moved} now from a newer run on newer data)` : ""}${missing ? `; ${missing} could not be found in Data Studio any more (left unchanged)` : ""}.${stale ? ` ${stale} ${stale === 1 ? "comes" : "come"} from results on earlier data: re-run ${stale === 1 ? "it" : "them"} in Data Studio, then update again.` : ""}`;
+  return `${updated} linked table${updated === 1 ? "" : "s"} updated${moved ? ` (${moved} now from a newer run on newer data)` : ""}${missing ? `; ${missing} could not be found in Data Studio any more (left unchanged)` : ""}${shifted ? `; ${shifted} left unchanged because the manuscript changed while updating (update again)` : ""}.${stale ? ` ${stale} ${stale === 1 ? "comes" : "come"} from results on earlier data: re-run ${stale === 1 ? "it" : "them"} in Data Studio, then update again.` : ""}`;
 }

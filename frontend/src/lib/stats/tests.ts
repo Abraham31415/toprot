@@ -223,6 +223,12 @@ export function logisticRegression(x: number[], y: number[], conf = 0.95) {
   let b0 = Math.log(ones / (n - ones)), b1 = 0;
   let converged = false;
   let info = [0, 0, 0];
+  // Separation is judged on a scale-free basis: the log-odds change across one SD of x, or fitted probabilities that are all 0 or 1.
+  // (An absolute bound on the coefficients would refuse a predictor such as calendar year, whose intercept is legitimately in the hundreds.)
+  const mx = sum(x) / n;
+  const sdx = Math.sqrt(sum(x.map((v) => (v - mx) ** 2)) / n);
+  const separationError = () => new Error("Perfect or near-perfect separation: the maximum-likelihood estimate does not exist.");
+  const fittedAllExtreme = () => x.every((xi, i) => { const p = 1 / (1 + Math.exp(-(b0 + b1 * xi))); return y[i] === 1 ? p > 1 - 1e-6 : p < 1e-6; });
   for (let it = 0; it < 100; it++) {
     let g0 = 0, g1 = 0, i00 = 0, i01 = 0, i11 = 0;
     for (let i = 0; i < n; i++) {
@@ -231,13 +237,17 @@ export function logisticRegression(x: number[], y: number[], conf = 0.95) {
       i00 += w; i01 += w * x[i]; i11 += w * x[i] * x[i];
     }
     const det = i00 * i11 - i01 * i01;
-    if (!(det > 1e-12)) throw new Error("The predictor has no variation, or the data are perfectly separated.");
+    if (!(det > 1e-12 * i00 * i11)) {
+      if (it > 0 && fittedAllExtreme()) throw separationError();
+      throw new Error("The predictor has no variation, or the data are perfectly separated.");
+    }
     const d0 = (i11 * g0 - i01 * g1) / det, d1 = (-i01 * g0 + i00 * g1) / det;
     b0 += d0; b1 += d1;
     info = [i00, i01, i11];
-    if (Math.abs(d0) < 1e-10 && Math.abs(d1) < 1e-10) { converged = true; break; }
-    if (Math.abs(b0) > 30 || Math.abs(b1) > 30) throw new Error("Perfect or near-perfect separation: the maximum-likelihood estimate does not exist.");
+    if (Math.abs(d0) < 1e-10 * Math.max(1, Math.abs(b0)) && Math.abs(d1) < 1e-10 * Math.max(1, Math.abs(b1))) { converged = true; break; }
+    if (Math.abs(b1) * sdx > 30 || fittedAllExtreme()) throw separationError();
   }
+  if (converged && (Math.abs(b1) * sdx > 15 || fittedAllExtreme())) throw separationError();
   if (!converged) throw new Error("The model did not converge.");
   const det = info[0] * info[2] - info[1] ** 2;
   const se0 = Math.sqrt(info[2] / det), se1 = Math.sqrt(info[0] / det);

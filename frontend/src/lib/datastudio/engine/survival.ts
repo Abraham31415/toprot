@@ -118,7 +118,9 @@ export function coxPH(time: number[], event: number[], X: Mat, conf = 0.95) {
   }
   inv = symInverse(cur.H).inv;
   if (!converged) throw new AnalysisError("The Cox model did not converge.");
-  if (beta.some((b, j) => !Number.isFinite(Math.sqrt(inv[j][j])) || Math.abs(b) * Math.sqrt(X.reduce((s, r) => s + r[j] ** 2, 0) / n) > 15)) {
+  // Scale-free separation check: the log hazard ratio across one SD of the predictor (centred, so a covariate far from zero is not penalised).
+  const sdCol = (j: number) => { const m = X.reduce((s, r) => s + r[j], 0) / n; return Math.sqrt(X.reduce((s, r) => s + (r[j] - m) ** 2, 0) / n); };
+  if (beta.some((b, j) => !Number.isFinite(Math.sqrt(inv[j][j])) || Math.abs(b) * sdCol(j) > 15)) {
     throw new AnalysisError("A hazard ratio is running off to infinity (monotone likelihood): a predictor separates events perfectly, for example a group with no events.");
   }
   const z = zCrit(conf);

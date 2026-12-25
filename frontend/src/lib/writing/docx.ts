@@ -57,6 +57,17 @@ export function htmlToRuns(html: string, base: Fmt = {}, font: string = FONT): T
   return runs;
 }
 
+/**
+ * A reference-list entry as citeproc gives it, made ready for Word: the indentation whitespace around its divs is dropped
+ * (Word would keep it as leading spaces) and a numbered style's number ("[1]", "1.") is kept apart from the entry by a space.
+ */
+export function bibEntryHtml(html: string): string {
+  return html
+    .replace(/\s*(<\/?div\b[^>]*>)\s*/gi, "$1")
+    .replace(/(<div class="csl-left-margin">)([\s\S]*?)\s*<\/div>/i, "$1$2 </div>")
+    .trim();
+}
+
 export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, opts: DocxOptions): Promise<Document> {
   const doc = numberTables(source);
   const layout = opts.layout ?? DEFAULT_LAYOUT;
@@ -65,6 +76,7 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
   let citeIdx = 0, figN = 0, changeId = 0;
   const footnotes: Record<number, { children: Paragraph[] }> = {};
   const orderedRefs: string[] = [];
+  const orderedStarts = new Map<string, { level: number; start: number }>();
   const images = new Map<string, FigureImage | null>();
 
   // Load every figure first so the conversion itself stays synchronous.
@@ -131,9 +143,11 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
         const bullet = n.type === "bulletList";
         let ref = listCtx?.ref ?? "";
         const level = listCtx ? listCtx.level + 1 : 0;
-        if (!bullet && !listCtx) { ref = `ol-${orderedRefs.length}`; orderedRefs.push(ref); }
+        // Each new numbered list gets its own numbering, starting where the list does ("4. " typed in the editor starts at 4).
+        const start = Math.max(1, Math.floor(Number(n.attrs?.start ?? 1)) || 1);
+        if (!bullet && !listCtx) { ref = `ol-${orderedRefs.length}`; orderedRefs.push(ref); orderedStarts.set(ref, { level: 0, start }); }
         if (!bullet && listCtx) ref = listCtx.ref;
-        if (!bullet && !ref) { ref = `ol-${orderedRefs.length}`; orderedRefs.push(ref); }
+        if (!bullet && !ref) { ref = `ol-${orderedRefs.length}`; orderedRefs.push(ref); orderedStarts.set(ref, { level: Math.min(level, 5), start }); }
         return (n.content ?? []).flatMap((li) => (li.content ?? []).flatMap((c) => block(c, { ref, level: Math.min(level, 5), bullet })));
       }
       case "blockquote": return (n.content ?? []).flatMap((c) => block(c)).map((b) => b);
@@ -200,7 +214,7 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
   }
   const entries = fmt?.bibliographyHtml ?? [];
   // Hanging indent, as most reference styles use. Numbered styles keep their number as part of the entry text.
-  const refList = () => entries.map((html) => new Paragraph({ children: htmlToRuns(html, {}, FONT), indent: { left: 540, hanging: 540 }, spacing: { after: 120 } }));
+  const refList = () => entries.map((html) => new Paragraph({ children: htmlToRuns(bibEntryHtml(html), {}, FONT), indent: { left: 540, hanging: 540 }, spacing: { after: 120 } }));
   // With a References heading of its own (a protocol with appendices after it), the list goes under that heading; otherwise at the end.
   const at = referencesHeadingIndex(doc);
   const children: (Block | TableOfContents)[] = [...front];
@@ -216,7 +230,7 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
   const numbering = {
     config: orderedRefs.map((reference) => ({
       reference,
-      levels: Array.from({ length: 6 }, (_, level) => ({ level, format: LevelFormat.DECIMAL, text: `%${level + 1}.`, alignment: AlignmentType.START, style: { paragraph: { indent: { left: 720 + level * 360, hanging: 360 } } } })),
+      levels: Array.from({ length: 6 }, (_, level) => ({ level, format: LevelFormat.DECIMAL, text: `%${level + 1}.`, start: orderedStarts.get(reference)?.level === level ? orderedStarts.get(reference)!.start : 1, alignment: AlignmentType.START, style: { paragraph: { indent: { left: 720 + level * 360, hanging: 360 } } } })),
     })),
   };
 

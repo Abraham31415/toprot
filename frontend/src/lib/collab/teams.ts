@@ -1,4 +1,4 @@
-import { collabErrorMessage } from "./errors";
+import { collabErrorCode, collabErrorMessage } from "./errors";
 import { isEmail, isUuid, type ProjectRole } from "./roles";
 import { sendEmail, type EmailResult } from "@/lib/email/send";
 import { SITE_URL } from "@/lib/site";
@@ -105,6 +105,8 @@ const MESSAGES: Record<string, string> = {
   upload_missing: "The upload did not arrive. Try again.",
   not_allowed: "You do not have permission to do that.",
   forbidden: "You do not have access to this team.",
+  rate_limited_owner: "You've sent a lot of invitations. Try again later.",
+  rate_limited_recipient: "This person has been invited too often. Try again later.",
   rate_limited: "Too many uploads. Try again later.",
   not_team_owner: "Only the team owner can delete the team.",
   name_mismatch: "Type the team's name exactly as shown to confirm.",
@@ -112,8 +114,14 @@ const MESSAGES: Record<string, string> = {
   team_has_subscription: "This team has a Teams plan. Cancel it in Billing and AI, and delete the team once the paid period has ended.",
   team_credits_in_use: "An AI request is using the team's shared credits right now. Try again in a minute.",
 };
+// Longest code first, so a specific code (rate_limited_owner) wins over a code it contains (rate_limited).
+const CODES_BY_LENGTH = Object.keys(MESSAGES).sort((a, b) => b.length - a.length);
 export function teamError(message: string | undefined | null): string {
-  if (message) for (const [code, text] of Object.entries(MESSAGES)) if (message.includes(code)) return text;
+  if (message) {
+    const code = CODES_BY_LENGTH.find((c) => message.includes(c));
+    const collabCode = collabErrorCode(message);
+    if (code && !(collabCode && collabCode.length > code.length)) return MESSAGES[code];
+  }
   return collabErrorMessage(message, "That did not work. Try again in a moment.");
 }
 

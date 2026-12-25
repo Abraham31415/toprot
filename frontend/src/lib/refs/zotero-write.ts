@@ -1,4 +1,4 @@
-import { normalizeDoi, type Person, type Ref, type RefType } from "./model";
+import { normalizeDoi, normalizeIsbn, splitStandardNumber, type Person, type Ref, type RefType } from "./model";
 import type { ZoteroData } from "./zotero";
 
 // Turning a ToProt reference into Zotero item fields for sending back (plan PR 35). Zotero refuses fields an item type does not have,
@@ -16,8 +16,8 @@ const FIELDS: Record<string, string[]> = {
   magazineArticle: ["publicationTitle", "volume", "issue", "pages", "ISSN"],
   newspaperArticle: ["publicationTitle", "pages", "ISSN"],
   preprint: ["publisher", "DOI"],
-  book: ["publisher"],
-  bookSection: ["bookTitle", "publisher", "pages"],
+  book: ["publisher", "ISBN", "edition"],
+  bookSection: ["bookTitle", "publisher", "pages", "ISBN", "edition"],
   report: ["institution", "pages"],
   thesis: ["university"],
   conferencePaper: ["proceedingsTitle", "publisher", "volume", "pages", "DOI"],
@@ -27,6 +27,16 @@ const FIELDS: Record<string, string[]> = {
 const COMMON = ["title", "creators", "date", "url", "abstractNote", "language", "extra"];
 
 const creator = (p: Person, creatorType: string) => (p.literal ? { creatorType, name: p.literal } : { creatorType, lastName: p.family ?? "", firstName: p.given ?? "" });
+
+/**
+ * The ISBN to send. Zotero's own value is kept when ToProt has none (an item read before ISBNs were imported) or when it already
+ * holds ToProt's ISBN (Zotero may list several), so a push never wipes ISBNs that ToProt does not show.
+ */
+function isbnFor(mine: string | undefined, theirs: string | undefined): string {
+  if (!mine) return theirs ?? "";
+  if (theirs && (normalizeIsbn(theirs) ?? splitStandardNumber(theirs).isbn) === mine) return theirs;
+  return mine;
+}
 
 /** Extra with its DOI and PMID lines set from the reference and every other line kept. */
 export function mergeExtra(extra: string | undefined, doi: string | undefined, pmid: string | undefined, doiInExtra: boolean): string {
@@ -52,6 +62,7 @@ export function refToZotero(ref: Ref, current?: ZoteroData & { collections?: str
     publicationTitle: ref.journal ?? "", bookTitle: ref.containerTitle ?? "", proceedingsTitle: ref.containerTitle ?? "",
     volume: ref.volume ?? "", issue: ref.issue ?? "", pages: ref.pages ?? "", DOI: doi ?? "", ISSN: ref.issn ?? "",
     publisher: ref.publisher ?? "", institution: ref.publisher ?? "", university: ref.publisher ?? "",
+    ISBN: isbnFor(ref.isbn, current?.ISBN), edition: ref.edition ?? current?.edition ?? "",
     extra: mergeExtra(current?.extra, doi, ref.pmid, !own.has("DOI")),
   };
   const out: Record<string, unknown> = { itemType };

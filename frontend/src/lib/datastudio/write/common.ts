@@ -40,9 +40,16 @@ export function safeNames(vars: Variable[], opts: { max: number; dots: boolean; 
     if (!opts.dots) n = n.replace(/\./g, "_");
     if (opts.dots) n = n.replace(/\.+$/, "");
     if (!/^[A-Za-z]/.test(n) && !(opts.firstUnderscore && n.startsWith("_"))) n = `v${n}`;
-    n = n.slice(0, opts.max);
-    let out = n, k = 1;
-    while (seen.has(out.toLowerCase())) { const suffix = `_${k++}`; out = n.slice(0, opts.max - suffix.length) + suffix; }
+    // A trailing _<digits> (a "choose all that apply" option code, a wave number) is kept when the name is cut or made unique: the
+    // middle is shortened instead, so q4_long_question_text_2 still ends in _2 and a clash counter goes before it.
+    const tail = /_\d+$/.exec(n)?.[0] ?? "";
+    const fit = (extra: string) => {
+      const t = tail.length + extra.length < opts.max - 1 ? tail : "";
+      const head = t ? n.slice(0, n.length - t.length) : n;
+      return head.slice(0, opts.max - extra.length - t.length) + extra + t;
+    };
+    let out = fit(""), k = 1;
+    while (seen.has(out.toLowerCase())) out = fit(`_${k++}`);
     seen.add(out.toLowerCase());
     if (out !== v.name) changed.push(`${v.name} → ${out}`);
     return out;

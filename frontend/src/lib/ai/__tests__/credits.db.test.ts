@@ -118,12 +118,14 @@ describe("concurrency", () => {
     await db.assertConsistent();
   });
 
-  it("degrades to cheaper models in parallel but still never exceeds the allowance", async () => {
+  it("never downgrades to a cheaper model in parallel and never exceeds the allowance", async () => {
     const u = await db.newUser();
     await loose();
     const outs = await Promise.all(Array.from({ length: 10 }, () => runAiOperation(opts(u))));
     const oks = outs.filter((o) => o.ok);
-    expect(oks.length).toBeGreaterThan(1);
+    expect(oks.length).toBeGreaterThanOrEqual(1);
+    expect(oks.every((o) => o.ok && o.model === "claude-opus-5-5")).toBe(true);
+    expect(outs.every((o) => o.ok || o.code === "insufficient_credits")).toBe(true);
     const p = await db.period(u);
     expect(Number(p.used_mcr)).toBeLessThanOrEqual(150_000);
     expect(Number(p.reserved_mcr)).toBe(0);
@@ -292,13 +294,17 @@ describe("quota exhaustion and limits", () => {
     expect(h.availableMcr).toBe(0); // dashboard data still readable when out of credits
   });
 
-  it("routes to a cheaper model when the user cannot afford the best one", async () => {
+  it("refuses, rather than switching to a cheaper model, when the user cannot afford the preferred one", async () => {
     const u = await db.newUser();
     const r = await ledger.reserve(db, { userId: u, key: key(), feature: FEATURE, model: "claude-opus-5-5", reserveMicroUsd: 100_000 });
     if (!r.ok) throw new Error("reserve failed");
-    await ledger.commit(db, r.eventId, U(0, 4000)); // spent 80 credits, 70 left: opus worst ~100 no, sonnet ~50 yes
-    const out = await runAiOperation(opts(u));
-    expect(out.ok && out.model).toBe("claude-sonnet-5-5");
+    await ledger.commit(db, r.eventId, U(0, 4000)); // spent 80 credits, 70 left: opus worst ~100 no (sonnet ~50 would fit)
+    const call = vi.fn(async () => ({ value: "x", usage: U(1, 1) }));
+    const out = await runAiOperation(opts(u, { call }));
+    expect(out).toMatchObject({ ok: false, code: "insufficient_credits" });
+    expect(call).not.toHaveBeenCalled();
+    const n = await db.pool.query("select count(*) from public.ai_usage_events where user_id = $1 and model_id <> 'claude-opus-5-5'", [u]);
+    expect(Number(n.rows[0].count)).toBe(0);
   });
 
   it("rejects input over the feature's size limit before reserving anything", async () => {
@@ -429,11 +435,11 @@ describe("platform-wide budget and admin alerts", () => {
     await db.assertConsistent();
   });
 
-  it("falls back to a cheaper model when the platform can only afford that one", async () => {
+  it("refuses, rather than switching to a cheaper model, when the platform can only afford a cheaper one", async () => {
     await db.setSetting("platform_daily_budget_micro_usd", 120_000);
-    await spend(40_000); // 80,000 left: opus (~100k) no, sonnet (~50k) yes
+    await spend(40_000); // 80,000 left: opus (~100k) no (sonnet ~50k would fit)
     const out = await runAiOperation(opts(await db.newUser()));
-    expect(out.ok && out.model).toBe("claude-sonnet-5-5");
+    expect(out).toMatchObject({ ok: false, code: "platform_budget_exceeded" });
   });
 
   it("delivers each alert once, and retries one whose email failed", async () => {

@@ -458,17 +458,17 @@ function exposureCalc(slug: string, name: string, summary: string, keywords: str
     fields: exposureFields(), tableLabels,
     formula: "RR = (a/(a+b)) / (c/(c+d));  OR = ad/bc;  RD = p1 - p0;  AFe = (p1 - p0)/p1;  PAF = Pe(RR - 1)/(1 + Pe(RR - 1));  NNT = 1/|RD|.  CIs: log scale (Woolf for OR; Katz for RR), Wald for RD.",
     assumptions: ["Counts come from a design where the measure is valid (risk measures need a cohort or cross-section).", "Independent observations."],
-    limitations: ["Crude (unadjusted) estimates. Confounding is not addressed.", "A 0.5 correction is added to every cell if any cell is zero.", "PAF here uses the exposure prevalence in the whole sample."],
+    limitations: ["Crude (unadjusted) estimates. Confounding is not addressed.", "If any cell is zero, 0.5 is added to every cell for the odds ratio and relative risk only.", "PAF here uses the exposure prevalence in the whole sample."],
     references: [REF.rothman, REF.woolf, REF.levin, REF.altman],
     run: (n) => {
       const err = validateTable({ a: n.a, b: n.b, c: n.c, d: n.d });
       if (err) return { error: err };
       const r = analyzeExposure({ a: n.a, b: n.b, c: n.c, d: n.d }, n.conf);
       const c = confText(n.conf);
-      const all: [string, string][] = [["Risk in exposed", pct(r.riskExposed)], ["Risk in unexposed", pct(r.riskUnexposed)], ["Relative risk", `${fmt(r.rr, 3)} (${ci(r.rrCi, 3)})`], ["Odds ratio", `${fmt(r.or, 3)} (${ci(r.orCi, 3)})`], ["Risk difference (attributable risk)", `${fmt(r.rd, 4)} (${ci(r.rdCi, 4)})`], ["Attributable fraction among exposed", pct(r.afe)], ["Population attributable fraction", pct(r.paf)], [r.rd < 0 ? "Number needed to treat" : "Number needed to harm", r.nnt ? fmt(r.nnt, 1) : "not defined"]];
+      const all: [string, string][] = [["Risk in exposed", pct(r.riskExposed)], ["Risk in unexposed", pct(r.riskUnexposed)], ["Relative risk", `${fmt(r.rr, 3)} (${ci(r.rrCi, 3)})`], ["Odds ratio", `${fmt(r.or, 3)} (${ci(r.orCi, 3)})`], ["Risk difference (attributable risk)", `${fmt(r.rd, 4)} (${ci(r.rdCi, 4)})`], ["Attributable fraction among exposed", Number.isFinite(r.afe) ? pct(r.afe) : "not defined"], ["Population attributable fraction", Number.isFinite(r.paf) ? pct(r.paf) : "not defined"], [r.rd < 0 ? "Number needed to treat" : "Number needed to harm", r.nnt ? fmt(r.nnt, 1) : "not defined"]];
       const headline = headlineKey === "or" ? { label: `Odds ratio (${c} CI)`, value: `${fmt(r.or, 3)} (${ci(r.orCi, 2)})` } : headlineKey === "rr" ? { label: `Relative risk (${c} CI)`, value: `${fmt(r.rr, 3)} (${ci(r.rrCi, 2)})` } : headlineKey === "rd" ? { label: `Risk difference (${c} CI)`, value: `${fmt(r.rd, 4)} (${ci(r.rdCi, 3)})` } : { label: `Relative risk (${c} CI)`, value: `${fmt(r.rr, 3)} (${ci(r.rrCi, 2)})` };
       const notes: string[] = [];
-      if (r.corrected) notes.unshift("A cell was zero, so 0.5 was added to every cell (Haldane-Anscombe).");
+      if (r.corrected) notes.unshift("A cell was zero, so 0.5 was added to every cell for the odds ratio and relative risk (Haldane-Anscombe). Risks, the risk difference, attributable fractions and NNT use the observed counts.");
       if (r.nnt) notes.unshift(r.nntNote);
       return { headline, rows: all, notes, methods: `The relative risk was ${fmt(r.rr, 2)} (${c} CI ${ci(r.rrCi, 2)}), the odds ratio ${fmt(r.or, 2)} (${c} CI ${ci(r.orCi, 2)}) and the risk difference ${fmt(r.rd, 3)} (${c} CI ${ci(r.rdCi, 3)}).` };
     },

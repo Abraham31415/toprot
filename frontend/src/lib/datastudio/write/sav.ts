@@ -33,7 +33,8 @@ export function writeSav(d: Dataset, opts: { label?: string; now?: Date } = {}):
   const used = new Set<string>();
   const short = names.map((nm, j) => {
     let s = nm.toUpperCase().replace(/\./g, "_").slice(0, 8);
-    if (used.has(s)) s = `V${j + 1}`.slice(0, 8);
+    // On a clash, V<position>, then V<position+1> and so on, until a name no earlier variable has (V3 may already be taken).
+    for (let k = j + 1; used.has(s); k++) s = `V${k}`.slice(0, 8);
     used.add(s);
     return s;
   });

@@ -9,7 +9,6 @@ import {
   USER_MESSAGES,
   type AiErrorCode,
   type AiOutcome,
-  type ModelPrice,
   type RpcClient,
   type UsageReport,
 } from "./types";
@@ -116,36 +115,27 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
   // The platform's monthly ceiling (see monthly.ts). Nothing has been reserved or charged at this point.
   if (await monthlyBudgetExceeded(db)) return fail("platform_monthly_budget_exceeded");
 
-  // Reserve: try the preferred model first, fall back to cheaper ones if the user's remaining
-  // credits or the platform's remaining budget cannot cover the worst case.
-  let reserved: ledger.ReserveOk | null = null;
-  let chosen: { model: ModelPrice; worstCaseMicroUsd: number } | null = null;
-  let lastFail: ledger.ReserveFail | null = null;
-  for (const c of candidates) {
-    let r: ledger.ReserveOk | ledger.ReserveFail;
-    try {
-      r = teamId
-        ? await ledger.reserveTeam(db, { userId, teamId, studyId: opts.studyId, key: idempotencyKey, feature, model: c.model.model_id, reserveMicroUsd: c.worstCaseMicroUsd })
-        : await ledger.reserve(db, {
-            userId,
-            key: idempotencyKey,
-            feature,
-            model: c.model.model_id,
-            reserveMicroUsd: c.worstCaseMicroUsd,
-          });
-    } catch (e) {
-      log("ai_reserve_error", { userId, feature, err: String(e) });
-      return fail("unavailable");
-    }
-    if (r.ok) {
-      reserved = r;
-      chosen = c;
-      break;
-    }
-    lastFail = r;
-    if (r.code !== "insufficient_credits" && r.code !== "platform_budget_exceeded") break;
+  // Reserve the preferred model only. There is no automatic downgrade: when the person's credits (or the team's) or the platform's
+  // remaining budget cannot cover its worst case, the request is refused (insufficient_credits / platform_budget_exceeded) rather
+  // than silently answered by a cheaper model. (Routing, above, still skips models that cannot take the input size or exceed the per-operation cost ceiling.)
+  const chosen = candidates[0];
+  let r: ledger.ReserveOk | ledger.ReserveFail;
+  try {
+    r = teamId
+      ? await ledger.reserveTeam(db, { userId, teamId, studyId: opts.studyId, key: idempotencyKey, feature, model: chosen.model.model_id, reserveMicroUsd: chosen.worstCaseMicroUsd })
+      : await ledger.reserve(db, {
+          userId,
+          key: idempotencyKey,
+          feature,
+          model: chosen.model.model_id,
+          reserveMicroUsd: chosen.worstCaseMicroUsd,
+        });
+  } catch (e) {
+    log("ai_reserve_error", { userId, feature, err: String(e) });
+    return fail("unavailable");
   }
-  if (!reserved || !chosen) return fail(lastFail?.code ?? "internal", lastFail?.eventId);
+  if (!r.ok) return fail(r.code, r.eventId);
+  const reserved = r;
 
   const eventId = reserved.eventId;
   const guard = new BudgetGuard(config.feature, chosen.model, chosen.worstCaseMicroUsd);

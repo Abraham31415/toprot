@@ -1,4 +1,5 @@
 import { MILESTONE_LABELS, type MilestoneRow } from "@/lib/protocol/milestones";
+import { resolvePathway } from "@/lib/protocol/pathways";
 
 // The dashboard's "Needs you" list (plan PR 41): what is waiting on the person across their projects, most pressing first. Built from
 // rows the page has already read with the person's own access, so it shows nothing they cannot open.
@@ -47,4 +48,15 @@ export function needsYou(input: {
 
   const order = { comment: 0, milestone: 1, rec: 2, form: 3 } as const;
   return out.sort((a, b) => order[a.kind] - order[b.kind]);
+}
+
+/**
+ * Whether a project's "Mark REC approval" reminder is off. It follows resolvePathway().recWarning, exactly as Research execution's REC
+ * notice does (components/study-nav.tsx): off for pathways without a REC step (systematic reviews, case reports, narrative reviews),
+ * off where the person switched an optional REC warning off (secondary data analysis), off for a design that matches no pathway, and
+ * off for collections. A full study keeps it whatever stage_settings says, since its REC warning is always on.
+ */
+export function recReminderOff(study: { kind?: string | null; pathway?: string | null; stage_settings?: unknown }, studyDesign: string | null | undefined): boolean {
+  if (study.kind === "collection") return true;
+  return !resolvePathway({ studyDesign: studyDesign ?? null, pathway: study.pathway, stageSettings: study.stage_settings }).recWarning;
 }

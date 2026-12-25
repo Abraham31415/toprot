@@ -24,11 +24,13 @@ const MESSAGES: Record<string, string> = {
   owner_cannot_be_member: "The project owner is already on the project.",
 };
 
-/** The first known code found in a database or RPC error message, else null. */
+const CODES_BY_LENGTH = Object.keys(MESSAGES).sort((a, b) => b.length - a.length);
+
+/** The most specific known code found in a database or RPC error message, else null. */
 export function collabErrorCode(message: string | undefined | null): string | null {
   if (!message) return null;
-  for (const code of Object.keys(MESSAGES)) if (message.includes(code)) return code;
-  return null;
+  // Longest code first, so a code that contains another (rate_limited_owner) is not mistaken for it.
+  return CODES_BY_LENGTH.find((code) => message.includes(code)) ?? null;
 }
 
 export function collabErrorMessage(message: string | undefined | null, fallback = "Something went wrong. Try again."): string {

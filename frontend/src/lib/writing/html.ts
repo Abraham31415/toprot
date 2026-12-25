@@ -108,7 +108,7 @@ table { border-collapse: collapse; width: 100%; margin: 6pt 0 12pt; font-size: 1
 th, td { border: 1px solid #444; padding: 3pt 5pt; vertical-align: top; text-align: left; } th { background: #eee; }
 figure { margin: 10pt 0 14pt; text-align: center; break-inside: avoid; } figure img { max-width: 100%; max-height: 220mm; }
 figcaption { font-size: 10.5pt; margin-top: 4pt; text-align: left; }
-.bibliography .csl-entry { margin: 0 0 6pt; padding-left: 22pt; text-indent: -22pt; } .bibliography .csl-left-margin { display: inline-block; min-width: 22pt; }
+.bibliography .csl-entry { margin: 0 0 6pt; padding-left: 22pt; text-indent: -22pt; } .bibliography .csl-left-margin { display: inline-block; min-width: 22pt; } .bibliography .csl-right-inline { display: inline; }
 .cite-missing { color: #b00020; } a { color: #111; }
 sup.fn { font-size: 8pt; }
 `;

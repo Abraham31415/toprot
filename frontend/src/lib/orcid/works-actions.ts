@@ -9,6 +9,8 @@ import { fetchPublicRecord, parsePerson, parseWorks, type PublicWork } from "./p
 
 /** Most works added to a project in one go (the literature save takes 25 at a time). */
 const BATCH = 25;
+/** Most works added in one request; more are refused with a message rather than dropped. */
+const MAX_WORKS = 100;
 
 /**
  * A researcher's own public works from orcid.org: their linked iD, or one they type (public data, read without signing in to ORCID).
@@ -43,9 +45,10 @@ export async function addOrcidWorksToProject(studyId: string, ids: { doi?: strin
     return doi ? [{ doi }] : pmid ? [{ pmid }] : [];
   });
   if (!items.length) return { error: "Tick at least one work that has a DOI or PubMed ID." };
+  if (items.length > MAX_WORKS) return { error: `Add at most ${MAX_WORKS} works at a time (${items.length} are ticked). Untick some and add the rest in a second go.` };
   const { saveWorksToStudy } = await import("@/app/literature/actions");
   let saved = 0, skipped = 0, failed = 0;
-  for (let i = 0; i < items.length && i < 100; i += BATCH) {
+  for (let i = 0; i < items.length; i += BATCH) {
     const r = await saveWorksToStudy(studyId, items.slice(i, i + BATCH) as Parameters<typeof saveWorksToStudy>[1]);
     if (r.error) return saved ? { saved, skipped, failed, error: r.error } : { error: r.error };
     saved += r.saved; skipped += r.skipped.length; failed += r.failed.length;

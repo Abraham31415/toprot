@@ -19,20 +19,39 @@ const ACCENT: Record<string, Record<string, string>> = {
   v: { c: "č", s: "š", z: "ž", e: "ě", r: "ř", n: "ň", C: "Č", S: "Š", Z: "Ž" },
   r: { a: "å", A: "Å", u: "ů" },
   "=": { a: "ā", e: "ē", i: "ī", o: "ō", u: "ū" },
+  ".": { z: "ż", Z: "Ż", e: "ė", E: "Ė", c: "ċ", C: "Ċ", g: "ġ", G: "Ġ", I: "İ" },
+  H: { o: "ő", u: "ű", O: "Ő", U: "Ű" },
+  k: { a: "ą", e: "ę", A: "Ą", E: "Ę" },
+  u: { a: "ă", g: "ğ", A: "Ă", G: "Ğ" },
 };
 const COMMANDS: Record<string, string> = { ss: "ß", o: "ø", O: "Ø", ae: "æ", AE: "Æ", oe: "œ", OE: "Œ", aa: "å", AA: "Å", l: "ł", L: "Ł", i: "ı", j: "ȷ" };
+const GREEK: Record<string, string> = {
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ",
+  lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", omicron: "ο", pi: "π", varpi: "ϖ", rho: "ρ", varrho: "ϱ", sigma: "σ", varsigma: "ς", tau: "τ", upsilon: "υ",
+  phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+};
+const GREEK_RE = new RegExp(`\\\\(${Object.keys(GREEK).join("|")})(?![A-Za-z])`, "g");
 
 /** Convert the common LaTeX escapes found in BibTeX fields to plain Unicode text. */
 export function unlatex(s: string): string {
   let t = s;
-  t = t.replace(/\\([`'^"~=])\s*\{?\\?([A-Za-z])\}?/g, (m, a: string, ch: string) => ACCENT[a]?.[ch] ?? ch);
-  t = t.replace(/\\([cvr])\s*\{([A-Za-z])\}|\\([cvr])\s+([A-Za-z])/g, (m, a1: string, c1: string, a2: string, c2: string) => ACCENT[a1 ?? a2]?.[c1 ?? c2] ?? (c1 ?? c2));
+  // Greek letters, usually in math mode (TGF-$\beta$), then the math-mode markers themselves.
+  t = t.replace(GREEK_RE, (m, g: string) => GREEK[g]);
+  t = t.replace(/\\ensuremath\s*/g, "").replace(/(?<!\\)\$/g, "");
+  t = t.replace(/\\([`'^"~=.])\s*\{?\\?([A-Za-z])\}?/g, (m, a: string, ch: string) => ACCENT[a]?.[ch] ?? ch);
+  t = t.replace(/\\([cvrHku])\s*\{([A-Za-z])\}|\\([cvrHku])\s+([A-Za-z])/g, (m, a1: string, c1: string, a2: string, c2: string) => ACCENT[a1 ?? a2]?.[c1 ?? c2] ?? (c1 ?? c2));
   t = t.replace(/\\(ss|oe|OE|ae|AE|aa|AA|o|O|l|L|i|j)(?![A-Za-z])\s*/g, (m, c: string) => COMMANDS[c] ?? "");
   t = t.replace(/\\([&%_$#])/g, "$1");
   t = t.replace(/---/g, "—").replace(/--/g, "–").replace(/~/g, " ");
   t = t.replace(/\\[A-Za-z]+\s*/g, "");
   t = t.replace(/[{}]/g, "");
   return t.replace(/\s+/g, " ").trim();
+}
+
+/** A url or doi is kept as written: only the escaped characters are unescaped and braces dropped (a URL's ~ stays). */
+function unescapeRaw(s: string): string {
+  return s.replace(/\\([&%_$#~])/g, "$1").replace(/[{}]/g, "").trim();
 }
 
 type Fields = Record<string, string>;
@@ -140,11 +159,14 @@ function splitNames(raw: string): Person[] {
   for (let k = 0; k < raw.length; k++) {
     const c = raw[k];
     if (c === "{") depth++; else if (c === "}") depth--;
-    if (depth === 0 && /^ and /i.test(raw.slice(k, k + 5))) { parts.push(cur); cur = ""; k += 4; continue; }
+    // "and" with any whitespace around it, line breaks included (wrapped author lists).
+    const sep = depth === 0 && /\s/.test(c) ? /^\s+and\s+/i.exec(raw.slice(k, k + 200)) : null;
+    if (sep) { parts.push(cur); cur = ""; k += sep[0].length - 1; continue; }
     cur += c;
   }
   parts.push(cur);
-  return parts.map((p) => p.trim()).filter(Boolean).map((p) => {
+  // "and others" (Google Scholar, truncated lists) means "et al.", not an author called "others".
+  return parts.map((p) => p.trim()).filter((p) => p && p.toLowerCase() !== "others").map((p) => {
     if (/^\{[^{}]*\}$/.test(p)) return { literal: unlatex(p) };
     return parsePersonName(unlatex(p));
   });
@@ -152,6 +174,7 @@ function splitNames(raw: string): Person[] {
 
 function fromFields(type: string, f: Fields): Ref | null {
   const get = (...k: string[]) => { for (const n of k) if (f[n] && f[n].trim()) return unlatex(f[n]); return undefined; };
+  const raw = (n: string) => (f[n]?.trim() ? unescapeRaw(f[n]) || undefined : undefined);
   const title = get("title");
   if (!title) return null;
   const date = get("date");
@@ -168,8 +191,8 @@ function fromFields(type: string, f: Fields): Ref | null {
     containerTitle: get("booktitle"),
     year: Number.isFinite(year) ? year : undefined, month,
     volume: get("volume"), issue: get("number", "issue"), pages: get("pages"),
-    publisher: get("publisher", "organization", "institution"),
-    doi: get("doi"), pmid: get("pmid"), url: get("url"), abstract: get("abstract"),
+    publisher: get("publisher", "organization", "institution", "school"),
+    doi: raw("doi"), pmid: get("pmid"), url: raw("url"), abstract: get("abstract"),
     keywords: get("keywords", "keyword")?.split(/[,;]/).map((s) => s.trim()).filter(Boolean),
     issn: get("issn"), isbn: normalizeIsbn(get("isbn")) ?? splitStandardNumber(get("isbn")).isbn, edition: get("edition"),
     language: get("language", "langid"), notes: get("note", "annote"),
@@ -205,7 +228,8 @@ export function writeBibtex(refs: Ref[]): string {
       ["month", r.month ? MONTHS[r.month - 1] : undefined],
       ["volume", r.volume], ["number", r.issue],
       ["pages", r.pages ? normalizePages(r.pages)!.replace("–", "--") : undefined],
-      ["publisher", r.publisher ? esc(r.publisher) : undefined],
+      // BibTeX styles print a thesis's "school" and a report's "institution"; they ignore "publisher" there.
+      [r.type === "thesis" ? "school" : r.type === "report" ? "institution" : "publisher", r.publisher ? esc(r.publisher) : undefined],
       ["edition", r.edition ? esc(r.edition) : undefined],
       ["doi", r.doi], ["pmid", r.pmid], ["url", r.url],
       ["issn", r.issn], ["isbn", r.isbn], ["language", r.language],

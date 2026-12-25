@@ -7,6 +7,7 @@ import { findDuplicates } from "@/lib/refs/dedupe";
 import { fetchZoteroItems, ZoteroError, type ZoteroImport } from "@/lib/refs/zotero";
 import type { Ref } from "@/lib/refs/model";
 import { importReferences } from "./actions";
+import { sendInBatches } from "@/lib/refs/import-batches";
 import { Hint } from "@/components/ds/hint";
 import { CloudPickButtons } from "@/components/cloud/cloud-pick";
 
@@ -57,13 +58,21 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
     if (!staged) return;
     setBusy(true); setError(null);
     const byFolder = collection === BY_FOLDER;
-    const r = await importReferences(studyId, staged.items, staged.source, byFolder ? null : collection || null, { useFolders: byFolder });
-    setBusy(false);
-    if (r.error) { setError(r.error); return; }
-    setStaged(null);
-    onDone(`Imported ${r.saved} reference${r.saved === 1 ? "" : "s"}${r.skipped ? `, ${r.skipped} skipped as duplicates` : ""}${r.invalid ? `, ${r.invalid} without a title skipped` : ""}${r.collections ? `, ${r.collections} new collection${r.collections === 1 ? "" : "s"} from the file's folders` : ""}.`);
-    setCollection("");
-    setZ((x) => ({ ...x, key: "" }));
+    const { source, items } = staged;
+    try {
+      // In parts of at most 100: a whole file can pass the 1 MB limit on a server action's body.
+      const { totals, error: failed } = await sendInBatches(items, (part) => importReferences(studyId, part, source, byFolder ? null : collection || null, { useFolders: byFolder }));
+      const r = { saved: totals.saved ?? 0, skipped: totals.skipped ?? 0, invalid: totals.invalid ?? 0, collections: totals.collections ?? 0 };
+      if (failed) { setError(r.saved ? `${r.saved} reference${r.saved === 1 ? " was" : "s were"} imported (reload the page to see them), then the import stopped: ${failed}` : failed); return; }
+      setStaged(null);
+      onDone(`Imported ${r.saved} reference${r.saved === 1 ? "" : "s"}${r.skipped ? `, ${r.skipped} skipped as duplicates` : ""}${r.invalid ? `, ${r.invalid} without a title skipped` : ""}${r.collections ? `, ${r.collections} new collection${r.collections === 1 ? "" : "s"} from the file's folders` : ""}.`);
+      setCollection("");
+      setZ((x) => ({ ...x, key: "" }));
+    } catch {
+      setError("The import stopped. Check your connection, then reload the page to see what was saved before trying again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

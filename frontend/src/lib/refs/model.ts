@@ -99,13 +99,24 @@ export function normalizeIsbn(raw: string | undefined | null): string | undefine
   return undefined;
 }
 
+/** An ISSN written without its hyphen (Scopus writes SN  - 00029394), taken only when its check digit is right. Returns it hyphenated. */
+function bareIssn(raw: string): string | undefined {
+  for (const m of raw.matchAll(/(?<![\dXx-])(\d{7}[\dXx])(?![\dXx-])/g)) {
+    const c = m[1].toUpperCase();
+    const sum = [...c.slice(0, 7)].reduce((s, ch, i) => s + Number(ch) * (8 - i), 0);
+    const check = (11 - (sum % 11)) % 11;
+    if ((check === 10 ? "X" : String(check)) === c[7]) return `${c.slice(0, 4)}-${c.slice(4)}`;
+  }
+  return undefined;
+}
+
 /**
  * RIS SN, EndNote %@ and EndNote XML <isbn> hold either an ISSN or one or more ISBNs. Returns the first of each it finds,
  * so a book's ISBN is no longer lost and a journal's ISSN still lands in the ISSN field.
  */
 export function splitStandardNumber(raw: string | undefined | null): { issn?: string; isbn?: string } {
   if (!raw) return {};
-  const issn = /(?:^|[^\d])(\d{4}-\d{3}[\dXx])(?![\d-])/.exec(raw)?.[1]?.toUpperCase();
+  const issn = /(?:^|[^\d])(\d{4}-\d{3}[\dXx])(?![\d-])/.exec(raw)?.[1]?.toUpperCase() ?? bareIssn(raw);
   let isbn: string | undefined;
   for (const m of raw.matchAll(/(?<![\dXx-])(97[89](?:[\s-]?\d){10}|\d(?:[\s-]?\d){8}[\s-]?[\dXx])(?![\dXx])/g)) { isbn = normalizeIsbn(m[1]); if (isbn) break; }
   return { ...(issn ? { issn } : {}), ...(isbn ? { isbn } : {}) };

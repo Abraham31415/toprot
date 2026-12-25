@@ -19,6 +19,8 @@ export function findHeading(doc: Doc, start: string): number {
 export function insertChapterTwo(doc: Doc, review: Doc): Doc {
   const at = findHeading(doc, "chapter two");
   const body = review.content.flatMap((n): DocNode[] => {
+    // The review's own reference list heading would become the protocol's first References heading, and exports put the list there.
+    if (n.type === "heading" && /^(references?|bibliography|reference list)\s*:?$/i.test(headingText(n))) return [];
     if (n.type === "heading") return [{ ...n, attrs: { ...n.attrs, level: Math.min(3, Number(n.attrs?.level ?? 1) + 1) } }];
     if (n.type === "figure") {
       const caption = String(n.attrs?.caption ?? "").trim();

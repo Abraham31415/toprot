@@ -42,6 +42,7 @@ import { linkCloudCopy } from "@/app/studies/[id]/writing/cloud-actions";
 import { LayoutPanel, loadLayout, saveLayout } from "./layout-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 import { ChangesPanel } from "./changes-panel";
+import { SKIP_TRACKING } from "./track-changes";
 
 // Panels that open on demand load their code when first shown, so the editor itself opens sooner on a slow connection.
 const panelLoading = () => <p className="p-3 text-xs text-navy/60">Loading...</p>;
@@ -381,7 +382,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   const dropMissing = () => {
     if (!editor) return;
     const r = dropMissingCitations(editor.getJSON() as Doc, new Set(references.map((x) => x.id)));
-    editor.commands.setContent(r.doc, { emitUpdate: true });
+    // Not a suggested edit: in Suggest edits mode a tracked setContent would mark the whole manuscript as deleted and reinserted.
+    editor.chain().setMeta(SKIP_TRACKING, true).setContent(r.doc, { emitUpdate: true }).run();
     setMessage(`Removed ${r.removed} citation${r.removed === 1 ? "" : "s"} to references that are no longer in this study.`);
   };
   const setLink = () => {
@@ -489,7 +491,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
     if (ok) { setSaveLabel(""); setLabelOpen(false); setMessage("Version saved."); }
   };
 
-  const headingPositions = () => { const out: number[] = []; editor?.state.doc.descendants((n, pos) => { if (n.type.name === "heading") out.push(pos); }); return out; };
+  // Top-level headings only, the same ones outline() lists, so the outline's index finds its own heading.
+  const headingPositions = () => { const out: number[] = []; editor?.state.doc.forEach((n, pos) => { if (n.type.name === "heading") out.push(pos); }); return out; };
   const goToHeading = (i: number) => { const p = headingPositions()[i]; if (p !== undefined && editor) editor.chain().focus().setTextSelection(p + 1).scrollIntoView().run(); };
 
   const heads = useMemo(() => outline(docSnap), [docSnap]);

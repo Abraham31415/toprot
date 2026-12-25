@@ -79,13 +79,26 @@ function isDateFormat(id: number, code: string | undefined): boolean {
   return /[dmyhs]/i.test(stripped) && !/[0#?]/.test(stripped.replace(/[dmyhs]/gi, ""));
 }
 
-/** Excel serial date to ISO. Handles the 1900 leap-year bug and the 1904 date system. */
-export function excelSerialToIso(serial: number, date1904 = false): string {
+/** Built-in formats that show a time of day (h:mm, m/d/yy h:mm, mm:ss and the like). */
+const BUILTIN_TIME_FORMATS = new Set([18, 19, 20, 21, 22, 45, 46, 47]);
+/** True when a date format shows hours, minutes or seconds, so its cells are date-times even at midnight. */
+function isTimeFormat(id: number, code: string | undefined): boolean {
+  if (BUILTIN_TIME_FORMATS.has(id)) return true;
+  if (!code) return false;
+  const stripped = code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, "");
+  return /[hs]/i.test(stripped);
+}
+
+/**
+ * Excel serial date to ISO. Handles the 1900 leap-year bug and the 1904 date system. A whole serial gives "YYYY-MM-DD" unless
+ * `withTime` is set (the cell's format shows a time), so a date-time at exactly midnight keeps its time.
+ */
+export function excelSerialToIso(serial: number, date1904 = false, withTime = false): string {
   const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
   const ms = Math.round(serial * 86400) * 1000;
   const d = new Date(epoch + ms);
   const iso = d.toISOString();
-  return serial % 1 === 0 ? iso.slice(0, 10) : iso.slice(0, 19);
+  return serial % 1 === 0 && !withTime ? iso.slice(0, 10) : iso.slice(0, 19);
 }
 
 function colNumber(ref: string): number {
@@ -123,13 +136,17 @@ export async function readXlsx(bytes: Uint8Array, sheetName?: string, maxRows = 
   const fmtCodes = new Map<number, string>();
   for (const m of styles.matchAll(/<numFmt\b[^>]*>/g)) fmtCodes.set(Number(attr(m[0], "numFmtId")), xmlText(attr(m[0], "formatCode") ?? ""));
   const xfBlock = styles.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? "";
-  const xfIsDate = [...xfBlock.matchAll(/<xf\b[^>]*>/g)].map((m) => { const id = Number(attr(m[0], "numFmtId") ?? 0); return isDateFormat(id, fmtCodes.get(id)); });
+  const xfs = [...xfBlock.matchAll(/<xf\b[^>]*>/g)].map((m) => Number(attr(m[0], "numFmtId") ?? 0));
+  const xfIsDate = xfs.map((id) => isDateFormat(id, fmtCodes.get(id)));
+  const xfHasTime = xfs.map((id, k) => xfIsDate[k] && isTimeFormat(id, fmtCodes.get(id)));
 
   const xml = await get(path);
   if (xml === null) throw new DataError("The selected sheet could not be found inside the workbook.");
 
   const rows: (string | number | null)[][] = [];
   const dateCount = new Map<number, number>();
+  const dateCells: [number, number][] = []; // [row, column] of each cell read from a date serial
+  const timeColumns = new Set<number>(); // columns where some date cell carries a time
   const rowRe = /<row\b([^>]*)>([\s\S]*?)<\/row>|<row\b[^>]*\/>/g;
   let lastRow = 0;
   for (const rm of xml.matchAll(rowRe)) {
@@ -155,13 +172,23 @@ export async function readXlsx(bytes: Uint8Array, sheetName?: string, maxRows = 
       else if (t === "e") val = null;
       else if (v !== undefined && v !== "") {
         const num = Number(v);
-        if (Number.isFinite(num) && xfIsDate[s]) { val = excelSerialToIso(num, date1904); dateCount.set(col, (dateCount.get(col) ?? 0) + 1); }
+        if (Number.isFinite(num) && xfIsDate[s]) {
+          val = excelSerialToIso(num, date1904, !!xfHasTime[s]);
+          dateCount.set(col, (dateCount.get(col) ?? 0) + 1);
+          dateCells.push([rows.length, col]);
+          if (val.length > 10) timeColumns.add(col);
+        }
         else val = Number.isFinite(num) ? num : xmlText(v);
       }
       while (row.length < col) row.push(null);
       row[col] = val;
     }
     rows.push(row);
+  }
+  // One format per column: in a column that holds date-times, a date cell read without a time (a whole serial) gets midnight.
+  for (const [r, c] of dateCells) {
+    const cell = rows[r]?.[c];
+    if (timeColumns.has(c) && typeof cell === "string" && cell.length === 10) rows[r][c] = `${cell}T00:00:00`;
   }
   while (rows.length && rows[rows.length - 1].every((c) => c === null || c === "")) rows.pop();
   return { sheets: sheets.map((s) => s.name), sheet: { name: target.name, rows }, dateColumns: new Set(dateCount.keys()) };

@@ -1,4 +1,4 @@
-import { normalizeDoi, sanitizeRef, type Ref, type RefType } from "./model";
+import { normalizeDoi, normalizeIsbn, sanitizeRef, splitStandardNumber, type Ref, type RefType } from "./model";
 
 // Zotero's Web API v3 (https://www.zotero.org/support/dev/web_api/v3/start). The user creates a read-only private key at
 // zotero.org/settings/keys and pastes it here. Requests go from the user's browser straight to api.zotero.org (which allows
@@ -17,6 +17,7 @@ export type ZoteroData = {
   itemType?: string; title?: string; creators?: { creatorType?: string; firstName?: string; lastName?: string; name?: string }[];
   publicationTitle?: string; bookTitle?: string; proceedingsTitle?: string; volume?: string; issue?: string; pages?: string; date?: string; DOI?: string; url?: string;
   abstractNote?: string; ISSN?: string; language?: string; publisher?: string; institution?: string; university?: string; extra?: string; tags?: { tag?: string }[]; shortTitle?: string;
+  ISBN?: string; edition?: string;
 };
 
 export type ZoteroImport = { ref: Ref; tags: string[] };
@@ -41,6 +42,8 @@ export function zoteroToRef(d: ZoteroData): ZoteroImport | null {
     volume: d.volume || undefined, issue: d.issue || undefined, pages: d.pages || undefined,
     publisher: d.publisher || d.institution || d.university || undefined,
     doi: normalizeDoi(d.DOI) ?? normalizeDoi(/^DOI:\s*(\S+)\s*$/im.exec(extra)?.[1]), pmid, url: d.url || undefined, abstract: d.abstractNote || undefined, issn: d.ISSN || undefined, language: d.language || undefined,
+    // Zotero's ISBN field can hold several ISBNs ("978... 0-12-..."); the first valid one is kept.
+    isbn: normalizeIsbn(d.ISBN) ?? splitStandardNumber(d.ISBN).isbn, edition: d.edition?.trim() || undefined,
   };
   if (!ref.editors) delete ref.editors;
   return { ref: sanitizeRef(ref), tags: (d.tags ?? []).map((t) => (t.tag ?? "").trim()).filter(Boolean).slice(0, 30) };

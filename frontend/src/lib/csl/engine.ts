@@ -81,7 +81,10 @@ export function createProcessor(styleXml: string, locales: Locales, items: CslIt
       const ids = [...new Set(clusters.flat().map((c) => c.id))].filter((id) => byId.has(id));
       engine.updateItems(ids);
       const out: string[] = [];
+      // Only clusters citeproc has registered go in `pre`; `reg` maps citeproc's index back to the cluster's position, so an
+      // all-missing cluster (never registered) cannot make the next processCitationCluster call throw.
       const pre: [string, number][] = [];
+      const reg: number[] = [];
       clusters.forEach((cluster, i) => {
         const known = cluster.filter((c) => byId.has(c.id));
         const noteIndex = meta.kind === "note" ? i + 1 : 0;
@@ -90,9 +93,10 @@ export function createProcessor(styleXml: string, locales: Locales, items: CslIt
           citationItems: known.map((c) => ({ id: c.id, ...(c.locator ? { locator: c.locator, label: c.label ?? "page" } : {}), ...(c.prefix ? { prefix: c.prefix } : {}) })),
           properties: { noteIndex },
         };
-        if (!known.length) { out[i] = ""; pre.push([`c${i}`, noteIndex]); return; }
+        if (!known.length) { out[i] = ""; return; }
         const [, updates] = engine.processCitationCluster(citation, pre.slice(), []) as [unknown, [number, string, string][]];
-        for (const [idx, str] of updates) out[idx] = str;
+        reg.push(i);
+        for (const [idx, str] of updates) { const at = reg[idx]; if (at !== undefined) out[at] = str; }
         pre.push([`c${i}`, noteIndex]);
       });
       return out.map((s) => sanitizeCslHtml(s ?? ""));

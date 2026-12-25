@@ -34,6 +34,10 @@ export function titleSimilarity(a: string, b: string): number {
   return total ? (2 * inter) / total : 0;
 }
 
+const ROMAN = /^(?=[ivxlcdm]+$)m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/;
+/** The whole-word numbers (digits or roman numerals) in a normalised title, in order: "part 1" and "part 2" are different works. */
+const numberTokens = (nt: string) => nt.split(" ").filter((w) => /^\d+$/.test(w) || ROMAN.test(w)).join(" ");
+
 const firstFamily = (r: Ref) => fold(r.authors[0]?.family ?? r.authors[0]?.literal ?? "");
 
 /**
@@ -63,7 +67,7 @@ export function findDuplicates(refs: Ref[]): DupGroup[] {
   // Title comparison. Everything about a reference that the comparison needs is worked out once, the cheap tests (year,
   // first author, DOI) run before the title measure, and references are bucketed by the start of the title so that a large
   // import is not compared pairwise in full.
-  const info = refs.map((r) => { const nt = normTitle(r.title); return { nt, bg: bigrams(nt), doi: normalizeDoi(r.doi), fam: firstFamily(r), year: r.year ?? null, size: nt.replace(/ /g, "").length * 1 }; });
+  const info = refs.map((r) => { const nt = normTitle(r.title); return { nt, bg: bigrams(nt), nums: numberTokens(nt), doi: normalizeDoi(r.doi), fam: firstFamily(r), year: r.year ?? null, size: nt.replace(/ /g, "").length * 1 }; });
   const buckets = new Map<string, number[]>();
   info.forEach((x, i) => { const k = x.nt.replace(/ /g, "").slice(0, 8); if (k) (buckets.get(k) ?? buckets.set(k, []).get(k)!).push(i); });
   for (const idxs of buckets.values()) {
@@ -73,6 +77,7 @@ export function findDuplicates(refs: Ref[]): DupGroup[] {
       if (x.year != null && y.year != null && Math.abs(x.year - y.year) > 1) continue;
       if (x.fam && y.fam && x.fam !== y.fam) continue;
       if (Math.abs(x.size - y.size) > Math.max(x.size, y.size) * 0.2 + 2) continue; // titles of very different length cannot reach 0.92
+      if (x.nums !== y.nums) continue; // Part 1 and Part 2, or I and II, of a series
       if (find(idxs[a]) === find(idxs[b])) continue;
       if (diceOfMaps(x.bg, y.bg, x.nt, y.nt) < 0.92) continue;
       union(idxs[a], idxs[b], "title", "likely");

@@ -182,10 +182,12 @@ export function apply(input: Dataset, raw: Operation): { dataset: Dataset; summa
     }
     case "replace": {
       const j = colIndex(d, op.name);
-      let k = 0;
-      d.columns[j] = d.columns[j].map((c) => { if (c === op.find || (c !== null && op.find !== null && String(c) === String(op.find))) { k++; return op.replace; } return c; });
       const t = d.variables[j].type;
-      if (op.replace !== null && ((t === "numeric") !== (typeof op.replace === "number"))) throw new DataError(`The replacement value does not match the type of ${op.name} (${t}).`);
+      // The panel reads "1" as the number 1; in a text variable it is the text "1".
+      const replace = t === "string" && typeof op.replace === "number" ? String(op.replace) : op.replace;
+      if (replace !== null && ((t === "numeric") !== (typeof replace === "number"))) throw new DataError(`The replacement value does not match the type of ${op.name} (${t}).`);
+      let k = 0;
+      d.columns[j] = d.columns[j].map((c) => { if (c === op.find || (c !== null && op.find !== null && String(c) === String(op.find))) { k++; return replace; } return c; });
       return { dataset: d, summary: `Replaced ${k} value(s) in ${op.name}.` };
     }
     case "filter_rows": {
@@ -289,7 +291,11 @@ export function apply(input: Dataset, raw: Operation): { dataset: Dataset; summa
       }
       const present = d.columns[j].filter((c) => !isMissing(v, c));
       let fill: Cell;
-      if (op.method === "constant") { if (op.value === undefined || op.value === null) throw new DataError("Enter the value to fill in."); fill = op.value; }
+      if (op.method === "constant") {
+        if (op.value === undefined || op.value === null) throw new DataError("Enter the value to fill in.");
+        // As for Replace values: a number-like value typed for a text variable is text.
+        fill = v.type === "string" && typeof op.value === "number" ? String(op.value) : op.value;
+      }
       else fill = fillValue(v, op, present);
       if (fill === null || (typeof fill === "number" && !Number.isFinite(fill))) throw new DataError(`${op.name} has no observed values to impute from.`);
       if ((v.type === "numeric") !== (typeof fill === "number")) throw new DataError(`The fill value does not match the type of ${op.name}.`);

@@ -21,6 +21,11 @@ describe("Zotero item mapping", () => {
     expect(zoteroToRef({ itemType: "conferencePaper", title: "P", proceedingsTitle: "Proc", date: "2018" })!.ref).toMatchObject({ type: "paper-conference", containerTitle: "Proc", year: 2018 });
     expect(zoteroToRef({ itemType: "journalArticle", title: "No date" })!.ref.year).toBeUndefined();
   });
+  it("reads a book's ISBN (the first valid one of several) and edition", () => {
+    const r = zoteroToRef({ itemType: "book", title: "Clinical ophthalmology", ISBN: "978-0-306-40615-7 0-306-40615-2", edition: " 9th " });
+    expect(r?.ref).toMatchObject({ type: "book", isbn: "9780306406157", edition: "9th" });
+    expect(zoteroToRef({ itemType: "book", title: "B", ISBN: "not an isbn" })?.ref.isbn).toBeUndefined();
+  });
   it("skips attachments, notes and untitled items instead of inventing titles", () => {
     expect(zoteroToRef({ itemType: "attachment", title: "file.pdf" })).toBeNull();
     expect(zoteroToRef({ itemType: "note", title: "n" })).toBeNull();

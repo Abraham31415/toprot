@@ -31,6 +31,17 @@ describe("turning a reference into Zotero fields", () => {
   it("drops an old DOI line once the item type has a DOI field", () => {
     expect(mergeExtra("DOI: 10.1/old\nNote", "10.5555/new", undefined, false)).toBe("Note");
   });
+  it("sends a book's ISBN and edition, and never wipes ISBNs Zotero holds", () => {
+    const book = refToZotero(ref({ type: "book", isbn: "9780306406157", edition: "3rd" }));
+    expect(book).toMatchObject({ itemType: "book", ISBN: "9780306406157", edition: "3rd" });
+    expect(refToZotero(ref({ type: "chapter", isbn: "9780306406157" }))).toMatchObject({ itemType: "bookSection", ISBN: "9780306406157" });
+    expect(refToZotero(ref())).not.toHaveProperty("ISBN");
+    // Zotero lists two ISBNs, ToProt holds the first: Zotero's value is kept. ToProt has none: Zotero's value is kept too.
+    const current = { itemType: "book", title: "x", ISBN: "978-0-306-40615-7 0-306-40615-2", edition: "2nd" };
+    expect(refToZotero(ref({ type: "book", isbn: "9780306406157" }), current)).toMatchObject({ ISBN: current.ISBN, edition: "2nd" });
+    expect(refToZotero(ref({ type: "book" }), current)).toMatchObject({ ISBN: current.ISBN, edition: "2nd" });
+    expect(refToZotero(ref({ type: "book", isbn: "0306406152" }), current).ISBN).toBe("0306406152");
+  });
   it("lists the fields compared side by side", () => {
     const f = compareFields(ref({ doi: "10.5555/abc" }));
     expect(f.find((x) => x.label === "Authors")?.value).toBe("Okello, J");
