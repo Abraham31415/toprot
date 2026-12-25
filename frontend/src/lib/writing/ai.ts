@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { citeSplit } from "@/lib/protocol/background-cites";
 import { locateQuote } from "@/lib/pdf/qa";
 import { redactUnverifiedCitations, type KnownRef } from "@/lib/assistant/citations";
 import type { CitationRef, Doc, DocNode } from "./doc";
@@ -329,6 +330,7 @@ Rules:
 - Write in plain academic prose, in short paragraphs, for the section named. Follow the author's instructions where they fit these rules.
 - Split the draft into sentences. For each sentence list the numbers of the sources it relies on. A sentence that states a finding, figure or claim from the literature must list the source it comes from.
 - For each reference or PDF source a sentence relies on, give a short quote copied exactly from that source (a phrase or sentence, at most 200 characters) that backs the sentence. The author checks these before accepting the draft.
+- List for each sentence only the sources that back that sentence, so each citation stays with its own claim. When figures come from different sources, give them in separate sentences, so each figure is cited to the paper it comes from.
 - Use only facts, numbers and results that are in the numbered material. Copy numbers exactly as they appear. Never estimate, round differently or invent data, results, sample sizes or p-values.
 - Never write author names with years, DOIs, reference lists or citations in the text. Citations are added from the source numbers you list.
 - If the material is not enough for part of the section, say so in "gaps" instead of writing it. Do not pad.
@@ -465,8 +467,9 @@ export function draftToNodes(draft: DraftResult): DocNode[] {
     for (const s of p) {
       if (s.flags.length) continue;
       if (content.length) content.push({ type: "text", text: " " });
-      const text = s.text.replace(/\s*([.!?])?\s*$/, "");
-      const end = s.text.trim().match(/[.!?]$/)?.[0] ?? ".";
+      // The citation goes inside the sentence: after its last word, before the full stop and any closing quote or bracket.
+      const { body: text, end: stop } = citeSplit(s.text);
+      const end = stop || ".";
       if (s.refIds.length) {
         content.push({ type: "text", text: `${text} ` });
         content.push({ type: "citation", attrs: { items: s.refIds.map((id): CitationRef => (s.locators?.[id] ? { id, locator: s.locators[id] } : { id })) } });
@@ -542,8 +545,7 @@ export function completionNodes(c: Completion, before: string): DocNode[] {
   const lead = before && !/\s$/.test(before) && !/^[,.;:!?)]/.test(c.text) ? " " : "";
   const text = lead + c.text;
   if (!c.refIds.length) return [{ type: "text", text }];
-  const end = text.match(/[.!?]$/)?.[0] ?? "";
-  const body = end ? text.slice(0, -1).trimEnd() : text;
+  const { body, end } = citeSplit(text);
   return [
     { type: "text", text: `${body} ` },
     { type: "citation", attrs: { items: c.refIds.map((id): CitationRef => (c.locators?.[id] ? { id, locator: c.locators[id] } : { id })) } },

@@ -39,6 +39,59 @@ export default function TermsPage() {
           Documents and AI reviewer questions are drafts. Review them before use. They are provided without any
           guarantee that they are correct or suitable for a particular submission.
         </p>
+        <h2 id="ai">How AI works in ToProt</h2>
+        <p>What the AI features read, what their output is checked against, and what stays your decision. Working screens keep only a short &ldquo;AI draft, check before use&rdquo; label, so these notes are gathered here.</p>
+        <h3 id="ai-general" className="mt-4 font-semibold text-ink">Everywhere</h3>
+        <ul>
+          <li>Everything AI writes is marked &ldquo;AI draft, check before use&rdquo;. It is written from your own project material, and it can be wrong or miss things, so check it against your sources before you use it.</li>
+          <li>Nothing changes in your project until you choose to use a suggestion, and you can edit it after.</li>
+          <li>AI findings, reviewer questions and checks are prompts for your own judgement, not a verdict. ToProt does not approve or grade your work.</li>
+          <li>Where AI quotes your text, a PDF or a paper, the quote is only shown when the words are found there. A point whose words cannot be found is left out and counted.</li>
+          <li>Facts, numbers and citations are never added by a rewrite or a tidy-up. When AI tidies your own words, it is told not to add any fact.</li>
+          <li>Plain checks that say &ldquo;no AI&rdquo; use fixed rules and no credits. Data Studio analyses, charts and the analysis text are generated from your settings, not by AI.</li>
+        </ul>
+
+        <h3 id="ai-protocol" className="mt-4 font-semibold text-ink">Protocol builder</h3>
+        <ul>
+          <li>Background drafting reads only the papers filed to the project. Every figure must be quoted in the paper it cites, or the sentence is left out. Check each sentence against the paper it cites before you keep it.</li>
+          <li>Finding papers searches Europe PMC, OpenAlex and Semantic Scholar. Retracted papers and papers already in the project are left out.</li>
+          <li>Field suggestions, the conceptual framework and design suggestions come from AI using your protocol. Edit them to fit your study before you keep them.</li>
+          <li>Reviewer questions are questions a reviewer might raise, for your own judgement.</li>
+        </ul>
+
+        <h3 id="ai-writing" className="mt-4 font-semibold text-ink">Writing, Journal tab and reporting checks</h3>
+        <ul>
+          <li>Drafts and suggestions are checked against your own text, references and PDFs. You decide what goes into your manuscript, and a version is saved in History before anything is inserted.</li>
+          <li>Protocol blocks are worded only from what your protocol says. Parts you have not filled in are left out.</li>
+          <li>The AI fit review is an AI reading to help you revise, not the journal&apos;s decision. It never predicts acceptance or suggests references.</li>
+          <li>Journals change their rules, and article types differ. Check the journal&apos;s instructions for authors before you submit. Many journals also ask for line numbers, which you add in Word.</li>
+          <li>Reporting guideline items are numbered as in the official checklist. Read its full wording there before you submit.</li>
+        </ul>
+
+        <h3 id="ai-library" className="mt-4 font-semibold text-ink">PDF library and the AI research assistant</h3>
+        <ul>
+          <li>When you ask your PDFs, every quote is checked against the PDF text. Statements marked with the sparkle are written by AI; only the green quoted passages are checked word for word against the PDF&apos;s extracted text.</li>
+          <li>Page numbers are PDF pages, which can differ from the printed page numbers. &ldquo;Not stated&rdquo; in a comparison means the passages read did not say, not that the paper does not.</li>
+          <li>Text read from a scanned page by OCR can misread letters and numbers. Check it against the original page before you quote it.</li>
+          <li>Matching by meaning compares passages using embeddings from Voyage AI.</li>
+          <li>The AI research assistant can read your project but never changes it. Citations to references that are not in your saved references are removed, and so are sources it named but never read.</li>
+          <li>The Literature Explorer searches the databases directly. It uses no AI, so it never invents a citation.</li>
+        </ul>
+
+        <h3 id="ai-reviews" className="mt-4 font-semibold text-ink">Systematic reviews</h3>
+        <ul>
+          <li>Screening suggestions are checked against your protocol&apos;s eligibility criteria and the record&apos;s own words. They never decide: accept each one yourself, or decide differently.</li>
+          <li>Extraction and evidence table suggestions come with the words they were taken from, found in the PDF. Nothing is saved until you choose to use a value.</li>
+        </ul>
+
+        <h3 id="ai-data-studio" className="mt-4 font-semibold text-ink">Data Studio</h3>
+        <ul>
+          <li>The AI analyst works only from results the statistics engine has computed. Only summary tables, estimates and checks are sent, never your data rows. It is told your study design and the objective from your protocol.</li>
+          <li>Every number in the analyst&apos;s text is checked against the computed results, and any number that is not found is shown to you.</li>
+          <li>Only project members can see a project&apos;s data.</li>
+          <li>Analysis suggestions from your study design follow fixed rules. They are a starting point, not a verdict.</li>
+          <li>The methods text is written from the saved versions, so it covers saved steps only. Check it against your protocol before using it.</li>
+        </ul>
         <h2>Literature search</h2>
         <p>
           The Literature Explorer shows records from PubMed (US National Library of Medicine), Europe PMC, OpenAlex,

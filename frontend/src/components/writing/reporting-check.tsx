@@ -115,7 +115,7 @@ export function ReportingCheck({ studyId, manuscriptId, canRun, canMark, flush, 
             {ORDER.filter((s) => result.counts[s]).map((s) => <span key={s} className={`rounded px-1.5 py-0.5 font-medium ${LOOK[s].cls}`}>{result.counts[s]} {LOOK[s].label.toLowerCase()}</span>)}
           </div>
           <label className="flex items-center gap-1.5 text-navy/70"><input type="checkbox" checked={onlyWork} onChange={(e) => setOnlyWork(e.target.checked)} />Only items that need work</label>
-          {shown.length === 0 && <p className="text-navy/70">Nothing needs work by this check. Read the official checklist once more before you submit.</p>}
+          {shown.length === 0 && <p className="text-navy/70">Nothing needs work by this check.</p>}
           <ul className="space-y-1.5">
             {shown.map((it) => {
               const mine = marks[it.key];
@@ -150,7 +150,6 @@ export function ReportingCheck({ studyId, manuscriptId, canRun, canMark, flush, 
             )}
             <a href={`/studies/${studyId}/checklists?c=${result.checklist}`} className="text-cobalt underline">Open the checklist</a>
           </div>
-          <p className="text-[11px] text-navy/55">Items are numbered as in the official checklist. Read its full wording there before you submit.</p>
         </div>
       )}
       <AiError message={error} className="mt-2" />

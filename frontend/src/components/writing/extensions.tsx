@@ -54,16 +54,20 @@ function CitationView(props: ReactNodeViewProps) {
   const fallback = items.map((i) => ctx.fallback[i.id] ?? "?").join("; ");
   return (
     <NodeViewWrapper as="span" className="inline">
-      <button
-        type="button"
+      {/* A span, not a button: a button is drawn as a block that wraps whole and centres its text, so a long citation looked like a
+          centred paragraph of its own. A span flows with the sentence it belongs to. */}
+      <span
+        role="button"
+        tabIndex={0}
         data-citation=""
         contentEditable={false}
         onClick={() => { const p = props.getPos(); if (p !== undefined) ctx.onEdit(p); }}
-        className={`rounded px-0.5 text-cobalt hover:bg-soft focus:outline-2 focus:outline-cobalt ${props.selected ? "bg-soft" : ""}`}
+        onKeyDown={(e) => { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); const p = props.getPos(); if (p !== undefined) ctx.onEdit(p); }}
+        className={`inline cursor-pointer rounded px-0.5 text-cobalt [box-decoration-break:clone] hover:bg-soft focus:outline-2 focus:outline-cobalt ${props.selected ? "bg-soft" : ""}`}
         title="Edit this citation"
       >
         {ctx.kind === "note" && label ? <sup>{idx + 1}</sup> : label ? <span dangerouslySetInnerHTML={{ __html: label }} /> : <span className="opacity-70">({fallback})</span>}
-      </button>
+      </span>
     </NodeViewWrapper>
   );
 }

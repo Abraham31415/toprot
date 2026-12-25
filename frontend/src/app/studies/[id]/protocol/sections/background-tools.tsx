@@ -117,7 +117,6 @@ function FindPanel({ studyId, field, title, place, onCite }: { studyId: string; 
           {busy ? "Searching..." : "Search"}
         </button>
       </form>
-      <p className="text-navy/60">Europe PMC, OpenAlex and Semantic Scholar. Retracted papers and papers already in this project are left out.</p>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {pdfNote && <p role="status" className="text-navy/70">{pdfNote}</p>}
       {found && (
@@ -203,7 +202,6 @@ function DraftPanel({ studyId, field, place, onUse }: { studyId: string; field: 
   };
   return (
     <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line p-2">
-      <p className="text-navy/70">Drafted only from the papers filed to this project. Every figure must be quoted in the paper it cites, or the sentence is left out.</p>
       {!draft && (
         <div className="flex flex-wrap items-center gap-3">
           <AiButton label="Draft this part" busyLabel="Drafting..." busy={busy} tone="primary" onClick={() => void run()} />
