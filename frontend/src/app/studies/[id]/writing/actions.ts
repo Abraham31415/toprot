@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { countWords, validateDoc, DocError, type Doc } from "@/lib/writing/doc";
 import { isJournalId } from "@/lib/writing/journals";
+import { CUSTOM_JOURNAL_ID, CustomJournalSchema } from "@/lib/writing/custom-journal";
 import { buildTemplateDoc, getTemplate, isReportTemplate, isTemplateId } from "@/lib/writing/templates";
 import { cutArticle, moveFigures, partWords } from "@/lib/writing/cut-article";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -197,9 +198,20 @@ export async function setManuscriptStyle(id: string, styleId: string): Promise<{
 export async function setManuscriptJournal(id: string, journalId: string | null): Promise<{ error?: string }> {
   const s = await student();
   if ("error" in s) return s;
-  if (!isUuid(id) || (journalId !== null && !isJournalId(journalId))) return { error: "Invalid journal." };
+  if (!isUuid(id) || (journalId !== null && !isJournalId(journalId) && journalId !== CUSTOM_JOURNAL_ID)) return { error: "Invalid journal." };
   const { error } = await s.supabase.from("manuscripts").update({ target_journal: journalId }).eq("id", id);
   return error ? { error: "Could not save the journal choice." } : {};
+}
+
+/** A journal that is not in the list, with the limits typed in from its instructions. Also makes it the manuscript's target journal. */
+export async function setManuscriptCustomJournal(id: string, journal: unknown): Promise<{ error?: string }> {
+  const s = await student();
+  if ("error" in s) return s;
+  if (!isUuid(id)) return { error: "Invalid request." };
+  const parsed = CustomJournalSchema.safeParse(journal);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the journal's details." };
+  const { error } = await s.supabase.from("manuscripts").update({ target_journal: CUSTOM_JOURNAL_ID, custom_journal: parsed.data }).eq("id", id);
+  return error ? { error: "Could not save the journal. If this keeps happening, the database may need its latest update." } : {};
 }
 
 export async function deleteManuscript(studyId: string, id: string): Promise<{ error?: string }> {
