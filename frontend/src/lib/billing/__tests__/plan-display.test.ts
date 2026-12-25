@@ -31,7 +31,7 @@ const limits: LimitsByPlan = {
   free: { max_datasets_per_project: 3, max_rows: 5000, max_columns: 100, max_upload_bytes: 5 * MB, max_project_storage_bytes: 25 * MB, max_account_storage_bytes: 250 * MB, max_analyses_per_day: 60, exports: ["csv"], can_combine: false },
   pro: { max_datasets_per_project: 25, max_rows: 100000, max_columns: 500, max_upload_bytes: 25 * MB, max_project_storage_bytes: 500 * MB, max_account_storage_bytes: 5 * GB, max_analyses_per_day: 600, exports: ["csv", "svg", "png", "python"], can_combine: true },
   advanced: { max_datasets_per_project: 50, max_rows: 250000, max_columns: 1000, max_upload_bytes: 50 * MB, max_project_storage_bytes: GB, max_account_storage_bytes: 20 * GB, max_analyses_per_day: 1500, exports: ["csv", "svg", "png", "python"], can_combine: true },
-  team: { max_datasets_per_project: 50, max_rows: 250000, max_columns: 1000, max_upload_bytes: 50 * MB, max_project_storage_bytes: 2 * GB, max_account_storage_bytes: 50 * GB, max_analyses_per_day: 3000, exports: ["csv", "svg", "png", "python"], can_combine: true },
+  team: { max_datasets_per_project: 50, max_rows: 250000, max_columns: 1000, max_upload_bytes: 50 * MB, max_project_storage_bytes: 2 * GB, max_account_storage_bytes: 20 * GB, max_analyses_per_day: 3000, exports: ["csv", "svg", "png", "python"], can_combine: true },
 };
 
 describe("pricing display", () => {
@@ -93,7 +93,7 @@ describe("pricing display", () => {
     expect(row("Rows per dataset")).toEqual(["5,000", "100,000", "250,000", "250,000"]);
     expect(row("Upload size")).toEqual(["5 MB", "25 MB", "50 MB", "50 MB"]);
     expect(row("Storage per project")).toEqual(["25 MB", "500 MB", "1 GB", "2 GB"]);
-    expect(row("Storage")).toEqual(["250 MB", "5 GB", "20 GB", "50 GB, shared"]);
+    expect(row("Storage")).toEqual(["250 MB", "5 GB", "20 GB", "20 GB, shared"]);
     expect(row("Exports")).toEqual(["CSV", "CSV, SVG, PNG, Python", "CSV, SVG, PNG, Python", "CSV, SVG, PNG, Python"]);
     expect(row("Merge and append datasets")).toEqual([false, true, true, true]);
 
@@ -112,7 +112,7 @@ describe("pricing display", () => {
     expect(adv.adds).toEqual(["Survival analysis, Cox regression, Mantel-Haenszel and PCA", "Uploads up to 50 MB and 20 GB of storage"]);
     expect(tm.buildsOn).toBe("Toprot Advanced");
     expect(tm.adds).toContain("Team workspaces and role-based permissions");
-    expect(tm.adds).toContain("50 GB of shared storage");
+    expect(tm.adds).toContain("20 GB of shared storage");
     // Teams has the same statistics as Advanced, so it does not repeat them.
     expect(tm.adds.some((a) => a.includes("Survival"))).toBe(false);
   });

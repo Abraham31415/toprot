@@ -6,7 +6,7 @@ const { storageVerdict } = await import("../server");
 
 const MB = 1048576, GB = 1073741824;
 const free = { max_project_storage_bytes: 25 * MB, max_account_storage_bytes: 250 * MB };
-const team = { max_project_storage_bytes: 1 * GB, max_account_storage_bytes: 50 * GB };
+const team = { max_project_storage_bytes: 1 * GB, max_account_storage_bytes: 20 * GB };
 
 describe("storageVerdict", () => {
   it("allows a version that fills the project exactly, and refuses one byte more", () => {
@@ -18,7 +18,7 @@ describe("storageVerdict", () => {
     expect(storageVerdict({ scope: "personal", project_bytes: 1 * MB, account_bytes: 249 * MB }, free, 1 * MB + 1)).toMatch(/Your account's storage is full \(249 MB of 250 MB across all projects, counting datasets, documents and collected responses\)/);
   });
   it("names the team's shared total for team projects, in GB", () => {
-    expect(storageVerdict({ scope: "team", project_bytes: 0, account_bytes: 50 * GB - 10 }, team, 11)).toMatch(/Your team's storage is full \(50\.0 GB of 50 GB/);
+    expect(storageVerdict({ scope: "team", project_bytes: 0, account_bytes: 20 * GB - 10 }, team, 11)).toMatch(/Your team's storage is full \(20\.0 GB of 20 GB/);
   });
   it("refuses any upload once storage is already full", () => {
     expect(storageVerdict({ scope: "personal", project_bytes: 0, account_bytes: 250 * MB }, free, 1)).toMatch(/account's/);

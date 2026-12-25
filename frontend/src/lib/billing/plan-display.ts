@@ -107,7 +107,9 @@ function planAdds(p: PlanView, prev: PlanView | undefined, limits: LimitsByPlan,
     const shared = p.audience === "team";
     const bigger = [
       l.max_upload_bytes > q.max_upload_bytes ? `uploads up to ${sizeText(l.max_upload_bytes)}` : null,
-      l.max_account_storage_bytes > q.max_account_storage_bytes ? `${sizeText(l.max_account_storage_bytes)} of ${shared ? "shared " : ""}storage` : null,
+      // A team's total is shared by the whole team, so it is worth saying even when it is the same size as the plan before.
+      l.max_account_storage_bytes > q.max_account_storage_bytes || (shared && l.max_account_storage_bytes >= q.max_account_storage_bytes)
+        ? `${sizeText(l.max_account_storage_bytes)} of ${shared ? "shared " : ""}storage` : null,
     ].filter((x): x is string => !!x);
     if (bigger.length) out.push(sentence(list(bigger)));
   }

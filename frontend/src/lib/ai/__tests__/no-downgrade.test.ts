@@ -49,6 +49,12 @@ describe("no automatic model downgrade", () => {
     const r = await run(db);
     expect(r.ok && r.model).toBe("claude-opus-5-5");
   });
+  it("never runs a cheaper model when the preferred one is over the per-operation ceiling: it asks first", async () => {
+    const db = fake({ maxOpCost: 100_000 }); // Opus's worst case (~320k micro-USD) is over it, Haiku's (~21k) is not
+    const r = await run(db);
+    expect(r.ok ? r.model : r.code).toBe("confirm_cost");
+    expect(db.reserved).toEqual([]);
+  });
   it("still skips a model that cannot take the input size", async () => {
     const db = fake({ opusMaxInput: 100 });
     const r = await run(db);
