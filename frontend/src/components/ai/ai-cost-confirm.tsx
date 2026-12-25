@@ -14,7 +14,7 @@ export function AiCostConfirm({ credits, className = "" }: { credits: number; cl
   // Keep any text selection in an editor (Rewrite works on the selected text).
   const keepSelection = (e: React.MouseEvent) => e.preventDefault();
   return (
-    <div role="alertdialog" aria-label="Large AI request" className={`rounded-md border border-cobalt/30 bg-soft/60 p-2.5 text-sm text-navy ${className}`}>
+    <div role="group" aria-label="Large AI request" aria-live="polite" className={`rounded-md border border-cobalt/30 bg-soft/60 p-2.5 text-sm text-navy ${className}`}>
       {state === "ask" ? (
         <>
           <p>This is a large request: about {credits.toLocaleString("en-US")} credits. Run it?</p>
