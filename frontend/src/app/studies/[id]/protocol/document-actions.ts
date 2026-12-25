@@ -8,7 +8,8 @@ import { isUuid } from "@/lib/collab/roles";
 import { FIGURE_PATH, countWords, validateDoc, type Doc } from "@/lib/writing/doc";
 import { buildTemplateDoc } from "@/lib/writing/templates";
 import { loadProtocolSnapshot } from "@/lib/writing/protocol-snapshot";
-import { insertChapterTwo, insertFrameworkFigure } from "@/lib/writing/protocol-document";
+import { appendExtraAppendices, insertChapterTwo, insertFrameworkFigure } from "@/lib/writing/protocol-document";
+import { cleanExtraAppendices } from "@/lib/protocol/extra-appendices";
 import { cleanFrontMatter, supervisorLines } from "@/lib/protocol/front-matter";
 import type { TitlePage } from "@/lib/writing/layout";
 
@@ -31,7 +32,7 @@ export async function buildProtocolDocument(studyId: string, versionId: string, 
   if (!v) return { error: "That protocol version was not found." };
   const version = v as {
     status: string; study_title?: string | null; principal_investigator_name?: string | null; protocol_document_id?: string | null;
-    literature_review_id?: string | null; conceptual_framework?: { boxes?: unknown[] } | null; front_matter?: unknown;
+    literature_review_id?: string | null; conceptual_framework?: { boxes?: unknown[] } | null; front_matter?: unknown; extra_appendices?: unknown;
   };
   if (!("protocol_document_id" in version)) return { error: "The protocol document cannot be built yet: the database update for it has not been applied." };
   if (version.protocol_document_id && !fresh) {
@@ -46,6 +47,7 @@ export async function buildProtocolDocument(studyId: string, versionId: string, 
     const { data: review } = await db.from("manuscripts").select("content").eq("id", version.literature_review_id).eq("study_id", studyId).maybeSingle();
     if (review?.content) content = insertChapterTwo(content, review.content as Doc);
   }
+  content = appendExtraAppendices(content, cleanExtraAppendices(version.extra_appendices));
   try { content = validateDoc(content); } catch (e) {
     console.error("buildProtocolDocument: content did not validate", e);
     content = buildTemplateDoc("protocol");

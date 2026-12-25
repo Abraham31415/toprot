@@ -11,6 +11,8 @@ import { sizedObjectives } from "@/lib/protocol/objective-sample-size";
 import type { QuestionnaireAppendix } from "@/lib/package/questionnaires";
 import { cleanFrontMatter, sortedAbbreviations } from "@/lib/protocol/front-matter";
 import { allocationRows } from "@/lib/protocol/sites";
+import { budgetRows, cleanBudget } from "@/lib/protocol/budget";
+import { cleanWorkPlan, workPlanTable } from "@/lib/protocol/work-plan";
 
 // Protocol blocks: parts of the study's protocol placed in a manuscript, worded from the protocol fields and nothing else.
 // A block stays linked to the protocol ("From protocol: Eligibility, version 3"), so "Update from protocol" can bring in later
@@ -49,6 +51,8 @@ export const PROTOCOL_BLOCKS = [
   { id: "site_allocation", label: "Sample allocation across sites" },
   { id: "limitations", label: "Study limitations" },
   { id: "dissemination", label: "Dissemination of results" },
+  { id: "budget", label: "Study budget" },
+  { id: "work_plan", label: "Work plan and timeline" },
 ] as const;
 
 /**
@@ -118,6 +122,10 @@ export type ProtocolSnapshot = {
   front_matter?: unknown;
   study_limitations?: string | null;
   dissemination_plan?: string | null;
+  /** The budget (lib/protocol/budget.ts), the work plan (lib/protocol/work-plan.ts) and further appendices (lib/protocol/extra-appendices.ts). */
+  budget?: unknown;
+  work_plan?: unknown;
+  extra_appendices?: unknown;
   objectives?: { objective_type: "primary" | "secondary"; description: string; research_question?: string | null; ref?: string | null }[];
   variables?: { variable_name: string; variable_slug?: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
 };
@@ -135,10 +143,11 @@ const list = (items: string[], ordered = false): DocNode => ({
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 const cell = (text: string, header = false, bold = false): DocNode => ({ type: header ? "tableHeader" : "tableCell", attrs: { colspan: 1, rowspan: 1 }, content: [para(txt(text, bold))] });
 /** A table with a header row. Its bold caption, when given, goes on the line above, where exports number it ("Table 2."). */
-function table(headers: string[], body: string[][], caption?: string, boldLast = false): DocNode[] {
+function table(headers: string[], body: string[][], caption?: string, boldLast: boolean | ((row: number) => boolean) = false): DocNode[] {
+  const bold = typeof boldLast === "function" ? boldLast : (i: number) => boldLast && i === body.length - 1;
   const rows: DocNode[] = [
     { type: "tableRow", content: headers.map((h) => cell(h, true)) },
-    ...body.map((r, i) => ({ type: "tableRow", content: r.map((c) => cell(c, false, boldLast && i === body.length - 1)) })),
+    ...body.map((r, i) => ({ type: "tableRow", content: r.map((c) => cell(c, false, bold(i) && !!c)) })),
   ];
   return [...(caption ? [para(txt(caption, true))] : []), { type: "table", content: rows }];
 }
@@ -445,6 +454,20 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
       return paragraphs(p.study_limitations);
     case "dissemination":
       return paragraphs(p.dissemination_plan);
+    case "budget": {
+      const b = cleanBudget(p.budget);
+      const rows = budgetRows(b);
+      if (!rows) return paragraphs(b.notes);
+      const cur = b.currency ? ` (${b.currency})` : "";
+      return [
+        ...table(["Item", "Quantity", `Unit cost${cur}`, `Total${cur}`], rows.map((r) => r.cells), "Study budget", (i) => rows[i].bold),
+        ...(b.notes ? [para(txt("Budget justification", true)), ...paragraphs(b.notes)] : []),
+      ];
+    }
+    case "work_plan": {
+      const t = workPlanTable(cleanWorkPlan(p.work_plan));
+      return t ? table(t.headers, t.rows, "Work plan and timeline") : [];
+    }
     case "methods_paragraph": {
       const s = methodsSentences(p);
       return s.length ? [para(txt(s.join(" ")))] : [];
