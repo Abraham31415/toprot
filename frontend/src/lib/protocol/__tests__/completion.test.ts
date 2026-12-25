@@ -61,10 +61,11 @@ describe("protocol completion", () => {
   });
 
   it("percent is the rounded share of required items", () => {
-    // With no design chosen, Design details asks for one item (choosing a design), and Background asks for four: 1 of 21 items.
+    // With no design chosen, Design details asks for one item (choosing a design), and Background asks for four: 1 of 19 items.
+    // (Data sources and primary analysis are no longer separate items.)
     const c = computeCompletion({ ...empty, study_title: "T" });
-    expect(c.total).toBe(21);
+    expect(c.total).toBe(19);
     expect(c.filled).toBe(1);
-    expect(c.percent).toBe(5); // 4.76 rounds to 5
+    expect(c.percent).toBe(5); // 5.26 rounds to 5
   });
 });

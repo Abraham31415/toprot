@@ -39,7 +39,7 @@ export async function generateDeviationReport(studyId: string, finalAnalysisPath
 
   const { data: version, error: versionError } = await supabase
     .from("protocol_versions")
-    .select("id, version_number, calculated_sample_size, study_design, primary_analysis, target_population, study_title")
+    .select("id, version_number, calculated_sample_size, study_design, primary_analysis, statistical_methods, target_population, study_title")
     .eq("study_id", studyId)
     .in("status", ["registered", "superseded"])
     .order("version_number", { ascending: false })
@@ -71,7 +71,8 @@ export async function generateDeviationReport(studyId: string, finalAnalysisPath
         planned_sample_size: version.calculated_sample_size,
         actual_enrollment: study?.current_enrollment ?? 0,
         study_design: version.study_design,
-        primary_analysis: version.primary_analysis,
+        // The builder no longer has a separate primary analysis box; the statistical methods say how the main result is analysed.
+        primary_analysis: version.primary_analysis || version.statistical_methods,
         target_population: version.target_population,
         deviations: deviations ?? [],
         amendments: amendments ?? [],

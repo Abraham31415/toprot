@@ -7,6 +7,7 @@ import { TextField, TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
 import { PlannedAnalyses } from "./planned-analyses";
+import { foldText } from "@/lib/protocol/folded-fields";
 
 export function SectionStatistics({
   version,
@@ -18,12 +19,14 @@ export function SectionStatistics({
   readOnly: boolean;
 }) {
   const [fields, setFields] = useState({
-    statistical_methods: version.statistical_methods ?? "",
-    primary_analysis: version.primary_analysis ?? "",
+    // The primary analysis is part of the statistical methods and the analysis planned for each objective; an earlier draft's
+    // primary analysis shows at the end of the methods.
+    statistical_methods: readOnly ? version.statistical_methods ?? "" : foldText(version.statistical_methods, version.primary_analysis, "Primary analysis"),
     significance_level: String(version.significance_level ?? 0.05),
     analysis_software: version.analysis_software ?? "Stata",
   });
-  const patch = { ...fields, significance_level: parseFloat(fields.significance_level) || null };
+  // The old field is emptied once its text is saved in the methods.
+  const patch = { ...fields, significance_level: parseFloat(fields.significance_level) || null, ...(version.primary_analysis?.trim() ? { primary_analysis: null } : {}) };
   const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
   const { update } = useProtocolLive();
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
@@ -31,7 +34,6 @@ export function SectionStatistics({
   useEffect(() => {
     update({
       statistical_methods: fields.statistical_methods,
-      primary_analysis: fields.primary_analysis,
       significance_level: parseFloat(fields.significance_level) || null,
     });
   }, [fields, update]);
@@ -44,13 +46,6 @@ export function SectionStatistics({
         value={fields.statistical_methods}
         onChange={set("statistical_methods")}
         suggest="statistical_methods"
-        disabled={readOnly}
-      />
-      <TextAreaField
-        label="Primary analysis"
-        value={fields.primary_analysis}
-        onChange={set("primary_analysis")}
-        suggest="primary_analysis"
         disabled={readOnly}
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

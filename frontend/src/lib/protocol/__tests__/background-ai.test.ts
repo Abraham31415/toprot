@@ -46,13 +46,14 @@ describe("draftToField", () => {
 describe("findQuery and fieldInstructions", () => {
   const place = { country: "Uganda", region: "Eastern Africa" };
   it("builds search words from the title, the field and the place", () => {
-    expect(findQuery("Prevalence of glaucoma among adults in Kampala", "burden_local", "country", place)).toBe("prevalence glaucoma adults kampala Uganda");
-    expect(findQuery("Prevalence of glaucoma among adults in Kampala", "burden_regional", "region", place)).toBe("prevalence glaucoma adults kampala burden Eastern Africa");
+    expect(findQuery("Prevalence of glaucoma among adults in Kampala", "burden", "country", place)).toBe("prevalence glaucoma adults kampala burden Uganda");
+    expect(findQuery("Prevalence of glaucoma among adults in Kampala", "burden", "region", place)).toBe("prevalence glaucoma adults kampala burden Eastern Africa");
     expect(findQuery("Glaucoma care", "known", "world", place)).toBe("glaucoma care");
   });
   it("names the region and country in what to draft", () => {
-    expect(fieldInstructions("burden_regional", place)).toContain("in Eastern Africa");
-    expect(fieldInstructions("burden_local", {})).toContain("in the study's country");
+    expect(fieldInstructions("burden", place)).toContain("in Eastern Africa");
+    expect(fieldInstructions("burden", place)).toContain("in Uganda");
+    expect(fieldInstructions("burden", {})).toContain("in the study's country");
   });
 });
 

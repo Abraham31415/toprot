@@ -62,7 +62,8 @@ function snapshotToPromptText(s: QualitySnapshot): string {
     lines.push("  (none provided)");
   }
   lines.push(`Statistical methods: ${s.statistical_methods || "(not provided)"}`);
-  lines.push(`Primary analysis: ${s.primary_analysis || "(not provided)"}`);
+  // Only an earlier draft has a separate primary analysis; the builder no longer asks for one, so its absence is not a gap.
+  if (s.primary_analysis?.trim()) lines.push(`Primary analysis: ${s.primary_analysis}`);
   if (s.sample_size_inputs?.design_type) lines.push(`Sample size design: ${s.sample_size_inputs.design_type}`);
   if (s.calculated_sample_size != null) lines.push(`Calculated sample size: ${s.calculated_sample_size}`);
   lines.push(`Data collection methods: ${s.data_collection_methods || "(not provided)"}`);

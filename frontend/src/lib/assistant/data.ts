@@ -20,10 +20,14 @@ export function protocolToText(s: QualitySnapshot): string {
   if (s.exclusion_criteria.length) l.push(`Exclusion criteria: ${s.exclusion_criteria.join("; ")}`);
   l.push("Variables:");
   if (s.variables.length) for (const v of s.variables) l.push(`  - ${v.variable_name} (${v.variable_type}, role: ${v.role})`); else l.push("  (none)");
-  f("Statistical methods", s.statistical_methods); f("Primary analysis", s.primary_analysis); f("Significance level", s.significance_level);
+  f("Statistical methods", s.statistical_methods);
+  // Earlier drafts only: the builder no longer asks for a separate primary analysis or data sources.
+  if (s.primary_analysis) f("Primary analysis", s.primary_analysis);
+  f("Significance level", s.significance_level);
   if (s.sample_size_inputs?.design_type) f("Sample size design", s.sample_size_inputs.design_type);
   f("Calculated sample size", s.calculated_sample_size); f("Data collection methods", s.data_collection_methods);
-  f("Data sources", s.data_sources); f("Data management plan", s.data_management_plan);
+  if (s.data_sources) f("Data sources", s.data_sources);
+  f("Data management plan", s.data_management_plan);
   f("Ethical approval body", s.ethical_approval_body); f("Consent process", s.consent_process);
   return l.join("\n");
 }

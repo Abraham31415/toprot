@@ -5,6 +5,7 @@ import type { ProtocolVersionRow } from "@/lib/protocol/types";
 import { TextAreaField, SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { useProtocolLive } from "../protocol-context";
+import { foldText } from "@/lib/protocol/folded-fields";
 
 export function SectionDataCollection({
   version,
@@ -16,11 +17,12 @@ export function SectionDataCollection({
   readOnly: boolean;
 }) {
   const [fields, setFields] = useState({
-    data_collection_methods: version.data_collection_methods ?? "",
-    data_sources: version.data_sources ?? "",
+    // Data sources is part of the methods now; an earlier draft's sources show at the end of the methods.
+    data_collection_methods: readOnly ? version.data_collection_methods ?? "" : foldText(version.data_collection_methods, version.data_sources, "Data sources"),
     data_management_plan: version.data_management_plan ?? "",
   });
-  const patch = { ...fields };
+  // The old field is emptied once its text is saved in the methods.
+  const patch = { ...fields, ...(version.data_sources?.trim() ? { data_sources: null } : {}) };
   const { save, pending, savedAt, error, dirty } = useSectionSave(version.id, studyId, readOnly ? null : patch, version);
   const { update } = useProtocolLive();
   const set = (k: keyof typeof fields) => (v: string) => setFields((f) => ({ ...f, [k]: v }));
@@ -28,7 +30,6 @@ export function SectionDataCollection({
   useEffect(() => {
     update({
       data_collection_methods: fields.data_collection_methods,
-      data_sources: fields.data_sources,
       data_management_plan: fields.data_management_plan,
     });
   }, [fields, update]);
@@ -41,14 +42,7 @@ export function SectionDataCollection({
         value={fields.data_collection_methods}
         onChange={set("data_collection_methods")}
         suggest="data_collection_methods"
-        disabled={readOnly}
-      />
-      <TextAreaField
-        label="Data sources"
-        value={fields.data_sources}
-        onChange={set("data_sources")}
-        suggest="data_sources"
-        placeholder="e.g. patient charts, ROP screening register, caregiver interview"
+        placeholder="How data are collected and from what sources, e.g. interview, examination, patient charts, screening register"
         disabled={readOnly}
       />
       <TextAreaField

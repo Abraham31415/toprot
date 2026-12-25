@@ -300,14 +300,16 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
     }
   }
 
-  // 5. A primary objective with no corresponding primary analysis.
-  const hasPrimaryObjective = s.objectives.some((o) => o.objective_type === "primary" && o.description.trim());
-  if (hasPrimaryObjective && !s.primary_analysis.trim()) {
+  // 5. A primary objective with no analysis: no statistical methods, no analysis planned for it, and no primary analysis from an
+  // earlier draft (the separate primary analysis box became part of the statistical methods and the per-objective plan).
+  const primaries = s.objectives.filter((o) => o.objective_type === "primary" && o.description.trim());
+  const planned = (o: (typeof s.objectives)[number]) => !!o.ref && (s.analysis_plan ?? []).some((a) => a.objective_ref === o.ref && (a.method.trim() || a.outcome.trim()));
+  if (primaries.length && !s.statistical_methods?.trim() && !s.primary_analysis?.trim() && !primaries.some(planned)) {
     issues.push({
       id: "objective-no-analysis",
       section: "statistics",
       tier: 1,
-      message: "Section 2 states a primary objective, but Section 5's primary analysis is still blank.",
+      message: "Section 2 states a primary objective, but the statistical plan does not say yet how it will be analysed.",
     });
   }
 
@@ -496,7 +498,7 @@ function sectionHasContent(key: SectionKey, s: QualitySnapshot): boolean {
     case "variables":
       return s.variables.length > 0;
     case "statistics":
-      return !!(s.statistical_methods.trim() && s.primary_analysis.trim());
+      return !!s.statistical_methods.trim();
     case "design": {
       const fields = fieldsForDesign(s.study_design).filter((f) => f.required);
       return fields.length > 0 && fields.every((f) => !!s.design_details?.[f.key]?.trim());

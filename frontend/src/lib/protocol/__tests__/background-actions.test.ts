@@ -74,10 +74,10 @@ describe("findBackgroundPapers", () => {
 
 describe("draftBackgroundField", () => {
   it("stays off until a paper is filed, and when drafting is switched off", async () => {
-    expect(await draftBackgroundField(STUDY, "burden_global", {}, "key-12345")).toEqual({ error: expect.stringMatching(/File at least one paper/) });
+    expect(await draftBackgroundField(STUDY, "burden", {}, "key-12345")).toEqual({ error: expect.stringMatching(/File at least one paper/) });
     state.refs = [ref(REF, "Global glaucoma", "Global prevalence of glaucoma was 3.54% in people aged 40-80 years.")];
     state.drafting = false;
-    expect(await draftBackgroundField(STUDY, "burden_global", {}, "key-12345")).toEqual({ error: expect.stringMatching(/switched off/) });
+    expect(await draftBackgroundField(STUDY, "burden", {}, "key-12345")).toEqual({ error: expect.stringMatching(/switched off/) });
   });
 
   it("drafts only from filed papers and keeps only figures found in the paper cited", async () => {
@@ -90,7 +90,7 @@ describe("draftBackgroundField", () => {
       ] }],
       gaps: ["Figures for East Africa"],
     };
-    const r = await draftBackgroundField(STUDY, "burden_global", { country: "Uganda", region: "Eastern Africa" }, "key-12345");
+    const r = await draftBackgroundField(STUDY, "burden", { country: "Uganda", region: "Eastern Africa" }, "key-12345");
     expect("value" in r && r.value).toEqual({ text: "Worldwide, 3.54% of people aged 40-80 years have glaucoma.", refIds: [REF], cites: [{ s: "Worldwide, 3.54% of people aged 40-80 years have glaucoma.", ids: [REF] }], leftOut: 1, gaps: ["Figures for East Africa"], papers: 1 });
     expect("credits" in r && r.credits).toBe(3);
     expect(state.aiUser[0]).toContain("Country: Uganda");

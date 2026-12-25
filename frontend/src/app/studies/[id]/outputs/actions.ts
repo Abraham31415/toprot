@@ -102,7 +102,8 @@ export async function generateOutput(
         inclusion_criteria: version.inclusion_criteria ?? [],
         exclusion_criteria: version.exclusion_criteria ?? [],
         statistical_methods: version.statistical_methods,
-        primary_analysis: version.primary_analysis,
+        // The builder no longer has a separate primary analysis box; the statistical methods say how the main result is analysed.
+        primary_analysis: version.primary_analysis || version.statistical_methods,
         significance_level: version.significance_level,
         analysis_software: version.analysis_software,
         calculated_sample_size: version.calculated_sample_size,

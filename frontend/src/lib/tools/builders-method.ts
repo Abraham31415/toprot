@@ -136,8 +136,8 @@ export const METHOD_BUILDERS: Calculator[] = [
         notes: [...r.warnings, ...(r.tools.length ? [`Try these calculators on your data: ${r.tools.map((t) => `${t.label} (/tools/${t.slug})`).join("; ")}.`] : []), NOTE],
         methods: r.primary,
         apply: [
+          // The plan's primary analysis is in its text; the protocol has no separate primary analysis box now.
           { kind: "text", label: "Add plan to Statistics", field: "statistical_methods", text: full },
-          { kind: "text", label: "Add primary analysis", field: "primary_analysis", text: r.primary },
         ],
       };
     },
