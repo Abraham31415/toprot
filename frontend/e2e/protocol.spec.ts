@@ -19,6 +19,13 @@ test("edit the protocol, build the document and export it to Word", async ({ pag
   await page.getByRole("button", { name: /^Save (section|now)$/ }).first().click();
   await expect(page.getByRole("status").filter({ hasText: /All changes saved/ }).first()).toBeVisible();
 
+  // The live preview beside the sections shows the protocol from step 1, and each heading opens the section that writes it.
+  const preview = page.getByRole("article", { name: "Protocol preview" });
+  await expect(preview).toBeVisible({ timeout: 15_000 });
+  await preview.getByRole("button", { name: "Ethical considerations" }).click();
+  await expect(page.getByRole("heading", { name: "Ethical considerations", level: 2 })).toBeVisible();
+  await expectHealthyPage(page, errors);
+
   // The protocol document is the last step on the section row, after Ethics. Its front matter and appendices open in place and fit
   // the screen with their rows open.
   await page.getByRole("button", { name: /Protocol document/ }).click();

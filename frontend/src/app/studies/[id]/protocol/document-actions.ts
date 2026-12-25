@@ -41,17 +41,7 @@ export async function buildProtocolDocument(studyId: string, versionId: string, 
   }
   if (version.status !== "draft") return { error: "This version is locked, so it can no longer be edited." };
 
-  const snapshot = await loadProtocolSnapshot(db, studyId);
-  let content: Doc = buildTemplateDoc("protocol", snapshot);
-  if (version.literature_review_id) {
-    const { data: review } = await db.from("manuscripts").select("content").eq("id", version.literature_review_id).eq("study_id", studyId).maybeSingle();
-    if (review?.content) content = insertChapterTwo(content, review.content as Doc);
-  }
-  content = appendExtraAppendices(content, cleanExtraAppendices(version.extra_appendices));
-  try { content = validateDoc(content); } catch (e) {
-    console.error("buildProtocolDocument: content did not validate", e);
-    content = buildTemplateDoc("protocol");
-  }
+  const content = await assembleProtocol(db, studyId, version);
   // The study's title alone, as it shows on the title page.
   const title = (String(version.study_title ?? "").trim() || "Study protocol").slice(0, 200);
   const { data: ms, error } = await db.from("manuscripts")
@@ -72,6 +62,43 @@ export async function buildProtocolDocument(studyId: string, versionId: string, 
   const { data: vars } = await db.from("protocol_variables").select("variable_name, variable_slug, variable_type, role").eq("protocol_version_id", versionId);
   const fw = currentFramework({ conceptual_framework: version.conceptual_framework, variables: (vars ?? []) as ProtocolSnapshot["variables"] });
   return { id, framework: fw.boxes.length ? fw : null, titlePage: protocolTitlePage(version) };
+}
+
+type Db = Extract<Awaited<ReturnType<typeof requireProject>>, { ok: true }>["supabase"];
+
+/**
+ * The protocol document's text as it would be built now: the template filled from the saved protocol, chapter two from the literature
+ * review document, and the further appendices. Shared by the build and the live preview, so the preview shows what Build makes.
+ */
+async function assembleProtocol(db: Db, studyId: string, version: { literature_review_id?: string | null; extra_appendices?: unknown }): Promise<Doc> {
+  const snapshot = await loadProtocolSnapshot(db, studyId);
+  let content: Doc = buildTemplateDoc("protocol", snapshot);
+  if (version.literature_review_id) {
+    const { data: review } = await db.from("manuscripts").select("content").eq("id", version.literature_review_id).eq("study_id", studyId).maybeSingle();
+    if (review?.content) content = insertChapterTwo(content, review.content as Doc);
+  }
+  content = appendExtraAppendices(content, cleanExtraAppendices(version.extra_appendices));
+  try { return validateDoc(content); } catch (e) {
+    console.error("assembleProtocol: content did not validate", e);
+    return buildTemplateDoc("protocol");
+  }
+}
+
+/**
+ * The live preview beside the protocol builder (plan: shorter path to the protocol): the document Build would make from what is saved
+ * now. Reading only, so anyone who can open the project sees it; nothing is stored.
+ */
+export async function previewProtocolDocument(studyId: string, versionId: string): Promise<{ doc?: Doc; error?: string }> {
+  if (!isUuid(studyId) || !isUuid(versionId)) return { error: "Invalid request." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { error: a.error };
+  // Only the columns the preview needs; extra_appendices arrives with the full protocol document migration.
+  const read = (cols: string) => a.supabase.from("protocol_versions").select(cols).eq("id", versionId).eq("study_id", studyId).maybeSingle();
+  let { data: v, error } = await read("id, literature_review_id, extra_appendices");
+  if (error) ({ data: v, error } = await read("id, literature_review_id"));
+  if (error) ({ data: v, error } = await read("id"));
+  if (error || !v) return { error: "That protocol version was not found." };
+  return { doc: await assembleProtocol(a.supabase, studyId, v as { literature_review_id?: string | null; extra_appendices?: unknown }) };
 }
 
 /** The title page from the protocol: the principal investigator, registration number, statement, supervisors, institution and date. */

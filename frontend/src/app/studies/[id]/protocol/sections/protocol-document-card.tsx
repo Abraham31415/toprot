@@ -14,14 +14,13 @@ import { saveLayout } from "@/components/writing/layout-panel";
 export type ProtocolDocumentLink = { id: string; title: string; words: number };
 
 /**
- * The last step of the protocol builder, on the section row after Ethics (reorganisation plan, PR 14): build the full protocol in Writing, edit it there in your own
- * words, and download it as Word or PDF. No supervisor is needed.
+ * Builds the protocol document and opens it in Writing. Used by this card and by the build button above the live preview, which works
+ * at any point, however much of the protocol is filled in.
  */
-export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { studyId: string; versionId: string; readOnly: boolean; doc: ProtocolDocumentLink | null }) {
+export function useBuildProtocol(studyId: string, versionId: string) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmNew, setConfirmNew] = useState(false);
 
   const build = async (fresh = false) => {
     setBusy(true); setError(null);
@@ -46,6 +45,16 @@ export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { st
     }
     router.push(`/studies/${studyId}/writing/${r.id}`);
   };
+  return { build, busy, error };
+}
+
+/**
+ * The protocol document step of the builder (reorganisation plan, PR 14): build the full protocol in Writing, edit it there in your own
+ * words, and download it as Word or PDF. No supervisor is needed. The same build is offered above the live preview from step 1.
+ */
+export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { studyId: string; versionId: string; readOnly: boolean; doc: ProtocolDocumentLink | null }) {
+  const { build, busy, error } = useBuildProtocol(studyId, versionId);
+  const [confirmNew, setConfirmNew] = useState(false);
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-cobalt/40 bg-soft/40 p-4 text-sm">
