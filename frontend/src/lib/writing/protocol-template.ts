@@ -43,8 +43,10 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Dissemination of results": ["dissemination"],
     "Appendix 1: Consent form": ["consent_form"],
     "Appendix 2: Questionnaires": ["questionnaires"],
-    "Appendix 3: Data management plan": ["data_management_plan"],
-    "Appendix 4: Analysis plan": ["analysis_plan"],
+    "Appendix 3: Study budget": ["budget"],
+    "Appendix 4: Work plan and timeline": ["work_plan"],
+    "Appendix 5: Data management plan": ["data_management_plan"],
+    "Appendix 6: Analysis plan": ["analysis_plan"],
   },
   research_proposal: {
     "Conceptual framework": ["conceptual_framework"],
@@ -60,6 +62,8 @@ export const HEADING_BLOCKS: Partial<Record<TemplateId, Record<string, ProtocolB
     "Data management and analysis": ["analysis", "qualitative_analysis", "review_synthesis"],
     "Ethical considerations": ["ethics", "monitoring", "case_consent"],
     "Limitations": ["limitations"],
+    "Work plan and timeline": ["work_plan"],
+    "Budget": ["budget"],
     "Dissemination plan": ["dissemination"],
   },
   // Also used for mixed-methods studies, so the qualitative parts have a place here too.

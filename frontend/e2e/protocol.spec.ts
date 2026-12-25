@@ -19,8 +19,24 @@ test("edit the protocol, build the document and export it to Word", async ({ pag
   await page.getByRole("button", { name: /^Save (section|now)$/ }).first().click();
   await expect(page.getByRole("status").filter({ hasText: /All changes saved/ }).first()).toBeVisible();
 
-  // The protocol document is the last step on the section row, after Ethics. A retry finds it already built, and opens it instead.
+  // The protocol document is the last step on the section row, after Ethics. Its front matter and appendices open in place and fit
+  // the screen with their rows open.
   await page.getByRole("button", { name: /Protocol document/ }).click();
+  await expect(page.getByRole("heading", { name: "Protocol document" })).toBeVisible();
+  await page.getByText("Title page", { exact: true }).click();
+  await page.getByLabel("Registration number").fill("2025/HD07/12345U");
+  await page.getByRole("button", { name: "+ Add supervisor" }).click();
+  await page.getByLabel("Supervisor 1 name").fill("Dr. Test Supervisor");
+  await page.getByText("Study budget", { exact: true }).click();
+  await page.getByRole("button", { name: "+ Add budget line" }).click();
+  await page.getByLabel("Budget line 1 item").fill("Transport refund");
+  await page.getByLabel("Budget line 1 quantity").fill("10");
+  await page.getByLabel("Budget line 1 unit cost").fill("5000");
+  await expect(page.getByText(/Total\s+50,000/)).toBeVisible();
+  await page.getByText("Work plan and timeline", { exact: true }).click();
+  await page.getByRole("button", { name: "+ Add activity" }).click();
+  await expectHealthyPage(page, errors);
+  // A retry finds the document already built, and opens it instead.
   const open = page.getByRole("link", { name: /^Open / });
   const build = page.getByRole("button", { name: "Build my protocol document" });
   await expect(open.or(build).first()).toBeVisible();

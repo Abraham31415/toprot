@@ -35,7 +35,7 @@ const NOT_SECTION_BLOCKS: ProtocolBlockId[] = [
   // The full protocol document's front matter and chapter three parts (20270316090000), placed there; the proposal template has
   // Limitations and Dissemination plan headings for the last two as well. Journal articles and reports have none of them.
   "declaration", "approval", "abbreviations", "operational_definitions", "abstract", "site_setting", "study_period", "site_allocation",
-  "limitations", "dissemination",
+  "limitations", "dissemination", "budget", "work_plan",
 ];
 
 /** A sample design for each family. */

@@ -83,8 +83,10 @@ const PROTOCOL_SECTIONS: Section[] = [
   { title: "Appendices", level: 1 },
   { title: "Appendix 1: Consent form", level: 2 },
   { title: "Appendix 2: Questionnaires", level: 2 },
-  { title: "Appendix 3: Data management plan", level: 2 },
-  { title: "Appendix 4: Analysis plan", level: 2 },
+  { title: "Appendix 3: Study budget", level: 2 },
+  { title: "Appendix 4: Work plan and timeline", level: 2 },
+  { title: "Appendix 5: Data management plan", level: 2 },
+  { title: "Appendix 6: Analysis plan", level: 2 },
 ];
 
 const IMRAD: Section[] = [

@@ -17,6 +17,7 @@ import { SectionSampleSize } from "./sections/section-sample-size";
 import { ConceptualFramework } from "./sections/conceptual-framework";
 import { ProtocolDocumentCard, type ProtocolDocumentLink } from "./sections/protocol-document-card";
 import { FrontMatterForm } from "./sections/front-matter-form";
+import { AppendixForms } from "./sections/appendix-forms";
 import { SectionDataCollection } from "./sections/section-data-collection";
 import { SectionEthics } from "./sections/section-ethics";
 import { SectionDesign } from "./sections/section-design";
@@ -216,6 +217,7 @@ export function ProtocolForm({
               <div className="flex flex-col gap-4">
                 <h2 className="text-lg font-semibold text-navy">Protocol document</h2>
                 <FrontMatterForm version={version} studyId={studyId} readOnly={readOnly} variables={variables} />
+                <AppendixForms version={version} studyId={studyId} readOnly={readOnly} />
                 <ProtocolDocumentCard studyId={studyId} versionId={version.id} readOnly={readOnly} doc={protocolDocument} />
               </div>
             )}

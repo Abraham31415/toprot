@@ -46,3 +46,23 @@ export function insertFrameworkFigure(doc: Doc, figure: { path: string; width: n
   const node: DocNode = { type: "figure", attrs: { path: figure.path, alt: "Conceptual framework diagram", caption: "Conceptual framework", width: figure.width, height: figure.height } };
   return { ...doc, content: [...doc.content.slice(0, pos), node, ...doc.content.slice(pos)] };
 }
+
+/**
+ * The researcher's further appendices (lib/protocol/extra-appendices.ts), each under its own heading numbered after the template's
+ * appendices ("Appendix 7: LOCS III grading"), at the end of the document. Ordinary text, not linked to the protocol, since it is
+ * the researcher's own wording; a picture is added under the heading in Writing.
+ */
+export function appendExtraAppendices(doc: Doc, list: { title: string; text: string }[]): Doc {
+  if (!list.length) return doc;
+  const numbers = doc.content.filter((n) => n.type === "heading").map((n) => /^appendix\s+(\d+)\b/.exec(headingText(n))?.[1]).filter(Boolean).map(Number);
+  let n = numbers.length ? Math.max(...numbers) : 0;
+  const added: DocNode[] = list.flatMap((a) => {
+    n++;
+    const paras = a.text.split(/\n\s*\n/).map((x) => x.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+    return [
+      { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: `Appendix ${n}: ${a.title || "Further appendix"}` }] },
+      ...(paras.length ? paras.map((t): DocNode => ({ type: "paragraph", content: [{ type: "text", text: t }] })) : [{ type: "paragraph" } as DocNode]),
+    ];
+  });
+  return { ...doc, content: [...doc.content, ...added] };
+}
