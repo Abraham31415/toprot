@@ -65,13 +65,13 @@ export function sizeText(bytes: number): string {
 }
 
 /** Names for AI features (ai_features.feature_key), in comparison order. Which plan has which comes from plans.ai_features. */
-const WRITING_AI = ["writing_rewrite", "writing_review", "writing_support", "writing_consistency", "writing_draft", "writing_complete", "writing_ideas", "writing_reporting"];
-const DEEP = ["assistant_deep", "protocol_review_deep", "writing_review_deep", "writing_draft_deep", "writing_reporting_deep", "writing_consistency_deep", "pdf_qa_deep", "pdf_compare_deep", "data_analyst_deep"];
+const WRITING_AI = ["writing_rewrite", "writing_review", "writing_support", "writing_consistency", "writing_draft", "writing_complete", "writing_ideas", "writing_reporting", "writing_journal_fit"];
+const DEEP = ["assistant_deep", "protocol_review_deep", "writing_review_deep", "writing_draft_deep", "writing_reporting_deep", "writing_consistency_deep", "pdf_qa_deep", "pdf_compare_deep", "data_analyst_deep", "writing_journal_fit_deep"];
 const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string }[] = [
   { keys: ["assistant_light", "assistant_standard"], label: "AI research assistant", short: "AI research assistant" },
   { keys: ["protocol_review"], label: "AI protocol review", short: "protocol review" },
   { keys: ["protocol_suggest"], label: "Protocol field suggestions", short: "protocol field suggestions", hint: "Suggested wording for objectives, criteria, variables, methods and ethics" },
-  { keys: WRITING_AI, label: "Writing AI", short: "Writing AI", hint: "Rewrites, reviews, drafts, supporting sources, methods and reporting checks, section ideas and next sentence" },
+  { keys: WRITING_AI, label: "Writing AI", short: "Writing AI", hint: "Rewrites, reviews, drafts, supporting sources, methods and reporting checks, journal fit reviews, section ideas and next sentence" },
   { keys: ["pdf_qa"], label: "Questions about your PDFs", short: "PDF questions" },
   { keys: ["pdf_compare"], label: "Paper comparison", short: "paper comparison", hint: "Side by side, each cell tied to a quoted passage" },
   { keys: ["evidence_fill"], label: "Evidence table fill", short: "evidence table fill", hint: "Proposes a row from the paper's PDF, each value with a quote checked word for word" },

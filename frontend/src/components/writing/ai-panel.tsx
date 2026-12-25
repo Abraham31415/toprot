@@ -11,7 +11,7 @@ import {
 } from "@/app/studies/[id]/writing/ai-actions";
 import type { RefRow } from "@/lib/refs/convert";
 import { citationCheck, citationIssueCount, type CheckRef, type CitationCheck } from "@/lib/writing/checks";
-import { anchorFor, buildTextIndex, docRange, findAnchor, type Anchor } from "@/lib/writing/anchors";
+import { anchorFor, buildTextIndex, findAnchor, type Anchor } from "@/lib/writing/anchors";
 import { docSections, draftToNodes, LANGUAGES, REWRITE_MODES, untracedResultNumbers, VOICES, type Voice, type NumberIssue, type ReviewComment, type RewriteMode, type RewriteResult } from "@/lib/writing/ai";
 import type { Doc } from "@/lib/writing/doc";
 import { Hint } from "@/components/ds/hint";
@@ -20,6 +20,7 @@ import { ButtonLogo } from "@/components/brand/button-logo";
 import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
 import type { AiMode } from "@/lib/ai/modes";
 import { OutlineEditor, pointsFromIdeas, type OutlinePoint } from "./outline-editor";
+import { showQuote } from "./show-quote";
 import { ReportingCheck } from "./reporting-check";
 import { findBackgroundPapers, type FindOutcome } from "@/app/studies/[id]/protocol/background-actions";
 import { searchWords } from "@/lib/protocol/background-ai";
@@ -55,16 +56,6 @@ function claimAtCursor(editor: Editor): { text: string; at: number } | null {
   if (from !== to) return { text: editor.state.doc.textBetween(from, to, " "), at: to };
   if (!$from.parent.isTextblock || !$from.parent.textContent.trim()) return null;
   return { text: $from.parent.textContent, at: $from.end() };
-}
-
-/** Selects the words of a verified quote in the editor and scrolls to them. Returns false if they are no longer in the text. */
-function showQuote(editor: Editor, quote: string): boolean {
-  const index = buildTextIndex(editor.state.doc as never);
-  const chars = findAnchor(index, { exact: quote });
-  const range = chars ? docRange(index, chars) : null;
-  if (!range) return false;
-  editor.chain().focus().setTextSelection({ from: range[0], to: range[1] }).scrollIntoView().run();
-  return true;
 }
 
 function anchorOf(editor: Editor, quote: string | null): Anchor | null {
