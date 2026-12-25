@@ -35,7 +35,7 @@ async function me(): Promise<{ db: Db; userId: string } | { error: string }> {
 
 export type RegisterResult =
   | { ok: true; id: string; status: "ready" | "no_text"; pages: number; truncated: boolean; ocrPages: number; samePaper: SamePaper[]; linked: AutoLink | null }
-  | { ok: false; error: string; duplicateOf?: string };
+  | { ok: false; error: string; duplicateOf?: string; /** The library is full (papers or storage), so later PDFs would fail too. */ limit?: true };
 
 /**
  * Links a PDF to the user's own study reference with the same DOI, if there is exactly one (or one in `preferStudy`). Only the user's own
@@ -109,7 +109,7 @@ export async function registerPdf(id: string, filename: string, studyId?: string
   if (insError) {
     await discard();
     const refused = refusalMessage(limits, insError.message, bytes.length);
-    if (refused) return { ok: false, error: refused };
+    if (refused) return { ok: false, error: refused, ...(/pdf_library_full|pdf_quota_exceeded/.test(insError.message) ? { limit: true as const } : {}) };
     if (insError.message.includes("owner_hash")) return { ok: false, error: "You already have this file in your library." };
     return { ok: false, error: "Could not add the PDF to your library." };
   }
@@ -394,7 +394,9 @@ export async function deleteAnnotation(id: string): Promise<{ error?: string }> 
 
 // ---- Free full texts saved from a DOI, and the user's library link ----
 
-export type SaveFromDoiResult = { ok: true; id: string; note?: string } | { ok: false; error: string; duplicateOf?: string };
+export type SaveFromDoiResult =
+  | { ok: true; id: string; note?: string }
+  | { ok: false; error: string; duplicateOf?: string; /** The library is full (papers or storage). */ limit?: true; /** No free PDF of the paper was found. */ noCopy?: true };
 
 /** How many of the free PDFs a lookup returns are tried before giving up. */
 const PDF_TRIES = 3;
@@ -421,13 +423,14 @@ export async function savePdfFromDoi(doiInput: string, opts: { studyId?: string 
   const { data: rawLimits } = await admin.rpc("pdf_library_usage", { p_user: m.userId });
   const limits = parseLimits(rawLimits);
   const full = uploadVerdict(limits, 1);
-  if (full) return { ok: false, error: full };
+  // One byte is never over the limit per file, so this refusal is always a full library.
+  if (full) return { ok: false, error: full, limit: true };
 
   let copies;
   try { copies = await findFreeCopies(doi, { email: process.env.LITERATURE_MAILTO || undefined }); }
   catch (e) { return { ok: false, error: e instanceof FullTextError ? e.message : "The free copy could not be looked up. Try again." }; }
   const pdfUrls = [...new Set(copies.map((c) => c.pdfUrl).filter((u): u is string => !!u))].slice(0, PDF_TRIES);
-  if (!pdfUrls.length) return { ok: false, error: copies.length ? "The free copy is a web page, not a PDF file. Open it and download the PDF there, then upload it to your library." : "No free copy of this paper was found." };
+  if (!pdfUrls.length) return { ok: false, noCopy: true, error: copies.length ? "The free copy is a web page, not a PDF file. Open it and download the PDF there, then upload it to your library." : "No free copy of this paper was found." };
 
   let bytes: Uint8Array | null = null;
   let why = "";

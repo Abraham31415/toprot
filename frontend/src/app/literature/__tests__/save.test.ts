@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Work } from "@/lib/literature/types";
 
 type Row = Record<string, unknown>;
-const state: { profile: { id: string; role: string | null } | null; existing: Row[]; inserted: Row[]; insertError: string | null; readError: string | null; verified: Record<string, Work | null | Error>; evidence: Row[]; evidenceInserted: Row[]; collections: Row[]; refsAsked: Row[] } = {
-  profile: null, existing: [], inserted: [], insertError: null, readError: null, verified: {}, evidence: [], evidenceInserted: [], collections: [], refsAsked: [],
+const state: { profile: { id: string; role: string | null } | null; existing: Row[]; inserted: Row[]; insertError: string | null; rejectSources: string[]; readError: string | null; verified: Record<string, Work | null | Error>; evidence: Row[]; evidenceInserted: Row[]; collections: Row[]; refsAsked: Row[] } = {
+  profile: null, existing: [], inserted: [], insertError: null, rejectSources: [], readError: null, verified: {}, evidence: [], evidenceInserted: [], collections: [], refsAsked: [],
 };
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -20,7 +20,10 @@ vi.mock("@/lib/supabase/server", () => ({
         c.then = (r: (v: unknown) => unknown) => r({ data: table === "study_evidence" ? state.evidence : state.existing, error: state.readError ? { message: state.readError } : null }); return c; },
       insert: async (row: Row | Row[]) => {
         if (table === "study_evidence") { state.evidenceInserted.push(...(Array.isArray(row) ? row : [row])); return { error: null }; }
-        if (state.insertError) return { error: { message: state.insertError } }; state.inserted.push(row as Row); return { error: null };
+        if (state.insertError) return { error: { message: state.insertError } };
+        // Mirrors study_references_source_check on a database where the source list SQL has not been run yet.
+        if (state.rejectSources.includes(String((row as Row).source))) return { error: { code: "23514", message: 'new row for relation "study_references" violates check constraint "study_references_source_check"' } };
+        state.inserted.push(row as Row); return { error: null };
       },
     }),
   }),
@@ -62,7 +65,7 @@ const W = (over: Partial<Work> = {}): Work => ({ id: "crossref:10.1000/a", sourc
 beforeEach(() => {
   state.profile = { id: "u1", role: "student" };
   state.collections = []; state.refsAsked = [];
-  state.existing = []; state.inserted = []; state.insertError = null; state.readError = null; state.evidence = []; state.evidenceInserted = [];
+  state.existing = []; state.inserted = []; state.insertError = null; state.rejectSources = []; state.readError = null; state.evidence = []; state.evidenceInserted = [];
   state.verified = { "10.1000/a": W(), "10.1000/b": W({ id: "crossref:10.1000/b", doi: "10.1000/b", title: "Malaria in pregnancy", year: 2018, authors: [{ family: "Jones", given: "B." }] }) };
 });
 
@@ -130,11 +133,31 @@ describe("saveWorksToStudy", () => {
     expect((await saveWorksToStudy("s1", Array.from({ length: 26 }, () => ({ doi: "10.1000/a" })))).error).toMatch(/at most 25/);
     expect(state.inserted).toHaveLength(0);
   });
+  it("saves Europe PMC and Semantic Scholar records with their own source", async () => {
+    state.verified["10.1000/e"] = W({ id: "europepmc:MED:1", source: "europepmc", doi: "10.1000/e", title: "ROP in Kampala", authors: [{ family: "Okello", given: "P." }] });
+    state.verified["10.1000/s"] = W({ id: "semanticscholar:abc", source: "semanticscholar", doi: "10.1000/s", title: "ROP screening in Africa", authors: [{ family: "Nabirye", given: "R." }] });
+    const r = await saveWorksToStudy("s1", [{ doi: "10.1000/e", source: "europepmc" }, { doi: "10.1000/s", source: "semanticscholar" }]);
+    expect(r).toMatchObject({ saved: 2, failed: [] });
+    expect(state.inserted.map((x) => x.source)).toEqual(["europepmc", "semanticscholar"]);
+  });
+  it("still saves every record when the database does not yet accept a source, as an imported reference", async () => {
+    state.rejectSources = ["europepmc", "semanticscholar"];
+    state.verified["10.1000/e"] = W({ id: "europepmc:MED:1", source: "europepmc", doi: "10.1000/e", title: "ROP in Kampala", authors: [{ family: "Okello", given: "P." }] });
+    const r = await saveWorksToStudy("s1", [{ doi: "10.1000/a" }, { doi: "10.1000/e", source: "europepmc" }], { evidence: true });
+    expect(r).toMatchObject({ saved: 2, failed: [], addedToEvidence: 2 });
+    expect(state.inserted.map((x) => x.source)).toEqual(["crossref", "import"]);
+  });
+  it("never shows the database's own wording when a record is refused", async () => {
+    state.insertError = 'new row for relation "study_references" violates check constraint "study_references_title_check"';
+    const r = await saveWorksToStudy("s1", [{ doi: "10.1000/a" }]);
+    expect(r.failed[0].reason).not.toMatch(/relation|constraint|study_references/);
+    expect(r.failed[0].reason).toMatch(/References accept/);
+  });
   it("surfaces database errors per record", async () => {
     state.insertError = "row-level security";
     const r = await saveWorksToStudy("s1", [{ doi: "10.1000/a" }]);
     expect(r.saved).toBe(0);
-    expect(r.failed[0].reason).toBe("row-level security");
+    expect(r.failed[0].reason).toBe("You can no longer edit this project's references.");
     state.readError = "boom";
     expect((await saveWorksToStudy("s1", [{ doi: "10.1000/a" }])).error).toBe("boom");
   });
