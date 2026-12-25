@@ -14,13 +14,15 @@ const VERDICT: Record<ScopeVerdict, string> = {
   fits: "bg-emerald-50 text-emerald-800", partly: "bg-amber-50 text-amber-900", does_not_fit: "bg-red-50 text-red-800", unclear: "bg-paper text-navy/70",
 };
 
-export function JournalFitReview({ studyId, manuscriptId, journalName, canRun, initial, flush, onShow }: {
+export function JournalFitReview({ studyId, manuscriptId, journalName, canRun, review, onReview, flush, onShow }: {
   studyId: string; manuscriptId: string;
   /** The target journal as chosen now, to say when the saved review was for another one. */
   journalName: string;
   /** May run the review (it uses AI credits): editors and commenters. */
   canRun: boolean;
-  initial: JournalReview | null;
+  /** The latest review, kept by the Journal tab so its ready list sees a new one at once. */
+  review: JournalReview | null;
+  onReview: (r: JournalReview) => void;
   flush: () => Promise<boolean>;
   /** Selects a quote in the editor; false when the words are no longer there. */
   onShow: (quote: string) => boolean;
@@ -30,7 +32,6 @@ export function JournalFitReview({ studyId, manuscriptId, journalName, canRun, i
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [review, setReview] = useState<JournalReview | null>(initial);
 
   const run = async () => {
     setBusy(true); setError(null); setNote(null);
@@ -39,7 +40,7 @@ export function JournalFitReview({ studyId, manuscriptId, journalName, canRun, i
       await flush();
       const r = await reviewJournalFit(studyId, manuscriptId, aims, crypto.randomUUID(), mode);
       if ("error" in r) { setError(r.error); return; }
-      setReview(r.value);
+      onReview(r.value);
       setNote(r.credits > 0 ? `Used ${r.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credit${r.credits === 1 ? "" : "s"}.` : null);
     } catch { setError("The request failed. Try again."); }
     finally { setBusy(false); }
