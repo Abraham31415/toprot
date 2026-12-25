@@ -437,7 +437,7 @@ function CleaningReport({ versions, data, datasetName }: { versions: VersionList
         <button type="button" className="text-sm text-primary hover:underline" onClick={async () => { await navigator.clipboard.writeText(text.join("\n\n")); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? "Copied" : "Copy for the methods"}</button>
       </div>
       <div className="mt-2 space-y-2 text-sm text-ink">{text.map((t, i) => <p key={i}>{t}</p>)}</div>
-      <p className="type-caption mt-2">Written from the saved versions, so it covers saved steps only. Check it against your protocol before using it.</p>
+      <p className="type-caption mt-2">Written from the saved versions, so it covers saved steps only.</p>
     </section>
   );
 }
