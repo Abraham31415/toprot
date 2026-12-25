@@ -231,7 +231,7 @@ function Wizard({ onClose, onPick }: { onClose: () => void; onPick: (m: string) 
   return (
     <div role="dialog" aria-label="Choose a statistical test" className="rounded-card border border-info-line bg-info-bg p-4">
       <div className="flex items-start justify-between"><h3 className="type-card">Which test fits my question?</h3><button type="button" onClick={onClose} aria-label="Close"><X className="h-4 w-4" aria-hidden="true" /></button></div>
-      <p className="type-support mt-1">Answer from your study design. Suggestions follow fixed rules; they are a starting point, not a verdict.</p>
+      <p className="type-support mt-1">Answer from your study design.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         {sel("objective", [["describe", "Describe data"], ["compare", "Compare groups or conditions"], ["relate", "Measure association"], ["predict", "Model or predict an outcome"], ["agreement", "Agreement or reliability"], ["diagnostic", "Evaluate a diagnostic test"], ["survival", "Time to an event"]], "Objective")}
         {sel("outcome", [["continuous", "Continuous (measurement)"], ["ordinal", "Ordinal (ranked categories)"], ["binary", "Binary (yes/no)"], ["nominal", "Several categories"], ["count", "Count"], ["time_to_event", "Time to event"]], "Outcome type")}

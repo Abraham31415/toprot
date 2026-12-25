@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Editor } from "@tiptap/react";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { citeOffset, sentenceSpans } from "@/lib/protocol/background-cites";
 import { postComment } from "@/app/studies/[id]/review/actions";
 import { fillMissingAbstracts, getProtocolSnapshot, saveFoundWork } from "@/app/studies/[id]/writing/actions";
 import { filePdf, pdfsInLibraryForDois, savePdfFromDoi } from "@/app/library/actions";
@@ -50,12 +52,39 @@ function plainSelection(editor: Editor): Sel | { error: string } | null {
   return { from, to, text: editor.state.doc.textBetween(from, to, " ") };
 }
 
-/** The selection's text, or the whole paragraph the cursor is in. `at` is where a citation would go: the end of that text. */
+/** A text block's text and, for each character, its position in the document. Citations and other inline objects have no character. */
+function textWithPositions(parent: PMNode, start: number): { text: string; pos: number[]; end: number } {
+  let text = "";
+  const pos: number[] = [];
+  parent.forEach((child, offset) => {
+    if (!child.isText || !child.text) return;
+    for (let i = 0; i < child.text.length; i++) pos.push(start + offset + i);
+    text += child.text;
+  });
+  return { text, pos, end: start + parent.content.size };
+}
+
+/**
+ * The claim to find support for: the selection's text, or the sentence the cursor is in. `at` is where its citation goes: inside the
+ * sentence, after its last word and before its full stop, as a citation should sit.
+ */
 function claimAtCursor(editor: Editor): { text: string; at: number } | null {
-  const { from, to, $from } = editor.state.selection;
-  if (from !== to) return { text: editor.state.doc.textBetween(from, to, " "), at: to };
+  const { from, to, $from, $to } = editor.state.selection;
+  if (from !== to) {
+    const text = editor.state.doc.textBetween(from, to, " ");
+    if (!$to.parent.isTextblock) return { text, at: to };
+    const { pos, end } = textWithPositions($to.parent, $to.start());
+    const k = pos.filter((p) => p < to).length - (text.length - citeOffset(text));
+    return { text, at: k >= 0 && k < pos.length ? pos[k] : Math.min(to, end) };
+  }
   if (!$from.parent.isTextblock || !$from.parent.textContent.trim()) return null;
-  return { text: $from.parent.textContent, at: $from.end() };
+  const { text, pos, end } = textWithPositions($from.parent, $from.start());
+  const cursor = pos.filter((p) => p < from).length;
+  const spans = sentenceSpans(text);
+  const [a, b] = spans.find(([, e]) => cursor <= e) ?? spans[spans.length - 1] ?? [0, text.length];
+  const claim = text.slice(a, b);
+  const k = a + citeOffset(claim);
+  return { text: claim, at: k < pos.length ? pos[k] : end };
 }
 
 function anchorOf(editor: Editor, quote: string | null): Anchor | null {
@@ -162,7 +191,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   const runSupport = () => {
     if (!editor) return;
     const c = claimAtCursor(editor);
-    if (!c) { setError("Select a sentence, or put the cursor in a paragraph, to find support for it."); return; }
+    if (!c) { setError("Select a claim, or put the cursor in a sentence, to find support for it."); return; }
     setSupport(null); setCited(new Set()); setWeb(null); setSavedWeb(new Map());
     void go("support", () => findSupport(studyId, manuscriptId, c.text, newKey()), (out) => setSupport({ claim: c.text, at: c.at, out }));
   };
@@ -222,7 +251,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
       onReferenceAdded(r.row);
       setSavedWeb((x) => new Map(x).set(i, r.row!.id));
       citeAt(r.row.id);
-      const said = `${r.existed ? "This paper was already saved, so it was cited." : "Saved to the project's references and cited after the passage."} Check it says what you mean before keeping it.`;
+      const said = `${r.existed ? "This paper was already saved, so it was cited." : "Saved to the project's references and cited in the sentence."} Check it says what you mean before keeping it.`;
       onMessage(said);
       if (m.work.doi) fileFreePdf(m.work.doi, r.row.id, said);
     } catch {
@@ -248,9 +277,19 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
   const citeAt = (refId: string, locator?: string) => {
     if (!editor || !support) return;
     const at = Math.min(support.at, editor.state.doc.content.size);
-    editor.chain().focus().insertContentAt(at, { type: "citation", attrs: { items: [locator ? { id: refId, locator } : { id: refId }] } }).scrollIntoView().run();
+    const item = locator ? { id: refId, locator } : { id: refId };
+    // A second paper for the same claim joins the citation already there, as one group: "(Smith, 2020; Lee, 2021)".
+    const $at = editor.state.doc.resolve(at);
+    const before = $at.nodeBefore?.type.name === "citation" ? at - $at.nodeBefore.nodeSize : null;
+    if (before !== null) {
+      const items = ($at.nodeBefore!.attrs.items as { id: string }[]).filter((i) => i.id !== refId);
+      editor.chain().focus().setNodeSelection(before).updateAttributes("citation", { items: [...items, item] }).scrollIntoView().run();
+    } else {
+      const space = at > 0 && !/\s$/.test(editor.state.doc.textBetween(Math.max(0, at - 1), at, " ", " ")) ? [{ type: "text", text: " " }] : [];
+      editor.chain().focus().insertContentAt(at, [...space, { type: "citation", attrs: { items: [item] } }]).scrollIntoView().run();
+    }
     setCited((s) => new Set(s).add(refId));
-    onMessage(`Citation added after the passage${locator ? `, with page ${locator}` : ""}. Check it says what you mean before keeping it.`);
+    onMessage(`Citation added to the sentence${locator ? `, with page ${locator}` : ""}. Check it says what you mean before keeping it.`);
   };
 
   // ---- Check ----
@@ -329,7 +368,7 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
     if (!(await snapshot(label))) { setError("Could not save a version before inserting the draft, so nothing was inserted. Try again."); return; }
     editor.chain().focus().insertContent(nodes).scrollIntoView().run();
     setDraft(null); setPlan(null);
-    onMessage(`Draft inserted at the cursor. Your text before it is in History as "${label}". Rewrite it in your own words and check every citation.`);
+    onMessage(`Draft inserted at the cursor. Your text before it is in History as "${label}".`);
   };
   const toggleDrafting = async (allowed: boolean) => {
     const r = await setDraftingAllowed(studyId, allowed);
@@ -701,7 +740,7 @@ export function SupportResults({ support, web, readOnly, busy, cited, savedWeb, 
               <span className="mt-1 block italic text-navy/80">&ldquo;{m.quote}&rdquo;</span>
               {m.note && <span className="mt-1 block text-navy/70">{m.note}</span>}
               <span className="mt-1.5 flex flex-wrap gap-2">
-                {m.refId && !readOnly && <button type="button" disabled={cited.has(m.refId)} onMouseDown={(e) => e.preventDefault()} onClick={() => onCite(m.refId!, m.locator)} className={btn}>{cited.has(m.refId) ? "Cited" : m.locator ? `Cite with page ${m.locator}` : "Cite after the passage"}</button>}
+                {m.refId && !readOnly && <button type="button" disabled={cited.has(m.refId)} onMouseDown={(e) => e.preventDefault()} onClick={() => onCite(m.refId!, m.locator)} className={btn}>{cited.has(m.refId) ? "Cited" : m.locator ? `Cite with page ${m.locator}` : "Cite in the sentence"}</button>}
                 {!m.refId && <span className="text-navy/55">This PDF is not linked to a saved reference, so it cannot be cited yet.</span>}
                 {m.documentId && <a href={`/library/${m.documentId}${m.page ? `?page=${m.page}` : ""}`} target="_blank" rel="noopener" className="text-cobalt underline">Open the PDF</a>}
               </span>

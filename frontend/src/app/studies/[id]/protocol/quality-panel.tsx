@@ -98,7 +98,7 @@ export function QualityPanel({
           <p className="text-sm font-medium text-navy/85">Reviewer questions (AI)</p>
           <AiButton onClick={requestReview} busy={pending} busyLabel="Reviewing..." label={considerations ? "Ask again" : "Ask"} />
         </div>
-        <p className="mt-1 text-xs text-navy/65">Questions a reviewer might raise, for your own judgement.</p>
+        <p className="mt-1 text-xs text-navy/65">Questions a reviewer might raise.</p>
         <AiModeSwitch value={mode} onChange={setMode} disabled={pending} className="mt-2" />
 
         <AiError message={tier3Error} className="mt-2" />

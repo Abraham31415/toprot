@@ -22,6 +22,8 @@ describe("draftToField", () => {
     expect(draftToField(draft, sources)).toEqual({
       text: "Glaucoma affected 3.54% of people aged 40-80 years worldwide. In Africa the prevalence was 4.79%.",
       refIds: ["r1", "r2"], leftOut: 0, gaps: ["The prevalence in Uganda"],
+      // Each sentence keeps its own paper, so its citation goes inside that sentence.
+      cites: [{ s: "Glaucoma affected 3.54% of people aged 40-80 years worldwide.", ids: ["r1"] }, { s: "In Africa the prevalence was 4.79%.", ids: ["r2"] }],
     });
   });
   it("leaves out a figure found only in the study's own details, or in another paper, and flagged sentences", () => {

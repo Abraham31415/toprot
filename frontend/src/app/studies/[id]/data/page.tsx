@@ -67,7 +67,6 @@ export default async function DataStudioHome({ params }: { params: Promise<{ id:
         </section>
 
         {a.canWrite && <div className="mt-8"><ImportPanel studyId={id} maxBytes={limits.max_upload_bytes} maxRows={limits.max_rows} maxColumns={limits.max_columns} /></div>}
-        <p className="type-caption mt-6">Only project members can see these data. The AI analyst receives summary results only.</p>
       </main>
     </div>
   );
