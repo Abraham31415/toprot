@@ -9,6 +9,8 @@ import type { Layout } from "@/lib/writing/layout";
 import { Hint } from "@/components/ds/hint";
 import { CUSTOM_JOURNAL_ID, customLimits, EMPTY_CUSTOM_JOURNAL, type CustomJournal } from "@/lib/writing/custom-journal";
 import { CustomJournalForm } from "./custom-journal-form";
+import { JournalFitReview } from "./journal-fit-review";
+import type { JournalReview } from "@/lib/writing/journal-review";
 
 // The Journal tab: choose the journal a manuscript is for. Choosing one sets its citation style and the submission layout for export,
 // and lists how the manuscript fits the journal's limits, with a button to add the sections it asks for.
@@ -21,10 +23,19 @@ const LOOK: Record<FitStatus, { mark: string; cls: string }> = {
 };
 const publishers = [...new Set(JOURNALS.map((j) => j.publisher))].sort();
 
-export function JournalPanel({ manuscriptId, initial, initialCustom = null, readOnly, doc, template, title, citedCount, layout, onLayout, onStyle, onInsert, onMessage }: {
+export function JournalPanel({ studyId, manuscriptId, initial, initialCustom = null, initialReview = null, canReview, flush, onShow, readOnly, doc, template, title, citedCount, layout, onLayout, onStyle, onInsert, onMessage }: {
   manuscriptId: string; initial: string | null; readOnly: boolean; doc: Doc;
   /** A journal not in the list, with the limits typed in from its instructions ("Another journal"). */
   initialCustom?: CustomJournal | null;
+  studyId: string;
+  /** The last AI fit review saved on the manuscript. */
+  initialReview?: JournalReview | null;
+  /** May run the AI fit review: editors and commenters. */
+  canReview: boolean;
+  /** Saves pending edits before the AI reads the manuscript. */
+  flush: () => Promise<boolean>;
+  /** Selects a quote in the editor; false when the words are no longer there. */
+  onShow: (quote: string) => boolean;
   /** The manuscript's Writing template, which says the article type (original research, case report or review). */
   template: string;
   title: string;
@@ -152,6 +163,9 @@ export function JournalPanel({ manuscriptId, initial, initialCustom = null, read
             Many journals also ask for line numbers, which you add in Word.
           </p>
         </div>
+      )}
+      {view && !showForm && (
+        <JournalFitReview studyId={studyId} manuscriptId={manuscriptId} journalName={view.name} canRun={canReview} initial={initialReview} flush={flush} onShow={onShow} />
       )}
       {error && <p role="alert" className="rounded bg-red-50 px-2 py-1.5 text-xs text-red-800">{error}</p>}
     </div>

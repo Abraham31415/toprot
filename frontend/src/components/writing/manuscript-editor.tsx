@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { loadStyle, type LoadedStyle } from "@/lib/csl/client";
 import { StylePicker } from "@/components/citations/style-picker";
 import type { CustomJournal } from "@/lib/writing/custom-journal";
+import type { JournalReview } from "@/lib/writing/journal-review";
 import { rowToRef, toCslItem, type CslItem, type RefRow } from "@/lib/refs/convert";
 import { shortCitation } from "@/lib/literature/convert";
 import { collectCitations, countWords, dropMissingCitations, outline, sectionWordCounts, safeHref, type CitationRef, type Doc, type DocNode } from "@/lib/writing/doc";
@@ -31,6 +32,7 @@ import { isReportTemplate, writingListHref } from "@/lib/writing/templates";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
 import type { CommentDraft } from "./comments-panel";
 import type { AiTool } from "./ai-panel";
+import { showQuote } from "./show-quote";
 import { ghostKey, setGhost } from "./ghost-text";
 import { suggestContinuation } from "@/app/studies/[id]/writing/ai-actions";
 import { completionNodes, MAX_COMPLETE_BEFORE } from "@/lib/writing/ai";
@@ -53,7 +55,7 @@ const CommentsPanel = dynamic(() => import("./comments-panel").then((m) => m.Com
 const JournalPanel = dynamic(() => import("./journal-panel").then((m) => m.JournalPanel), { loading: panelLoading });
 const CitationDialog = dynamic(() => import("./citation-dialog").then((m) => m.CitationDialog));
 
-type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; targetJournal: string | null; customJournal?: CustomJournal | null; revision: number; content: Doc };
+type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; targetJournal: string | null; customJournal?: CustomJournal | null; journalReview?: JournalReview | null; revision: number; content: Doc };
 type SavedRef = RefRow & { id: string };
 type Status = "saved" | "dirty" | "saving" | "error" | "conflict";
 
@@ -757,7 +759,8 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
               )}
               {tab === "style" && (
                 <>
-                  <JournalPanel manuscriptId={id} initial={manuscript.targetJournal} readOnly={readOnly} doc={docSnap} template={manuscript.template} title={title} initialCustom={manuscript.customJournal ?? null} citedCount={citedCount}
+                  <JournalPanel studyId={studyId} manuscriptId={id} initial={manuscript.targetJournal} initialReview={manuscript.journalReview ?? null} canReview={canComment || !readOnly}
+                    flush={async () => { if (!dirty.current) return true; return doSave(); }} onShow={(q) => !!editor && showQuote(editor, q)} readOnly={readOnly} doc={docSnap} template={manuscript.template} title={title} initialCustom={manuscript.customJournal ?? null} citedCount={citedCount}
                     layout={layout} onLayout={(l) => { setLayout(l); saveLayout(id, l); }} onStyle={styleState.setStyleId}
                     onInsert={(nodes) => { if (editor) editor.chain().focus().insertContentAt(editor.state.doc.content.size, nodes).scrollIntoView().run(); }}
                     onMessage={setMessage} />

@@ -33,6 +33,10 @@ import type { Doc } from "@/lib/writing/doc";
 import { checklistsFor, getChecklist, isItemStatus, suggestChecklist, type ChecklistId, type ItemStatus } from "@/lib/checklists/data";
 import { buildReportingUser, REPORTING_SYSTEM, ReportingSchema, reportingText, verifyReporting, type ReportingResult } from "@/lib/writing/reporting";
 import { effortFor, featureFor } from "@/lib/ai/modes";
+import { articleTypeFor, getJournal, isJournalId, journalFit, limitsFor } from "@/lib/writing/journals";
+import { CUSTOM_JOURNAL_ID, customLimits, parseCustomJournal } from "@/lib/writing/custom-journal";
+import { buildJournalReviewUser, JOURNAL_REVIEW_SYSTEM, JournalReviewSchema, MAX_AIMS_CHARS, verifyJournalReview, type JournalReview } from "@/lib/writing/journal-review";
+import { collectCitations } from "@/lib/writing/doc";
 
 // AI help in the manuscript editor. Each action: checks the caller's role on the project (through their own session), reads only what
 // row-level security lets them read, sends the user's text wrapped as untrusted data, is metered by the AI credit system (feature keys
@@ -453,4 +457,39 @@ export async function checkReporting(studyId: string, manuscriptId: string, chec
     user: wrapUntrusted(buildReportingUser(checklist, oneLine(g.ms.title, 200), text)),
     verify: (out) => verifyReporting(out, checklist, g.ms.content),
   });
+}
+
+// ---- Journal fit review ----
+
+/**
+ * Reviews the saved manuscript against its target journal: the journal and its limits are read from the manuscript (never from the
+ * browser), the limits check is worked out here without AI, and the author's pasted aims and scope go to the model as untrusted text.
+ * The checked result is saved on the manuscript, so it is still there when the editor is opened again.
+ */
+export async function reviewJournalFit(studyId: string, manuscriptId: string, aims: unknown, key: string, mode: unknown = "standard"): Promise<Ok<JournalReview> | Fail> {
+  const g = await gate(studyId, manuscriptId, "comment", key);
+  if ("error" in g) return g;
+  const aimsText = typeof aims === "string" ? aims.trim().slice(0, MAX_AIMS_CHARS) : "";
+  const { data: row } = await g.a.supabase.from("manuscripts").select("target_journal, custom_journal").eq("id", manuscriptId).eq("study_id", studyId).maybeSingle();
+  const target = row?.target_journal as string | null | undefined;
+  const custom = target === CUSTOM_JOURNAL_ID ? parseCustomJournal(row?.custom_journal) : null;
+  const listed = isJournalId(target) ? getJournal(target) : undefined;
+  if (!listed && !custom) return { error: "Choose the target journal first." };
+  const type = articleTypeFor(g.ms.template);
+  const limits = listed ? limitsFor(listed, type) : customLimits(custom!);
+  const journal = listed?.name ?? custom!.name;
+  const text = reportingText(g.ms.content);
+  if (text.length < 500) return { error: "The manuscript is too short to review yet. Write its main sections first." };
+  const cited = new Set(collectCitations(g.ms.content).flat().map((c) => c.id)).size;
+  const fit = limits ? journalFit(g.ms.content, limits, cited, { type, title: g.ms.title }) : [];
+  const r = await metered({
+    userId: g.a.userId, studyId, feature: featureFor("writing_journal_fit", mode), key, system: JOURNAL_REVIEW_SYSTEM, effort: effortFor("medium", mode),
+    schema: JournalReviewSchema, untrusted: `${aimsText}\n${text}`,
+    user: wrapUntrusted(buildJournalReviewUser({ journal, type, fit, aims: aimsText, title: oneLine(g.ms.title, 200), text })),
+    verify: (out) => verifyJournalReview(out, { doc: g.ms.content, aims: aimsText, journal, type }),
+  });
+  if ("error" in r) return r;
+  // Saved with the service role after the role check above, so a reviewer who may comment but not edit still keeps the result.
+  await createAdminClient().from("manuscripts").update({ journal_fit_review: r.value }).eq("id", manuscriptId).eq("study_id", studyId);
+  return r;
 }

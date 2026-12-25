@@ -5,9 +5,10 @@
 export type AiMode = "standard" | "deep";
 export type Effort = "low" | "medium" | "high";
 
-/** Features with a Deep version (an ai_features row named `<feature>_deep`, added by migration 20270213090000). */
+/** Features with a Deep version (an ai_features row named `<feature>_deep`, added by migrations 20270213090000 and 20270314090000). */
 export const DEEP_FEATURES = [
   "protocol_review", "writing_review", "writing_draft", "writing_reporting", "writing_consistency", "pdf_qa", "pdf_compare", "data_analyst",
+  "writing_journal_fit",
 ] as const;
 
 export const isAiMode = (x: unknown): x is AiMode => x === "standard" || x === "deep";
