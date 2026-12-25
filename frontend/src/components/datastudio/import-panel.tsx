@@ -75,7 +75,9 @@ export function ImportPanel({ studyId, maxBytes, maxRows, maxColumns }: { studyI
     } finally { setBusy(null); }
   }
 
-  const isText = file && !/\.(xlsx|json)$/i.test(file.name);
+  // Stata and SPSS files carry their own types, labels and layout, and the parser ignores the reading options, so none are shown.
+  const isStats = !!file && /\.(dta|sav)$/i.test(file.name);
+  const isText = file && !isStats && !/\.(xlsx|json)$/i.test(file.name);
   return (
     <section aria-labelledby="import-h" className="rounded-card border border-line bg-surface p-5 shadow-card">
       <h2 id="import-h" className="type-card">Add a dataset</h2>
@@ -104,7 +106,7 @@ export function ImportPanel({ studyId, maxBytes, maxRows, maxColumns }: { studyI
         <div className="mt-5 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="type-label">Dataset name<input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm" /></label>
-            <label className="type-label flex items-center gap-2 pt-6"><input type="checkbox" checked={opts.header !== false} onChange={(e) => change({ header: e.target.checked })} /> First row has variable names</label>
+            {!isStats && <label className="type-label flex items-center gap-2 pt-6"><input type="checkbox" checked={opts.header !== false} onChange={(e) => change({ header: e.target.checked })} /> First row has variable names</label>}
             {isText && (
               <label className="type-label">Delimiter
                 <select value={opts.delimiter ?? preview.report.delimiter} onChange={(e) => change({ delimiter: e.target.value as ImportOptions["delimiter"] })} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm">
@@ -124,14 +126,16 @@ export function ImportPanel({ studyId, maxBytes, maxRows, maxColumns }: { studyI
                 <select value={opts.sheet ?? preview.report.sheet} onChange={(e) => change({ sheet: e.target.value })} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm">{preview.report.sheets.map((s) => <option key={s}>{s}</option>)}</select>
               </label>
             )}
-            <label className="type-label">Dates written as
-              <select value={opts.dateOrder} onChange={(e) => change({ dateOrder: e.target.value as "dmy" | "mdy" })} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm"><option value="dmy">Day/month/year</option><option value="mdy">Month/day/year</option></select>
-            </label>
+            {!isStats && (
+              <label className="type-label">Dates written as
+                <select value={opts.dateOrder} onChange={(e) => change({ dateOrder: e.target.value as "dmy" | "mdy" })} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm"><option value="dmy">Day/month/year</option><option value="mdy">Month/day/year</option></select>
+              </label>
+            )}
             {isText && <label className="type-label flex items-center gap-2 pt-6"><input type="checkbox" checked={!!opts.decimalComma} onChange={(e) => change({ decimalComma: e.target.checked })} /> Decimal comma (1,5)</label>}
-            <label className="type-label">Skip rows at the top<input type="number" min={0} max={1000} value={opts.skipRows ?? 0} onChange={(e) => change({ skipRows: Math.max(0, Number(e.target.value) || 0) })} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm" /></label>
+            {!isStats && <label className="type-label">Skip rows at the top<input type="number" min={0} max={1000} value={opts.skipRows ?? 0} onChange={(e) => change({ skipRows: Math.max(0, Number(e.target.value) || 0) })} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm" /></label>}
           </div>
 
-          <p className="type-support">{preview.report.rows.toLocaleString("en-GB")} rows, {preview.report.columns} variables{preview.report.encoding ? `, ${preview.report.encoding}` : ""}. Check each variable&apos;s type; change it if the guess is wrong.</p>
+          <p className="type-support">{preview.report.rows.toLocaleString("en-GB")} rows, {preview.report.columns} variables{preview.report.encoding ? `, ${preview.report.encoding}` : ""}. {isStats ? "Types, labels and missing values come from the file." : "Check each variable's type; change it if the guess is wrong."}</p>
           {preview.warnings.length > 0 && (
             <ul className="space-y-1.5">
               {preview.warnings.map((w, i) => (
@@ -147,9 +151,9 @@ export function ImportPanel({ studyId, maxBytes, maxRows, maxColumns }: { studyI
                 <tr>{preview.dataset.variables.map((v, j) => (
                   <th key={j} className="border-b border-line px-2 py-1.5 text-left align-top font-semibold text-ink">
                     <div className="whitespace-nowrap">{v.name}</div>
-                    <select aria-label={`Type of ${v.name}`} value={opts.typeOverrides?.[j] ?? v.type} onChange={(e) => change({ typeOverrides: { ...(opts.typeOverrides ?? {}), [j]: e.target.value as VarType } })} className="mt-1 rounded border border-line-strong bg-surface px-1 py-0.5 text-xs font-normal">
+                    {!isStats && <select aria-label={`Type of ${v.name}`} value={opts.typeOverrides?.[j] ?? v.type} onChange={(e) => change({ typeOverrides: { ...(opts.typeOverrides ?? {}), [j]: e.target.value as VarType } })} className="mt-1 rounded border border-line-strong bg-surface px-1 py-0.5 text-xs font-normal">
                       <option value="numeric">Number</option><option value="string">Text</option><option value="date">Date</option>
-                    </select>
+                    </select>}
                   </th>
                 ))}</tr>
               </thead>

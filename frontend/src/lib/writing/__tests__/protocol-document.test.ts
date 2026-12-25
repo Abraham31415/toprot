@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Doc, DocNode } from "../doc";
+import { referencesHeadingIndex, type Doc, type DocNode } from "../doc";
 import { findHeading, insertChapterTwo, insertFrameworkFigure } from "../protocol-document";
 import { buildBlockContent, contentText, type ProtocolSnapshot } from "../protocol-blocks";
 import { TEMPLATES } from "../templates";
@@ -94,5 +94,15 @@ describe("background parts keep their citations", () => {
     expect(nodes[0].content?.[2]).toEqual({ type: "citation", attrs: { items: [{ id: ref }] } });
     expect(nodes[1].content).toHaveLength(1);
     expect(buildBlockContent("justification", P)).toEqual([]);
+  });
+});
+
+describe("chapter two with its own References heading", () => {
+  it("drops the review's References heading, so the protocol's reference list stays under the protocol's own heading", () => {
+    const review = doc(h(1, "Introduction"), p("Cataract is the leading cause of blindness."), h(1, "References"), p());
+    const protocol = insertChapterTwo(doc(h(1, "Chapter two: Literature review"), p(), h(1, "References"), p(), h(1, "Appendices")), review);
+    expect(protocol.content.filter((n) => n.type === "heading" && (n.content ?? []).map((c) => c.text).join("") === "References")).toHaveLength(1);
+    const at = referencesHeadingIndex(protocol);
+    expect(protocol.content[at - 1]).toEqual(p("Cataract is the leading cause of blindness."));
   });
 });

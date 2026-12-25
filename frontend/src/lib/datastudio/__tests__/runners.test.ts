@@ -232,7 +232,9 @@ describe("analysis wizard", () => {
     expect(suggest({ objective: "compare", outcome: "continuous", groups: 2, paired: true, normal: "yes" })[0].method).toBe("ttest_paired");
     expect(suggest({ objective: "compare", outcome: "continuous", groups: 2, normal: "no" })[0].method).toBe("mannwhitney");
     expect(suggest({ objective: "compare", outcome: "binary", groups: 2, paired: true })[0].method).toBe("mcnemar");
-    expect(suggest({ objective: "compare", outcome: "continuous", groups: 3, clustered: true })[0].method).toBeNull();
+    expect(suggest({ objective: "compare", outcome: "continuous", groups: 3, clustered: true })[0].method).toBe("mixed_linear");
+    expect(suggest({ objective: "compare", outcome: "binary", groups: 2, clustered: true })[0].method).toBe("gee");
+    expect(suggest({ objective: "compare", outcome: "ordinal", groups: 2, clustered: true })[0].method).toBeNull();
   });
   it("adds causal caveats for observational designs and flags unavailable methods honestly", () => {
     const s = suggest({ objective: "compare", outcome: "binary", groups: 2, design: "case_control" });

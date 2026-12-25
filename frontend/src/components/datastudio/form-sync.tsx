@@ -31,9 +31,10 @@ export function FormSyncBanner({ studyId, datasetId, canWrite, busy, onUpdated }
     return () => { live = false; };
   }, [studyId, datasetId]);
 
-  // Live datasets: update once, on opening, when nothing unsaved is in the way.
+  // Live datasets: update once, on opening, when nothing unsaved is in the way. Not after a restore or a combine, where the update
+  // would stop with "cannot be applied again" each time; the Update button then offers the choice.
   useEffect(() => {
-    if (!state || !state.live || !canWrite || busy || auto.current) return;
+    if (!state || !state.live || state.blocked || !canWrite || busy || auto.current) return;
     auto.current = true;
     void update();
   });

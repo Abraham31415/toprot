@@ -18,7 +18,8 @@ export function codebookFromQuestions(qs: Question[]): CodebookEntry[] {
     const missing = v.option ? [] : v.codes.filter(([c]) => c === DONT_KNOW[0] || c === REFUSED[0]).map(([c]) => Number(c));
     if (!v.option && q.showIf && v.codes.length && !codes[NOT_APPLICABLE[0]]) { codes[NOT_APPLICABLE[0]] = NOT_APPLICABLE[1]; missing.push(Number(NOT_APPLICABLE[0])); }
     return {
-      names: [...new Set([v.variable, v.exportColumn, v.exportColumn.split("/").pop() ?? ""].filter(Boolean))],
+      // An option column's last path segment is the bare option code ("1"), shared by every multi question, so it is not a name.
+      names: [...new Set([v.variable, v.exportColumn, v.option ? "" : v.exportColumn.split("/").pop() ?? ""].filter(Boolean))],
       label: v.label,
       valueLabels: v.codes.length ? codes : undefined,
       missingCodes: missing.length ? missing : undefined,
@@ -52,7 +53,10 @@ export function labelOps(d: Dataset, entries: CodebookEntry[]): { ops: Operation
   for (const v of d.variables) {
     // Imports turn a header like "group/smoke" into a valid name and keep the header as the label, so the label is matched too.
     const header = v.label ?? "";
-    const e = byName.get(norm(v.name)) ?? byName.get(norm(header)) ?? byName.get(norm(header.split("/").pop() ?? ""));
+    // A group path is tried by its last two parts first (group/q3_drops/1 is q3_drops_1, an option column), then by its last part.
+    const parts = header.split("/");
+    const e = byName.get(norm(v.name)) ?? byName.get(norm(header))
+      ?? (parts.length > 2 ? byName.get(norm(parts.slice(-2).join("_"))) : undefined) ?? byName.get(norm(parts[parts.length - 1] ?? ""));
     if (!e) continue;
     const patch: Record<string, unknown> = {};
     const labelIsHeader = !!header && (header.includes("/") || e.names.some((n) => norm(n) === norm(header)));

@@ -36,18 +36,28 @@ export function crossvec(X: Mat, y: number[], w?: number[]): number[] {
 /**
  * Inverse of a symmetric positive (semi-)definite matrix by Gauss-Jordan elimination with a rank check. Columns whose pivot falls below
  * tol (relative to the matrix scale) are reported as aliased instead of producing an unstable inverse.
+ *
+ * The matrix is first Jacobi-scaled (D·A·D with d_i = 1/sqrt(A_ii)) so the rank check is relative to each column's own scale: a predictor in
+ * the hundreds of thousands next to an intercept must not make the intercept look aliased. A column with A_ii <= 0 is aliased outright.
  */
 export function symInverse(A: Mat, tol = 1e-10): { inv: Mat; aliased: number[] } {
+  const d = A.map((r, i) => (r[i] > 0 && Number.isFinite(r[i]) ? 1 / Math.sqrt(r[i]) : 0));
+  const S = A.map((r, i) => r.map((v, j) => (d[i] === 0 || d[j] === 0 ? 0 : v * d[i] * d[j])));
+  const { inv: invS, aliased: aliasedS } = symInverseRaw(S, tol);
+  const aliased = [...new Set([...d.flatMap((v, i) => (v === 0 ? [i] : [])), ...aliasedS])].sort((a, b) => a - b);
+  const inv = invS.map((r, i) => r.map((v, j) => v * d[i] * d[j]));
+  return { inv, aliased };
+}
+
+function symInverseRaw(A: Mat, tol: number): { inv: Mat; aliased: number[] } {
   const n = A.length;
   const scale = Math.max(1e-300, ...A.map((r, i) => Math.abs(r[i])));
   const M = A.map((r, i) => [...r, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
   const aliased: number[] = [];
-  const used = new Array<boolean>(n).fill(false);
   for (let c = 0; c < n; c++) {
     // Pivot on the diagonal to preserve the column identity (needed to name the aliased variable).
     const piv = M[c][c];
     if (!(Math.abs(piv) > tol * Math.max(scale, Math.abs(A[c][c])))) { aliased.push(c); continue; }
-    used[c] = true;
     const inv = 1 / piv;
     for (let j = 0; j < 2 * n; j++) M[c][j] *= inv;
     for (let r = 0; r < n; r++) {

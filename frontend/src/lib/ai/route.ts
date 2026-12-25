@@ -9,8 +9,8 @@ export interface Candidate {
 /**
  * Cost-efficient routing: walk the feature's model chain (preferred model first) and keep
  * the models that can handle the input size and whose worst-case cost fits the per-operation
- * ceiling. The caller tries to reserve them in order, so a user or a platform budget that
- * cannot afford the best model automatically falls back to a cheaper one.
+ * ceiling. The caller (run.ts) reserves only the first candidate: if a user or the platform budget
+ * cannot afford it, the request is refused rather than run on a cheaper model.
  */
 export function routeCandidates(config: AiConfig, totalInputChars: number): Candidate[] {
   const inputTokens = estimateInputTokens(totalInputChars);

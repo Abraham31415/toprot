@@ -27,7 +27,17 @@ export function suggest(a: WizardAnswers): Suggestion[] {
   const add = (method: string | null, label: string, why: string, caveats: string[] = [], primary = false) => out.push({ method, label, why, caveats, primary });
   const obs = a.design && a.design !== "rct";
   if (a.clustered) {
-    add(null, "Mixed-effects model or GEE", "Measurements are clustered or repeated beyond a single pair, so observations are not independent. Standard tests would give p-values that are too small.", ["Mixed models and GEE are planned for Data Studio but not yet available. Until then, summarise each cluster or subject to one value, or use specialised software.", "Do not run tests that assume independence on clustered data."], true);
+    const why = "Measurements are clustered or repeated beyond a single pair (both eyes of a patient, several visits), so observations are not independent. Standard tests would give p-values that are too small.";
+    const independent = "Do not run tests that assume independence on clustered data.";
+    const gee = "Set the cluster to the variable that links related rows (for example the patient ID); robust standard errors need about 40 clusters or more.";
+    if (a.outcome === "continuous") {
+      add("mixed_linear", "Linear mixed model (random intercept)", why, ["Put the group (and any confounders) as predictors and the patient or cluster ID as the cluster.", independent], true);
+      add("gee", "GEE (linear)", "A population-average alternative with robust standard errors; choose the linear model.", [gee]);
+    } else if (a.outcome === "binary" || a.outcome === "count") {
+      add("gee", a.outcome === "binary" ? "GEE (logistic)" : "GEE (Poisson)", why, [gee, independent], true);
+    } else {
+      add(null, "Summarise each cluster first", why, ["Data Studio's models for clustered data take continuous, yes/no and count outcomes. For this outcome, summarise each cluster or subject to one value, or use specialised software.", independent], true);
+    }
     return out;
   }
   switch (a.objective) {
@@ -53,6 +63,7 @@ export function suggest(a: WizardAnswers): Suggestion[] {
           if (nonNormal) add("permutation_test", "Permutation test", "Tests the mean difference without assuming normality.", ["Assumes the two groups have the same distribution under the null hypothesis."]);
         } else if (a.paired) {
           add("friedman", "Friedman test", "Three or more related measurements.", ["Repeated-measures ANOVA is not yet available in Data Studio; Friedman makes fewer assumptions."], true);
+          if (!nonNormal) add("mixed_linear", "Linear mixed model (subject as cluster)", "The parametric alternative to repeated-measures ANOVA: one row per measurement, the time or condition as a predictor and the subject ID as the cluster.", ["Data in wide format (one column per measurement) must be reshaped to long first."]);
         } else {
           add(nonNormal ? "kruskal" : "anova_oneway", nonNormal ? "Kruskal-Wallis test" : "One-way ANOVA (with Welch's ANOVA)", "Three or more independent groups.", nonNormal ? ["Follow with adjusted pairwise comparisons."] : ["Use Welch's ANOVA and Games-Howell if variances differ."], true);
           add(nonNormal ? "anova_oneway" : "kruskal", nonNormal ? "One-way ANOVA" : "Kruskal-Wallis test", "Alternative for a sensitivity analysis.");

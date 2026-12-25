@@ -180,21 +180,23 @@ export async function applyToolAction(studyId: string, slug: string, raw: Record
   }
 
   if (action.kind === "objectives") {
-    const { data: existingRows } = await supabase.from("protocol_objectives").select("objective_type, description, display_order").eq("protocol_version_id", v.id).order("display_order");
-    const existing = (existingRows ?? []) as { objective_type: "primary" | "secondary"; description: string }[];
+    const { data: existingRows } = await supabase.from("protocol_objectives").select("objective_type, description, display_order, ref, research_question").eq("protocol_version_id", v.id).order("display_order");
+    // ref and research_question are sent back so each existing objective keeps its links (variables, planned analyses, results).
+    const existing = (existingRows ?? []) as { objective_type: "primary" | "secondary"; description: string; ref: string; research_question: string | null }[];
     const have = new Set(existing.map((o) => norm(o.description)));
     const hasPrimary = existing.some((o) => o.objective_type === "primary");
     const fresh = action.items.filter((i) => !have.has(norm(i.description))).map((i) => ({ ...i, objective_type: hasPrimary && i.objective_type === "primary" ? ("secondary" as const) : i.objective_type }));
     if (!fresh.length) return { message: "Those objectives are already in the protocol." };
     if (existing.length + fresh.length > 50) return { error: "A protocol can hold at most 50 objectives." };
-    const rows = [...existing.map((o) => ({ objective_type: o.objective_type, description: o.description })), ...fresh];
+    const rows = [...existing.map((o) => ({ objective_type: o.objective_type, description: o.description, ref: o.ref, research_question: o.research_question })), ...fresh];
     const { error } = await supabase.rpc("replace_protocol_objectives", { version_id: v.id, rows });
     return error ? { error: error.message } : done(`Added ${fresh.length} objective${fresh.length === 1 ? "" : "s"}${hasPrimary && action.items.some((i) => i.objective_type === "primary") ? " (the new primary objective was added as secondary because one already exists)" : ""}.`);
   }
 
   if (action.kind === "variables") {
-    const { data: existingRows } = await supabase.from("protocol_variables").select("variable_name, variable_slug, variable_type, role, unit, value_labels, measurement_timepoint, description, display_order").eq("protocol_version_id", v.id).order("display_order");
-    const existing = (existingRows ?? []) as { variable_name: string; variable_slug: string; variable_type: string; role: string; unit: string | null; value_labels: Record<string, string> | null; measurement_timepoint: string | null; description: string | null }[];
+    const { data: existingRows } = await supabase.from("protocol_variables").select("variable_name, variable_slug, variable_type, role, unit, value_labels, measurement_timepoint, description, display_order, objective_refs").eq("protocol_version_id", v.id).order("display_order");
+    // objective_refs is sent back so existing variables keep their objective links.
+    const existing = (existingRows ?? []) as { variable_name: string; variable_slug: string; variable_type: string; role: string; unit: string | null; value_labels: Record<string, string> | null; measurement_timepoint: string | null; description: string | null; objective_refs: string[] | null }[];
     const haveNames = new Set(existing.map((x) => norm(x.variable_name)));
     const taken = new Set(existing.map((x) => x.variable_slug));
     const fresh = action.items.filter((i) => !haveNames.has(norm(i.variable_name)));

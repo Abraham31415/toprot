@@ -295,10 +295,12 @@ export async function getLinkedTable(studyId: string, analysisId: string, tableI
     if (newer) data = newer;
   }
   const tables = (data?.result as { tables?: LinkedTableData[] } | null)?.tables ?? [];
-  // The same table of the newer run: same position when the title matches, otherwise the table with that title.
+  // The same table of the newer run: same position when the title matches, otherwise the table with that title. With no table of
+  // that title, the table at the same position (a renamed table), and never some other table such as the first.
   const wanted = ((linked?.result as { tables?: { title: string }[] } | null)?.tables ?? [])[tableIndex]?.title;
-  const index = tables[tableIndex]?.title === wanted || wanted === undefined ? tableIndex : Math.max(tables.findIndex((t) => t.title === wanted), 0);
-  const t = tables[index];
+  const byTitle = wanted === undefined ? -1 : tables.findIndex((t) => t.title === wanted);
+  const index = tables[tableIndex]?.title === wanted || wanted === undefined ? tableIndex : byTitle >= 0 ? byTitle : tableIndex < tables.length ? tableIndex : -1;
+  const t = index >= 0 ? tables[index] : undefined;
   if (!data || data.status !== "completed" || !t) return { error: "That analysis or table no longer exists in Data Studio." };
   return { table: { title: t.title, columns: t.columns, rows: t.rows, kinds: t.kinds, notes: t.notes, analysisTitle: data.title as string, version: (data.ds_versions as unknown as { version_no: number })?.version_no ?? 0, analysisId: data.id as string, tableIndex: index,
     stale: (data.ds_datasets as unknown as { current_version_id: string | null })?.current_version_id !== data.version_id } };

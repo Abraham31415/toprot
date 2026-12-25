@@ -70,11 +70,11 @@ export function ProtocolBlockDialog({ studyId, editor, onClose, onMessage }: { s
  * so their own wording is never lost without asking. Returns a summary for the user.
  */
 export async function updateProtocolBlocks(studyId: string, editor: Editor, confirmReplaceEdited: (n: number) => boolean): Promise<string> {
-  const found: { pos: number; size: number; field: ProtocolBlockId; edited: boolean }[] = [];
+  const found: { pos: number; field: ProtocolBlockId; edited: boolean }[] = [];
   editor.state.doc.descendants((node, pos) => {
     if (node.type.name === "protocolBlock") {
       const content = (node.toJSON().content ?? []) as DocNode[];
-      found.push({ pos, size: node.nodeSize, field: node.attrs.field as ProtocolBlockId, edited: textHash(contentText(content)) !== node.attrs.hash });
+      found.push({ pos, field: node.attrs.field as ProtocolBlockId, edited: textHash(contentText(content)) !== node.attrs.hash });
       return false;
     }
     return true;
@@ -84,18 +84,22 @@ export async function updateProtocolBlocks(studyId: string, editor: Editor, conf
   if (!r.snapshot) return r.error ?? "Could not load the protocol.";
   const editedCount = found.filter((f) => f.edited).length;
   const replaceEdited = editedCount > 0 && confirmReplaceEdited(editedCount);
-  let tr = editor.state.tr, updated = 0, keptEdited = 0, empty = 0;
+  let tr = editor.state.tr, updated = 0, keptEdited = 0, empty = 0, moved = 0;
   for (let k = found.length - 1; k >= 0; k--) {
     const f = found[k];
     if (f.edited && !replaceEdited) { keptEdited++; continue; }
     const json = protocolBlockNode(f.field, r.snapshot);
     if (!json) { empty++; continue; }
-    tr = tr.replaceWith(f.pos, f.pos + f.size, editor.schema.nodeFromJSON(json));
+    // The manuscript may have changed while the protocol loaded: only replace the block if it is still where it was.
+    const now = tr.doc.nodeAt(f.pos);
+    if (!now || now.type.name !== "protocolBlock" || now.attrs.field !== f.field) { moved++; continue; }
+    tr = tr.replaceWith(f.pos, f.pos + now.nodeSize, editor.schema.nodeFromJSON(json));
     updated++;
   }
   if (updated) editor.view.dispatch(tr);
   const parts = [`${updated} protocol block${updated === 1 ? "" : "s"} updated from protocol version ${r.snapshot.version}`];
   if (keptEdited) parts.push(`${keptEdited} you had edited ${keptEdited === 1 ? "was" : "were"} left as ${keptEdited === 1 ? "it is" : "they are"}`);
   if (empty) parts.push(`${empty} left unchanged because that part of the protocol is now empty`);
+  if (moved) parts.push(`${moved} left unchanged because the manuscript changed while updating (update again)`);
   return parts.join("; ") + ".";
 }

@@ -6,7 +6,7 @@ import { isUuid } from "@/lib/collab/roles";
 import { questionsOf } from "@/lib/data-collection/entry";
 import { responsesToDataset, type ResponseRow } from "@/lib/data-collection/to-dataset";
 import { admin, audit, getVersion, loadVersionData, projectLimits, writeVersion, type VersionRow } from "@/lib/datastudio/server";
-import { replayCleaning, stepsSinceBase } from "@/lib/datastudio/replay";
+import { isFormBase, replayCleaning, stepsSinceBase } from "@/lib/datastudio/replay";
 import { DataError } from "@/lib/datastudio/types";
 
 const PAGE = 1000;
@@ -126,7 +126,7 @@ async function versionChain(datasetId: string, current: VersionRow): Promise<Ver
   return out;
 }
 
-export type FormSync = { formId: string; title: string; newResponses: number; changed: boolean; live: boolean };
+export type FormSync = { formId: string; title: string; newResponses: number; changed: boolean; live: boolean; blocked: boolean };
 
 /**
  * Whether a form's dataset is behind its responses: new, edited or voided responses since the last update. `live` is the plan's
@@ -141,11 +141,15 @@ export async function formSyncState(studyId: string, datasetId: string): Promise
   if (!form) return null;
   const current = await getVersion(studyId, datasetId).catch(() => null);
   if (!current) return null;
-  const { base } = stepsSinceBase(await versionChain(datasetId, current));
+  const chain = await versionChain(datasetId, current);
+  const { base, steps } = stepsSinceBase(chain);
+  // After a restore or a combine there is no base to apply the cleaning to again, but the newest rebuild from the form still says
+  // which responses the dataset has seen, so only responses since then count as new.
+  const last = base ?? chain.find((v) => isFormBase(v)) ?? null;
   const now = await responseMark(form.id as string);
-  const mark = (base?.import_report ?? null) as { responses?: number; latest?: string | null } | null;
-  const before = typeof mark?.responses === "number" ? mark.responses : base?.n_rows ?? 0;
+  const mark = (last?.import_report ?? null) as { responses?: number; latest?: string | null } | null;
+  const before = typeof mark?.responses === "number" ? mark.responses : last?.n_rows ?? 0;
   const changed = now.responses !== before || (!!now.latest && !!mark?.latest && now.latest > mark.latest);
   const { data: usage } = await a.supabase.rpc("dc_usage", { p_study: studyId });
-  return { formId: form.id as string, title: form.title as string, newResponses: Math.max(now.responses - before, 0), changed, live: !!(usage as { live_datasets?: boolean } | null)?.live_datasets };
+  return { formId: form.id as string, title: form.title as string, newResponses: Math.max(now.responses - before, 0), changed, live: !!(usage as { live_datasets?: boolean } | null)?.live_datasets, blocked: steps === null };
 }

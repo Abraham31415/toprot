@@ -64,3 +64,18 @@ describe("straight to manuscript", () => {
     expect(() => validateDoc(buildTemplateDoc("narrative_review"))).not.toThrow();
   });
 });
+
+describe("chapter kinds with chapter numbers in words or Roman numerals", () => {
+  it("read the chapter's words after the number", () => {
+    expect(chapterKind("CHAPTER ONE: INTRODUCTION")).toBe("introduction");
+    expect(chapterKind("Chapter four: Results")).toBe("results");
+    expect(chapterKind("Chapter IV: Findings")).toBe("results");
+    expect(chapterKind("Chapter Ten - Conclusions")).toBe("conclusion");
+  });
+  it("fill the article's Introduction and Results from such chapters", () => {
+    const src: Doc = { type: "doc", content: [h("CHAPTER ONE: INTRODUCTION"), p("Cataract is common."), h("CHAPTER FOUR: RESULTS"), p("Of 300 participants, 42% had cataract.")] };
+    const cut = cutArticle(src, getTemplate("original_article").sections);
+    expect(cut.leftOut).toEqual([]);
+    expect(cut.used).toHaveLength(2);
+  });
+});

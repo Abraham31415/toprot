@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsYou } from "../needs-you";
+import { needsYou, recReminderOff } from "../needs-you";
 
 const base = { me: "ME", today: "2027-01-10", titles: new Map([["S1", "Cataract study"], ["S2", "ROP audit"]]), threads: [], comments: [], milestones: [], versions: [], forms: [], responses: new Map<string, number>() };
 
@@ -30,5 +30,26 @@ describe("Needs you", () => {
   });
   it("leaves out the REC reminder where it is switched off", () => {
     expect(needsYou({ ...base, versions: [{ study_id: "S1", status: "registered", version_number: 3 }], noRecReminder: new Set(["S1"]) })).toEqual([]);
+  });
+});
+
+describe("REC reminder follows the project's pathway", () => {
+  it("is off for systematic reviews, case reports and narrative reviews, which have no REC step", () => {
+    expect(recReminderOff({}, "Systematic review")).toBe(true);
+    expect(recReminderOff({}, "Case report")).toBe(true);
+    expect(recReminderOff({}, "Narrative review")).toBe(true);
+  });
+  it("stays on for full studies, even if the REC warning setting says off", () => {
+    expect(recReminderOff({}, "Analytical cross-sectional study")).toBe(false);
+    expect(recReminderOff({ stage_settings: { recWarning: false } }, "Prospective cohort study")).toBe(false);
+  });
+  it("follows the switch on secondary data analysis, and a pathway set by hand", () => {
+    expect(recReminderOff({}, "Secondary data analysis")).toBe(false);
+    expect(recReminderOff({ stage_settings: { recWarning: false } }, "Secondary data analysis")).toBe(true);
+    expect(recReminderOff({ pathway: "evidence_synthesis" }, "Analytical cross-sectional study")).toBe(true);
+  });
+  it("is off for collections and, like Research execution's REC notice, for a design that matches no pathway", () => {
+    expect(recReminderOff({ kind: "collection" }, "Analytical cross-sectional study")).toBe(true);
+    expect(recReminderOff({}, null)).toBe(true);
   });
 });

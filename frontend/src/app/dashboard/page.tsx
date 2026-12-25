@@ -27,7 +27,7 @@ import type { MilestoneRow } from "@/lib/protocol/milestones";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
 import { Card, Panel, ProjectCard, ResearchModuleCard } from "@/components/ds/card";
 import { Hint } from "@/components/ds";
-import { needsYou } from "@/lib/dashboard/needs-you";
+import { needsYou, recReminderOff } from "@/lib/dashboard/needs-you";
 import { createCollectionProject } from "@/app/collections/actions";
 import { NewProjectPanel } from "./new-study-form";
 
@@ -159,7 +159,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))
     .slice(0, 4);
 
-  const noRecReminder = new Set((studies ?? []).filter((st) => (st as { stage_settings?: { recWarning?: boolean } | null }).stage_settings?.recWarning === false || (st as { kind?: string }).kind === "collection").map((st) => st.id as string));
+  const noRecReminder = new Set(
+    (studies ?? [])
+      .filter((st) => recReminderOff(st as { kind?: string; pathway?: string | null; stage_settings?: unknown }, versionByStudy.get(st.id)?.study_design))
+      .map((st) => st.id as string),
+  );
   const todo = needsYou({
     me: profile.id, today: now, titles: titleById as Map<string, string>,
     threads: (threads ?? []) as { id: string; study_id: string; section: string }[],

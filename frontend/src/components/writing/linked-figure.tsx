@@ -123,18 +123,19 @@ export async function updateLinkedFigures(studyId: string, editor: Editor, userI
     return true;
   });
   if (!found.length) return { found: 0, text: "" };
-  let updated = 0, same = 0, lost = 0, failed = 0;
+  let updated = 0, same = 0, lost = 0, failed = 0, moved = 0;
   for (const f of found) {
     try {
       const d = await drawLinkedChart(studyId, f.chart, userId, manuscriptId, f.version);
+      // The manuscript may have changed while the chart was drawn: only touch the figure if it is still where it was.
       const node = editor.state.doc.nodeAt(f.pos);
-      if (!node || node.type.name !== "figure") continue;
+      if (!node || node.type.name !== "figure" || node.attrs.linkedChart !== f.chart) { moved++; continue; }
       if (d === "unchanged") { same++; continue; }
       editor.view.dispatch(editor.state.tr.setNodeMarkup(f.pos, undefined, { ...node.attrs, path: d.path, width: d.width, height: d.height, chartVersion: d.version }));
       updated++;
     } catch (e) {
       const node = editor.state.doc.nodeAt(f.pos);
-      if (e instanceof ChartGone && node?.type.name === "figure") { editor.view.dispatch(editor.state.tr.setNodeMarkup(f.pos, undefined, { ...node.attrs, linkLost: true })); lost++; }
+      if (e instanceof ChartGone && node?.type.name === "figure" && node.attrs.linkedChart === f.chart) { editor.view.dispatch(editor.state.tr.setNodeMarkup(f.pos, undefined, { ...node.attrs, linkLost: true })); lost++; }
       else failed++;
     }
   }
@@ -143,6 +144,7 @@ export async function updateLinkedFigures(studyId: string, editor: Editor, userI
     same && `${same} already up to date`,
     lost && `${lost} whose chart was deleted (left as it is and marked)`,
     failed && `${failed} that could not be drawn (left unchanged)`,
+    moved && `${moved} left unchanged because the manuscript changed while drawing (update again)`,
   ].filter(Boolean);
   return { found: found.length, text: `${parts.join("; ")}.` };
 }

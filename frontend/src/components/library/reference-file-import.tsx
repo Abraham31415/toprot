@@ -7,6 +7,7 @@ import { Hint } from "@/components/ds/hint";
 import { CloudPickButtons } from "@/components/cloud/cloud-pick";
 import { parseReferenceFile, REFERENCE_FILE_ACCEPT, type FileImport } from "@/lib/refs/parse-file";
 import { importReferences } from "@/app/studies/[id]/references/actions";
+import { sendInBatches } from "@/lib/refs/import-batches";
 
 const field = "w-full rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
 const btn = "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-sm text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
@@ -36,15 +37,22 @@ export function ReferenceFileImport({ studies }: { studies: { id: string; title:
     if (!staged || !study) return;
     setBusy(true); setNote(null);
     const folders = useFolders && staged.folders.length > 0;
-    const r = await importReferences(study, staged.items, "import", null, { useFolders: folders });
-    setBusy(false);
-    if (r.error) { setNote({ kind: "error", text: r.error }); return; }
-    const parts = [`Imported ${r.saved} reference${r.saved === 1 ? "" : "s"}`];
-    if (r.skipped) parts.push(`${r.skipped} skipped as duplicates`);
-    if (r.invalid) parts.push(`${r.invalid} without a title skipped`);
-    if (r.collections) parts.push(`${r.collections} new collection${r.collections === 1 ? "" : "s"} from the file's folders`);
-    setNote({ kind: "ok", text: `${parts.join(", ")}.`, studyId: study });
-    setStaged(null);
+    try {
+      // In parts of at most 100: a whole file can pass the 1 MB limit on a server action's body.
+      const { totals, error } = await sendInBatches(staged.items, (part) => importReferences(study, part, "import", null, { useFolders: folders }));
+      const r = { saved: totals.saved ?? 0, skipped: totals.skipped ?? 0, invalid: totals.invalid ?? 0, collections: totals.collections ?? 0 };
+      if (error) { setNote({ kind: "error", text: r.saved ? `${r.saved} reference${r.saved === 1 ? " was" : "s were"} imported, then the import stopped: ${error}` : error, studyId: r.saved ? study : undefined }); return; }
+      const parts = [`Imported ${r.saved} reference${r.saved === 1 ? "" : "s"}`];
+      if (r.skipped) parts.push(`${r.skipped} skipped as duplicates`);
+      if (r.invalid) parts.push(`${r.invalid} without a title skipped`);
+      if (r.collections) parts.push(`${r.collections} new collection${r.collections === 1 ? "" : "s"} from the file's folders`);
+      setNote({ kind: "ok", text: `${parts.join(", ")}.`, studyId: study });
+      setStaged(null);
+    } catch {
+      setNote({ kind: "error", text: "The import stopped. Check your connection, then open the project's references to see what was saved before trying again." });
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

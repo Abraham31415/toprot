@@ -18,6 +18,10 @@ export type FileImport = { items: FileItem[]; warnings: string[]; folders: strin
  */
 export function parseReferenceFile(fileName: string, content: string): FileImport | { error: string } {
   const name = fileName.toLowerCase();
+  // PubMed's "PubMed" format (MEDLINE tags, PMID- on each record) is not RIS: read as RIS it becomes one reference holding every paper.
+  if (/^PMID- /m.test(content) && !/^TY {2}-/m.test(content)) {
+    return { error: "This is a PubMed-format (MEDLINE) file, which ToProt cannot read. Import it into Zotero, Mendeley or EndNote and export it from there as RIS (.ris), then import that file." };
+  }
   const isEnw = name.endsWith(".enw") || (/^%0 /m.test(content) && !/^TY {2}-/m.test(content));
   const parsed: ParsedFile = name.endsWith(".bib") ? parseBibtex(content) : name.endsWith(".xml") ? parseEndnoteXml(content) : isEnw ? parseEnw(content) : parseRis(content);
   if (!parsed.refs.length) return { error: parsed.warnings[0] ?? "No references were found in that file. Supported files: RIS, BibTeX, EndNote XML and EndNote .enw." };

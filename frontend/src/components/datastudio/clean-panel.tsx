@@ -31,7 +31,8 @@ export function CleanPanel({ dataset, onAdd, combine }: { dataset: Dataset; onAd
   const g = (k: string) => (f[k] as string) ?? "";
   const setv = (k: string, v: string | boolean) => { setF((s) => ({ ...s, [k]: v })); setPreview(null); setError(null); };
   const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
-  const val = (s: string) => (s.trim() === "" ? null : Number.isFinite(Number(s)) ? Number(s) : s);
+  // A box's value: a number, unless the variable is text, where "01" stays "01".
+  const val = (s: string, name?: string) => (s.trim() === "" ? null : name && text.includes(name) ? s : Number.isFinite(Number(s)) ? Number(s) : s);
 
   function build(): Operation {
     switch (kind) {
@@ -42,9 +43,9 @@ export function CleanPanel({ dataset, onAdd, combine }: { dataset: Dataset; onAd
       case "math": return { op: "math", name: g("name"), target: g("target") || `${g("fn") || "ln"}_${g("name")}`, fn: (g("fn") || "ln") as "ln" };
       case "flag_outliers": return { op: "flag_outliers", name: g("name"), target: g("target") || `${g("name")}_outlier`, method: (g("method") || "iqr") as "iqr" | "z", k: Number(g("k") || (g("method") === "z" ? 3 : 1.5)) };
       // Filled values are always flagged, so every analysis can tell them apart from observed ones.
-      case "impute": return { op: "impute", name: g("name"), method: (g("method") || "median") as "median", value: g("method") === "constant" ? val(g("value")) : undefined, flag: true, by: g("method") !== "constant" && g("by") ? g("by") : undefined };
+      case "impute": return { op: "impute", name: g("name"), method: (g("method") || "median") as "median", value: g("method") === "constant" ? val(g("value"), g("name")) : undefined, flag: true, by: g("method") !== "constant" && g("by") ? g("by") : undefined };
       case "split_multi": return { op: "split_multi", name: g("name"), sep: (g("sep") || "space") as "space", prefix: g("prefix") || undefined };
-      case "replace": return { op: "replace", name: g("name"), find: val(g("find")), replace: val(g("replace")) };
+      case "replace": return { op: "replace", name: g("name"), find: val(g("find"), g("name")), replace: val(g("replace"), g("name")) };
       case "text_clean": return { op: "text_clean", name: g("name"), trim: f.trim !== false, case: (g("case") || "none") as "none" };
       case "filter_rows": return { op: "filter_rows", expr: g("expr") };
       case "drop_duplicates": return { op: "drop_duplicates", by: g("by") ? list(g("by")) : undefined };

@@ -126,8 +126,13 @@ export async function parseFile(bytes: Uint8Array, filename: string, options: Im
   const warnings: Warning[] = [];
 
   if (format === "xlsx") {
-    const x = await readXlsx(bytes, options.sheet, rowCap);
-    grid = x.sheet.rows;
+    let x = await readXlsx(bytes, options.sheet, rowCap);
+    // Blank rows above the table are dropped, as the CSV reader drops blank lines, so "Skip rows" counts from the first row with
+    // anything in it in both, and a table that starts on row 2 still has its header.
+    const firstUsed = x.sheet.rows.findIndex((r) => r.some((c) => c !== null && c !== ""));
+    // The blank rows took part of the row cap; read again with room for them, so a sheet over the plan's limit is still caught.
+    if (firstUsed > 0 && x.sheet.rows.length >= rowCap) x = await readXlsx(bytes, options.sheet, rowCap + firstUsed);
+    grid = firstUsed > 0 ? x.sheet.rows.slice(firstUsed) : x.sheet.rows;
     report.sheets = x.sheets;
     report.sheet = x.sheet.name;
     dateColumns = x.dateColumns;

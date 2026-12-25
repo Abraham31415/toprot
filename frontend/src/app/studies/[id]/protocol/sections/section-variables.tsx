@@ -21,6 +21,8 @@ type DraftVariable = {
   description: string;
   /** Refs of the objectives this variable serves. */
   objective_refs: string[];
+  /** Codes and their labels (set in the Questionnaire Builder). Not edited here, but kept on every save. */
+  value_labels: Record<string, string> | null;
 };
 
 function toDraft(v: VariableRow): DraftVariable {
@@ -32,6 +34,7 @@ function toDraft(v: VariableRow): DraftVariable {
     measurement_timepoint: v.measurement_timepoint ?? "",
     description: v.description ?? "",
     objective_refs: cleanRefs(v.objective_refs),
+    value_labels: v.value_labels ?? null,
   };
 }
 
@@ -60,6 +63,7 @@ const emptyDraft = (): DraftVariable => ({
   measurement_timepoint: "",
   description: "",
   objective_refs: [],
+  value_labels: null,
 });
 
 export function SectionVariables({
@@ -97,7 +101,7 @@ export function SectionVariables({
             variable_type: d.variable_type,
             role: d.role,
             unit: d.unit || null,
-            value_labels: null,
+            value_labels: d.value_labels,
             measurement_timepoint: d.measurement_timepoint || null,
             description: d.description || null,
             objective_refs: d.objective_refs,
@@ -129,7 +133,7 @@ export function SectionVariables({
         variable_type: d.variable_type,
         role: d.role,
         unit: d.unit || null,
-        value_labels: null,
+        value_labels: d.value_labels,
         measurement_timepoint: d.measurement_timepoint || null,
         description: d.description || null,
         display_order: i,

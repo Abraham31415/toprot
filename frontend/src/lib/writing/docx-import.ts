@@ -75,7 +75,9 @@ export function headingLevel(styleId: string | undefined, styles: Map<string, st
   return m ? Math.min(4, Number(m[1])) : 0;
 }
 
-type Ctx = { styles: Map<string, string>; numbering: Numbering; rels: Map<string, string>; leftOut: DocxImport["leftOut"]; title: string | null };
+type Ctx = { styles: Map<string, string>; numbering: Numbering; rels: Map<string, string>; leftOut: DocxImport["leftOut"]; title: string | null;
+  /** Items already numbered per Word list and level ("numId:level"), so a list interrupted by a paragraph carries on counting. */
+  listCounts: Map<string, number> };
 
 function runMarks(rPr: X | undefined): Mark[] {
   if (!rPr) return [];
@@ -89,6 +91,29 @@ function runMarks(rPr: X | undefined): Mark[] {
   if (va === "superscript") m.push({ type: "superscript" });
   if (va === "subscript") m.push({ type: "subscript" });
   return m;
+}
+
+// Insert > Symbol stores a character as w:sym with a font and a code; symbol fonts use the private range F000-F0FF.
+// Symbol font (Adobe Symbol encoding): Greek letters and the mathematical signs used in papers.
+const SYMBOL: Record<number, string> = {
+  0x22: "∀", 0x24: "∃", 0x27: "∋", 0x2a: "∗", 0x2d: "−", 0x40: "≅", 0x5c: "∴", 0x5e: "⊥",
+  0xa2: "′", 0xa3: "≤", 0xa5: "∞", 0xab: "↔", 0xac: "←", 0xad: "↑", 0xae: "→", 0xaf: "↓", 0xb0: "°", 0xb1: "±", 0xb2: "″", 0xb3: "≥",
+  0xb4: "×", 0xb5: "∝", 0xb6: "∂", 0xb7: "•", 0xb8: "÷", 0xb9: "≠", 0xba: "≡", 0xbb: "≈", 0xbc: "…", 0xc6: "∅", 0xc7: "∩", 0xc8: "∪",
+  0xce: "∈", 0xd5: "∏", 0xd6: "√", 0xd7: "⋅", 0xd8: "¬", 0xd9: "∧", 0xda: "∨", 0xdb: "⇔", 0xde: "⇒", 0xe5: "∑", 0xf2: "∫",
+};
+"ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ".split("").forEach((ch, i) => { SYMBOL[0x41 + i] = ch; });
+"αβχδεφγηιϕκλμνοπθρστυϖωξψζ".split("").forEach((ch, i) => { SYMBOL[0x61 + i] = ch; });
+const WINGDINGS: Record<number, string> = { 0x6c: "●", 0x6e: "■", 0x71: "❑", 0x76: "❖", 0xa7: "▪", 0xa8: "◻", 0xd8: "➢", 0xe0: "→", 0xe8: "➔", 0xef: "⇦", 0xf0: "⇨", 0xfb: "✗", 0xfc: "✓", 0xfe: "☑" };
+
+function symChar(font: string | undefined, hex: string | undefined): string {
+  const code = parseInt(hex ?? "", 16);
+  if (!Number.isFinite(code) || code <= 0) return "•";
+  if (code < 0xf000 || code > 0xf0ff) return code >= 0x20 && code <= 0x10ffff ? String.fromCodePoint(code) : "•";
+  const low = code & 0xff;
+  const f = (font ?? "").toLowerCase();
+  if (f.includes("wingdings") || f.includes("webdings")) return WINGDINGS[low] ?? "•";
+  if (f.includes("symbol")) return SYMBOL[low] ?? (low >= 0x20 && low < 0x7f ? String.fromCodePoint(low) : "•");
+  return (low >= 0x20 && low < 0x7f) || low >= 0xa0 ? String.fromCodePoint(low) : "•";
 }
 
 /** The inline content of a paragraph: text runs with marks, line breaks and links. Field instructions are skipped, their results kept. */
@@ -116,7 +141,9 @@ function inlines(p: X, ctx: Ctx): DocNode[] {
           else if (ct === "w:drawing" || ct === "w:pict" || ct === "w:object") { if (/txbx|textbox/i.test(JSON.stringify(c).slice(0, 4000))) ctx.leftOut.textBoxes++; else ctx.leftOut.pictures++; }
           else if (ct === "w:footnoteReference" || ct === "w:endnoteReference") ctx.leftOut.footnotes++;
           else if (ct === "w:commentReference") ctx.leftOut.comments++;
-          else if (ct === "w:sym") push("•", marks);
+          else if (ct === "w:noBreakHyphen") push("-", marks);
+          else if (ct === "w:softHyphen") continue;
+          else if (ct === "w:sym") push(symChar(attrs(c)["w:font"], attrs(c)["w:char"]), marks);
         }
       } else if (t === "w:hyperlink") {
         const target = ctx.rels.get(attrs(n)["r:id"]);
@@ -176,23 +203,55 @@ function buildList(items: ListItemRef[], ctx: Ctx): DocNode {
     }
     return [list, i];
   };
-  return make(0, Math.min(...items.map((it) => it.level)))[0];
+  const top = Math.min(...items.map((it) => it.level));
+  const list = make(0, top)[0];
+  // Word keeps counting a numbered list across an interruption (1, 2, a note, 3): carry the count on.
+  const key = `${items[0].numId}:${top}`;
+  const before = ctx.listCounts.get(key) ?? 0;
+  if (list.type === "orderedList" && before > 0) list.attrs = { ...list.attrs, start: before + 1 };
+  for (const it of items) if (it.level === top) { const k = `${it.numId}:${top}`; ctx.listCounts.set(k, (ctx.listCounts.get(k) ?? 0) + 1); }
+  return list;
+}
+
+/** A table cell holds paragraphs and lists only: a heading becomes a paragraph and a quote gives up its paragraphs. */
+function cellBlocks(blocks: DocNode[]): DocNode[] {
+  return blocks.flatMap((b): DocNode[] => {
+    if (b.type === "heading") return [b.content?.length ? { type: "paragraph", content: b.content } : { type: "paragraph" }];
+    if (b.type === "blockquote") return cellBlocks(b.content ?? []);
+    return b.type === "paragraph" || b.type === "bulletList" || b.type === "orderedList" ? [b] : [];
+  });
 }
 
 function tableBlock(tbl: X, ctx: Ctx): DocNode | null {
   const rows: DocNode[] = [];
+  // The cell that started a vertical merge, by the grid column it starts at; continuations below add to its rowspan.
+  const merging = new Map<number, DocNode>();
   for (const tr of kids(tbl).filter((n) => tagOf(n) === "w:tr").slice(0, 200)) {
-    const header = !!child(child(tr, "w:trPr") ?? {}, "w:tblHeader") || rows.length === 0;
+    const trPr = child(tr, "w:trPr");
+    const header = !!child(trPr ?? {}, "w:tblHeader") || rows.length === 0;
     const cells: DocNode[] = [];
+    const grows: DocNode[] = [];
+    let col = Number(attrs(child(trPr ?? {}, "w:gridBefore") ?? {})["w:val"]) || 0;
     for (const tc of kids(tr).filter((n) => tagOf(n) === "w:tc").slice(0, 30)) {
       const tcPr = child(tc, "w:tcPr");
+      const span = Math.min(30, Number(attrs(child(tcPr ?? {}, "w:gridSpan") ?? {})["w:val"]) || 1);
       const vMerge = child(tcPr ?? {}, "w:vMerge");
-      if (vMerge && attrs(vMerge)["w:val"] !== "restart") continue; // a continuation of a merged cell above
-      const span = Number(attrs(child(tcPr ?? {}, "w:gridSpan") ?? {})["w:val"]) || 1;
-      const blocks = body(kids(tc), ctx).filter((b) => b.type === "paragraph" || b.type === "bulletList" || b.type === "orderedList");
-      cells.push({ type: header && rows.length === 0 ? "tableHeader" : "tableCell", attrs: { colspan: Math.min(30, span), rowspan: 1 }, content: blocks.length ? blocks : [{ type: "paragraph" }] });
+      const at = col;
+      col += span;
+      if (vMerge && attrs(vMerge)["w:val"] !== "restart") {
+        // A continuation of a merged cell above: that cell grows by this row instead.
+        const above = merging.get(at);
+        if (above && !grows.includes(above)) grows.push(above);
+        continue;
+      }
+      const blocks = cellBlocks(body(kids(tc), ctx));
+      const cell: DocNode = { type: header && rows.length === 0 ? "tableHeader" : "tableCell", attrs: { colspan: span, rowspan: 1 }, content: blocks.length ? blocks : [{ type: "paragraph" }] };
+      cells.push(cell);
+      if (vMerge) merging.set(at, cell); else merging.delete(at);
     }
-    if (cells.length) rows.push({ type: "tableRow", content: cells });
+    if (!cells.length) continue;
+    for (const g of grows) g.attrs = { ...g.attrs, rowspan: Math.min(200, Number(g.attrs?.rowspan ?? 1) + 1) };
+    rows.push({ type: "tableRow", content: cells });
   }
   return rows.length ? { type: "table", content: rows } : null;
 }
@@ -233,7 +292,7 @@ export function docxToDoc(bytes: Uint8Array): DocxImport {
   const main = files["word/document.xml"];
   if (!main) throw new DocxImportError("That file is not a Word document (.docx).");
   const read = (name: string) => (files[name] ? strFromU8(files[name]) : null);
-  const ctx: Ctx = { styles: readStyles(read("word/styles.xml")), numbering: readNumbering(read("word/numbering.xml")), rels: readRels(read("word/_rels/document.xml.rels")), leftOut: { pictures: 0, textBoxes: 0, footnotes: 0, comments: 0 }, title: null };
+  const ctx: Ctx = { styles: readStyles(read("word/styles.xml")), numbering: readNumbering(read("word/numbering.xml")), rels: readRels(read("word/_rels/document.xml.rels")), leftOut: { pictures: 0, textBoxes: 0, footnotes: 0, comments: 0 }, title: null, listCounts: new Map() };
   const root = (parser.parse(strFromU8(main)) as X[]).find((n) => tagOf(n) === "w:document");
   const bodyNode = root ? child(root, "w:body") : undefined;
   if (!bodyNode) throw new DocxImportError("That Word document has no text.");

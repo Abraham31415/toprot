@@ -144,7 +144,8 @@ export async function updatePdf(id: string, patch: { title?: string; folder?: st
   if (patch.folder !== undefined) { const f = patch.folder?.replace(/\s+/g, " ").trim() ?? ""; if (f.length > 80) return { error: "Folder names are up to 80 characters." }; row.folder = f || null; }
   if (patch.tags !== undefined) row.tags = cleanTags(patch.tags);
   if (patch.notes !== undefined) { if ((patch.notes ?? "").length > 5000) return { error: "Notes are up to 5000 characters." }; row.notes = patch.notes?.trim() || null; }
-  if (patch.doi !== undefined) { const d = patch.doi?.trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "") ?? ""; if (d && !/^10\.\d{4,9}\/\S+$/.test(d)) return { error: "That does not look like a DOI." }; row.doi = d || null; }
+  // "doi:10...", "https://doi.org/10..." and a bare DOI are all accepted, as elsewhere.
+  if (patch.doi !== undefined) { const raw = patch.doi?.trim() ?? ""; const d = normalizeDoi(raw); if (raw && !d) return { error: "That does not look like a DOI." }; row.doi = d ?? null; }
   // Only the owner edits a PDF; a PDF shared with the user's project is readable but not theirs.
   const { data: before } = await m.db.from("pdf_documents").select("doi, reference_id").eq("id", id).eq("owner_id", m.userId).maybeSingle();
   if (!before) return { error: "That PDF no longer exists." };

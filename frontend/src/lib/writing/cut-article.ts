@@ -12,7 +12,9 @@ const textOf = (n: DocNode): string => n.text ?? (n.content ?? []).map(textOf).j
 
 /** What a heading is about, from its words: "Chapter 4: Findings" is results, "Discussion of findings" is discussion. */
 export function chapterKind(title: string): ChapterKind | null {
-  const t = title.toLowerCase().replace(/^chapter\s+\d+\s*[:.\-–]?\s*/, "").trim();
+  // Chapter numbers come as digits, words ("Chapter four") or Roman numerals ("Chapter IV").
+  const t = title.toLowerCase()
+    .replace(/^chapter\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|[ivxl]+)\b\s*[:.\-–]?\s*/, "").trim();
   if (/^(abstract|summary)\b/.test(t)) return "abstract";
   if (/discussion/.test(t)) return "discussion";
   if (/conclusion|recommendation/.test(t)) return "conclusion";

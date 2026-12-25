@@ -29,7 +29,8 @@ const decodeNumeric = (s: string) =>
 const clean = (s: string) => decodeNumeric(s).replace(/\s+/g, " ").trim();
 
 export function parseEndnoteXml(xml: string): ParsedFile {
-  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", textNodeName: "#text", trimValues: true, processEntities: true, parseTagValue: false });
+  // Values are not trimmed here: a title split into styled runs ("Prevalence of " + italic name) keeps its spaces; clean() trims.
+  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", textNodeName: "#text", trimValues: false, processEntities: true, parseTagValue: false });
   let doc: Record<string, unknown>;
   try { doc = parser.parse(xml.replace(/^﻿/, "")); } catch { return { refs: [], warnings: ["The file is not valid XML."] }; }
   const root = (doc.xml ?? doc) as Record<string, unknown>;
