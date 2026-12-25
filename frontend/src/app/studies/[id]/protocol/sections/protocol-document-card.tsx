@@ -12,7 +12,7 @@ import { addFrameworkFigure, buildProtocolDocument } from "../document-actions";
 export type ProtocolDocumentLink = { id: string; title: string; words: number };
 
 /**
- * The last step of the protocol builder (reorganisation plan, PR 14): build the full protocol in Writing, edit it there in your own
+ * The last step of the protocol builder, on the section row after Ethics (reorganisation plan, PR 14): build the full protocol in Writing, edit it there in your own
  * words, and download it as Word or PDF. No supervisor is needed.
  */
 export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { studyId: string; versionId: string; readOnly: boolean; doc: ProtocolDocumentLink | null }) {
@@ -41,7 +41,7 @@ export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { st
   };
 
   return (
-    <div className="mt-6 flex flex-col gap-2 rounded-lg border border-cobalt/40 bg-soft/40 p-4 text-sm">
+    <div className="flex flex-col gap-2 rounded-lg border border-cobalt/40 bg-soft/40 p-4 text-sm">
       <span className="flex items-center gap-2 font-semibold text-navy"><FileText className="h-4 w-4 text-cobalt" aria-hidden="true" />Protocol document</span>
       {doc ? (
         <>

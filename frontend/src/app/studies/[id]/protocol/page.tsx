@@ -9,10 +9,10 @@ import { ProtocolForm } from "./protocol-form";
 import { LockPanel } from "./lock-panel";
 import { HistoryPanel, type SnapshotRow } from "./history-panel";
 
-export default async function ProtocolPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ design?: string | string[] }> }) {
+export default async function ProtocolPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ design?: string | string[]; step?: string | string[] }> }) {
   const { id: studyId } = await params;
   // A design the Study Design Assistant sent back. The identity section offers it; nothing changes until the person accepts it.
-  const { design: designParam } = await searchParams;
+  const { design: designParam, step: stepParam } = await searchParams;
   const supabase = await createClient();
   // Everything below is started at once; each lookup waits only for what it really needs (the protocol version, or the profile),
   // so the page costs about three database round trips instead of nine.
@@ -114,6 +114,7 @@ export default async function ProtocolPage({ params, searchParams }: { params: P
         rememberedSites={remembered.sites}
         rememberedEthics={remembered.ethics}
         suggestedDesign={typeof designParam === "string" ? designParam : undefined}
+        initialStep={typeof stepParam === "string" ? stepParam : undefined}
       />
     </div>
   );
