@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { REFERENCE_SOURCE_LABEL } from "@/lib/refs/sources";
 import { useRouter } from "next/navigation";
 import { Copy, Download, ExternalLink, FolderPlus, Pencil, Plus, Search, Tag, Trash2, X } from "lucide-react";
 import { StylePicker, useStyle } from "@/components/citations/style-picker";
@@ -39,7 +40,7 @@ const authorLine = (r: StudyRefRow) => {
   return names.length ? (names.length > 6 ? `${names.slice(0, 6).join("; ")}; and ${names.length - 6} more` : names.join("; ")) : "No authors listed";
 };
 const firstAuthor = (r: StudyRefRow) => ((Array.isArray(r.author_details) && r.author_details[0] ? personToString(r.author_details[0]) : r.authors?.[0]) ?? "").toLowerCase();
-const SOURCE_LABEL: Record<string, string> = { crossref: "Crossref", pubmed: "PubMed", openalex: "OpenAlex", import: "Imported file", zotero: "Zotero", manual: "Typed in" };
+const SOURCE_LABEL: Record<string, string> = REFERENCE_SOURCE_LABEL;
 
 export function ReferenceManager({ studyId, references, collections, readOnly, proxyPrefix = null, pdfIds = {}, zotero = null }: { studyId: string; references: StudyRefRow[]; collections: Collection[]; readOnly: boolean; /** Zotero sync state (plan PR 34). */ zotero?: ZoteroStatus | null; /** The user's library link prefix, for "Open via my library". */ proxyPrefix?: string | null; /** Reference id to the id of a PDF already in the user's library. */ pdfIds?: Record<string, string> }) {
   const router = useRouter();
