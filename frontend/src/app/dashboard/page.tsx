@@ -23,6 +23,7 @@ import { currentStage, MILESTONE_LABELS } from "@/lib/protocol/milestones";
 import { computeCompletion } from "@/lib/protocol/completion";
 import { STAGE_LABEL, effectiveStage, resolvePathway, stageNextStep, stagePosition } from "@/lib/protocol/pathways";
 import { buildInitialSnapshot, sectionLabelFor } from "@/lib/protocol/quality";
+import { stageHref } from "@/lib/protocol/stage-tabs";
 import type { MilestoneRow } from "@/lib/protocol/milestones";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
 import { Card, Panel, ProjectCard, ResearchModuleCard } from "@/components/ds/card";
@@ -38,7 +39,7 @@ type ObjectiveWithVersion = ObjectiveRow & { protocol_version_id: string };
 type VariableWithVersion = VariableRow & { protocol_version_id: string };
 
 /** "Stage 2 of 5: Full protocol builder" and its next step, or null while the stage columns are not in the database yet. */
-function projectStage(study: { stage?: string | null; pathway?: string | null; stage_settings?: unknown }, design: string | null) {
+function projectStage(study: { id: string; stage?: string | null; pathway?: string | null; stage_settings?: unknown }, design: string | null) {
   if (!study.stage) return null;
   const resolved = resolvePathway({ studyDesign: design, pathway: study.pathway, stageSettings: study.stage_settings });
   const stage = effectiveStage(study.stage, resolved.stages);
@@ -47,6 +48,8 @@ function projectStage(study: { stage?: string | null; pathway?: string | null; s
     stage,
     label: `Stage ${pos?.index ?? 1} of ${pos?.total ?? resolved.stages.length}: ${STAGE_LABEL[stage]}`,
     next: stageNextStep(stage, resolved.pathway),
+    // The card opens the stage the project is at (the protocol builder, say), one tap instead of two through the overview.
+    href: stageHref(study.id, stage, resolved.pathway?.id ?? null),
   };
 }
 
@@ -139,7 +142,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           ),
         )
       : null;
-    const lifecycle = projectStage(study as { stage?: string | null; pathway?: string | null; stage_settings?: unknown }, version?.study_design ?? null);
+    const lifecycle = projectStage(study as { id: string; stage?: string | null; pathway?: string | null; stage_settings?: unknown }, version?.study_design ?? null);
     return {
       study,
       version,
@@ -284,7 +287,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                     <ProjectCard
                       key={study.id}
                       title={study.title}
-                      href={`/studies/${study.id}`}
+                      href={lifecycle?.href ?? `/studies/${study.id}`}
                       status={version ? { label: `${version.status === "registered" ? "Locked" : "Draft"} v${version.version_number}`, tone: version.status === "registered" ? "locked" : "draft" } : undefined}
                       progress={completion && (!lifecycle || lifecycle.stage === "protocol") ? {
                         value: completion.percent,

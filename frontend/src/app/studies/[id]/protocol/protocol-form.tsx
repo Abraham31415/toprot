@@ -1,7 +1,7 @@
 "use client";
 
 import type { StudySite } from "@/lib/protocol/sites";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
 import { SECTION_LABELS, buildInitialSnapshot, hiddenSections, sectionLabelFor, visibleSections, type QualitySnapshot, type SectionKey } from "@/lib/protocol/quality";
 import { computeCompletion } from "@/lib/protocol/completion";
@@ -23,6 +23,7 @@ import { SectionEthics } from "./sections/section-ethics";
 import { SectionDesign } from "./sections/section-design";
 import { SectionBackground, type ReferenceOption } from "./sections/section-background";
 import type { LiteratureReviewLink } from "./sections/literature-review-card";
+import { ProtocolPreview } from "./protocol-preview";
 
 /** A step on the section row: one of the protocol's sections, or the protocol document at the end. */
 type Step = SectionKey | "document";
@@ -68,17 +69,28 @@ export function ProtocolForm({
   // The ten sections, then the protocol document as the last step on the same row.
   const [active, setActive] = useState<Step>(() => (initialStep === "document" ? "document" : "identity"));
   const [variables, setVariables] = useState<VariableRow[]>(initialVariables);
+  // The right-hand panel: the live protocol preview (from step 1), or the quality checks. Both stay mounted, so neither loses its state.
+  const [panel, setPanel] = useState<"preview" | "checks">("preview");
+  const formTop = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<QualitySnapshot>(() =>
     buildInitialSnapshot(version, objectives, initialVariables, currentEnrollment),
   );
 
   const completion = useMemo(() => computeCompletion(snapshot), [snapshot]);
+  // The preview asks again a little after anything typed, and when another step opens (front matter and appendices save there).
+  const previewKey = useMemo(() => [snapshot, active], [snapshot, active]);
   const byKey = new Map(completion.sections.map((s) => [s.key, s]));
   // The sections this design uses, numbered in order. Hidden ones keep their answers and come back if the design changes.
   const SECTIONS = visibleSections(snapshot.study_design).map((key, i) => ({ key, label: `${i + 1}. ${sectionLabelFor(key, snapshot.study_design)}` }));
   const hidden = hiddenSections(snapshot.study_design);
   const STEPS: Step[] = [...SECTIONS.map((s) => s.key), "document"];
   const activeIndex = STEPS.indexOf(active);
+
+  // A heading tapped in the preview opens its step; on a phone the form sits above the preview, so it is brought into view.
+  const openStep = (step: Step) => {
+    setActive(step);
+    if (typeof window !== "undefined" && !window.matchMedia("(min-width: 1024px)").matches) formTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const updateLive = useCallback(
     (patch: Partial<QualitySnapshot>) => setSnapshot((s) => ({ ...s, ...patch })),
@@ -170,7 +182,7 @@ export function ProtocolForm({
         </nav>
 
         <ProtocolLiveContext.Provider value={{ update: updateLive, snapshot, studyId }}>
-          <div className="min-w-0 rounded-xl border border-line bg-white p-4 sm:p-6">
+          <div ref={formTop} className="min-w-0 scroll-mt-4 rounded-xl border border-line bg-white p-4 sm:p-6">
             {active === "identity" && (
               <SectionIdentity version={version} studyId={studyId} readOnly={readOnly} rememberedSites={rememberedSites} suggestedDesign={suggestedDesign} />
             )}
@@ -241,9 +253,36 @@ export function ProtocolForm({
             </div>
           </div>
 
-          <aside className="flex flex-col gap-6 lg:sticky lg:top-6 lg:self-start">
-            <QualityPanel snapshot={snapshot} onNavigate={setActive} />
-            <DataDictionaryPreview variables={variables} />
+          <aside className="flex flex-col gap-3 lg:sticky lg:top-6 lg:self-start">
+            <div role="tablist" aria-label="Side panel" className="flex gap-1 rounded-lg bg-navy/5 p-1">
+              {(["preview", "checks"] as const).map((k) => (
+                <button
+                  key={k} type="button" role="tab" aria-selected={panel === k} onClick={() => setPanel(k)}
+                  className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium ${panel === k ? "bg-white text-navy shadow-sm" : "text-navy/65 hover:text-navy"}`}
+                >
+                  {k === "preview" ? "Preview" : "Checks"}
+                </button>
+              ))}
+            </div>
+            <div role="tabpanel" hidden={panel !== "preview"}>
+              <ProtocolPreview
+                studyId={studyId}
+                versionId={version.id}
+                readOnly={readOnly}
+                protocolDocument={protocolDocument}
+                completion={completion}
+                studyDesign={snapshot.study_design}
+                steps={STEPS}
+                references={references}
+                showBuild={active !== "document"}
+                changeKey={previewKey}
+                onNavigate={openStep}
+              />
+            </div>
+            <div role="tabpanel" hidden={panel !== "checks"} className="flex flex-col gap-6">
+              <QualityPanel snapshot={snapshot} onNavigate={setActive} />
+              <DataDictionaryPreview variables={variables} />
+            </div>
           </aside>
         </ProtocolLiveContext.Provider>
       </div>
