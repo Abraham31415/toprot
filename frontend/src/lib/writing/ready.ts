@@ -16,6 +16,8 @@ const TEMPLATE_GUIDELINE: Partial<Record<string, ChecklistId>> = {
 };
 export function guidelineFor(template: string, suggested: ChecklistId | null): ChecklistId | null {
   if (template === "narrative_review" || template === "conference_abstract") return null;
+  // A scoping review written in the review template reports to PRISMA-ScR, not PRISMA 2020.
+  if (template === "systematic_review" && suggested === "prisma_scr") return "prisma_scr";
   return TEMPLATE_GUIDELINE[template] ?? suggested;
 }
 

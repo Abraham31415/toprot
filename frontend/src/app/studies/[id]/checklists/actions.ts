@@ -24,7 +24,7 @@ export async function saveChecklistItem(
     { study_id: studyId, checklist: checklist.id, item_key: itemKey, status: patch.status, location, note, updated_by: access.userId, updated_at: new Date().toISOString() },
     { onConflict: "study_id,checklist,item_key" },
   );
-  if (error) return { ok: false, error: "Could not save. Try again." };
+  if (error) return { ok: false, error: error.code === "23514" ? `${checklist.name} needs a database update that has not been applied yet (20270321090000_prisma_scr_and_p_checklists.sql).` : "Could not save. Try again." };
   revalidatePath(`/studies/${studyId}/checklists`);
   return { ok: true };
 }

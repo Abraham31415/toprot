@@ -34,7 +34,7 @@ describe("reporting checklists", () => {
     expect(c.items.filter((i) => i.section === "Open science").map((i) => i.key)).toEqual(["2", "3", "4", "5a", "5b"]);
   });
   it("offers CONSORT 2010 only to a project that already has marks for it", () => {
-    expect(checklistsFor(new Set()).map((c) => c.id)).toEqual(["strobe", "consort", "prisma", "stard", "care"]);
+    expect(checklistsFor(new Set()).map((c) => c.id)).toEqual(["strobe", "consort", "prisma", "prisma_scr", "prisma_p", "stard", "care"]);
     expect(checklistsFor(new Set(["consort2010"])).map((c) => c.id)).toContain("consort2010");
     expect(getChecklist("consort2010")!.supersededBy).toBe("consort");
   });
