@@ -5,20 +5,15 @@ import { useRouter } from "next/navigation";
 import { FileUp } from "lucide-react";
 import { Hint } from "@/components/ds/hint";
 import { parseReferenceFile, MAX_IMPORT, REFERENCE_FILE_ACCEPT, type FileItem } from "@/lib/refs/parse-file";
-import { sendInBatches } from "@/lib/refs/import-batches";
 import { importCollectionName, planFileImport, type ImportPlan } from "@/lib/review/file-import";
-import { importReferences } from "../references/actions";
-import { abandonFileImport, finishFileImport, reviewSetForDedupe, startFileImport } from "./import-actions";
-import type { SearchInput } from "./actions";
+import { reviewSetForDedupe } from "./import-actions";
+import { runScreeningImport, type Imported } from "./import-run";
+
+export type { Imported };
 
 const field = "w-full rounded-md border border-navy/25 bg-white px-2.5 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 const n = (x: number) => x.toLocaleString("en-GB");
-
-export type Imported = {
-  search: { id: string; source: string; kind: "database" | "register"; query: string; filters: string; searchedOn: string; resultsCount: number; recordsIdentified: number; note: string };
-  duplicates: number; other: number;
-};
 
 /**
  * Imports a database export (RIS, BibTeX or EndNote) straight into Screening. The search is logged with the file's records as
@@ -59,38 +54,13 @@ export function FileImport({ studyId, onDone, onError }: { studyId: string; onDo
   const run = async () => {
     if (!file || !plan) return;
     const source = form.source.trim();
-    const started = await startFileImport(studyId, importCollectionName(source, form.searchedOn));
-    if (!started.ok) { onError(started.error); return; }
-    const total = plan.unique.length;
-    setProgress(`Saving 0 of ${n(total)} records...`);
-    let done = 0;
-    const { totals, error } = await sendInBatches(plan.unique, async (part) => {
-      const r = await importReferences(studyId, part, "import", started.collectionId, { checked: true });
-      done += part.length;
-      setProgress(`Saving ${n(Math.min(done, total))} of ${n(total)} records...`);
-      return r;
-    }, { maxCount: 500 });
-    if (error) {
-      await abandonFileImport(studyId, started.collectionId).catch(() => null);
-      setProgress(null);
-      onError(`The import stopped (${error}). Nothing was kept and no search was logged, so you can import the file again.`);
-      return;
-    }
-    const invalid = totals.invalid ?? 0;
-    const search: SearchInput = {
-      source, kind: form.kind, query: form.query, filters: form.filters, searchedOn: form.searchedOn,
-      resultsCount: file.items.length, recordsIdentified: file.items.length,
-      note: `Imported from ${file.name} into the collection "${started.collectionName}".`,
-    };
-    const fin = await finishFileImport(studyId, search, { duplicates: plan.duplicates, other: plan.noTitle + invalid });
-    setProgress(null);
-    if (!fin.ok) { onError(fin.error); router.refresh(); return; }
-    const saved = totals.saved ?? 0;
-    const other = plan.noTitle + invalid;
-    onDone(
-      { search: { id: fin.id, source, kind: form.kind, query: form.query.trim(), filters: form.filters.trim(), searchedOn: form.searchedOn, resultsCount: file.items.length, recordsIdentified: file.items.length, note: search.note ?? "" }, duplicates: plan.duplicates, other },
-      `Imported ${n(saved)} records from ${source} into Screening. ${n(plan.duplicates)} duplicate${plan.duplicates === 1 ? " was" : "s were"} skipped and added to Duplicates removed${other ? `, and ${n(other)} record${other === 1 ? "" : "s"} with no usable title to Removed for other reasons` : ""}. The search is logged.`,
-    );
+    const r = await runScreeningImport({
+      studyId, plan, collectionName: importCollectionName(source, form.searchedOn), refSource: "import",
+      search: { source, kind: form.kind, query: form.query, filters: form.filters, searchedOn: form.searchedOn, resultsCount: file.items.length, recordsIdentified: file.items.length },
+      note: (c) => `Imported from ${file.name} into the collection "${c}".`, onProgress: setProgress,
+    });
+    if (!r.ok) { onError(r.error); if (r.refresh) router.refresh(); return; }
+    onDone(r.imported, r.message);
     setFile(null); setPlan(null); setForm((x) => ({ ...x, query: "", filters: "" }));
     router.refresh();
   };

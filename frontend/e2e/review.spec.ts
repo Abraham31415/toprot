@@ -94,3 +94,21 @@ test("import, screen, extract, pool and assess", async ({ page }, info) => {
   await expect(page.getByText("No studies are included at full text yet")).toHaveCount(0);
   for (const s of STUDIES) await expect(page.getByText(new RegExp(s.author)).first()).toBeVisible();
 });
+
+test("ClinicalTrials.gov search sits on the Searches tab and fits the screen", async ({ page }, info) => {
+  const seed = readSeed(info.project.name);
+  const errors = watchErrors(page);
+  await page.goto(`/studies/${seed.reviewId}/screening`);
+  await expectHealthyPage(page, errors);
+  await page.getByRole("tab", { name: /^1\. Searches/ }).click();
+  const form = page.locator("form").filter({ hasText: "Search ClinicalTrials.gov" });
+  await expect(form).toBeVisible();
+  const search = form.getByRole("button", { name: "Search", exact: true });
+  await expect(search).toBeDisabled();
+  await form.getByLabel("Condition or disease").fill("glaucoma");
+  await form.getByLabel("Intervention or treatment").fill("latanoprost");
+  await expect(search).toBeEnabled();
+  // Nothing on the form runs wider than the screen, on a phone included.
+  const box = await form.boundingBox();
+  expect(box && box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+});

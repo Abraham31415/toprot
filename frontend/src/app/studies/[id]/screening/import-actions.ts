@@ -8,6 +8,8 @@ import { cleanCollectionName } from "@/lib/refs/validate";
 import type { RefRow } from "@/lib/refs/convert";
 import { compactRef, type CompactRef } from "@/lib/review/file-import";
 import { SCREEN_DETAIL_COLUMNS, SCREEN_DETAIL_MAX, screenDetail, type ScreenDetail } from "@/lib/review/screen-ref";
+import { cleanTrialQuery, fetchTrials, trialQueryText, trialSearchWebUrl, type TrialQuery } from "@/lib/review/trial-register";
+import type { FileItem } from "@/lib/refs/parse-file";
 import { logSearch, type SearchInput } from "./actions";
 
 // Records for Screening's list, and importing a database export straight into Screening: the file's records go into a new
@@ -102,4 +104,19 @@ export async function abandonFileImport(studyId: string, collectionId: string): 
   if (refs.error) return { ok: false };
   const col = await a.supabase.from("reference_collections").delete().eq("study_id", studyId).eq("id", collectionId);
   return { ok: !col.error };
+}
+
+/**
+ * Searches ClinicalTrials.gov from the server and returns every registered study the search finds, with the search written out
+ * for the log and the same search on the register's website. Nothing is saved until the researcher imports the results.
+ */
+export async function searchTrialRegister(studyId: string, query: Partial<TrialQuery>): Promise<{ ok: true; items: FileItem[]; total: number; skipped: number; queryText: string; webUrl: string } | { ok: false; error: string }> {
+  if (!isUuid(studyId)) return { ok: false, error: "Invalid request." };
+  const q = cleanTrialQuery(query);
+  if (!q) return { ok: false, error: "Enter a condition, an intervention or other terms." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { ok: false, error: a.error };
+  const r = await fetchTrials(q);
+  if (!r.ok) return r;
+  return { ...r, queryText: trialQueryText(q), webUrl: trialSearchWebUrl(q) };
 }
