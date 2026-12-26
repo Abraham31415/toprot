@@ -12,7 +12,7 @@ import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
 import { writeEndnoteXml } from "@/lib/refs/endnote";
 import { normalizeDoi, personToString } from "@/lib/refs/model";
-import { EMPTY, apiQuery, chosenDbs, limitsText, typedText, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
+import { EMPTY, apiQuery, chaseForm, chosenDbs, limitsText, typedText, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeForSend, saveInBatches, sendCollectionName, sendSummary, type SendTally } from "@/lib/literature/send-search";
 import { Hint } from "@/components/ds/hint";
 import { FullText } from "@/components/literature/full-text";
@@ -225,13 +225,13 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     const entries = logEntries(result, typed, !!chase);
     let logged = 0, failure = "";
     for (const e of entries) {
-      const r = await logSearch(studyId, { source: e.name, kind: "database", query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note });
+      const r = await logSearch(studyId, { source: e.name, kind: e.kind, query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note });
       if (r.ok) logged++; else { failure = r.error; break; }
     }
     const unCounted = entries.filter((e) => e.total === null).map((e) => e.name);
     const countNote = unCounted.length ? ` ${unCounted.join(" and ")} ${unCounted.length === 1 ? "does" : "do"} not report a usable count, so enter the records you took from ${unCounted.length === 1 ? "it" : "them"} in Screening.` : "";
     if (failure && !logged) setLogMsg({ ok: false, text: failure });
-    else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} database searches to the project's search log.${countNote}${failure ? ` ${failure}` : ""}` });
+    else if (entries.length > 1) setLogMsg({ ok: !failure, text: `Logged ${logged} of ${entries.length} ${chase ? "searches" : "database searches"} to the project's search log.${countNote}${failure ? ` ${failure}` : ""}` });
     else if (entries.length === 1 && entries[0].total !== null) setLogMsg({ ok: true, text: `Logged to the project's search log (${entries[0].total.toLocaleString("en-GB")} records found).` });
     else setLogMsg({ ok: true, text: `Logged to the project's search log.${countNote}` });
   }
@@ -276,7 +276,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     setSend({ busy: true, ok: true, text: "Logging the search..." });
     let start;
     try {
-      start = await startSearchSend(sid, { name, entries: entries.map((e) => ({ source: e.name, query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note })) });
+      start = await startSearchSend(sid, { name, otherMethods: !!chase, entries: entries.map((e) => ({ source: e.name, kind: e.kind, query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note })) });
     } catch { start = { error: "Could not reach the server. Try again." }; }
     if (start.error || !start.collectionId) { setSend({ busy: false, ok: false, text: start.error ?? "Could not start the send." }); return; }
     const collectionId = start.collectionId, collectionName = start.collectionName ?? name;
@@ -317,10 +317,12 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const startChase = (w: Work, mode: Chase["mode"]) => {
     if (!w.openalexId) return;
     const c: Chase = { mode, id: w.openalexId, title: w.title };
-    // Citation chasing uses OpenAlex's citation links, so it runs there whichever database the paper came from.
-    setSource("openalex"); setChase(c);
+    // Citation chasing uses OpenAlex's citation links, so it runs there whichever database the paper came from, and starts from an
+    // empty form: the search that found the paper would otherwise filter its citations and references too.
+    const f = chaseForm(form);
+    setSource("openalex"); setChase(c); setForm(f);
     window.scrollTo({ top: 0, behavior: "smooth" });
-    void runSnap({ source: "openalex", form, chase: c }, 1, "push");
+    void runSnap({ source: "openalex", form: f, chase: c }, 1, "push");
   };
 
   /** The selected record that is the same paper as this one, from any source. */

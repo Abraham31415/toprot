@@ -102,6 +102,10 @@ describe("the meta-analysis method with the new options", () => {
     close(Number(result.keyResults.subgroup_Q), 2.0383450705, 1e-5); close(Number(result.keyResults.subgroup_p), 0.3608934433, 1e-5);
     close(Number(result.keyResults.egger_p), 0.1887069951, 1e-5);
     expect(result.n.used).toBe(13);
+    // Rows for the other outcome are not missing data: they are left out of the count and named as another outcome's.
+    expect(result.n).toMatchObject({ total: 13, excluded: 0 });
+    expect(result.warnings.map((w) => w.text)).toContain("13 rows for other values of review_outcome are not part of this analysis.");
+    expect(result.warnings.some((w) => /missing values/.test(w.text))).toBe(false);
     expect(result.tables.map((t) => t.title)).toEqual([
       "Studies", "Pooled estimate: random-effects model (restricted maximum likelihood) with the Hartung-Knapp adjustment", "Heterogeneity", "Subgroups by alloc",
       "Sensitivity analysis: each study left out in turn", "Egger's test for funnel plot asymmetry",

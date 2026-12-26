@@ -232,7 +232,10 @@ export function runMeta(c: Ctx): Out {
   c.assumptions.push({ name: "Independent studies", detail: "Each row is a separate study with its own participants. Several results from one study need a multilevel model, which this method does not fit.", status: "check" });
   if (model === "EE") c.assumptions.push({ name: "One true effect", detail: `A common-effect model assumes every study estimates the same effect. With I² = ${fmt(fit.I2, 1)}% and Q p = ${fmtP(fit.Qp)}, ${fit.Qp < 0.1 || fit.I2 > 50 ? "that looks doubtful; consider a random-effects model" : "nothing argues strongly against it"}.`, status: fit.Qp < 0.1 || fit.I2 > 50 ? "violated" : "met" });
   else c.assumptions.push({ name: "Between-study variance", detail: `tau² = ${fmt(fit.tau2, 4)}. The prediction interval shows where the effect in a new, similar study is likely to fall.${fit.k < 5 ? " With fewer than five studies, tau² is estimated very imprecisely." : ""}`, status: fit.k < 5 ? "check" : "info" });
-  c.warnings.push(...excludedNote(onlyVar ? effectsTotal(d, oj, onlyLevel) : nRows(d), rows.length, used));
+  const inSubset = onlyVar ? effectsTotal(d, oj, onlyLevel) : nRows(d);
+  c.warnings.push(...excludedNote(inSubset, rows.length, used));
+  // Rows for other outcomes are not missing data: they belong to another analysis.
+  if (onlyVar && nRows(d) > inSubset) { const o = nRows(d) - inSubset; c.warnings.push({ level: "note", text: `${o} row${o === 1 ? "" : "s"} for other values of ${onlyVar} ${o === 1 ? "is" : "are"} not part of this analysis.` }); }
   if (hk && fit.k === 2) c.warnings.push({ level: "warning", text: "With two studies, the Hartung-Knapp interval uses the t distribution with one degree of freedom and is very wide." });
   const extra = [
     hk ? ` Confidence intervals${isProp ? "" : " and tests"} used the Hartung-Knapp adjustment, with the t distribution on k - 1 degrees of freedom.` : "",
@@ -247,7 +250,7 @@ export function runMeta(c: Ctx): Out {
     methodsText: isProp
       ? `Study proportions (cases out of the total examined) were ${measure === "PFT" ? "transformed with the Freeman-Tukey double arcsine" : "logit-transformed"} and pooled by inverse-variance weighting using a ${MODEL_NAME[model]}${model === "EE" ? "" : `, with between-study variance (tau²) estimated by ${model === "DL" ? "the DerSimonian-Laird method" : "restricted maximum likelihood"}`}. Heterogeneity was assessed with Cochran's Q and I². Pooled proportions were back-transformed${measure === "PFT" ? " with Miller's inversion" : ""}${model === "EE" ? "" : `, and a ${cl} prediction interval is reported`}. Computations follow the formulas of the metafor package for R.${extra}`
       : `Study-level ${what}s${logScale ? " (analysed on the log scale)" : ""} were pooled by inverse-variance weighting using a ${MODEL_NAME[model]}${model === "EE" ? "" : `, with between-study variance (tau²) estimated by ${model === "DL" ? "the DerSimonian-Laird method" : "restricted maximum likelihood"}`}. Heterogeneity was assessed with Cochran's Q and I². ${hk ? "" : `${cl} confidence intervals use the normal distribution`}${hk ? `A ${cl} confidence interval is reported` : ""}${model === "EE" ? "" : `, and a ${cl} prediction interval is reported`}. Computations follow the formulas of the metafor package for R.${extra}`,
-    used: rows.length, total: nRows(d),
+    used: rows.length, total: inSubset,
   };
 }
 

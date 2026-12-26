@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, RANKED_NOTE, apiQuery, chosenDbs, limitsText, typedText, inProject, logEntries, sameWork, searchFromUrl, searchToUrl, typeLabels, type Snapshot } from "../explorer-state";
+import { EMPTY, chaseForm, RANKED_NOTE, apiQuery, chosenDbs, limitsText, typedText, inProject, logEntries, sameWork, searchFromUrl, searchToUrl, typeLabels, type Snapshot } from "../explorer-state";
 import { defaultDbs, type Work } from "../types";
 
 const W = (over: Partial<Work> = {}): Work => ({ id: "pubmed:1", source: "pubmed", type: "article-journal", title: "Prevalence of glaucoma in Uganda", authors: [{ family: "Okello", given: "A" }], year: 2020, ...over });
@@ -76,13 +76,21 @@ describe("search log entries", () => {
       { source: "semanticscholar" as const, total: 268432, sentQuery: "onchocerciasis epilepsy", notes: [] },
     ] };
     expect(logEntries(r, "onchocerciasis epilepsy", false)).toEqual([
-      { source: "pubmed", name: "PubMed", query: "(onchocerciasis epilepsy)", total: 240, identified: 240, note: "" },
-      { source: "semanticscholar", name: "Semantic Scholar", query: "onchocerciasis epilepsy", total: null, identified: null, note: RANKED_NOTE },
+      { source: "pubmed", name: "PubMed", kind: "database", query: "(onchocerciasis epilepsy)", total: 240, identified: 240, note: "" },
+      { source: "semanticscholar", name: "Semantic Scholar", kind: "database", query: "onchocerciasis epilepsy", total: null, identified: null, note: RANKED_NOTE },
     ]);
   });
   it("logs a single-database search with its count, or without one for Crossref, and keeps the citation-searching note", () => {
-    expect(logEntries({ source: "openalex", total: 308, sentQuery: "filter=x" }, "x", true)).toEqual([{ source: "openalex", name: "OpenAlex", query: "filter=x", total: 308, identified: 308, note: "Citation searching" }]);
-    expect(logEntries({ source: "crossref", total: 123488 }, "typed words", false)).toEqual([{ source: "crossref", name: "Crossref", query: "typed words", total: null, identified: null, note: RANKED_NOTE }]);
+    expect(logEntries({ source: "openalex", total: 308, sentQuery: "filter=x" }, "x", true)).toEqual([{ source: "openalex", name: "OpenAlex", kind: "other", query: "filter=x", total: 308, identified: 308, note: "Citation searching" }]);
+    expect(logEntries({ source: "crossref", total: 123488 }, "typed words", false)).toEqual([{ source: "crossref", name: "Crossref", kind: "database", query: "typed words", total: null, identified: null, note: RANKED_NOTE }]);
+  });
+});
+
+describe("citation searching", () => {
+  it("starts from an empty form, keeping only the choice to leave out retracted papers", () => {
+    const f = chaseForm({ ...EMPTY, keywords: "onchocerciasis", yearFrom: "2015", journal: "Lancet", openAccess: true, excludeRetracted: true });
+    expect(f).toEqual({ ...EMPTY, excludeRetracted: true });
+    expect(apiQuery({ source: "openalex", form: f, chase: { mode: "referencedBy", id: "W9", title: "T" } }, 1, 25, []).get("keywords")).toBeNull();
   });
 });
 

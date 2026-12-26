@@ -170,7 +170,7 @@ export type SendStart = {
  * so a send never leaves a half-logged search. The records are then saved into the collection with saveWorksToStudy.
  * When Screening screens chosen collections, the new collection joins them; when it screens all references, it is in already.
  */
-export async function startSearchSend(studyId: string, input: { name: string; entries: SearchInput[] }): Promise<SendStart> {
+export async function startSearchSend(studyId: string, input: { name: string; entries: SearchInput[]; otherMethods?: boolean }): Promise<SendStart> {
   if (!isUuid(studyId)) return { error: "Choose a project." };
   const profile = await getCurrentProfile();
   if (!profile) return { error: "Sign in to send a search to a project." };
@@ -179,17 +179,21 @@ export async function startSearchSend(studyId: string, input: { name: string; en
   const base = cleanCollectionName(input?.name);
   if (!base) return { error: "A collection name must be 1 to 80 characters." };
   const entries = Array.isArray(input.entries) ? input.entries : [];
-  if (!entries.length || entries.length > 5) return { error: "Log between 1 and 5 database searches." };
+  if (!entries.length || entries.length > 5) return { error: "Log between 1 and 5 searches." };
 
   const { data: chosen, error: setError } = await access.supabase.from("reference_collections").select("id").eq("study_id", studyId).eq("in_review", true).limit(1);
   if (setError) return { error: "Could not read which collections Screening screens. Try again." };
   const inReview = (chosen ?? []).length > 0;
+  // A citation search finds records by another method than a database search, so its collection goes in PRISMA's second column.
+  const other = input.otherMethods === true;
 
   let collectionId = "", collectionName = "";
   for (let n = 1; n <= 9 && !collectionId; n++) {
     const suffix = n === 1 ? "" : ` (${n})`;
     const name = base.slice(0, 80 - suffix.length).trimEnd() + suffix;
-    const { data, error } = await access.supabase.from("reference_collections").insert({ study_id: studyId, name, in_review: inReview }).select("id").single();
+    let { data, error } = await access.supabase.from("reference_collections").insert({ study_id: studyId, name, in_review: inReview, ...(other ? { other_methods: true } : {}) }).select("id").single();
+    // Before 20270318090000_review_study_reports.sql collections have no other_methods column: make it without, as before.
+    if (error && other && /other_methods/.test(error.message ?? "")) ({ data, error } = await access.supabase.from("reference_collections").insert({ study_id: studyId, name, in_review: inReview }).select("id").single());
     if (!error && data) { collectionId = (data as { id: string }).id; collectionName = name; }
     else if (!/duplicate|unique/i.test(error?.message ?? "")) return { error: "Could not create the collection. Try again." };
   }
@@ -199,7 +203,7 @@ export async function startSearchSend(studyId: string, input: { name: string; en
   for (const e of entries) {
     // The notes name the collection; it may have been given a number to keep its name unique.
     const note = String(e?.note ?? "").split(`"${base}"`).join(`"${collectionName}"`);
-    const r = await logSearch(studyId, { ...e, kind: "database", note });
+    const r = await logSearch(studyId, { ...e, kind: other || e?.kind === "other" ? "other" : "database", note });
     if (r.ok) { logged.push(r.id); continue; }
     for (const id of logged) await deleteSearch(studyId, id);
     await access.supabase.from("reference_collections").delete().eq("id", collectionId).eq("study_id", studyId);
