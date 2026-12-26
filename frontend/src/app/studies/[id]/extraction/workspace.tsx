@@ -188,6 +188,7 @@ function Studies({ studyId, canWrite, userId, fields, records, setRecords, names
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-navy">{r.label}</p>
                 <p className="text-xs text-navy/70">{r.link ? <a href={r.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{r.title}</a> : r.title}</p>
+                {r.reports.length > 0 && <p className="text-xs text-navy/60">Also reported in {r.reports.map((x) => x.label).join("; ")}</p>}
                 <p className="mt-1 text-xs text-navy/60">
                   {r.saved ? `${filledCount(fields, r.values)} of ${fields.length} fields. Extracted by ${who(r.extractedBy)}.` : "Not extracted yet."}
                   {r.checkedBy ? ` Checked by ${who(r.checkedBy)}.` : r.saved ? " Not checked yet." : ""}

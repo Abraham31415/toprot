@@ -14,6 +14,7 @@ import { kappaWords, methodsSentence, type PairAgreement, type Stage } from "@/l
 import { castVote, resolveScreening, setDualScreening, type ShownVote, type VoteResult } from "./dual-actions";
 import { screeningRecords } from "./import-actions";
 import { FileImport } from "./file-import";
+import { setCollectionOtherMethods, setReportLink } from "./study-actions";
 import { SCREEN_DETAIL_MAX, type ScreenDetail, type ScreenRef } from "@/lib/review/screen-ref";
 
 export type { ScreenRef };
@@ -39,10 +40,16 @@ function download(name: string, blob: Blob) {
 }
 const fileSafe = (t: string) => t.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 60) || "review";
 
-export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, reviewCollections: initialReview = [], searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {}, dual = null, userId = "" }: {
+export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, reviewCollections: initialReview = [], searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {}, dual = null, userId = "", otherCollections = null, links: initialLinks = {}, includedLabels = {} }: {
   studyId: string; studyTitle: string; canWrite: boolean; references: ScreenRef[]; collections: { id: string; name: string }[]; reviewCollections?: string[];
   searches: LoggedSearch[]; decisions: Record<string, Decision>; settings: Settings; criteria?: Criterion[]; suggestions?: Record<string, Suggestion>;
   dual?: DualData | null; userId?: string;
+  /** Collections found by other methods; null before the database update that adds the flag. */
+  otherCollections?: string[] | null;
+  /** Extra reports and the main report of their study. */
+  links?: Record<string, string>;
+  /** "Author year: title" of the records included at full text when the page loaded. */
+  includedLabels?: Record<string, string>;
 }) {
   const [tab, setTab] = useState<"searches" | "screening" | "prisma">(initialSearches.length ? "screening" : "searches");
   const [searches, setSearches] = useState(initialSearches);
@@ -50,15 +57,22 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
   const [settings, setSettings] = useState(initialSettings);
   // The collections the review screens; none means all of the project's references.
   const [inReview, setInReview] = useState(initialReview);
+  const [others, setOthers] = useState(otherCollections);
+  const [links, setLinks] = useState(initialLinks);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
 
   const reviewSet = useMemo(() => reviewSetOf(references, inReview), [references, inReview]);
   const setIds = useMemo(() => new Set(reviewSet.map((r) => r.id)), [reviewSet]);
-  const counts = useMemo(() => prismaCounts(
-    searches, Object.entries(decisions).filter(([id]) => setIds.has(id)).map(([referenceId, d]) => ({ referenceId, ...d })),
-    { duplicates: settings.duplicates, automation: settings.automation, other: settings.other }, reviewSet.length,
-  ), [searches, decisions, settings, setIds, reviewSet.length]);
+  const counts = useMemo(() => {
+    const otherSet = new Set(others ?? []);
+    const otherIds = new Set(reviewSet.filter((r) => r.collectionId && otherSet.has(r.collectionId)).map((r) => r.id));
+    return prismaCounts(
+      searches, Object.entries(decisions).filter(([id]) => setIds.has(id)).map(([referenceId, d]) => ({ referenceId, ...d })),
+      { duplicates: settings.duplicates, automation: settings.automation, other: settings.other }, reviewSet.length,
+      { otherIds, otherSetSize: otherIds.size, links },
+    );
+  }, [searches, decisions, settings, setIds, reviewSet, others, links]);
 
   const fail = (text: string) => setMessage({ ok: false, text });
 
@@ -79,6 +93,18 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
       {tab === "screening" && (
         <Screening studyId={studyId} canWrite={canWrite} refs={reviewSet} decisions={decisions} setDecisions={setDecisions} onError={fail}
           collections={collections} inReview={inReview} references={references} criteria={criteria} initialSuggestions={suggestions} dual={dual} userId={userId}
+          others={others} links={links} includedLabels={includedLabels}
+          onOthersChange={(id, on) => {
+            const prev = others;
+            setOthers((o) => (o ? (on ? [...o, id] : o.filter((x) => x !== id)) : o));
+            start(async () => { const r = await setCollectionOtherMethods(studyId, id, on); if (!r.ok) { setOthers(prev); fail(r.error); } });
+          }}
+          onLinkChange={async (id, main) => {
+            const prev = links;
+            setLinks((l) => { const n = { ...l }; if (main) n[id] = main; else delete n[id]; return n; });
+            const r = await setReportLink(studyId, id, main);
+            if (!r.ok) { setLinks(prev); fail(r.error); }
+          }}
           onReviewChange={(next) => {
             const prev = inReview;
             setInReview(next);
@@ -213,8 +239,9 @@ function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onErro
 // ---- Screening ----
 
 /** Which collections the review screens. None ticked: every reference in the project. */
-function ReviewSetPicker({ canWrite, collections, inReview, references, setSize, onChange }: {
+function ReviewSetPicker({ canWrite, collections, inReview, references, setSize, onChange, others, onOthersChange }: {
   canWrite: boolean; collections: { id: string; name: string }[]; inReview: string[]; references: ScreenRef[]; setSize: number; onChange: (ids: string[]) => void;
+  others: string[] | null; onOthersChange: (id: string, on: boolean) => void;
 }) {
   const sizes = useMemo(() => {
     const m = new Map<string, number>();
@@ -243,10 +270,16 @@ function ReviewSetPicker({ canWrite, collections, inReview, references, setSize,
                   <li key={c.id}><label className="flex items-start gap-2 text-sm text-navy">
                     <input type="checkbox" className="mt-1" checked={inReview.includes(c.id)} onChange={(e) => toggle(c.id, e.target.checked)} />
                     <span>{c.name} <span className="text-navy/55">({sizes.get(c.id) ?? 0})</span></span>
-                  </label></li>
+                  </label>
+                  {others && (inReview.includes(c.id) || !inReview.length) && (
+                    <label className="ml-6 flex items-center gap-1.5 text-xs text-navy/70">
+                      <input type="checkbox" checked={others.includes(c.id)} onChange={(e) => onOthersChange(c.id, e.target.checked)} /> Found by other methods
+                    </label>
+                  )}</li>
                 ))}
               </ul>
               {chosen.length > 0 && <button type="button" className={`${btn} mt-2`} onClick={() => onChange([])}>Screen all references instead</button>}
+              {others && <Hint label="Found by other methods" className="mt-2">Tick this for a collection of records found by citation searching, websites or organisations. The PRISMA diagram counts them in its second column. Log those searches as &quot;Other source&quot;.</Hint>}
             </fieldset>
           )}
         </div>
@@ -257,10 +290,12 @@ function ReviewSetPicker({ canWrite, collections, inReview, references, setSize,
 
 type Show = "todo" | "include" | "maybe" | "exclude" | "not_retrieved" | "all" | "mine" | "conflict" | "settled";
 
-function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, inReview, references, onReviewChange, criteria, initialSuggestions, dual, userId }: {
+function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, inReview, references, onReviewChange, criteria, initialSuggestions, dual, userId, others, onOthersChange, links, includedLabels, onLinkChange }: {
   studyId: string; canWrite: boolean; refs: ScreenRef[]; decisions: Record<string, Decision>; setDecisions: (f: (d: Record<string, Decision>) => Record<string, Decision>) => void;
   onError: (t: string) => void; collections: { id: string; name: string }[]; inReview: string[]; references: ScreenRef[]; onReviewChange: (ids: string[]) => void;
   criteria: Criterion[]; initialSuggestions: Record<string, Suggestion>; dual: DualData | null; userId: string;
+  others: string[] | null; onOthersChange: (id: string, on: boolean) => void; links: Record<string, string>; includedLabels: Record<string, string>;
+  onLinkChange: (id: string, main: string | null) => Promise<void>;
 }) {
   const [stage, setStage] = useState<"ta" | "ft">("ta");
   const [show, setShow] = useState<Show>("todo");
@@ -370,6 +405,8 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
     setRun((x) => (x ? { ...x, active: false } : x));
   };
   const running = !!run?.active;
+  // Records included at full text, for tying an extra report to its study. Labels come from the page, or from the records on screen.
+  const includedOptions = refs.filter((r) => d(r.id).fullText === "include").map((r) => ({ id: r.id, label: includedLabels[r.id] ?? (details[r.id] ? `${details[r.id].label}: ${details[r.id].title}` : "A report") }));
   const critText = new Map(criteria.map((c) => [c.id, c.text]));
 
   const options: [Show, string][] = dualOn
@@ -381,7 +418,7 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
   return (
     <section className="mt-4">
       <div className="flex flex-wrap items-end gap-3 rounded-md border border-line bg-white p-3">
-        <ReviewSetPicker canWrite={canWrite} collections={collections} inReview={inReview} references={references} setSize={refs.length} onChange={onReviewChange} />
+        <ReviewSetPicker canWrite={canWrite} collections={collections} inReview={inReview} references={references} setSize={refs.length} onChange={onReviewChange} others={others} onOthersChange={onOthersChange} />
         <div role="group" aria-label="Stage" className="flex gap-1">
           {([["ta", "Title and abstract"], ["ft", "Full text"]] as const).map(([k, l]) => (
             <button key={k} type="button" aria-pressed={stage === k} onClick={() => { setStage(k); setShow("todo"); }} className={`rounded-md border px-3 py-1.5 text-sm ${stage === k ? "border-cobalt bg-soft font-medium text-cobalt" : "border-navy/25 text-navy"}`}>{l}</button>
@@ -440,6 +477,9 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
                     onAccept={() => void (dualOn ? vote(r.id, ACCEPT_AS[suggestions[r.id].suggestion]) : decide(r.id, { ...x, titleAbstract: ACCEPT_AS[suggestions[r.id].suggestion] }))} />
                 )}
                 {!dualOn && stage === "ft" && x.fullText === "exclude" && <p className="mt-1 text-xs text-red-800">Excluded: {x.reason}</p>}
+                {stage === "ft" && x.fullText === "include" && (
+                  <StudyLink id={r.id} canWrite={canWrite} links={links} options={includedOptions} onChange={onLinkChange} />
+                )}
                 {dualOn && <DualRow r={rec(r.id)} final={finalOf(r.id)} reason={x.reason} names={dual?.names ?? {}} userId={userId} />}
                 {canWrite && dualOn && (
                   <DualControls stage={stage} r={rec(r.id)} busy={busy === r.id}
@@ -591,6 +631,25 @@ function Agreement({ stage, pairs, names }: { stage: Stage; pairs: PairAgreement
           <p className="text-navy/80">{sentence}</p>
         </Hint>
       </div>
+    </div>
+  );
+}
+
+/** Which study an included report belongs to: its own, or the study of another included report (Cochrane: collate reports of a study). */
+function StudyLink({ id, canWrite, links, options, onChange }: { id: string; canWrite: boolean; links: Record<string, string>; options: { id: string; label: string }[]; onChange: (id: string, main: string | null) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const hasReports = Object.values(links).includes(id);
+  const others = options.filter((o) => o.id !== id && !links[o.id]);
+  const value = links[id] ?? "";
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-navy/75">
+      <label htmlFor={`study-${id}`}>Study</label>
+      <select id={`study-${id}`} disabled={!canWrite || busy || hasReports} value={value} className="max-w-full rounded-md border border-navy/25 bg-white px-2 py-1 text-xs text-navy sm:max-w-md"
+        onChange={(e) => { setBusy(true); void onChange(id, e.target.value || null).finally(() => setBusy(false)); }}>
+        <option value="">Its own study</option>
+        {others.map((o) => <option key={o.id} value={o.id}>Same study as {o.label.length > 90 ? `${o.label.slice(0, 89)}…` : o.label}</option>)}
+      </select>
+      {hasReports && <span>Other reports belong to this study.</span>}
     </div>
   );
 }

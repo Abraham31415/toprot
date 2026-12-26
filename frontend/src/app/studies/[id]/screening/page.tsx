@@ -5,7 +5,9 @@ import { StudyNav } from "@/components/study-nav";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
 import { allRows } from "@/lib/supabase/all-rows";
-import type { ScreenRef } from "@/lib/review/screen-ref";
+import { SCREEN_DETAIL_COLUMNS, screenDetail, type ScreenRef } from "@/lib/review/screen-ref";
+import { reportLinks } from "@/lib/review/included";
+import type { RefRow } from "@/lib/refs/convert";
 import type { FullText, TitleAbstract } from "@/lib/review/prisma";
 import { criteriaKey, reviewCriteria, type Suggestion } from "@/lib/review/suggest";
 import { consensus, pairAgreements, type Stage, type Vote } from "@/lib/review/dual";
@@ -21,10 +23,10 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
   if (!profile) redirect("/login");
   if (!study) notFound();
 
-  const [refs, collections, searches, screening, settings, role, criteria, suggested] = await Promise.all([
+  const [refs, collections0, searches, screening, settings, role, criteria, suggested, links] = await Promise.all([
     // Every record's id and collection only: a review can hold tens of thousands, and the browser asks for the details of those on screen.
     allRows<{ id: string; collection_id: string | null }>((from, to) => supabase.from("study_references").select("id, collection_id").eq("study_id", studyId).order("display_order").order("id").range(from, to)),
-    supabase.from("reference_collections").select("id, name, in_review").eq("study_id", studyId).order("name"),
+    supabase.from("reference_collections").select("id, name, in_review, other_methods").eq("study_id", studyId).order("name"),
     supabase.from("study_searches").select("id, source, kind, query, filters, searched_on, results_count, records_identified, note").eq("study_id", studyId).order("searched_on").order("created_at"),
     allRows<{ reference_id: string; title_abstract: string | null; full_text: string | null; exclusion_reason: string | null }>((from, to) => supabase.from("reference_screening").select("reference_id, title_abstract, full_text, exclusion_reason").eq("study_id", studyId).order("reference_id").range(from, to)),
     supabase.from("study_review_settings").select("duplicates_removed, automation_removed, other_removed").eq("study_id", studyId).maybeSingle(),
@@ -32,10 +34,22 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
     reviewCriteria(supabase, studyId),
     allRows<{ reference_id: string; suggestion: string; reason: string; criteria: string[] | null; quote: string | null; downgraded_from: string | null; criteria_key: string }>((from, to) =>
       supabase.from("reference_screening_suggestions").select("reference_id, suggestion, reason, criteria, quote, downgraded_from, criteria_key").eq("study_id", studyId).order("reference_id").range(from, to)),
+    reportLinks(supabase, studyId),
   ]);
+  // Before 20270318090000_review_study_reports.sql, collections have no other_methods column: read them without it.
+  const collections = collections0.error
+    ? await supabase.from("reference_collections").select("id, name, in_review").eq("study_id", studyId).order("name")
+    : collections0;
   const unavailable = !!(refs.error || collections.error || searches.error || screening.error || settings.error);
   const dual = unavailable ? null : await dualData(supabase, studyId, profile.id);
-  const cols = (collections.data ?? []) as { id: string; name: string; in_review: boolean }[];
+  const cols = (collections.data ?? []) as { id: string; name: string; in_review: boolean; other_methods?: boolean }[];
+  // The labels of the records included at full text, for linking extra reports to their study.
+  const includedIds = (screening.data ?? []).filter((d) => d.full_text === "include").map((d) => d.reference_id as string);
+  const includedLabels: Record<string, string> = {};
+  for (let i = 0; i < includedIds.length && i < 2000; i += 200) {
+    const { data } = await supabase.from("study_references").select(SCREEN_DETAIL_COLUMNS).eq("study_id", studyId).in("id", includedIds.slice(i, i + 200));
+    for (const row of (data ?? []) as (RefRow & { id: string })[]) { const d = screenDetail(row); includedLabels[row.id] = `${d.label}: ${d.title}`; }
+  }
 
   const references: ScreenRef[] = refs.data.map((row) => ({ id: row.id, collectionId: row.collection_id ?? null }));
   const logged: LoggedSearch[] = (searches.data ?? []).map((s) => ({
@@ -69,6 +83,7 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
           <ScreeningWorkspace
             studyId={study.id} studyTitle={study.title} canWrite={can(role, "write")} references={references}
             collections={cols.map((c) => ({ id: c.id, name: c.name }))} reviewCollections={cols.filter((c) => c.in_review).map((c) => c.id)} searches={logged} decisions={decisions}
+            otherCollections={collections0.error ? null : cols.filter((c) => c.other_methods).map((c) => c.id)} links={links} includedLabels={includedLabels}
             criteria={criteria} suggestions={suggestions} dual={dual} userId={profile.id}
             settings={{
               duplicates: (settings.data?.duplicates_removed as number) ?? 0, automation: (settings.data?.automation_removed as number) ?? 0, other: (settings.data?.other_removed as number) ?? 0,

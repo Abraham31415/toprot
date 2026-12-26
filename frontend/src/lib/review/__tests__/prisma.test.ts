@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inReviewSet, prismaCounts, prismaSvg, reviewSetOf, searchStrategyText, type ScreeningRow, type SearchRow } from "../prisma";
+import { inReviewSet, mainReportOf, OTHER_TA_REASON, prismaCounts, prismaSvg, reviewSetOf, searchStrategyText, type ScreeningRow, type SearchRow } from "../prisma";
 
 const searches: SearchRow[] = [
   { source: "PubMed", kind: "database", recordsIdentified: 120, resultsCount: 150 },
@@ -39,11 +39,32 @@ describe("PRISMA 2020 counts", () => {
     expect(c.databases).toEqual([{ source: "PubMed", n: 130 }, { source: "OpenAlex", n: 80 }]);
     expect([c.databasesTotal, c.registersTotal]).toEqual([210, 5]);
     expect(c.otherSources).toEqual([{ source: "Citation searching", n: 3 }]);
-    expect([c.screened, c.excludedAtScreening, c.soughtForRetrieval, c.notRetrieved, c.assessed, c.included]).toEqual([7, 2, 5, 1, 4, 1]);
+    expect([c.screened, c.excludedAtScreening, c.soughtForRetrieval, c.notRetrieved, c.assessed, c.included, c.reportsIncluded]).toEqual([7, 2, 5, 1, 4, 1, 1]);
     expect(c.excludedWithReasons).toEqual([{ reason: "Wrong population", n: 2 }, { reason: "Wrong outcome", n: 1 }]);
     expect(c.warnings).toHaveLength(1);
-    expect(c.warnings[0]).toMatch(/second column/);
+    expect(c.warnings[0]).toMatch(/no collection in the review is marked as found by other methods/);
     expect(prismaCounts(searches.filter((x) => x.kind !== "other"), screening, { duplicates: 205, automation: 0, other: 3 }, 7).warnings).toEqual([]);
+  });
+
+  it("counts records found by other methods in the second column, and studies reported in several papers once", () => {
+    const screening = [
+      row(1, "exclude"), row(2, "include", "include"), row(3, "include", "include"), row(4, "include", "exclude", "Wrong outcome"),
+      row(5, "include", "include"), row(6, "exclude"), row(7, "include", "not_retrieved"),
+    ];
+    // r5 to r7 came from citation searching; r3 is a second report of the study r2 belongs to.
+    const c = prismaCounts(searches, screening, { duplicates: 208, automation: 0, other: 3 }, 7, { otherIds: new Set(["r5", "r6", "r7"]), otherSetSize: 3, links: { r3: "r2" } });
+    expect([c.screened, c.soughtForRetrieval, c.assessed, c.includedFromDatabases]).toEqual([4, 3, 3, 2]);
+    expect(c.other).toEqual({ sources: [{ source: "Citation searching", n: 3 }], total: 3, sought: 3, notRetrieved: 1, assessed: 2, excludedWithReasons: [{ reason: OTHER_TA_REASON, n: 1 }], included: 1 });
+    expect([c.included, c.reportsIncluded]).toEqual([2, 3]);
+    expect(c.warnings).toEqual([]);
+    const svg = prismaSvg(c);
+    for (const t of ["Identification of studies via other methods", "Citation searching (n = 3)", "Studies included in review (n = 2)", "Reports of included studies (n = 3)", "Not eligible on title or abstract (n = 1)"]) expect(svg).toContain(t);
+  });
+
+  it("follows report links to the study's main report", () => {
+    expect(mainReportOf("c", { c: "b", b: "a" })).toBe("a");
+    expect(mainReportOf("a", { a: "b", b: "a" })).toBe("b");
+    expect(mainReportOf("x", {})).toBe("x");
   });
 
   it("does not adjust numbers that do not add up; it says what to check", () => {

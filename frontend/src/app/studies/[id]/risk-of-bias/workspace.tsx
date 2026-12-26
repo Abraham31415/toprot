@@ -109,6 +109,7 @@ export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, i
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-navy">{s.label}</p>
                     <p className="text-xs text-navy/70">{s.link ? <a href={s.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{s.title}</a> : s.title}</p>
+                {s.reports.length > 0 && <p className="text-xs text-navy/60">Also reported in {s.reports.map((x) => x.label).join("; ")}</p>}
                   </div>
                   {canWrite && (done.length === 0 || tool.perOutcome) && (
                     <button type="button" className={btn} onClick={() => setEditing({ referenceId: s.id, id: null })}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> {done.length ? "Another outcome" : "Assess"}</button>
