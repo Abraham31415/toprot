@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hybridPassages } from "@/lib/pdf/retrieve";
+import { cleanFrontMatter, sortedAbbreviations, type FrontMatter } from "@/lib/protocol/front-matter";
 import { buildInitialSnapshot, type QualitySnapshot } from "@/lib/protocol/quality";
 import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import { plainText, outline, type Doc } from "@/lib/writing/doc";
@@ -9,7 +10,12 @@ import type { ProjectData } from "./tools";
 
 // ProjectData over Supabase, running with the USER's session, so row-level security decides what the agent can read.
 
-export function protocolToText(s: QualitySnapshot): string {
+/**
+ * The protocol as plain text for the assistant. The list of abbreviations and the operational definitions come from the protocol's
+ * front matter, so the assistant reads a project's terms where the researcher keeps them (they once also typed them in a separate
+ * Project context page, now removed).
+ */
+export function protocolToText(s: QualitySnapshot, fm: FrontMatter = {}): string {
   const l: string[] = [];
   const f = (label: string, v: string | number | null | undefined) => l.push(`${label}: ${v === null || v === undefined || v === "" ? "(not provided)" : v}`);
   f("Study title", s.study_title); f("Study design", s.study_design); f("Research question", s.research_question);
@@ -29,6 +35,10 @@ export function protocolToText(s: QualitySnapshot): string {
   if (s.data_sources) f("Data sources", s.data_sources);
   f("Data management plan", s.data_management_plan);
   f("Ethical approval body", s.ethical_approval_body); f("Consent process", s.consent_process);
+  const abbreviations = sortedAbbreviations(fm);
+  if (abbreviations.length) { l.push("Abbreviations:"); for (const a of abbreviations) l.push(`  - ${a.short}: ${a.meaning}`); }
+  const definitions = (fm.definitions ?? []).filter((d) => d.term && d.definition);
+  if (definitions.length) { l.push("Operational definitions:"); for (const d of definitions) l.push(`  - ${d.term}: ${d.definition}`); }
   return l.join("\n");
 }
 
@@ -51,7 +61,7 @@ export function supabaseProjectData(db: SupabaseClient): ProjectData {
         db.from("protocol_objectives").select("*").eq("protocol_version_id", version.id).order("display_order"),
         db.from("protocol_variables").select("*").eq("protocol_version_id", version.id).order("display_order"),
       ]);
-      return protocolToText(buildInitialSnapshot(version, objectives ?? [], variables ?? [], (study?.current_enrollment as number | null) ?? null));
+      return protocolToText(buildInitialSnapshot(version, objectives ?? [], variables ?? [], (study?.current_enrollment as number | null) ?? null), cleanFrontMatter(version.front_matter));
     },
     async references(studyId) {
       const { data } = await db.from("study_references").select("*").eq("study_id", studyId).order("display_order").limit(500);

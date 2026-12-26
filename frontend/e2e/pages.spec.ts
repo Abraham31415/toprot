@@ -9,7 +9,7 @@ needsTestDatabase();
 
 const ACCOUNT_PAGES = ["/dashboard", "/dashboard/trash", "/library", "/literature", "/writing", "/data-studio", "/collect", "/citations",
   "/calculator", "/tools", "/billing", "/ai-usage", "/account", "/notifications", "/teams", "/shared"];
-const STUDY_PAGES = ["", "/protocol", "/context", "/calculations", "/checklists", "/consistency", "/milestones", "/questionnaires", "/data",
+const STUDY_PAGES = ["", "/protocol", "/calculations", "/checklists", "/consistency", "/milestones", "/questionnaires", "/data",
   "/references", "/evidence", "/documents", "/outputs", "/package", "/writing", "/discussion", "/deviations"];
 const REVIEW_PAGES = ["", "/protocol", "/references", "/screening", "/extraction", "/risk-of-bias", "/review", "/writing"];
 
