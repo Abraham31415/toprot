@@ -16,6 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({
         const where: Row = {};
         c.eq = (k: string, v: unknown) => { where[k] = v; return c; };
         c.order = () => c;
+        c.range = () => c;
         c.maybeSingle = async () => ({ data: table === "reference_collections" ? state.collections.find((x) => x.id === where.id && x.study_id === where.study_id) ?? null : null, error: null });
         c.then = (r: (v: unknown) => unknown) => r({ data: table === "study_evidence" ? state.evidence : state.existing, error: state.readError ? { message: state.readError } : null }); return c; },
       insert: async (row: Row | Row[]) => {

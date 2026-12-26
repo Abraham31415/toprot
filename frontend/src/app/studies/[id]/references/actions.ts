@@ -5,6 +5,7 @@ import { referenceSaveError } from "@/lib/refs/sources";
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { existingForDedupe, nextDisplayOrder } from "@/lib/refs/existing";
 import { formatInitials, type ReferenceMetadata } from "@/lib/protocol/references";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { refToRowFields, rowToRef, type RefRow } from "@/lib/refs/convert";
@@ -233,7 +234,7 @@ const withoutIsbn = <T extends Record<string, unknown>>(row: T) => { const { isb
  * With useFolders, each reference goes into the collection named after the folder the file gave for it (made if missing,
  * matched by name ignoring case); references the file gives no folder for go into collectionId.
  */
-export async function importReferences(studyId: string, items: ImportItem[], source: "import" | "zotero" | "manual", collectionId?: string | null, opts: { useFolders?: boolean } = {}): Promise<ImportResult> {
+export async function importReferences(studyId: string, items: ImportItem[], source: "import" | "zotero" | "manual", collectionId?: string | null, opts: { useFolders?: boolean; checked?: boolean } = {}): Promise<ImportResult> {
   const out: ImportResult = { saved: 0, skipped: 0, invalid: 0 };
   const w = await writer(studyId);
   if ("error" in w) return { ...out, error: w.error };
@@ -241,11 +242,20 @@ export async function importReferences(studyId: string, items: ImportItem[], sou
   if (items.length > 500) return { ...out, error: "Import at most 500 references at a time." };
   if (collectionId != null && !isUuid(collectionId)) return { ...out, error: "Unknown collection." };
 
-  const { data: existing, error: readError } = await w.supabase.from("study_references").select("*").eq("study_id", studyId);
-  if (readError) return { ...out, error: readError.message };
-  const rows = (existing ?? []) as (RefRow & { display_order: number })[];
-  const pool: Ref[] = rows.map(rowToRef);
-  let order = rows.reduce((m, r) => Math.max(m, r.display_order ?? 0), -1) + 1;
+  // A large import to Screening is checked for duplicates in the browser, against the whole review set and the whole file at once
+  // (checked), so each part is not checked again here: only the next free place in the list is read.
+  let pool: Ref[] = [];
+  let order: number;
+  if (opts.checked) {
+    const next = await nextDisplayOrder(w.supabase, studyId);
+    if (next.error) return { ...out, error: next.error };
+    order = next.order;
+  } else {
+    const existing = await existingForDedupe(w.supabase, studyId);
+    if (existing.error) return { ...out, error: existing.error };
+    pool = existing.refs;
+    order = existing.nextOrder;
+  }
   const batch: Record<string, unknown>[] = [];
 
   const candidates: { ref: Ref; tags: string[]; folder: string | null }[] = [];
@@ -257,7 +267,7 @@ export async function importReferences(studyId: string, items: ImportItem[], sou
   // One duplicate check for the whole batch. In each group the earliest reference is kept, so a candidate is a duplicate
   // when it matches something already in the study or something earlier in the file.
   const dupes = new Set<number>();
-  for (const g of findDuplicates([...pool, ...candidates.map((c) => c.ref)])) for (const i of g.indexes) if (i >= pool.length && i !== g.indexes[0]) dupes.add(i - pool.length);
+  if (!opts.checked) for (const g of findDuplicates([...pool, ...candidates.map((c) => c.ref)])) for (const i of g.indexes) if (i >= pool.length && i !== g.indexes[0]) dupes.add(i - pool.length);
 
   // The file's folders as collections: reuse one with the same name, make the rest (at most 50 per import).
   const folderIds = new Map<string, string>();

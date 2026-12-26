@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { Download, Sparkles, Trash2 } from "lucide-react";
 import { FULL_TEXT_REASONS, prismaCounts, prismaSvg, reviewSetOf, searchStrategyText, type FullText, type TitleAbstract } from "@/lib/review/prisma";
@@ -12,8 +12,11 @@ import { suggestScreening } from "./ai-actions";
 import { AiButton } from "@/components/ai";
 import { kappaWords, methodsSentence, type PairAgreement, type Stage } from "@/lib/review/dual";
 import { castVote, resolveScreening, setDualScreening, type ShownVote, type VoteResult } from "./dual-actions";
+import { screeningRecords } from "./import-actions";
+import { FileImport } from "./file-import";
+import { SCREEN_DETAIL_MAX, type ScreenDetail, type ScreenRef } from "@/lib/review/screen-ref";
 
-export type ScreenRef = { id: string; label: string; title: string; authors: string; journal: string; abstract: string; collectionId: string | null; link: string };
+export type { ScreenRef };
 export type LoggedSearch = { id: string; source: string; kind: "database" | "register" | "other"; query: string; filters: string; searchedOn: string; resultsCount: number | null; recordsIdentified: number | null; note: string };
 type Settings = { duplicates: number; automation: number; other: number };
 export type DualRecord = { state: "waiting" | "agreed" | "conflict" | "resolved"; mine: string | null; votes: ShownVote[] };
@@ -24,6 +27,8 @@ const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 b
 const field = "w-full rounded-md border border-navy/25 bg-white px-2.5 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
 const KIND_LABEL = { database: "Database", register: "Register", other: "Other source" } as const;
 const NONE: Decision = { titleAbstract: null, fullText: null, reason: "" };
+/** Records listed per page in Screening. */
+const PAGE = 50;
 
 function download(name: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
@@ -68,7 +73,8 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
       {message && <p role={message.ok ? "status" : "alert"} className={`mt-3 rounded-md px-3 py-2 text-sm ${message.ok ? "bg-soft text-navy" : "border border-red-200 bg-red-50 text-red-800"}`}>{message.text}</p>}
       {!canWrite && <p className="mt-3 text-sm text-navy/60">You can read this review. Only the project owner and editors can change it.</p>}
 
-      {tab === "searches" && <Searches studyId={studyId} studyTitle={studyTitle} canWrite={canWrite} searches={searches} setSearches={setSearches} onError={fail} onDone={(t) => setMessage({ ok: true, text: t })} />}
+      {tab === "searches" && <Searches studyId={studyId} studyTitle={studyTitle} canWrite={canWrite} searches={searches} setSearches={setSearches} onError={fail} onDone={(t) => setMessage({ ok: true, text: t })}
+        onRemoved={(r) => setSettings((x) => ({ ...x, duplicates: x.duplicates + r.duplicates, other: x.other + r.other }))} />}
 
       {tab === "screening" && (
         <Screening studyId={studyId} canWrite={canWrite} refs={reviewSet} decisions={decisions} setDecisions={setDecisions} onError={fail}
@@ -127,8 +133,9 @@ async function pngFromSvg(svg: string): Promise<Blob | null> {
 
 // ---- Searches ----
 
-function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onError, onDone }: {
+function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onError, onDone, onRemoved }: {
   studyId: string; studyTitle: string; canWrite: boolean; searches: LoggedSearch[]; setSearches: (f: (s: LoggedSearch[]) => LoggedSearch[]) => void; onError: (t: string) => void; onDone: (t: string) => void;
+  onRemoved: (r: { duplicates: number; other: number }) => void;
 }) {
   const blank: SearchInput = { source: "", kind: "database", query: "", filters: "", searchedOn: new Date().toISOString().slice(0, 10), resultsCount: null, note: "" };
   const [form, setForm] = useState<SearchInput>(blank);
@@ -198,6 +205,7 @@ function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onErro
           <button type="submit" disabled={pending || !form.source.trim() || !form.query.trim()} className="mt-3 rounded-md bg-cobalt px-4 py-1.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">Log search</button>
         </form>
       )}
+      {canWrite && <FileImport studyId={studyId} onError={onError} onDone={(r, text) => { setSearches((all) => [...all, r.search]); onRemoved(r); onDone(text); }} />}
     </section>
   );
 }
@@ -318,6 +326,30 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
     return x.fullText ?? "todo";
   };
   const shown = show === "all" ? pool : pool.filter((r) => status(r.id) === show);
+  // Records are listed a page at a time and their details (title, abstract) fetched for the records on screen only, so a review of
+  // tens of thousands of records opens quickly. A new stage or filter starts again at the first page.
+  const view = `${stage}:${show}:${dualOn}`;
+  const [paging, setPaging] = useState({ view, n: PAGE });
+  const visible = paging.view === view ? paging.n : PAGE;
+  const onScreen = shown.slice(0, visible);
+  const [details, setDetails] = useState<Record<string, ScreenDetail>>({});
+  const [detailError, setDetailError] = useState(false);
+  const missingKey = onScreen.filter((r) => !details[r.id]).map((r) => r.id).join(",");
+  useEffect(() => {
+    if (!missingKey) return;
+    let live = true;
+    const ids = missingKey.split(",");
+    void (async () => {
+      for (let i = 0; i < ids.length && live; i += SCREEN_DETAIL_MAX) {
+        const r = await screeningRecords(studyId, ids.slice(i, i + SCREEN_DETAIL_MAX)).catch(() => null);
+        if (!live) return;
+        if (!r || !r.ok) { setDetailError(true); return; }
+        setDetailError(false);
+        setDetails((d) => ({ ...d, ...r.records }));
+      }
+    })();
+    return () => { live = false; };
+  }, [missingKey, studyId]);
   const done = dualOn ? pool.filter((r) => status(r.id) === "settled").length : pool.filter((r) => status(r.id) !== "todo" && status(r.id) !== "maybe").length;
   const conflicts = dualOn ? pool.filter((r) => status(r.id) === "conflict").length : 0;
   // ---- AI suggestions at title and abstract: shown beside each record; a decision is recorded only when the researcher accepts one. ----
@@ -394,13 +426,15 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
 
       {shown.length === 0 ? <p className="mt-4 rounded-md border border-dashed border-navy/25 bg-white p-6 text-center text-sm text-navy/60">{pool.length ? "Nothing here. Choose another filter above." : stage === "ft" ? "No records included at title and abstract yet." : "No references to screen yet."}</p> : (
         <ul className="mt-3 space-y-3">
-          {shown.slice(0, 200).map((r) => {
+          {onScreen.map((r) => {
             const x = d(r.id);
+            const info = details[r.id];
+            if (!info) return <li key={r.id} className="rounded-md border border-line bg-white p-3 text-sm text-navy/50">{detailError ? "This record could not be loaded. Reload the page." : "Loading record..."}</li>;
             return (
               <li key={r.id} className="rounded-md border border-line bg-white p-3">
-                <p className="text-sm font-medium text-navy">{r.link ? <a href={r.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{r.title}</a> : r.title}</p>
-                <p className="text-xs text-navy/65">{r.authors}{r.journal ? ` · ${r.journal}` : ""}</p>
-                {stage === "ta" && (r.abstract ? <details className="mt-1.5 text-sm" open={!x.titleAbstract}><summary className="cursor-pointer text-xs text-navy/65">Abstract</summary><p className="mt-1 whitespace-pre-line text-navy/85">{r.abstract}</p></details> : <p className="mt-1 text-xs text-navy/50">No abstract saved with this reference.</p>)}
+                <p className="text-sm font-medium text-navy">{info.link ? <a href={info.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{info.title}</a> : info.title}</p>
+                <p className="text-xs text-navy/65">{info.authors}{info.journal ? ` · ${info.journal}` : ""}</p>
+                {stage === "ta" && (info.abstract ? <details className="mt-1.5 text-sm" open={!x.titleAbstract}><summary className="cursor-pointer text-xs text-navy/65">Abstract</summary><p className="mt-1 whitespace-pre-line text-navy/85">{info.abstract}</p></details> : <p className="mt-1 text-xs text-navy/50">No abstract saved with this reference.</p>)}
                 {stage === "ta" && suggestions[r.id] && (
                   <SuggestionNote s={suggestions[r.id]} critText={critText} canAccept={canWrite && (dualOn ? rec(r.id).mine === null : !x.titleAbstract)} busy={busy === r.id}
                     onAccept={() => void (dualOn ? vote(r.id, ACCEPT_AS[suggestions[r.id].suggestion]) : decide(r.id, { ...x, titleAbstract: ACCEPT_AS[suggestions[r.id].suggestion] }))} />
@@ -446,7 +480,12 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
           })}
         </ul>
       )}
-      {shown.length > 200 && <p className="mt-2 text-xs text-navy/60">Showing the first 200. Decide these and the next ones appear.</p>}
+      {shown.length > visible && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" className={btn} onClick={() => setPaging({ view, n: visible + PAGE })}>Show {Math.min(PAGE, shown.length - visible)} more</button>
+          <span className="text-xs text-navy/60">Showing {visible.toLocaleString("en-GB")} of {shown.length.toLocaleString("en-GB")}. Decided records leave this list, and the next ones move up.</span>
+        </div>
+      )}
     </section>
   );
 }

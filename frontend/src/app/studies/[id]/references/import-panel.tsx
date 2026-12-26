@@ -37,7 +37,7 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
   async function onFile(file: File | undefined) {
     if (!file) return;
     setError(null);
-    if (file.size > 20_000_000) { setError("That file is over 20 MB. Split it and import in parts."); return; }
+    if (file.size > 150_000_000) { setError("That file is over 150 MB. Split it and import in parts."); return; }
     const parsed = parseReferenceFile(file.name, await file.text());
     if ("error" in parsed) { setStaged(null); setError(parsed.error); return; }
     setStaged({ items: parsed.items, source: "import", label: file.name, warnings: parsed.warnings, folders: parsed.folders });

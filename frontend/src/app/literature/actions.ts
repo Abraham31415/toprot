@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { existingForDedupe } from "@/lib/refs/existing";
 import { getCurrentProfile, getSessionUser } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
 import { fetchVerifiedWorks, type WorkRef } from "@/lib/literature/search";
 import { workToRef } from "@/lib/literature/convert";
-import { refToRowFields, rowToRef, type RefRow } from "@/lib/refs/convert";
+import { refToRowFields } from "@/lib/refs/convert";
 import { findDuplicates } from "@/lib/refs/dedupe";
 import { isSourceCheckError, referenceSaveError } from "@/lib/refs/sources";
 import { listWritableStudies, requireProject } from "@/lib/collab/access";
@@ -71,14 +72,14 @@ export async function saveWorksToStudy(studyId: string, items: (WorkRef & { titl
   const ids: (string | null)[] = items.map(() => null);
   out.referenceIds = ids;
   const supabase = await createClient();
-  const { data: existing, error: readError } = await supabase.from("study_references").select("*").eq("study_id", studyId).order("display_order");
-  if (readError) return { ...out, error: readError.message };
-  const have = (existing ?? []) as (RefRow & { display_order: number })[];
-  const pool = have.map(rowToRef);
+  // Every reference in the project, page by page, so a large review is checked in full (a plain select stops at 1,000).
+  const existing = await existingForDedupe(supabase, studyId);
+  if (existing.error) return { ...out, error: existing.error };
+  const pool = existing.refs;
   // Reference ids parallel to pool, so a record that is already in the study can still be added to the evidence table.
-  const poolIds: string[] = have.map((r) => r.id ?? "");
+  const poolIds: string[] = existing.ids;
   const forEvidence = new Map<string, string>(); // reference id -> design hint
-  let order = have.reduce((m, r) => Math.max(m, r.display_order ?? 0), -1) + 1;
+  let order = existing.nextOrder;
 
   // All records are fetched again from their sources first, in batches, then saved one by one.
   const str = (v: unknown) => (typeof v === "string" ? v : undefined);
@@ -216,7 +217,7 @@ export async function startSearchSend(studyId: string, input: { name: string; en
  * add the collection.
  */
 export async function countSendDuplicates(studyId: string, collectionId: string, n: number): Promise<{ counted: boolean; error?: string }> {
-  if (!isUuid(studyId) || !isUuid(collectionId) || !Number.isInteger(n) || n < 0 || n > 10_000) return { counted: false, error: "Invalid request." };
+  if (!isUuid(studyId) || !isUuid(collectionId) || !Number.isInteger(n) || n < 0 || n > 1_000_000) return { counted: false, error: "Invalid request." };
   const access = await requireProject(studyId, "write");
   if (!access.ok) return { counted: false, error: access.error };
   const { data: col } = await access.supabase.from("reference_collections").select("id, in_review").eq("id", collectionId).eq("study_id", studyId).maybeSingle();

@@ -18,7 +18,7 @@ describe("planning a send", () => {
     expect(planSend([{ source: "crossref", total: 40 }])).toMatchObject({ records: 40 });
   });
   it("refuses a search too big to send whole, or one past a database's paging limit, or an empty one", () => {
-    expect(planSend([{ source: "pubmed", total: 450 }, { source: "openalex", total: 60 }])).toEqual({ error: expect.stringContaining(`510 records; at most ${SEND_MAX}`) });
+    expect(planSend([{ source: "pubmed", total: 4500 }, { source: "openalex", total: 600 }])).toEqual({ error: expect.stringContaining(`5,100 records; at most ${SEND_MAX.toLocaleString("en-GB")}`) });
     expect(sourceReach("europepmc")).toBe(625);
     expect(planSend([{ source: "europepmc", total: 700 }])).toEqual({ error: expect.stringContaining("only its first 625") });
     expect(planSend([{ source: "pubmed", total: 0 }])).toEqual({ error: "This search found no records to send." });
@@ -53,8 +53,8 @@ describe("paging through a search", () => {
     expect("error" in r ? r : r.fetched[0].works.length).toBe(25);
   });
   it("refuses before paging when the search is too big", async () => {
-    const r = await collectSearch(["pubmed"], async (s, p) => db("pubmed", 900)(p));
-    expect(r).toEqual({ error: expect.stringContaining("at most 500") });
+    const r = await collectSearch(["pubmed"], async (s, p) => db("pubmed", 9000)(p));
+    expect(r).toEqual({ error: expect.stringContaining("at most 5,000") });
   });
 });
 
