@@ -15,6 +15,7 @@ import { kappaWords, methodsSentence, type PairAgreement, type Stage } from "@/l
 import { castVote, resolveScreening, setDualScreening, type ShownVote, type VoteResult } from "./dual-actions";
 import { screeningRecords } from "./import-actions";
 import { FileImport } from "./file-import";
+import { TrialRegisterSearch } from "./trial-register";
 import { setCollectionOtherMethods, setReportLink } from "./study-actions";
 import { SCREEN_DETAIL_MAX, type ScreenDetail, type ScreenRef } from "@/lib/review/screen-ref";
 
@@ -237,6 +238,7 @@ function Searches({ studyId, studyTitle, canWrite, searches, setSearches, onErro
           <button type="submit" disabled={pending || !form.source.trim() || !form.query.trim()} className="mt-3 rounded-md bg-cobalt px-4 py-1.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">Log search</button>
         </form>
       )}
+      {canWrite && <TrialRegisterSearch studyId={studyId} onError={onError} onDone={(r, text) => { setSearches((all) => [...all, r.search]); onRemoved(r); onDone(text); }} />}
       {canWrite && <FileImport studyId={studyId} onError={onError} onDone={(r, text) => { setSearches((all) => [...all, r.search]); onRemoved(r); onDone(text); }} />}
     </section>
   );

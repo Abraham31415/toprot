@@ -1,7 +1,7 @@
 "use server";
 
 import { requireProject } from "@/lib/collab/access";
-import { referenceSaveError } from "@/lib/refs/sources";
+import { isSourceCheckError, referenceSaveError } from "@/lib/refs/sources";
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
@@ -233,8 +233,10 @@ const withoutIsbn = <T extends Record<string, unknown>>(row: T) => { const { isb
  * references already in the study, and repeats within the batch, are skipped.
  * With useFolders, each reference goes into the collection named after the folder the file gave for it (made if missing,
  * matched by name ignoring case); references the file gives no folder for go into collectionId.
+ * Records from a ClinicalTrials.gov search in Screening are saved as 'clinicaltrials', or as 'import' while the database does not
+ * know that source yet (20270322090000_reference_source_clinicaltrials.sql not run).
  */
-export async function importReferences(studyId: string, items: ImportItem[], source: "import" | "zotero" | "manual", collectionId?: string | null, opts: { useFolders?: boolean; checked?: boolean } = {}): Promise<ImportResult> {
+export async function importReferences(studyId: string, items: ImportItem[], source: "import" | "zotero" | "manual" | "clinicaltrials", collectionId?: string | null, opts: { useFolders?: boolean; checked?: boolean } = {}): Promise<ImportResult> {
   const out: ImportResult = { saved: 0, skipped: 0, invalid: 0 };
   const w = await writer(studyId);
   if ("error" in w) return { ...out, error: w.error };
@@ -293,8 +295,10 @@ export async function importReferences(studyId: string, items: ImportItem[], sou
   });
   for (let i = 0; i < batch.length; i += 100) {
     const part = batch.slice(i, i + 100);
-    let { error } = await w.supabase.from("study_references").insert(part);
-    if (missingIsbnColumns(error)) ({ error } = await w.supabase.from("study_references").insert(part.map(withoutIsbn)));
+    let rows = part;
+    let { error } = await w.supabase.from("study_references").insert(rows);
+    if (missingIsbnColumns(error)) ({ error } = await w.supabase.from("study_references").insert(rows = rows.map(withoutIsbn)));
+    if (isSourceCheckError(error) && source === "clinicaltrials") ({ error } = await w.supabase.from("study_references").insert(rows.map((r) => ({ ...r, source: "import" }))));
     if (error) return { ...out, error: referenceSaveError(error) };
     out.saved += part.length;
   }

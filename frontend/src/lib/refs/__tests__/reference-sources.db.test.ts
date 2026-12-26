@@ -14,7 +14,7 @@ const fails = async (p: Promise<unknown>) => { try { await p; return ""; } catch
 const q = async (sql: string, params: unknown[] = []) => (await db.pool.query(sql, params)).rows as any[];
 
 describe("study_references_source_check", () => {
-  it("accepts every source ToProt saves, including Europe PMC and Semantic Scholar, and nothing else", async () => {
+  it("accepts every source ToProt saves, including Europe PMC, Semantic Scholar and ClinicalTrials.gov, and nothing else", async () => {
     const owner = await h.person("Owner");
     const study = await h.project(owner.id, "ROP in Kawempe");
     for (const s of REFERENCE_SOURCES) {
@@ -24,7 +24,7 @@ describe("study_references_source_check", () => {
     expect(await fails(q("insert into study_references (study_id, identifier_type, title, source) values ($1, 'manual', 'Bad', 'all')", [study]))).toMatch(/study_references_source_check/);
   });
   it("can be run twice", async () => {
-    const sql = readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20270315090000_reference_sources_all_databases.sql"), "utf8");
+    const sql = readFileSync(path.resolve(__dirname, "../../../../../supabase/migrations/20270322090000_reference_source_clinicaltrials.sql"), "utf8");
     await db.pool.query(sql);
     await db.pool.query(sql);
   });
