@@ -3,7 +3,7 @@
 // with the metafor package. J Stat Softw. 2010;36(3):1-48), and meta.test.ts checks every number against metafor 5.2.1 output.
 // Deterministic code only: no number here comes from an AI model.
 
-import { chi2Sf, lnGamma, normCdf, zCrit } from "@/lib/stats/dist";
+import { chi2Sf, lnGamma, normCdf, tCdf, tPpf, zCrit } from "@/lib/stats/dist";
 
 export type Measure = "OR" | "RR" | "RD" | "MD" | "SMD" | "GEN" | "PLO" | "PFT";
 export type Model = "EE" | "DL" | "REML";
@@ -79,6 +79,8 @@ export type MetaFit = {
   /** Weight of each study in percent. */
   weights: number[];
   iterations?: number;
+  /** Set when the Hartung-Knapp adjustment was used: z and p are then a t statistic and its p on k - 1 degrees of freedom. */
+  hk?: boolean;
 };
 
 const sum = (a: number[]) => a.reduce((s, x) => s + x, 0);
@@ -112,7 +114,12 @@ function hedges(y: number[], v: number[]): number {
   return Math.max(0, sum(y.map((x) => (x - mean) ** 2)) / (k - 1) - sum(v) / k);
 }
 
-export function metaAnalysis(effects: Effect[], model: Model, conf = 0.95): MetaFit {
+/**
+ * Pools the studies. With hk (random-effects models only), the Hartung-Knapp(-Sidik-Jonkman) adjustment that the Cochrane Handbook
+ * (10.10.4.2) suggests: the standard error is scaled by the weighted residual variance and the interval, test and prediction interval
+ * use the t distribution on k - 1 degrees of freedom, as metafor's rma(test = "knha") does.
+ */
+export function metaAnalysis(effects: Effect[], model: Model, conf = 0.95, opts: { hk?: boolean } = {}): MetaFit {
   const k = effects.length;
   if (k < 2) throw new Error("A meta-analysis needs at least two studies.");
   const y = effects.map((e) => e.yi), v = effects.map((e) => e.vi);
@@ -131,8 +138,9 @@ export function metaAnalysis(effects: Effect[], model: Model, conf = 0.95): Meta
   const w = v.map((x) => 1 / (x + tau2));
   const sw = sum(w);
   const est = sum(w.map((wi, i) => wi * y[i])) / sw;
-  const se = Math.sqrt(1 / sw);
-  const zc = zCrit(conf);
+  const hk = !!opts.hk && model !== "EE";
+  const se = hk ? Math.sqrt(sum(w.map((wi, i) => wi * (y[i] - est) ** 2)) / df / sw) : Math.sqrt(1 / sw);
+  const zc = hk ? tPpf(1 - (1 - conf) / 2, df) : zCrit(conf);
   const z = est / se;
   // Heterogeneity as metafor reports it: for a common-effect model I^2 = (Q - df) / Q; for random effects, tau^2 relative to tau^2 plus
   // the "typical" within-study variance s^2 = (k - 1) sum(w) / (sum(w)^2 - sum(w^2)).
@@ -147,9 +155,51 @@ export function metaAnalysis(effects: Effect[], model: Model, conf = 0.95): Meta
   }
   const piHalf = zc * Math.sqrt(se * se + tau2);
   return {
-    model, k, est, se, ciLo: est - zc * se, ciHi: est + zc * se, z, p: 2 * (1 - normCdf(Math.abs(z))),
+    model, k, est, se, ciLo: est - zc * se, ciHi: est + zc * se, z, p: hk ? 2 * (1 - tCdf(Math.abs(z), df)) : 2 * (1 - normCdf(Math.abs(z))),
     tau2, I2, H2, Q, df, Qp: df > 0 ? chi2Sf(Q, df) : 1,
     piLo: model === "EE" ? null : est - piHalf, piHi: model === "EE" ? null : est + piHalf,
-    weights: w.map((x) => (100 * x) / sw), iterations,
+    weights: w.map((x) => (100 * x) / sw), iterations, ...(hk ? { hk: true } : {}),
   };
+}
+
+/** The pooled result with each study left out in turn (metafor's leave1out), in the order of the studies. Needs at least three. */
+export function leaveOneOut(effects: Effect[], model: Model, conf = 0.95, opts: { hk?: boolean } = {}): MetaFit[] {
+  if (effects.length < 3) throw new Error("Leaving one study out needs at least three studies.");
+  return effects.map((_, i) => metaAnalysis(effects.filter((__, j) => j !== i), model, conf, opts));
+}
+
+/**
+ * Egger's regression test for funnel plot asymmetry, as metafor's regtest(model = "lm"): a weighted regression of the effects on their
+ * standard errors (weights 1/vi), testing the slope with t on k - 2 degrees of freedom. The intercept is the effect a study with no
+ * sampling error would show. Meaningful only with 10 or more studies (Cochrane Handbook 13.3.5.4).
+ */
+export function eggerTest(effects: Effect[]): { slope: number; slopeSe: number; t: number; df: number; p: number; intercept: number } {
+  const k = effects.length;
+  if (k < 3) throw new Error("Egger's test needs at least three studies.");
+  const x = effects.map((e) => Math.sqrt(e.vi)), y = effects.map((e) => e.yi), w = effects.map((e) => 1 / e.vi);
+  const sw = sum(w), swx = sum(w.map((wi, i) => wi * x[i])), swxx = sum(w.map((wi, i) => wi * x[i] * x[i]));
+  const swy = sum(w.map((wi, i) => wi * y[i])), swxy = sum(w.map((wi, i) => wi * x[i] * y[i]));
+  const det = sw * swxx - swx * swx;
+  if (!(det > 0)) throw new Error("Egger's test needs studies with different standard errors.");
+  const slope = (sw * swxy - swx * swy) / det, intercept = (swy - slope * swx) / sw;
+  const df = k - 2;
+  const s2 = sum(w.map((wi, i) => wi * (y[i] - intercept - slope * x[i]) ** 2)) / df;
+  const slopeSe = Math.sqrt((s2 * sw) / det);
+  const t = slope / slopeSe;
+  return { slope, slopeSe, t, df, p: 2 * (1 - tCdf(Math.abs(t), df)), intercept };
+}
+
+/**
+ * Subgroup analysis as RevMan does it: each subgroup pooled on its own (its own tau²), then a test for subgroup differences, Cochran's Q
+ * across the subgroup estimates on G - 1 degrees of freedom (the same as metafor's common-effect rma on the subgroup estimates).
+ */
+export function subgroupAnalysis(groups: { name: string; effects: Effect[] }[], model: Model, conf = 0.95, opts: { hk?: boolean } = {}): {
+  groups: { name: string; fit: MetaFit | null; single: Effect | null }[]; Q: number; df: number; p: number; I2: number;
+} {
+  const fits = groups.map((g) => ({ name: g.name, fit: g.effects.length >= 2 ? metaAnalysis(g.effects, model, conf, opts) : null, single: g.effects.length === 1 ? g.effects[0] : null }));
+  const pts = fits.map((f) => (f.fit ? { y: f.fit.est, v: f.fit.se ** 2 } : f.single ? { y: f.single.yi, v: f.single.vi } : null)).filter((x): x is { y: number; v: number } => !!x);
+  if (pts.length < 2) throw new Error("A subgroup analysis needs studies in at least two subgroups.");
+  const w = pts.map((x) => 1 / x.v), sw = sum(w), m = sum(w.map((wi, i) => wi * pts[i].y)) / sw;
+  const Q = sum(w.map((wi, i) => wi * (pts[i].y - m) ** 2)), df = pts.length - 1;
+  return { groups: fits, Q, df, p: chi2Sf(Q, df), I2: Q > df ? (100 * (Q - df)) / Q : 0 };
 }

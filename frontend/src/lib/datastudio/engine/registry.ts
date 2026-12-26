@@ -212,7 +212,7 @@ export const METHODS: MethodDef[] = [
       { key: "refGroup", label: "Reference group for standard rates (optional)", kind: "level", levelOf: "group" },
       { key: "multiplier", label: "Express rates per", kind: "select", default: "100000", options: [{ value: "100", label: "100" }, { value: "1000", label: "1,000" }, { value: "10000", label: "10,000" }, { value: "100000", label: "100,000" }] }, conf] },
   { id: "meta_analysis", label: "Meta-analysis", category: "Evidence synthesis", tier: "standard",
-    summary: "Pools study-level results (one row per study): odds ratios, risk ratios or risk differences from event counts; mean or standardised mean differences from means and SDs; any estimate with its standard error; or prevalence from cases out of a total (logit or Freeman-Tukey). Common-effect or random-effects models (DerSimonian-Laird or REML), with Q, I², tau², a prediction interval and a forest plot. Checked against the metafor package for R.",
+    summary: "Pools study-level results (one row per study): odds ratios, risk ratios or risk differences from event counts; mean or standardised mean differences from means and SDs; any estimate with its standard error; or prevalence from cases out of a total (logit or Freeman-Tukey). Common-effect or random-effects models (DerSimonian-Laird or REML), with Q, I², tau², a prediction interval and a forest plot with weights and diamonds; optional Hartung-Knapp adjustment, subgroups, leave-one-out, and a funnel plot with Egger's test from 10 studies. Checked against the metafor package for R.",
     assumptions: ["Each row is a separate study with its own participants.", "Studies measure the same kind of effect on the same scale.", "A common-effect model assumes one true effect; random-effects models allow it to vary between studies.", "With few studies, tau² and the prediction interval are imprecise."],
     fields: [{ key: "study", label: "Study label", kind: "variable", filter: "any", required: true },
       { key: "input", label: "Study data", kind: "select", default: "binary", options: [{ value: "binary", label: "Event counts and group sizes" }, { value: "continuous", label: "Means, SDs and group sizes" }, { value: "generic", label: "Effect estimates with standard errors" }, { value: "proportion", label: "Cases out of a total (prevalence)" }] },
@@ -224,7 +224,12 @@ export const METHODS: MethodDef[] = [
       { key: "m2", label: "Mean in group 2", kind: "variable", filter: "numeric" }, { key: "sd2", label: "SD in group 2", kind: "variable", filter: "numeric" },
       { key: "yi", label: "Effect estimate", kind: "variable", filter: "numeric", help: "For ratios, give the log of the ratio and tick the box below." }, { key: "se", label: "Standard error", kind: "variable", filter: "numeric" },
       { key: "cases", label: "Cases", kind: "variable", filter: "numeric" }, { key: "total", label: "Total examined", kind: "variable", filter: "numeric" },
-      { key: "logScale", label: "Estimates are log ratios (show exponentiated)", kind: "boolean", default: false }, conf] },
+      { key: "logScale", label: "Estimates are log ratios (show exponentiated)", kind: "boolean", default: false },
+      { key: "hk", label: "Hartung-Knapp adjustment", kind: "boolean", default: false, help: "Random-effects models only. Widens the interval to allow for uncertainty in tau² by using the t distribution; the Cochrane Handbook suggests it when studies vary. Can be very wide with few studies." },
+      { key: "subgroup", label: "Subgroups (optional)", kind: "variable", filter: "categorical", help: "Pools each subgroup on its own and tests whether they differ." },
+      { key: "loo", label: "Leave each study out in turn", kind: "boolean", default: false },
+      { key: "onlyVar", label: "Analyse only rows where (optional)", kind: "variable", filter: "any", help: "For example review_outcome, to pool one outcome from an extraction with several." },
+      { key: "onlyLevel", label: "equals", kind: "level", levelOf: "onlyVar" }, conf] },
 ];
 
 export const METHOD_BY_ID = new Map(METHODS.map((m) => [m.id, m]));
