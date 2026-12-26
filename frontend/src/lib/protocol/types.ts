@@ -118,6 +118,8 @@ export type VariableRow = {
   display_order: number;
   /** Refs of the objectives this variable serves. */
   objective_refs?: string[] | null;
+  /** Its group, such as "Host factors": the conceptual framework draws one box per group. Absent before the migration. */
+  variable_group?: string | null;
 };
 
 export const VARIABLE_TYPES: VariableType[] = [

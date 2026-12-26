@@ -265,6 +265,7 @@ export async function createAmendment(
           description,
           display_order,
           objective_refs,
+          variable_group,
         }) => ({
           protocol_version_id: newVersion.id,
           variable_name,
@@ -277,6 +278,8 @@ export async function createAmendment(
           description,
           display_order,
           ...(objective_refs ? { objective_refs } : {}),
+          // Present only once the variable groups migration has run, so the copy works before it too.
+          ...(variable_group ? { variable_group } : {}),
         }),
       ),
     );

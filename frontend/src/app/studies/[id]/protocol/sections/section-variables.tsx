@@ -11,6 +11,7 @@ import { saveVariables } from "../actions";
 import { useProtocolLive } from "../protocol-context";
 import { objectiveLabels } from "@/lib/protocol/options";
 import { cleanRefs, objectiveOptions } from "@/lib/protocol/objective-links";
+import { THEME_LABELS, groupOfRole, themeOf } from "@/lib/protocol/framework";
 
 type DraftVariable = {
   /** Identifies the row while editing: the stored row's id, or a new one for rows added here. */
@@ -25,6 +26,8 @@ type DraftVariable = {
   description: string;
   /** Refs of the objectives this variable serves. */
   objective_refs: string[];
+  /** Its group in the conceptual framework, such as "Host factors"; empty for none. */
+  variable_group: string;
   /** Codes and their labels (set in the Questionnaire Builder). Not edited here, but kept on every save. */
   value_labels: Record<string, string> | null;
 };
@@ -43,6 +46,7 @@ function toDraft(v: VariableRow): DraftVariable {
     measurement_timepoint: v.measurement_timepoint ?? "",
     description: v.description ?? "",
     objective_refs: cleanRefs(v.objective_refs),
+    variable_group: v.variable_group ?? "",
     value_labels: v.value_labels ?? null,
   };
 }
@@ -74,6 +78,7 @@ const emptyDraft = (): DraftVariable => ({
   measurement_timepoint: "",
   description: "",
   objective_refs: [],
+  variable_group: "",
   value_labels: null,
 });
 
@@ -118,6 +123,7 @@ export function SectionVariables({
             measurement_timepoint: d.measurement_timepoint || null,
             description: d.description || null,
             objective_refs: d.objective_refs,
+            variable_group: d.variable_group.trim() || null,
           };
         });
       const result = await saveVariables(versionId, studyId, payload);
@@ -152,6 +158,7 @@ export function SectionVariables({
         description: d.description || null,
         display_order: i,
         objective_refs: d.objective_refs,
+        variable_group: d.variable_group.trim() || null,
       };
     });
     onChange(rows);
@@ -161,11 +168,17 @@ export function SectionVariables({
     recompute(drafts.map((d, idx) => (idx === i ? { ...d, ...patch } : d)));
   }
 
+  // Groups offered for the framework: the ones already used here, then the usual themes.
+  const groupChoices = [...new Set([...drafts.map((d) => d.variable_group.trim()).filter(Boolean), ...THEME_LABELS])];
+
   return (
     <div className="flex flex-col gap-4">
       <div>
         <h2 className="text-lg font-semibold text-navy">Variables</h2>
       </div>
+      <datalist id={`variable-groups-${versionId}`}>
+        {groupChoices.map((g) => <option key={g} value={g} />)}
+      </datalist>
 
       {!readOnly && (
         <div className="flex items-center justify-between gap-3">
@@ -255,6 +268,18 @@ export function SectionVariables({
                 className="min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none disabled:opacity-60"
               />
             </div>
+            {groupOfRole(d.role) && (
+              <input
+                value={d.variable_group}
+                disabled={readOnly}
+                list={`variable-groups-${versionId}`}
+                maxLength={80}
+                aria-label={`Variable ${i + 1} group`}
+                onChange={(e) => update(i, { variable_group: e.target.value })}
+                placeholder={`Group in the framework${d.role === "outcome" ? ", e.g. Ocular manifestations" : `, e.g. ${themeOf(d.variable_name)?.label ?? "Host factors"}`}`}
+                className="min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-sm text-navy outline-none focus:border-navy/35 disabled:opacity-60"
+              />
+            )}
             {options.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Objectives variable ${i + 1} serves`}>
                 <span className="text-xs text-navy/60">Serves</span>

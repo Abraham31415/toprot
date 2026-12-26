@@ -84,7 +84,7 @@ describe("saveVariables", () => {
     const r = await saveVariables("v1", "s1", [v(" Age ", "age"), v("  ", "blank"), v("BMI", "bmi")]);
     expect(rpc).toHaveBeenCalledWith("replace_protocol_variables", {
       version_id: "v1",
-      rows: [{ ...v("Age", "age"), objective_refs: [] }, { ...v("BMI", "bmi"), objective_refs: [] }],
+      rows: [{ ...v("Age", "age"), objective_refs: [], variable_group: null }, { ...v("BMI", "bmi"), objective_refs: [], variable_group: null }],
     });
     expect(r).toEqual({ savedAt: expect.any(Number) });
     expect(revalidatePath).toHaveBeenCalledWith("/studies/s1/protocol");
