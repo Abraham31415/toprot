@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BOX_H, BOX_W, CANVAS, arrowLine, boxHeight, canvasSize, cleanFramework, draftFromVariables, frameworkSvg, frameworkText, labelLines,
+  BOX_H, BOX_W, CANVAS, arrowLine, boxHeight, canvasSize, cleanFramework, draftFromVariables, frameworkNarrative, frameworkSvg, frameworkText, labelLines,
   moveItem, nextSpot, placeVariable, removeBox, removeGone, resolveOverlaps, tidyLayout, toggleArrow, updateArrow, variablesGone,
   variablesNotPlaced, withVariableNames, wrapText, type Framework, type FrameworkVariable,
 } from "../framework";
@@ -177,6 +177,29 @@ describe("output", () => {
       "Expected relationships: Sociodemographic factors → Glaucoma (modified by sex); Comorbidities → Glaucoma.",
     ]);
     expect(frameworkText(cleanFramework({}))).toEqual([]);
+  });
+  it("explains the framework in a short paragraph built only from what was drawn", () => {
+    const f: Framework = tidyLayout({
+      ...fw,
+      boxes: [...fw.boxes, { id: "site", label: "Study site", group: "confounder", x: 0, y: 0 }, { id: "cons", label: "Consequences", group: "consequence", x: 0, y: 0, items: [{ label: "Visual impairment" }, { label: "Blindness" }] }],
+      arrows: [
+        { ...fw.arrows[0], note: "modified by HIV status." }, fw.arrows[1],
+        { from: "site", to: "v_glaucoma", dashed: true }, { from: "v_glaucoma", to: "cons", dashed: true }, { from: fw.boxes[1].id, to: fw.boxes[0].id },
+      ],
+    });
+    expect(frameworkNarrative(f)).toBe(
+      "Sociodemographic factors (age and sex) and comorbidities (diabetes) are expected to be associated with glaucoma."
+      + " Sex and study site are treated as confounders."
+      + " On the link from sociodemographic factors to glaucoma: modified by HIV status."
+      + " Glaucoma may lead to visual impairment and blindness, which the study does not measure."
+      + " The diagram also links comorbidities to sociodemographic factors.",
+    );
+    const one = draftFromVariables([{ variable_slug: "dm", variable_name: "Diabetes", role: "exposure", variable_group: "HIV status" }, { variable_slug: "g", variable_name: "Glaucoma", role: "outcome" }]);
+    expect(frameworkNarrative(one)).toBe("HIV status (diabetes) are expected to be associated with glaucoma.");
+    const plain: Framework = { ...one, boxes: [{ id: "a", variable: "dm", label: "Diabetes", group: "independent", x: 20, y: 56 }, one.boxes[1]], arrows: [{ from: "a", to: one.boxes[1].id }] };
+    expect(frameworkNarrative(plain)).toBe("Diabetes is expected to be associated with glaucoma.");
+    expect(frameworkNarrative(cleanFramework({}))).toBe("");
+    expect(frameworkNarrative(f)).not.toContain("→");
   });
   it("wraps long labels instead of cutting them", () => {
     expect(labelLines("Duration of diabetes mellitus in years since diagnosis")).toEqual(["Duration of diabetes", "mellitus in years since", "diagnosis"]);

@@ -2,7 +2,7 @@ import type { DocNode } from "./doc";
 import { DESIGN_TOPICS, topicAnswers, type DesignTopic } from "@/lib/protocol/design-details";
 import { cleanSites, sitesPhrase } from "@/lib/protocol/sites";
 import { objectiveSizeText } from "@/lib/protocol/objective-sample-size";
-import { cleanFramework, frameworkText, withVariableNames, type Framework } from "@/lib/protocol/framework";
+import { cleanFramework, frameworkNarrative, withVariableNames, type Framework } from "@/lib/protocol/framework";
 import type { VariableRole } from "@/lib/protocol/types";
 import { frontSections } from "@/lib/protocol/background";
 import { placeCitations } from "@/lib/protocol/background-cites";
@@ -407,7 +407,11 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
     case "questionnaires":
       return questionnairesContent(p.questionnaires ?? []);
     case "conceptual_framework":
-      return frameworkText(currentFramework(p)).map((l) => para(txt(l)));
+    {
+      // A short paragraph explaining the figure, built only from what the researcher drew (the figure goes under it).
+      const text = frameworkNarrative(currentFramework(p));
+      return text ? [para(txt(text))] : [];
+    }
     case "variables": {
       const vars = (p.variables ?? []).filter((v) => v.role !== "identifier" && clean(v.variable_name));
       return ROLE_ORDER.flatMap(([role, label]) => {

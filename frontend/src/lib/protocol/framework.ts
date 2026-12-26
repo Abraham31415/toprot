@@ -524,6 +524,63 @@ export function frameworkText(fw: Framework): string[] {
   return lines;
 }
 
+/** A name inside a sentence: lower case at the start unless it is an acronym or a proper word ("HIV", "COPD medications" stay). */
+const inSentence = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/**
+ * The framework as a short paragraph, the way a protocol explains the figure under it. Built only from what the researcher drew:
+ * the boxes, their variables, the confounder marks, the arrows and their notes, and any consequences box. Nothing is added. Each
+ * outcome box gets one sentence naming the groups with arrows to it; then the confounders; then each arrow's note; then the
+ * consequences; then any other arrow. Empty when there are no boxes.
+ */
+export function frameworkNarrative(fw: Framework): string {
+  if (!fw.boxes.length) return "";
+  const byId = new Map(fw.boxes.map((b) => [b.id, b]));
+  /** A box named with its variables, as "host factors (age, sex and occupation)". */
+  const named = (b: FrameworkBox) => {
+    const label = inSentence(b.label);
+    if (!isGrouped(b)) return label;
+    const items = b.items!.map((i) => inSentence(i.label)).filter((l) => l.toLowerCase() !== label.toLowerCase());
+    return items.length ? `${label} (${andList(items)})` : label;
+  };
+  // A group heading reads as plural ("Host factors are"); a single variable as singular ("Diabetes is").
+  const plural = (bs: FrameworkBox[]) => bs.length > 1 || bs.some(isGrouped);
+  const used = new Set<string>();
+  const sentences: string[] = [];
+  for (const out of fw.boxes.filter((b) => b.group === "dependent")) {
+    const into = fw.arrows.filter((a) => a.to === out.id && byId.get(a.from) && byId.get(a.from)!.group !== "confounder" && byId.get(a.from)!.group !== "consequence");
+    if (!into.length) continue;
+    into.forEach((a) => used.add(`${a.from}>${a.to}`));
+    const from = into.map((a) => byId.get(a.from)!);
+    sentences.push(`${capital(andList(from.map(named)))} ${plural(from) ? "are" : "is"} expected to be associated with ${named(out)}.`);
+  }
+  const confounders = [
+    ...fw.boxes.filter((b) => b.group !== "confounder").flatMap((b) => (b.items ? b.items.filter((i) => i.confounder).map((i) => i.label) : b.confounder ? [b.label] : [])),
+    ...fw.boxes.filter((b) => b.group === "confounder").flatMap((b) => (b.items ? b.items.map((i) => i.label) : [b.label])),
+  ].map(inSentence);
+  if (confounders.length) sentences.push(`${capital(andList(confounders))} ${confounders.length > 1 ? "are" : "is"} treated as ${confounders.length > 1 ? "confounders" : "a confounder"}.`);
+  for (const a of fw.arrows.filter((x) => x.note)) {
+    const f = byId.get(a.from), t = byId.get(a.to);
+    if (f && t) sentences.push(`On the link from ${inSentence(f.label)} to ${inSentence(t.label)}: ${a.note!.trim().replace(/\.$/, "")}.`);
+  }
+  const cons = fw.boxes.filter((b) => b.group === "consequence");
+  if (cons.length) {
+    const lead = fw.arrows.filter((a) => cons.some((c) => c.id === a.to) && byId.get(a.from)?.group === "dependent");
+    lead.forEach((a) => used.add(`${a.from}>${a.to}`));
+    const what = andList(cons.flatMap((c) => (c.items ? c.items.map((i) => inSentence(i.label)) : [inSentence(c.label)])));
+    const from = [...new Set(lead.map((a) => inSentence(byId.get(a.from)!.label)))];
+    sentences.push(from.length
+      ? `${capital(andList(from))} may lead to ${what}, which the study does not measure.`
+      : `Possible consequences, which the study does not measure, are ${what}.`);
+  }
+  const rest = fw.arrows.filter((a) => !used.has(`${a.from}>${a.to}`) && byId.get(a.from)?.group !== "confounder" && byId.get(a.from) && byId.get(a.to));
+  if (rest.length) sentences.push(`The diagram also links ${andList(rest.map((a) => `${inSentence(byId.get(a.from)!.label)} to ${inSentence(byId.get(a.to)!.label)}`))}.`);
+  return sentences.join(" ");
+}
+
 /**
  * Keeps the framework in step with the Variables list: boxes that stand for a variable take its current name, and each variable is
  * marked as a confounder when its role is covariate (and unmarked when it is not). A box whose variable was deleted keeps its last name.
