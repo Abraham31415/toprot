@@ -10,6 +10,8 @@ import { reportLinks } from "@/lib/review/included";
 import type { RefRow } from "@/lib/refs/convert";
 import type { FullText, TitleAbstract } from "@/lib/review/prisma";
 import { criteriaKey, reviewCriteria, type Suggestion } from "@/lib/review/suggest";
+import type { FullTextSuggestion } from "@/lib/review/fulltext-suggest";
+import { linkedPdfs } from "@/lib/review/pdf-passages";
 import { consensus, pairAgreements, type Stage, type Vote } from "@/lib/review/dual";
 import { ScreeningWorkspace, type DualData, type LoggedSearch } from "./workspace";
 
@@ -23,7 +25,7 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
   if (!profile) redirect("/login");
   if (!study) notFound();
 
-  const [refs, collections0, searches, screening, settings, role, criteria, suggested, links] = await Promise.all([
+  const [refs, collections0, searches, screening, settings, role, criteria, suggested, links, pdfs, ftSaved] = await Promise.all([
     // Every record's id and collection only: a review can hold tens of thousands, and the browser asks for the details of those on screen.
     allRows<{ id: string; collection_id: string | null }>((from, to) => supabase.from("study_references").select("id, collection_id").eq("study_id", studyId).order("display_order").order("id").range(from, to)),
     supabase.from("reference_collections").select("id, name, in_review, other_methods").eq("study_id", studyId).order("name"),
@@ -35,6 +37,9 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
     allRows<{ reference_id: string; suggestion: string; reason: string; criteria: string[] | null; quote: string | null; downgraded_from: string | null; criteria_key: string }>((from, to) =>
       supabase.from("reference_screening_suggestions").select("reference_id, suggestion, reason, criteria, quote, downgraded_from, criteria_key").eq("study_id", studyId).order("reference_id").range(from, to)),
     reportLinks(supabase, studyId),
+    linkedPdfs(supabase, studyId),
+    // The signed-in person's own full-text suggestions. Missing before 20270323090000_review_ai_fulltext_rob.sql: then there are none.
+    supabase.from("review_ai_suggestions").select("reference_id, payload").eq("study_id", studyId).eq("kind", "full_text").eq("created_by", profile.id).limit(5000),
   ]);
   // Before 20270318090000_review_study_reports.sql, collections have no other_methods column: read them without it.
   const collections = collections0.error
@@ -62,6 +67,8 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
     referenceId: x.reference_id as string, suggestion: x.suggestion as Suggestion["suggestion"], reason: x.reason as string, criteria: (x.criteria as string[]) ?? [],
     quote: (x.quote as string | null) ?? null, ...(x.downgraded_from ? { downgradedFrom: x.downgraded_from as "include" | "exclude" } : {}),
   }]));
+  const ftSuggestions: Record<string, FullTextSuggestion> = Object.fromEntries(((ftSaved.data ?? []) as { reference_id: string; payload: FullTextSuggestion & { criteriaKey?: string } }[])
+    .filter((x) => x.payload?.criteriaKey === key).map((x) => { const { criteriaKey: _k, ...rest } = x.payload as FullTextSuggestion & { criteriaKey?: string; pdf?: unknown }; void _k; return [x.reference_id, rest]; }));
   const decisions = Object.fromEntries((screening.data ?? []).map((d) => [d.reference_id as string, {
     titleAbstract: d.title_abstract as TitleAbstract | null, fullText: d.full_text as FullText | null, reason: (d.exclusion_reason as string) ?? "",
   }]));
@@ -84,7 +91,7 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
             studyId={study.id} studyTitle={study.title} canWrite={can(role, "write")} references={references}
             collections={cols.map((c) => ({ id: c.id, name: c.name }))} reviewCollections={cols.filter((c) => c.in_review).map((c) => c.id)} searches={logged} decisions={decisions}
             otherCollections={collections0.error ? null : cols.filter((c) => c.other_methods).map((c) => c.id)} links={links} includedLabels={includedLabels}
-            criteria={criteria} suggestions={suggestions} dual={dual} userId={profile.id}
+            criteria={criteria} suggestions={suggestions} dual={dual} userId={profile.id} pdfs={pdfs} ftSuggestions={ftSuggestions}
             settings={{
               duplicates: (settings.data?.duplicates_removed as number) ?? 0, automation: (settings.data?.automation_removed as number) ?? 0, other: (settings.data?.other_removed as number) ?? 0,
             }}
