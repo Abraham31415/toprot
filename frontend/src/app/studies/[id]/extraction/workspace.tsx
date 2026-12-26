@@ -167,6 +167,8 @@ function Studies({ studyId, canWrite, userId, fields, records, setRecords, names
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<string | null>(null);
+  // Kept here, per study, so a fill still reading (or its suggestions) is not lost when another study is opened.
+  const [fills, setFills] = useState<Record<string, ExtractionFill>>({});
   const shown = useMemo(() => records.filter((r) => filter === "all" || (filter === "todo" ? !r.saved : filter === "unchecked" ? r.saved && !r.checkedBy : !!r.checkedBy)), [records, filter]);
   const who = (id: string | null) => (id === userId ? "you" : id ? names[id] ?? "another reviewer" : "");
 
@@ -194,6 +196,7 @@ function Studies({ studyId, canWrite, userId, fields, records, setRecords, names
               <button type="button" className={btn} aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : canWrite ? (r.saved ? "Edit" : "Extract") : "View"}</button>
             </div>
             {open === r.id && <RecordForm studyId={studyId} canWrite={canWrite} userId={userId} fields={fields} record={r} onError={onError}
+              fill={fills[r.id] ?? null} setFill={(f) => setFills((m) => { const n = { ...m }; if (f) n[r.id] = f; else delete n[r.id]; return n; })}
               onSaved={(next) => setRecords((all) => all.map((x) => (x.id === r.id ? { ...x, ...next } : x)))} />}
           </li>
         ))}
@@ -203,14 +206,16 @@ function Studies({ studyId, canWrite, userId, fields, records, setRecords, names
   );
 }
 
-function RecordForm({ studyId, canWrite, userId, fields, record, onSaved, onError }: {
+type ExtractionFill = { busy: boolean; response?: ExtractionFillResponse };
+
+function RecordForm({ studyId, canWrite, userId, fields, record, fill, setFill, onSaved, onError }: {
   studyId: string; canWrite: boolean; userId: string; fields: ExtractionField[]; record: StudyRecord;
+  fill: ExtractionFill | null; setFill: (f: ExtractionFill | null) => void;
   onSaved: (r: Partial<StudyRecord>) => void; onError: (t: string) => void;
 }) {
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, record.values[f.key] === undefined || record.values[f.key] === null ? "" : String(record.values[f.key])])));
   const [pending, start] = useTransition();
   const [note, setNote] = useState("");
-  const [fill, setFill] = useState<{ busy: boolean; response?: ExtractionFillResponse } | null>(null);
   const fromPdf = async () => {
     setFill({ busy: true });
     setFill({ busy: false, response: await proposeExtraction(studyId, record.id, crypto.randomUUID()) });
