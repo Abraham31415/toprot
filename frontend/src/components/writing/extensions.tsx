@@ -93,7 +93,7 @@ export const Citation = Node.create({
 });
 
 function FigureView(props: ReactNodeViewProps) {
-  const { path, alt, caption, width, height, linkedChart, chartVersion, linkLost } = props.node.attrs as { path: string; alt: string; caption: string; width: number; height: number; linkedChart?: string | null; chartVersion?: number; linkLost?: boolean };
+  const { path, alt, caption, width, height, linkedChart, chartVersion, linkLost, linkedReview } = props.node.attrs as { path: string; alt: string; caption: string; width: number; height: number; linkedChart?: string | null; chartVersion?: number; linkLost?: boolean; linkedReview?: string | null };
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -110,6 +110,7 @@ function FigureView(props: ReactNodeViewProps) {
             {linkLost ? "Was linked to a Data Studio chart that no longer exists" : `Linked to a Data Studio chart${chartVersion ? `, dataset version ${chartVersion}` : ""}`}
           </p>
         )}
+        {linkedReview && <p className="self-start font-sans text-xs text-navy/60">Linked to the review</p>}
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={url} alt={alt} width={width} height={height} className="max-h-96 w-auto max-w-full object-contain" onError={() => setFailed(true)} />
@@ -137,7 +138,7 @@ export const Figure = Node.create({
   atom: true,
   draggable: true,
   addAttributes() {
-    return { path: { default: "" }, alt: { default: "" }, caption: { default: "" }, width: { default: 600 }, height: { default: 400 }, linkedChart: { default: null }, chartVersion: { default: 0 }, linkLost: { default: false } };
+    return { path: { default: "" }, alt: { default: "" }, caption: { default: "" }, width: { default: 600 }, height: { default: 400 }, linkedChart: { default: null }, chartVersion: { default: 0 }, linkLost: { default: false }, linkedReview: { default: null } };
   },
   parseHTML() { return [{ tag: "figure[data-figure-node]" }]; },
   renderHTML({ HTMLAttributes }) { return ["figure", mergeAttributes({ "data-figure-node": "" }, HTMLAttributes)]; },
@@ -229,6 +230,8 @@ export function buildExtensions(placeholder: string, opts: { onSelectThread?: (t
           ...this.parent?.(),
           linkedAnalysis: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-linked-analysis"), renderHTML: (a: { linkedAnalysis?: string | null }) => (a.linkedAnalysis ? { "data-linked-analysis": a.linkedAnalysis } : {}) },
           linkedTable: { default: null, parseHTML: (el: HTMLElement) => { const v = el.getAttribute("data-linked-table"); return v == null ? null : Number(v); }, renderHTML: (a: { linkedTable?: number | null }) => (a.linkedTable == null ? {} : { "data-linked-table": String(a.linkedTable) }) },
+          // A review report table (included studies, excluded reports, Summary of findings), refreshed from the review.
+          linkedReview: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-linked-review"), renderHTML: (a: { linkedReview?: string | null }) => (a.linkedReview ? { "data-linked-review": a.linkedReview } : {}) },
         };
       },
     }).configure({ resizable: false }),

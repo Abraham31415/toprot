@@ -65,6 +65,8 @@ describe("stage of a tab", () => {
     expect(stageOfTab("extraction", review.stages, "evidence_synthesis")).toEqual({ stage: "execution", onPath: true });
     expect(stageTabs("execution", "evidence_synthesis").map((t) => t.slug).slice(0, 3)).toEqual(["screening", "extraction", "risk-of-bias"]);
     expect(stageOfTab("risk-of-bias", review.stages, "evidence_synthesis")).toEqual({ stage: "execution", onPath: true });
+    // GRADE comes after the meta-analysis it rates.
+    expect(stageTabs("execution", "evidence_synthesis").map((t) => t.slug).slice(-2)).toEqual(["certainty", "deviations"]);
     expect(stageOfTab("evidence", review.stages, "evidence_synthesis").stage).toBe("execution");
     expect(stageOfTab("screening", full.stages, "full_study").stage).toBe("protocol");
   });

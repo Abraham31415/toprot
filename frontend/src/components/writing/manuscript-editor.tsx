@@ -27,6 +27,7 @@ import { buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
 import type { PickRef } from "./citation-dialog";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { LinkedFigureDialog, updateLinkedFigures } from "./linked-figure";
+import { ReviewInsertDialog, updateReviewItems } from "./review-insert";
 import { placeAmendments, ResultsByObjectiveDialog } from "./results-by-objective";
 import { isReportTemplate, writingListHref } from "@/lib/writing/templates";
 import { ProtocolBlockDialog, updateProtocolBlocks } from "./protocol-block-dialog";
@@ -96,10 +97,12 @@ const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 /** A PDF linked to a reference (the user's own, or shared with the project team), with the passages its owner highlighted. */
 export type RefPdf = { id: string; title: string; highlights: { page: number; quote: string; note: string | null }[] };
 
-export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId, myOrcid = null, myName = "Someone" }: {
+export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId, myOrcid = null, myName = "Someone", review = false }: {
   manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; pdfs?: Record<string, RefPdf[]>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string; myOrcid?: string | null;
   /** Shown beside this person's suggested edits. */
   myName?: string;
+  /** The project screens records (a review): offer its report tables and figures. */
+  review?: boolean;
 }) {
   const { id, studyId } = manuscript;
   // Once the editor is open and the connection is idle, fetch the on-demand panels in the background so opening one is instant.
@@ -132,6 +135,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   const [citeDialog, setCiteDialog] = useState<{ pos: number | null; items: CitationRef[]; at?: number } | null>(null);
   const [tableDialog, setTableDialog] = useState(false);
   const [figureDialog, setFigureDialog] = useState(false);
+  const [reviewDialog, setReviewDialog] = useState(false);
   const [resultsDialog, setResultsDialog] = useState(false);
   const [protocolDialog, setProtocolDialog] = useState(false);
   const [exporting, setExporting] = useState<null | "docx" | "pdf">(null);
@@ -585,6 +589,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
           <Sep />
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setTableDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio table</button>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setFigureDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio chart</button>
+          {review && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setReviewDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">From the review</button>}
           {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setResultsDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Results by objective</button>}
           {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => { if (editor) setMessage(await placeAmendments(studyId, editor)); }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Amendments and deviations</button>}
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
@@ -592,7 +597,9 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
             setMessage("Updating linked tables and figures...");
             const tables = await updateLinkedTables(studyId, editor);
             const figures = await updateLinkedFigures(studyId, editor, userId, id);
-            setMessage(figures.found ? `${tables.startsWith("This manuscript has no") ? "" : `${tables} `}Figures: ${figures.text}` : tables);
+            const fromReview = await updateReviewItems(studyId, editor, userId, id);
+            const base = figures.found ? `${tables.startsWith("This manuscript has no") ? "" : `${tables} `}Figures: ${figures.text}` : tables;
+            setMessage(fromReview.found ? `${base.startsWith("This manuscript has no") && !figures.found ? "" : `${base} `}From the review: ${fromReview.text}` : base);
           }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update linked tables and figures</button>
           {tb?.table && (
             <span className="ml-1 flex flex-wrap items-center gap-1 border-l border-line pl-2 text-xs" role="group" aria-label="Table">
@@ -776,6 +783,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       {protocolDialog && editor && <ProtocolBlockDialog studyId={studyId} editor={editor} onClose={() => setProtocolDialog(false)} onMessage={setMessage} />}
       {resultsDialog && editor && <ResultsByObjectiveDialog studyId={studyId} userId={userId} manuscriptId={id} editor={editor} onClose={() => setResultsDialog(false)} onMessage={setMessage} />}
       {figureDialog && editor && <LinkedFigureDialog studyId={studyId} userId={userId} manuscriptId={id} editor={editor} onClose={() => setFigureDialog(false)} onMessage={setMessage} />}
+      {reviewDialog && editor && <ReviewInsertDialog studyId={studyId} userId={userId} manuscriptId={id} editor={editor} onClose={() => setReviewDialog(false)} onMessage={setMessage} />}
       {tableDialog && editor && <LinkedTableDialog studyId={studyId} editor={editor} onClose={() => setTableDialog(false)} onMessage={setMessage} />}
       {citeDialog && <CitationDialog refs={pickRefs} initial={citeDialog.items} studyId={studyId} onAdd={addReferenceHere} onSubmit={insertCitation} onRemove={citeDialog.pos !== null ? removeCitation : undefined} onClose={() => setCiteDialog(null)} />}
     </div>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { Download, Sparkles, Trash2 } from "lucide-react";
+import { getReviewTable } from "@/app/studies/[id]/certainty/actions";
 import { FULL_TEXT_REASONS, prismaCounts, prismaSvg, reviewSetOf, searchStrategyText, type FullText, type TitleAbstract } from "@/lib/review/prisma";
 import { toCsv } from "@/lib/builders/instruments";
 import { ACCEPT_AS, SUGGEST_BATCH, type Criterion, type Suggestion } from "@/lib/review/suggest";
@@ -134,6 +135,11 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className={btn} onClick={() => download(`${fileSafe(studyTitle)}_PRISMA_flow.svg`, new Blob([prismaSvg(counts)], { type: "image/svg+xml" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> SVG</button>
             <button type="button" className={btn} onClick={() => void pngFromSvg(prismaSvg(counts)).then((b) => b && download(`${fileSafe(studyTitle)}_PRISMA_flow.png`, b))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> PNG (for Word)</button>
+            <button type="button" className={btn} disabled={pending} onClick={() => start(async () => {
+              const r = await getReviewTable(studyId, "excluded");
+              if (!r.table) { setMessage({ ok: false, text: r.error ?? "Could not build the list." }); return; }
+              download(`${fileSafe(studyTitle)}_excluded_full_text.csv`, new Blob([toCsv(r.table.columns, r.table.rows.map((x) => x.map((c) => (c === null ? "" : String(c)))))], { type: "text/csv;charset=utf-8" }));
+            })}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Excluded at full text, with reasons (CSV)</button>
           </div>
           <div className="mt-3 overflow-x-auto rounded-md border border-line bg-white p-3" dangerouslySetInnerHTML={{ __html: prismaSvg(counts) }} />
           <p className="mt-2 text-xs text-navy/60">Layout after the PRISMA 2020 flow diagram for new systematic reviews (Page MJ et al. BMJ 2021;372:n71). Records marked Maybe are not counted until you decide them.</p>
