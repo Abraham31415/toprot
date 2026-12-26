@@ -7,8 +7,8 @@ const PDF = new TextEncoder().encode("%PDF-1.7 test");
 
 const state: {
   user: { id: string } | null; copies: { url: string; pdfUrl?: string; host: string }[]; fetched: string[]; failUrls: Set<string>;
-  uploads: string[]; stored: Map<string, Uint8Array>; docs: Row[]; updates: Row[]; refs: Row[]; access: Row | null; upserts: Row[]; deletes: number; libraryDocs?: number;
-} = { user: null, copies: [], fetched: [], failUrls: new Set(), uploads: [], stored: new Map(), docs: [], updates: [], refs: [], access: null, upserts: [], deletes: 0 };
+  uploads: string[]; stored: Map<string, Uint8Array>; docs: Row[]; updates: Row[]; refs: Row[]; access: Row | null; upserts: Row[]; deletes: number; libraryDocs?: number; fetchTimeouts: number[]; slowMs?: number;
+} = { user: null, copies: [], fetched: [], failUrls: new Set(), uploads: [], stored: new Map(), docs: [], updates: [], refs: [], access: null, upserts: [], deletes: 0, fetchTimeouts: [] };
 
 /** A chainable query whose result is decided when it is awaited, from the table and the filters given. */
 function query(table: string, op: "select" | "update" | "delete", patch?: Row) {
@@ -77,7 +77,7 @@ vi.mock("@/lib/literature/fetch-pdf", async (orig) => {
   const real = await orig<typeof import("@/lib/literature/fetch-pdf")>();
   return {
     ...real,
-    fetchPdf: async (url: string) => { state.fetched.push(url); if (state.failUrls.has(url)) throw new real.PdfFetchError("The site holding the PDF returned an error (403).", "http"); return PDF; },
+    fetchPdf: async (url: string, opts: { timeoutMs?: number }) => { state.fetched.push(url); state.fetchTimeouts.push(opts.timeoutMs ?? -1); if (state.slowMs) vi.setSystemTime(Date.now() + state.slowMs); if (state.failUrls.has(url)) throw new real.PdfFetchError("The site holding the PDF returned an error (403).", "http"); return PDF; },
   };
 });
 
@@ -86,7 +86,7 @@ import { getLibraryAccess, saveLibraryAccess, savePdfFromDoi } from "../actions"
 beforeEach(() => {
   state.user = { id: "u1" };
   state.copies = [{ url: "https://repo.example.org/1", pdfUrl: "https://repo.example.org/1.pdf", host: "repository" }];
-  state.fetched = []; state.failUrls = new Set(); state.uploads = []; state.stored = new Map(); state.docs = []; state.updates = []; state.upserts = []; state.deletes = 0; state.access = null; state.libraryDocs = 0;
+  state.fetched = []; state.failUrls = new Set(); state.uploads = []; state.stored = new Map(); state.docs = []; state.updates = []; state.upserts = []; state.deletes = 0; state.access = null; state.libraryDocs = 0; state.fetchTimeouts = []; state.slowMs = 0;
   state.refs = [{ id: REF, study_id: STUDY, title: "A study of things", doi: "10.1000/xyz" }];
 });
 
@@ -108,6 +108,20 @@ describe("savePdfFromDoi", () => {
     state.failUrls.add("https://a.example.org/1.pdf");
     expect(await savePdfFromDoi("10.1000/xyz")).toMatchObject({ ok: true });
     expect(state.fetched).toEqual(["https://a.example.org/1.pdf", "https://b.example.org/1.pdf"]);
+  });
+  it("gives each download a time limit and stops trying once the time for the paper is used up", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      state.copies = ["a", "b", "c"].map((h) => ({ url: `https://${h}.example.org/1`, pdfUrl: `https://${h}.example.org/1.pdf`, host: "repository" }));
+      for (const h of ["a", "b", "c"]) state.failUrls.add(`https://${h}.example.org/1.pdf`);
+      state.slowMs = 16_000;
+      const r = await savePdfFromDoi("10.1000/xyz");
+      expect(r).toMatchObject({ ok: false });
+      // Two tries use 32 of the 35 seconds, so the third site is not tried.
+      expect(state.fetched).toEqual(["https://a.example.org/1.pdf", "https://b.example.org/1.pdf"]);
+      expect(state.fetchTimeouts[0]).toBe(20_000);
+      expect(state.fetchTimeouts[1]).toBeLessThanOrEqual(19_000);
+    } finally { vi.useRealTimers(); }
   });
   it("says so when there is no free PDF, or only a web page, and fetches nothing", async () => {
     state.copies = [];

@@ -400,6 +400,13 @@ export type SaveFromDoiResult =
 
 /** How many of the free PDFs a lookup returns are tried before giving up. */
 const PDF_TRIES = 3;
+/**
+ * Time for finding and downloading one paper's free PDF. Reading the file into the library comes after and needs time too, so
+ * together they stay inside the page's 60 seconds; a slow site is given up on rather than holding the request open.
+ */
+const LOOKUP_MS = 8_000;
+const DOWNLOAD_BUDGET_MS = 35_000;
+const MIN_TRY_MS = 5_000;
 
 /**
  * Saves a free PDF of a paper to the user's library. The server asks Unpaywall for the paper's free copies by DOI and downloads
@@ -427,15 +434,18 @@ export async function savePdfFromDoi(doiInput: string, opts: { studyId?: string 
   if (full) return { ok: false, error: full, limit: true };
 
   let copies;
-  try { copies = await findFreeCopies(doi, { email: process.env.LITERATURE_MAILTO || undefined }); }
+  try { copies = await findFreeCopies(doi, { email: process.env.LITERATURE_MAILTO || undefined, timeoutMs: LOOKUP_MS }); }
   catch (e) { return { ok: false, error: e instanceof FullTextError ? e.message : "The free copy could not be looked up. Try again." }; }
   const pdfUrls = [...new Set(copies.map((c) => c.pdfUrl).filter((u): u is string => !!u))].slice(0, PDF_TRIES);
   if (!pdfUrls.length) return { ok: false, noCopy: true, error: copies.length ? "The free copy is a web page, not a PDF file. Open it and download the PDF there, then upload it to your library." : "No free copy of this paper was found." };
 
   let bytes: Uint8Array | null = null;
   let why = "";
+  const deadline = Date.now() + DOWNLOAD_BUDGET_MS;
   for (const url of pdfUrls) {
-    try { bytes = await fetchPdf(url, { maxBytes: limits.maxFileBytes }); break; }
+    const left = deadline - Date.now();
+    if (left < MIN_TRY_MS) { why = why || "The site holding the PDF did not respond in time."; break; }
+    try { bytes = await fetchPdf(url, { maxBytes: limits.maxFileBytes, timeoutMs: Math.min(20_000, left) }); break; }
     catch (e) {
       if (e instanceof PdfFetchError && e.kind === "too_large") { why = uploadVerdict({ ...limits, documents: 0, bytes: 0 }, limits.maxFileBytes + 1) ?? "The PDF is over your plan's limit per file."; continue; }
       why = e instanceof PdfFetchError ? e.message : "The PDF could not be downloaded.";

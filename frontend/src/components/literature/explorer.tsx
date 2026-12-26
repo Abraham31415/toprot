@@ -17,7 +17,7 @@ import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeF
 import { Hint } from "@/components/ds/hint";
 import { FullText } from "@/components/literature/full-text";
 import { getLibraryAccess, pdfsInLibraryForDois, savePdfFromDoi } from "@/app/library/actions";
-import { pdfSummaryText, saveFreePdfs, type PdfCandidate } from "@/lib/literature/save-pdfs";
+import { createPdfQueue, pdfSummaryText, type PdfCandidate, type PdfQueueState } from "@/lib/literature/save-pdfs";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
@@ -86,7 +86,10 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [logMsg, setLogMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [alsoEvidence, setAlsoEvidence] = useState(true);
   const [alsoPdfs, setAlsoPdfs] = useState(false);
-  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string; studyId?: string; evidence?: boolean; library?: boolean } | null>(null);
+  // Free PDFs download in the background after a save, with their own progress line, so Save is free again at once.
+  const pdfQueue = useRef<ReturnType<typeof createPdfQueue> | null>(null);
+  const [pdfRun, setPdfRun] = useState<PdfQueueState | null>(null);
+  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string; studyId?: string; evidence?: boolean } | null>(null);
   const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
   const [chase, setChase] = useState<Chase | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -358,6 +361,17 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     setNewTitle("");
   }
 
+  /** Adds papers to the background PDF downloads, starting a new run when none is going. */
+  function startPdfs(items: PdfCandidate[]) {
+    if (!pdfQueue.current?.running) {
+      pdfQueue.current = createPdfQueue(
+        (doi, referenceId, sid) => savePdfFromDoi(doi, { studyId: sid, referenceId }),
+        (st) => { setPdfRun(st); if (Object.keys(st.summary.ids).length) setLibraryPdfs((m) => ({ ...m, ...st.summary.ids })); },
+      );
+    }
+    void pdfQueue.current.add(items);
+  }
+
   /** Saves the selection in batches the server accepts, and reports the totals. Stops at the first error or rate limit. */
   async function save() {
     if (!studyId || !chosen.length) return;
@@ -386,17 +400,11 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
         `${total.saved} saved`, total.skipped ? `${total.skipped} already in the project` : "", total.failed.length ? `${total.failed.length} could not be saved (${total.failed[0].reason})` : "",
         reached < chosen.length ? `${chosen.length - reached} not tried` : "", total.addedToEvidence ? `${total.addedToEvidence} added to the evidence table` : "",
       ].filter(Boolean);
-      let text = parts.join(", ") + "." + (total.evidenceError ? ` ${total.evidenceError}` : "") + (error ? ` ${error}` : "");
+      const text = parts.join(", ") + "." + (total.evidenceError ? ` ${total.evidenceError}` : "") + (error ? ` ${error}` : "");
       const ok = !total.failed.length && !total.evidenceError && !error && reached === chosen.length;
       setSaveMsg({ ok, text, studyId, evidence: total.addedToEvidence > 0 });
       if (total.saved) getLiteratureContext(studyId).then((c) => setContext(c)).catch(() => {});
-      if (alsoPdfs && forPdfs.length) {
-        const pdfs = await saveFreePdfs(forPdfs, (doi, referenceId) => savePdfFromDoi(doi, { studyId, referenceId }),
-          (done, all) => setSaveMsg({ ok, text: `${text} Saving free PDFs ${done} of ${all}...`, studyId, evidence: total.addedToEvidence > 0 }));
-        if (Object.keys(pdfs.ids).length) setLibraryPdfs((m) => ({ ...m, ...pdfs.ids }));
-        text = `${text} ${pdfSummaryText(pdfs)}`;
-        setSaveMsg({ ok: ok && !pdfs.limit && !pdfs.failed, text, studyId, evidence: total.addedToEvidence > 0, library: pdfs.saved + pdfs.inLibrary > 0 });
-      }
+      if (alsoPdfs && forPdfs.length) startPdfs(forPdfs.map((c) => ({ ...c, studyId })));
     }
     setSaving(false);
   }
@@ -708,7 +716,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
         </div>
       )}
 
-      {chosen.length > 0 && (
+      {(chosen.length > 0 || pdfRun) && (
         <section aria-label="Selected records" className="sticky bottom-3 z-10 mt-6 rounded-xl border border-cobalt bg-white p-3 shadow-lg">
           {panel === "export" && (
             <div className="mb-3 border-b border-line pb-3">
@@ -754,17 +762,28 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
               {saveMsg && (
                 <p role="status" className={`mt-2 text-sm ${saveMsg.ok ? "text-teal-ink" : "text-red-700"}`}>
                   {saveMsg.text}
-                  {saveMsg.studyId && <> <Link href={`/studies/${saveMsg.studyId}/references`} className="text-cobalt underline">Open references</Link>{saveMsg.evidence && <> · <Link href={`/studies/${saveMsg.studyId}/evidence`} className="text-cobalt underline">Evidence table</Link></>}{saveMsg.library && <> · <Link href="/library" className="text-cobalt underline">PDF library</Link></>}</>}
+                  {saveMsg.studyId && <> <Link href={`/studies/${saveMsg.studyId}/references`} className="text-cobalt underline">Open references</Link>{saveMsg.evidence && <> · <Link href={`/studies/${saveMsg.studyId}/evidence`} className="text-cobalt underline">Evidence table</Link></>}</>}
                 </p>
               )}
             </div>
           )}
-          <div className="flex items-center gap-2">
+          {pdfRun && (
+            <div role="status" className={`flex items-start gap-2 text-xs ${pdfRun.summary.limit || (!pdfRun.running && pdfRun.summary.failed) ? "text-red-700" : "text-teal-ink"} ${chosen.length ? "mb-3 border-b border-line pb-3" : ""}`}>
+              <p className="mr-auto min-w-0">
+                {pdfRun.running ? `Saving free PDFs in the background: ${pdfRun.done} of ${pdfRun.total}. You can keep working.` : pdfSummaryText(pdfRun.summary, pdfRun.stopped)}
+                {pdfRun.summary.saved + pdfRun.summary.inLibrary > 0 && <> <Link href="/library" className="text-cobalt underline">PDF library</Link></>}
+              </p>
+              {pdfRun.running
+                ? <button type="button" className="shrink-0 text-navy/70 underline hover:text-navy" onClick={() => pdfQueue.current?.stop()}>Stop</button>
+                : <button type="button" aria-label="Close the PDF summary" className="shrink-0 rounded-md p-0.5 text-navy/60 hover:text-navy" onClick={() => setPdfRun(null)}><X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+            </div>
+          )}
+          {chosen.length > 0 && <div className="flex items-center gap-2">
             <p className="mr-auto text-sm font-medium text-navy">{chosen.length} selected</p>
             <button type="button" aria-expanded={panel === "export"} className={btn} onClick={() => setPanel((x) => (x === "export" ? null : "export"))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Export</button>
             <button type="button" aria-expanded={signedIn === false ? undefined : panel === "save"} onClick={() => { if (signedIn === false) goLogIn(); else setPanel((x) => (x === "save" ? null : "save")); }} className="inline-flex items-center gap-1.5 rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-cobalt-dark"><FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Save</button>
             <button type="button" aria-label="Clear the selection" className="rounded-md p-1.5 text-navy/60 hover:text-navy" onClick={() => { setSelected(new Map()); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>
-          </div>
+          </div>}
         </section>
       )}
 
