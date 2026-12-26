@@ -6,7 +6,8 @@ import type { ParsedFile, Ref } from "./model";
 
 /** File types the reference importers take (Mendeley, Zotero, EndNote and database exports). */
 export const REFERENCE_FILE_ACCEPT = ".ris,.txt,.bib,.xml,.enw";
-export const MAX_IMPORT = 500;
+/** The most references read from one file: database exports for a large review run to tens of thousands. */
+export const MAX_IMPORT = 50_000;
 
 export type FileItem = { ref: Ref; tags: string[]; folder?: string };
 export type FileImport = { items: FileItem[]; warnings: string[]; folders: string[] };
@@ -34,7 +35,7 @@ export function parseReferenceFile(fileName: string, content: string): FileImpor
   });
   const folders = [...new Set(items.map((i) => i.folder).filter((f): f is string => !!f))];
   const warnings: string[] = [];
-  if (parsed.refs.length > MAX_IMPORT) warnings.push(`Only the first ${MAX_IMPORT} references will be imported. Import the rest in a second file.`);
+  if (parsed.refs.length > MAX_IMPORT) warnings.push(`Only the first ${MAX_IMPORT.toLocaleString("en-GB")} references will be imported. Import the rest in a second file.`);
   const local = parsed.localFiles ?? 0;
   if (local) warnings.push(`${local} reference${local === 1 ? " has" : "s have"} a PDF attached in your reference manager. Export files only say where each PDF is on your computer, so add the PDFs to your PDF library and file them under the project.`);
   if (inSeveral) warnings.push(`${inSeveral} reference${inSeveral === 1 ? " is" : "s are"} in more than one folder; each goes into the first folder listed.`);

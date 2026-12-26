@@ -634,7 +634,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
               <div id="lit-send" className="mt-2 rounded-lg border border-line bg-white p-3 text-sm text-navy">
                 {sendBlocked ? <p className="text-navy/70">{sendBlocked}</p> : (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 flex-1 basis-64">Every record of this search, up to {SEND_MAX}, goes to {studies.find((st) => st.id === studyId)?.title ?? "the project"} as a new collection, and the search is logged.</span>
+                    <span className="min-w-0 flex-1 basis-64">Every record of this search, up to {SEND_MAX.toLocaleString("en-GB")}, goes to {studies.find((st) => st.id === studyId)?.title ?? "the project"} as a new collection, and the search is logged.</span>
                     <Hint label="How it counts">
                       Each record is fetched again from its database and saved as if ticked. A paper found by several databases is added once, and one already in the project is not added again; both count as duplicates removed. Each database is logged with the records taken from it as records identified. Semantic Scholar and Crossref do not count their matches, so their top {RANKED_TOP} by relevance are taken, and the log says so. When Screening screens all of the project&apos;s references, the duplicates are added to its records removed before screening.
                     </Hint>

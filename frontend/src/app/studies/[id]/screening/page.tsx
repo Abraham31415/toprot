@@ -4,12 +4,12 @@ import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
-import { rowToRef, type RefRow } from "@/lib/refs/convert";
-import { shortCitation } from "@/lib/literature/convert";
+import { allRows } from "@/lib/supabase/all-rows";
+import type { ScreenRef } from "@/lib/review/screen-ref";
 import type { FullText, TitleAbstract } from "@/lib/review/prisma";
 import { criteriaKey, reviewCriteria, type Suggestion } from "@/lib/review/suggest";
 import { consensus, pairAgreements, type Stage, type Vote } from "@/lib/review/dual";
-import { ScreeningWorkspace, type DualData, type LoggedSearch, type ScreenRef } from "./workspace";
+import { ScreeningWorkspace, type DualData, type LoggedSearch } from "./workspace";
 
 export const metadata = { title: "Search and screening" };
 
@@ -22,29 +22,22 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
   if (!study) notFound();
 
   const [refs, collections, searches, screening, settings, role, criteria, suggested] = await Promise.all([
-    supabase.from("study_references").select("id, doi, pmid, authors, author_details, title, journal, year, volume, issue, pages, abstract, collection_id").eq("study_id", studyId).order("display_order").limit(2000),
+    // Every record's id and collection only: a review can hold tens of thousands, and the browser asks for the details of those on screen.
+    allRows<{ id: string; collection_id: string | null }>((from, to) => supabase.from("study_references").select("id, collection_id").eq("study_id", studyId).order("display_order").order("id").range(from, to)),
     supabase.from("reference_collections").select("id, name, in_review").eq("study_id", studyId).order("name"),
     supabase.from("study_searches").select("id, source, kind, query, filters, searched_on, results_count, records_identified, note").eq("study_id", studyId).order("searched_on").order("created_at"),
     allRows<{ reference_id: string; title_abstract: string | null; full_text: string | null; exclusion_reason: string | null }>((from, to) => supabase.from("reference_screening").select("reference_id, title_abstract, full_text, exclusion_reason").eq("study_id", studyId).order("reference_id").range(from, to)),
     supabase.from("study_review_settings").select("duplicates_removed, automation_removed, other_removed").eq("study_id", studyId).maybeSingle(),
     roleOf(supabase, studyId),
     reviewCriteria(supabase, studyId),
-    supabase.from("reference_screening_suggestions").select("reference_id, suggestion, reason, criteria, quote, downgraded_from, criteria_key").eq("study_id", studyId),
+    allRows<{ reference_id: string; suggestion: string; reason: string; criteria: string[] | null; quote: string | null; downgraded_from: string | null; criteria_key: string }>((from, to) =>
+      supabase.from("reference_screening_suggestions").select("reference_id, suggestion, reason, criteria, quote, downgraded_from, criteria_key").eq("study_id", studyId).order("reference_id").range(from, to)),
   ]);
-  const unavailable = !!(collections.error || searches.error || screening.error || settings.error);
+  const unavailable = !!(refs.error || collections.error || searches.error || screening.error || settings.error);
   const dual = unavailable ? null : await dualData(supabase, studyId, profile.id);
   const cols = (collections.data ?? []) as { id: string; name: string; in_review: boolean }[];
 
-  const references: ScreenRef[] = ((refs.data ?? []) as (RefRow & { id: string; collection_id: string | null })[]).map((row) => {
-    const r = rowToRef(row);
-    const names = r.authors.map((a) => a.literal ?? [a.family, a.given?.replace(/[^A-Z]/g, "")].filter(Boolean).join(" ")).filter(Boolean);
-    return {
-      id: row.id, label: shortCitation(r.authors, r.year), title: r.title,
-      authors: names.length > 6 ? `${names.slice(0, 6).join(", ")}, et al.` : names.join(", "),
-      journal: [r.journal, r.year].filter(Boolean).join(" "), abstract: r.abstract ?? "", collectionId: row.collection_id ?? null,
-      link: r.doi ? `https://doi.org/${r.doi}` : r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : "",
-    };
-  });
+  const references: ScreenRef[] = refs.data.map((row) => ({ id: row.id, collectionId: row.collection_id ?? null }));
   const logged: LoggedSearch[] = (searches.data ?? []).map((s) => ({
     id: s.id as string, source: s.source as string, kind: s.kind as LoggedSearch["kind"], query: s.query as string, filters: (s.filters as string) ?? "",
     searchedOn: s.searched_on as string, resultsCount: s.results_count as number | null, recordsIdentified: s.records_identified as number | null, note: (s.note as string) ?? "",
@@ -88,20 +81,6 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
 }
 
 type Db = Awaited<ReturnType<typeof createClient>>;
-type Page<T> = PromiseLike<{ data: T[] | null; error: unknown }>;
-
-/** Every row of a query, read 1,000 at a time (the most the database returns at once). */
-async function allRows<T>(page: (from: number, to: number) => Page<T>): Promise<{ data: T[]; error: unknown }> {
-  const out: T[] = [];
-  for (let from = 0; from < 100_000; from += 1000) {
-    const { data, error } = await page(from, from + 999);
-    if (error) return { data: out, error };
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
-  }
-  return { data: out, error: null };
-}
-
 /**
  * Dual screening for the signed-in reviewer: whether it is on, and per record and stage the state, the reviewer's own vote and the
  * others' votes (shown only once the reviewer has voted or the record has its two votes, so screening stays blind). Agreement between

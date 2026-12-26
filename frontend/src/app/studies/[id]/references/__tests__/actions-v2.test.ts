@@ -15,6 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({
         for (const m of ["eq", "in"]) c[m] = (col: string, v: unknown) => { op.filters.push([m, col, v]); return c; };
         c.select = () => c;
         c.order = () => c;
+        c.range = () => c;
         let recorded = false;
         c.single = async () => { done(); return { data: { id: "new-id" }, error: S.error ? { message: S.error } : null }; };
         const done = () => { if (recorded) return { data: null, error: null, count: 0 }; recorded = true; return doneInner(); };

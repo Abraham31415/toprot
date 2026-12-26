@@ -8,7 +8,7 @@ import { RANKED_ONLY, SOURCE_INFO, type LitSource, type SearchResult, type Work 
 // records in batches (each record fetched again from its source, as for ticked rows), so no single request runs for minutes.
 
 /** The most records one send adds. */
-export const SEND_MAX = 500;
+export const SEND_MAX = 5_000;
 /**
  * Semantic Scholar and Crossref rank every paper that matches any of the words, so their searches have no natural end. A send
  * takes their first RANKED_TOP by relevance, says so in the log, and records that number as the records identified.
@@ -44,7 +44,7 @@ export function planSend(firsts: { source: LitSource; total: number }[]): { plan
     plan.push({ source: f.source, total: f.total, ranked, want: ranked ? Math.min(RANKED_TOP, f.total, reach) : f.total });
   }
   const records = plan.reduce((n, p) => n + p.want, 0);
-  if (records > SEND_MAX) return { error: `This search finds ${records.toLocaleString("en-GB")} records; at most ${SEND_MAX} can be sent at once. Narrow the search, for example by years, and send each part.` };
+  if (records > SEND_MAX) return { error: `This search finds ${records.toLocaleString("en-GB")} records; at most ${SEND_MAX.toLocaleString("en-GB")} can be sent at once. Narrow the search, for example by years, and send each part.` };
   if (!records) return { error: "This search found no records to send." };
   return { plan, records };
 }

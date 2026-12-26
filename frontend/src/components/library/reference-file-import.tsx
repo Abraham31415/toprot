@@ -26,7 +26,7 @@ export function ReferenceFileImport({ studies }: { studies: { id: string; title:
   async function onFile(file: File | undefined) {
     if (!file) return;
     setNote(null);
-    if (file.size > 20_000_000) { setStaged(null); setNote({ kind: "error", text: "That file is over 20 MB. Split it and import in parts." }); return; }
+    if (file.size > 150_000_000) { setStaged(null); setNote({ kind: "error", text: "That file is over 150 MB. Split it and import in parts." }); return; }
     const parsed = parseReferenceFile(file.name, await file.text());
     if ("error" in parsed) { setStaged(null); setNote({ kind: "error", text: parsed.error }); return; }
     setStaged({ ...parsed, label: file.name });
