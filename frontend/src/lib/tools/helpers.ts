@@ -12,6 +12,15 @@ export const pctCi = (i: { lower: number; upper: number }): string => `${pct(i.l
 
 const isVisible = (f: Field, raw: Record<string, string>) => !f.showIf || raw[f.showIf.id] === f.showIf.equals;
 
+/**
+ * The browser attributes of a number field's input. Decimal fields get step="any": with a numeric step the browser only accepts
+ * min + k x step, so a min of 0.001 with a step of 0.01 turned away the example 0.5 and blocked Calculate. Whole-number fields
+ * get step 1 from a whole-number base, which accepts every whole number in range.
+ */
+export const numberInputAttrs = (f: Field): { min?: number; max?: number; step: number | "any" } => ({
+  min: f.min, max: f.max, step: f.integer ? 1 : "any",
+});
+
 /** Parse and range-check every visible number field. Returns an error message naming the field. */
 export function parseNumbers(fields: Field[], raw: Record<string, string>): { n: Record<string, number> } | { error: string } {
   const n: Record<string, number> = {};
@@ -23,6 +32,7 @@ export function parseNumbers(fields: Field[], raw: Record<string, string>): { n:
     if (!Number.isFinite(v)) return { error: `${f.label} must be a number.` };
     if (f.min !== undefined && v < f.min) return { error: `${f.label} must be at least ${f.min}.` };
     if (f.max !== undefined && v > f.max) return { error: `${f.label} must be at most ${f.max}.` };
+    if (f.integer && !Number.isInteger(v)) return { error: `${f.label} must be a whole number.` };
     n[f.id] = v;
   }
   return { n };
@@ -77,19 +87,19 @@ export function parseCountTable(text: string, limits: { minRows: number; maxRows
 }
 
 export const CONF_FIELD: Field = {
-  id: "conf", label: "Confidence level", kind: "number", default: "0.95", min: 0.5, max: 0.999, step: 0.01,
+  id: "conf", label: "Confidence level", kind: "number", default: "0.95", min: 0.5, max: 0.999,
   help: "0.95 is the usual choice. It sets the two-sided significance level (alpha = 1 - confidence).",
 };
 export const POWER_FIELD: Field = {
-  id: "power", label: "Power", kind: "number", default: "0.8", min: 0.5, max: 0.999, step: 0.01,
+  id: "power", label: "Power", kind: "number", default: "0.8", min: 0.5, max: 0.999,
   help: "Probability of detecting the effect if it is real. 0.80 is the usual minimum; 0.90 is common for trials.",
 };
 export const RATIO_FIELD: Field = {
-  id: "ratio", label: "Allocation ratio (group 2 : group 1)", kind: "number", default: "1", min: 0.1, max: 20, step: 0.1,
+  id: "ratio", label: "Allocation ratio (group 2 : group 1)", kind: "number", default: "1", min: 0.1, max: 20,
   help: "1 means equal group sizes. 2 means group 2 is twice as large as group 1.",
 };
 export const NONRESPONSE_FIELD: Field = {
-  id: "nonresponse", label: "Expected nonresponse or dropout", kind: "number", default: "0", min: 0, max: 0.95, step: 0.01,
+  id: "nonresponse", label: "Expected nonresponse or dropout", kind: "number", default: "0", min: 0, max: 0.95,
   help: "Proportion expected to be lost or refuse, e.g. 0.10 for 10%. The sample is inflated by 1 / (1 - rate).",
 };
 

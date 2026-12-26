@@ -8,7 +8,11 @@ export type Field = {
   help?: string;
   min?: number;
   max?: number;
-  step?: number;
+  /**
+   * Whole numbers only (counts, sample sizes). Other number fields take any decimal: the input is rendered with step="any" so the
+   * browser never rejects a value such as 0.5 for not sitting on a step grid. Ranges and whole numbers are checked by parseNumbers.
+   */
+  integer?: boolean;
   options?: FieldOption[];
   placeholder?: string;
   /** For kind "textarea": visible rows. */

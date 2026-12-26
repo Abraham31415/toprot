@@ -33,7 +33,7 @@ const dataField = (id: string, label: string, def: string, help?: string): Field
   id, label, kind: "textarea", default: def, placeholder: "Separate values with spaces, commas or new lines", help,
 });
 
-const cell = (id: string, label: string, def: string): Field => ({ id, label, kind: "number", default: def, min: 0, step: 1 });
+const cell = (id: string, label: string, def: string): Field => ({ id, label, kind: "number", default: def, min: 0, integer: true });
 
 function two(raw: Record<string, string>, a: string, b: string, la: string, lb: string, paired = false): { x: number[]; y: number[] } | string {
   const x = parseList(raw[a] ?? "", la), y = parseList(raw[b] ?? "", lb);
@@ -178,7 +178,7 @@ export const STAT_CALCULATORS: Calculator[] = [
     summary: "t-based confidence interval from a mean, SD and sample size.",
     keywords: ["confidence interval", "mean", "t distribution", "CI"],
     description: "Enter summary statistics from your data or from a paper.",
-    fields: [{ id: "m", label: "Mean", kind: "number", default: "5.5", step: 0.01 }, { id: "s", label: "Standard deviation", kind: "number", default: "0.5", min: 0, step: 0.01 }, { id: "n", label: "Sample size", kind: "number", default: "10", min: 2, step: 1 }, CONF_FIELD],
+    fields: [{ id: "m", label: "Mean", kind: "number", default: "5.5" }, { id: "s", label: "Standard deviation", kind: "number", default: "0.5", min: 0 }, { id: "n", label: "Sample size", kind: "number", default: "10", min: 2, integer: true }, CONF_FIELD],
     formula: "CI = mean +/- t(1 - a/2, n - 1) x SD / sqrt(n).",
     assumptions: ["Random sample from an approximately normal population, or a large sample."],
     limitations: ["Not valid for skewed data in small samples."],
@@ -193,7 +193,7 @@ export const STAT_CALCULATORS: Calculator[] = [
     summary: "Wilson score and Clopper-Pearson exact intervals for a proportion.",
     keywords: ["confidence interval", "proportion", "Wilson", "Clopper-Pearson", "exact", "binomial"],
     description: "Enter the number of events and the total. Both a Wilson score interval and an exact interval are shown.",
-    fields: [{ id: "x", label: "Number with the outcome", kind: "number", default: "12", min: 0, step: 1 }, { id: "n", label: "Total", kind: "number", default: "40", min: 1, step: 1 }, CONF_FIELD],
+    fields: [{ id: "x", label: "Number with the outcome", kind: "number", default: "12", min: 0, integer: true }, { id: "n", label: "Total", kind: "number", default: "40", min: 1, integer: true }, CONF_FIELD],
     formula: "Wilson: (p + z^2/2n +/- z sqrt(p(1 - p)/n + z^2/4n^2)) / (1 + z^2/n).   Clopper-Pearson: beta-distribution quantiles.",
     assumptions: ["Independent observations with a common probability."],
     limitations: ["Wilson is approximate but accurate. Exact is conservative. Neither accounts for clustering."],
@@ -210,7 +210,7 @@ export const STAT_CALCULATORS: Calculator[] = [
     summary: "Test whether a mean differs from a reference value.",
     keywords: ["t-test", "one sample", "mean", "hypothesis test"],
     description: "Compares the mean of one sample with a hypothesised value.",
-    fields: [dataField("x", "Values", "5.1 4.9 6.2 5.8 6.0 5.5 4.7 5.3 6.1 5.9"), { id: "mu", label: "Hypothesised mean", kind: "number", default: "5", step: 0.01 }, CONF_FIELD],
+    fields: [dataField("x", "Values", "5.1 4.9 6.2 5.8 6.0 5.5 4.7 5.3 6.1 5.9"), { id: "mu", label: "Hypothesised mean", kind: "number", default: "5" }, CONF_FIELD],
     formula: "t = (mean - mu0) / (SD / sqrt(n)),  df = n - 1.",
     assumptions: ["Independent observations.", "Approximately normal data, or a large sample."],
     limitations: ["Sensitive to outliers in small samples."],
@@ -265,7 +265,7 @@ export const STAT_CALCULATORS: Calculator[] = [
       { id: "observed", label: "Observed count in each category", kind: "textarea", default: "18 22 30 30", rows: 2, placeholder: "Separate with spaces, commas or new lines", showIf: { id: "mode", equals: "gof" } },
       { id: "expected", label: "Expected proportions (optional)", kind: "textarea", default: "", rows: 2, placeholder: "Leave blank to test equal proportions", help: "One value per category, in the same order. Proportions, percentages or expected counts all work: they are rescaled to the total.", showIf: { id: "mode", equals: "gof" } },
       { id: "stat", label: "Chi-square statistic", kind: "number", default: "7.5", min: 0, showIf: { id: "mode", equals: "stat" } },
-      { id: "df", label: "Degrees of freedom", kind: "number", default: "3", min: 1, max: 1000, step: 1, showIf: { id: "mode", equals: "stat" } },
+      { id: "df", label: "Degrees of freedom", kind: "number", default: "3", min: 1, max: 1000, integer: true, showIf: { id: "mode", equals: "stat" } },
     ],
     formula: "Independence: chi2 = sum((O - E)^2 / E), E = row total x column total / N, df = (r - 1)(c - 1); Yates (2 x 2 only): (|O - E| - 0.5)^2 / E. Adjusted residual = (O - E) / sqrt(E (1 - row total / N)(1 - column total / N)). Goodness of fit: E = N x expected proportion, df = k - 1. p = upper tail of the chi-square distribution.",
     assumptions: ["Independent observations: each participant is counted in one cell only.", "Expected counts of at least 5 in at least 80% of cells and none below 1 (Cochran's rule).", "For goodness of fit, the expected proportions are set before looking at the data."],
@@ -507,7 +507,7 @@ export const EPI_CALCULATORS: Calculator[] = [
     summary: "Proportion with a confidence interval, for point prevalence or cumulative incidence.",
     keywords: ["prevalence", "cumulative incidence", "risk", "proportion", "Wilson"],
     description: "Prevalence counts existing cases at one time. Cumulative incidence counts new cases among people at risk over a stated period.",
-    fields: [{ id: "kind", label: "Measure", kind: "select", default: "prevalence", options: [{ value: "prevalence", label: "Point prevalence" }, { value: "incidence", label: "Cumulative incidence (risk)" }] }, { id: "x", label: "Number of cases", kind: "number", default: "42", min: 0, step: 1 }, { id: "n", label: "Population examined (or at risk at start)", kind: "number", default: "500", min: 1, step: 1 }, CONF_FIELD],
+    fields: [{ id: "kind", label: "Measure", kind: "select", default: "prevalence", options: [{ value: "prevalence", label: "Point prevalence" }, { value: "incidence", label: "Cumulative incidence (risk)" }] }, { id: "x", label: "Number of cases", kind: "number", default: "42", min: 0, integer: true }, { id: "n", label: "Population examined (or at risk at start)", kind: "number", default: "500", min: 1, integer: true }, CONF_FIELD],
     formula: "Proportion = cases / N, with a Wilson score interval. Cumulative incidence requires everyone to be free of the outcome at the start and followed for the whole period.",
     assumptions: ["Random sample for prevalence; closed cohort with complete follow-up for cumulative incidence."],
     limitations: ["If follow-up is incomplete or varies, use an incidence rate (person-time) or survival methods instead."],
@@ -524,7 +524,7 @@ export const EPI_CALCULATORS: Calculator[] = [
     summary: "Events per person-time with an exact Poisson confidence interval.",
     keywords: ["incidence rate", "person-years", "person-time", "Poisson", "rate"],
     description: "Use this when follow-up time differs between participants. Divide events by total person-time at risk.",
-    fields: [{ id: "e", label: "Number of new events", kind: "number", default: "12", min: 0, step: 1 }, { id: "pt", label: "Total person-time at risk", kind: "number", default: "3400", min: 0.0001, step: 1, help: "For example total person-years. Use the same unit for the rate." }, { id: "scale", label: "Report per", kind: "number", default: "1000", min: 1, step: 1, help: "e.g. 1000 person-years." }, CONF_FIELD],
+    fields: [{ id: "e", label: "Number of new events", kind: "number", default: "12", min: 0, integer: true }, { id: "pt", label: "Total person-time at risk", kind: "number", default: "3400", min: 0.0001, help: "For example total person-years. Use the same unit for the rate." }, { id: "scale", label: "Report per", kind: "number", default: "1000", min: 1, integer: true, help: "e.g. 1000 person-years." }, CONF_FIELD],
     formula: "Rate = events / person-time. Exact (Garwood) interval: chi-square quantiles with 2d and 2(d + 1) degrees of freedom, divided by 2 x person-time.",
     assumptions: ["Events follow a Poisson process with a constant rate.", "Person-time is measured accurately."],
     limitations: ["A constant rate may not hold over long follow-up. Check by time period."],
