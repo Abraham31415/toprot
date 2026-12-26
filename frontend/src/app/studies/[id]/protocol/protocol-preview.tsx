@@ -8,6 +8,7 @@ import { citedOrder, previewParts, protocolGaps, type BuilderStep } from "@/lib/
 import type { ProtocolCompletion } from "@/lib/protocol/completion";
 import { sectionLabelFor } from "@/lib/protocol/quality";
 import { Hint } from "@/components/ds/hint";
+import { frameworkSvg, type Framework } from "@/lib/protocol/framework";
 import { previewProtocolDocument } from "./document-actions";
 import { useBuildProtocol, type ProtocolDocumentLink } from "./sections/protocol-document-card";
 
@@ -48,6 +49,7 @@ export function ProtocolPreview({
   onNavigate: (step: BuilderStep) => void;
 }) {
   const [doc, setDoc] = useState<Doc | null>(null);
+  const [framework, setFramework] = useState<Framework | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const asked = useRef(0);
@@ -59,7 +61,7 @@ export function ProtocolPreview({
     // A slower earlier answer never replaces a newer one.
     if (n !== asked.current) return;
     setLoading(false);
-    if (r.doc) { setDoc(r.doc); setError(null); } else setError(r.error ?? "The preview could not be loaded.");
+    if (r.doc) { setDoc(r.doc); setFramework("framework" in r ? r.framework ?? null : null); setError(null); } else setError(r.error ?? "The preview could not be loaded.");
   };
 
   // First load at once; after that, a little after the last change.
@@ -73,6 +75,8 @@ export function ProtocolPreview({
   }, [changeKey]);
 
   const parts = useMemo(() => (doc ? previewParts(doc) : []), [doc]);
+  // The framework as a picture: a data address of the SVG, so nothing in it can run.
+  const frameworkSrc = useMemo(() => (framework ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(frameworkSvg(framework))}` : null), [framework]);
   const cited = useMemo(() => (doc ? citedOrder(doc) : []), [doc]);
   const gaps = protocolGaps(completion);
   const toFill = parts.filter((p) => p.toFill).length;
@@ -139,6 +143,10 @@ export function ProtocolPreview({
                     </ol>
                   )}
                   {p.body.map((n, i) => <Node key={i} node={n} cited={cited} />)}
+                  {frameworkSrc && p.title.toLowerCase() === "conceptual framework" && (
+                    // eslint-disable-next-line @next/next/no-img-element -- a data address drawn here, not a file to optimise
+                    <img src={frameworkSrc} alt="Conceptual framework diagram" className="mt-2 w-full rounded border border-line bg-white" />
+                  )}
                 </section>
               );
             })}

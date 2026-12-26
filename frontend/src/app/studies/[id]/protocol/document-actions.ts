@@ -41,7 +41,7 @@ export async function buildProtocolDocument(studyId: string, versionId: string, 
   }
   if (version.status !== "draft") return { error: "This version is locked, so it can no longer be edited." };
 
-  const content = await assembleProtocol(db, studyId, version);
+  const { doc: content } = await assembleProtocol(db, studyId, version);
   // The study's title alone, as it shows on the title page.
   const title = (String(version.study_title ?? "").trim() || "Study protocol").slice(0, 200);
   const { data: ms, error } = await db.from("manuscripts")
@@ -70,8 +70,12 @@ type Db = Extract<Awaited<ReturnType<typeof requireProject>>, { ok: true }>["sup
  * The protocol document's text as it would be built now: the template filled from the saved protocol, chapter two from the literature
  * review document, and the further appendices. Shared by the build and the live preview, so the preview shows what Build makes.
  */
-async function assembleProtocol(db: Db, studyId: string, version: { literature_review_id?: string | null; extra_appendices?: unknown }): Promise<Doc> {
+async function assembleProtocol(db: Db, studyId: string, version: { literature_review_id?: string | null; extra_appendices?: unknown }): Promise<{ doc: Doc; snapshot: ProtocolSnapshot | null }> {
   const snapshot = await loadProtocolSnapshot(db, studyId);
+  return { doc: await assembleDoc(db, studyId, version, snapshot), snapshot };
+}
+
+async function assembleDoc(db: Db, studyId: string, version: { literature_review_id?: string | null; extra_appendices?: unknown }, snapshot: ProtocolSnapshot | null): Promise<Doc> {
   let content: Doc = buildTemplateDoc("protocol", snapshot);
   if (version.literature_review_id) {
     const { data: review } = await db.from("manuscripts").select("content").eq("id", version.literature_review_id).eq("study_id", studyId).maybeSingle();
@@ -88,7 +92,7 @@ async function assembleProtocol(db: Db, studyId: string, version: { literature_r
  * The live preview beside the protocol builder (plan: shorter path to the protocol): the document Build would make from what is saved
  * now. Reading only, so anyone who can open the project sees it; nothing is stored.
  */
-export async function previewProtocolDocument(studyId: string, versionId: string): Promise<{ doc?: Doc; error?: string }> {
+export async function previewProtocolDocument(studyId: string, versionId: string): Promise<{ doc?: Doc; framework?: Framework | null; error?: string }> {
   if (!isUuid(studyId) || !isUuid(versionId)) return { error: "Invalid request." };
   const a = await requireProject(studyId, "read");
   if (!a.ok) return { error: a.error };
@@ -98,7 +102,10 @@ export async function previewProtocolDocument(studyId: string, versionId: string
   if (error) ({ data: v, error } = await read("id, literature_review_id"));
   if (error) ({ data: v, error } = await read("id"));
   if (error || !v) return { error: "That protocol version was not found." };
-  return { doc: await assembleProtocol(a.supabase, studyId, v as { literature_review_id?: string | null; extra_appendices?: unknown }) };
+  const { doc, snapshot } = await assembleProtocol(a.supabase, studyId, v as { literature_review_id?: string | null; extra_appendices?: unknown });
+  // The diagram, drawn by the preview under the Conceptual framework heading, as Build puts its picture there.
+  const fw = snapshot ? currentFramework(snapshot) : null;
+  return { doc, framework: fw?.boxes.length ? fw : null };
 }
 
 /** The title page from the protocol: the principal investigator, registration number, statement, supervisors, institution and date. */
