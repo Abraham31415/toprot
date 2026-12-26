@@ -9,9 +9,11 @@ import { addToEvidence, removeEvidenceRow, reorderEvidence, saveEvidenceCells } 
 import { proposeEvidenceRow, type FillResponse } from "./ai-actions";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
 import { LogoLoader } from "@/components/brand/logo-loader";
+import { closeRowFill, finishRowFill, markRowFillUsed, startRowFill, type RowFill, type RowFills } from "@/lib/evidence/fill-state";
 
 type Status = "saved" | "dirty" | "saving" | "error";
-type Fill = { rowId: string; busy: boolean; error?: string; result?: Extract<FillResponse, { ok: true }>["result"]; used: Set<string> };
+type FillResult = Extract<FillResponse, { ok: true }>["result"];
+type Fill = RowFill<FillResult>;
 const SAVE_DELAY = 1200;
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 
@@ -35,7 +37,8 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  const [fill, setFill] = useState<Fill | null>(null);
+  // One entry per row being filled: Fill on one row never shows the other rows as reading or replaces their suggestions.
+  const [fills, setFills] = useState<RowFills<FillResult>>({});
 
   const refs = useMemo(() => new Map(references.map((r) => [r.id, r])), [references]);
   const inTable = useMemo(() => new Set(rows.map((r) => r.referenceId)), [rows]);
@@ -148,13 +151,13 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
 
   // ---- Suggestions from the reference's PDF: shown for review; a cell changes only when the researcher chooses "Use". ----
   async function fillFromPdf(id: string) {
-    setFill({ rowId: id, busy: true, used: new Set() });
+    setFills((m) => startRowFill(m, id));
     const r = await proposeEvidenceRow(studyId, id, crypto.randomUUID());
-    setFill((f) => (f && f.rowId === id ? (r.ok ? { ...f, busy: false, result: r.result } : { ...f, busy: false, error: r.error }) : f));
+    setFills((m) => finishRowFill(m, id, r));
   }
   function acceptProposal(id: string, p: CellProposal) {
     edit(id, p.column, p.value);
-    setFill((f) => (f && f.rowId === id ? { ...f, used: new Set(f.used).add(p.column) } : f));
+    setFills((m) => markRowFillUsed(m, id, p.column));
   }
 
   async function exportWord() {
@@ -229,6 +232,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
               {rows.map((r, i) => {
                 const ref = refs.get(r.referenceId);
                 const st = status[r.id];
+                const fill = fills[r.id];
                 return (
                   <Fragment key={r.id}>
                   <tr className="border-t border-line align-top">
@@ -265,10 +269,10 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
                       </td>
                     )}
                   </tr>
-                  {fill?.rowId === r.id && (
+                  {fill && (
                     <tr className="bg-soft/30">
                       <td colSpan={1 + EVIDENCE_COLUMNS.length + (canWrite ? 1 : 0)} className="px-3 py-3">
-                        <FillPanel fill={fill} cells={r.cells} label={ref?.label ?? "this study"} onUse={(p) => acceptProposal(r.id, p)} onClose={() => setFill(null)} />
+                        <FillPanel fill={fill} cells={r.cells} label={ref?.label ?? "this study"} onUse={(p) => acceptProposal(r.id, p)} onClose={() => setFills((m) => closeRowFill(m, r.id))} />
                       </td>
                     </tr>
                   )}
