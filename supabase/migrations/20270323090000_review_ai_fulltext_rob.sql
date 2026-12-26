@@ -51,17 +51,17 @@ alter table public.review_ai_suggestions enable row level security;
 
 drop policy if exists review_ai_suggestions_read on public.review_ai_suggestions;
 create policy review_ai_suggestions_read on public.review_ai_suggestions for select to authenticated
-  using (created_by = (select auth.uid()) and public.can_read_study(study_id));
+  using (created_by = (select auth.uid()) and study_id in (select public.my_study_ids(false)));
 drop policy if exists review_ai_suggestions_insert on public.review_ai_suggestions;
 create policy review_ai_suggestions_insert on public.review_ai_suggestions for insert to authenticated
-  with check (created_by = (select auth.uid()) and public.can_write_study(study_id));
+  with check (created_by = (select auth.uid()) and study_id in (select public.my_study_ids(true)));
 drop policy if exists review_ai_suggestions_update on public.review_ai_suggestions;
 create policy review_ai_suggestions_update on public.review_ai_suggestions for update to authenticated
-  using (created_by = (select auth.uid()) and public.can_write_study(study_id))
-  with check (created_by = (select auth.uid()) and public.can_write_study(study_id));
+  using (created_by = (select auth.uid()) and study_id in (select public.my_study_ids(true)))
+  with check (created_by = (select auth.uid()) and study_id in (select public.my_study_ids(true)));
 drop policy if exists review_ai_suggestions_delete on public.review_ai_suggestions;
 create policy review_ai_suggestions_delete on public.review_ai_suggestions for delete to authenticated
-  using (created_by = (select auth.uid()) and public.can_write_study(study_id));
+  using (created_by = (select auth.uid()) and study_id in (select public.my_study_ids(true)));
 
 revoke all on public.review_ai_suggestions from anon;
 grant select, insert, update, delete on public.review_ai_suggestions to authenticated;
