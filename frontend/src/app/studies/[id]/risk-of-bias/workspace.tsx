@@ -1,7 +1,12 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Download, Plus, Trash2 } from "lucide-react";
+import { Download, FileText, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AiButton } from "@/components/ai";
+import { PdfBeside, WithPdf, type PdfView } from "@/components/review/pdf-beside";
+import type { StudyPdf } from "@/lib/review/pdf-passages";
+import { robQuestions, type RobSuggestion } from "@/lib/review/rob-suggest";
+import { suggestRiskOfBias } from "./ai-actions";
 import { Hint } from "@/components/ds/hint";
 import type { IncludedStudy } from "@/lib/review/included";
 import {
@@ -73,12 +78,16 @@ function disagreements(tool: Tool, copies: SavedAssessment[], who: (id: string |
   });
 }
 
-export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, initial, names, plannedTool, dual = false, hidden = [] }: {
+export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, initial, names, plannedTool, dual = false, hidden = [], pdfs = {}, aiSuggestions = {} }: {
   studyId: string; studyTitle: string; canWrite: boolean; userId: string; studies: IncludedStudy[]; initial: SavedAssessment[]; names: Record<string, string>; plannedTool: ToolId;
   /** Two people assess each study on their own, then agree (set on the Data extraction page). */
   dual?: boolean;
   /** Other reviewers' own assessments not shown yet, because the signed-in person has not made theirs. */
   hidden?: { referenceId: string; tool: string; reviewerId: string }[];
+  /** The PDF linked to each included study, for reading it beside the assessment. */
+  pdfs?: Record<string, StudyPdf>;
+  /** The signed-in person's AI suggestions, by "<reference id>:<tool>:<outcome>". */
+  aiSuggestions?: Record<string, RobSuggestion[]>;
 }) {
   const [toolId, setToolId] = useState<ToolId>(plannedTool);
   const [view, setView] = useState<"assess" | "plots">("assess");
@@ -194,7 +203,7 @@ export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, i
                 {editing?.referenceId === s.id && (
                   <AssessmentForm key={`${toolId}-${editing.id ?? "new"}-${editing.own ? "own" : "agreed"}`} studyId={studyId} tool={tool} canWrite={canWrite} userId={userId} referenceId={s.id}
                     own={!!editing.own} prefill={editing.agreeFrom ? { answers: agreedAnswers(tool, editing.agreeFrom), outcome: editing.agreeFrom.find((c) => c.outcome)?.outcome ?? "" } : null}
-                    assessment={assessments.find((a) => a.id === editing.id) ?? null}
+                    assessment={assessments.find((a) => a.id === editing.id) ?? null} pdf={pdfs[s.id] ?? null} aiSuggestions={aiSuggestions}
                     onClose={() => setEditing(null)} onError={(t) => setMessage({ ok: false, text: t })}
                     onSaved={(a) => { setAssessments((all) => [...all.filter((x) => x.id !== a.id), a]); setEditing({ referenceId: s.id, id: a.id }); setMessage({ ok: true, text: "Saved." }); }}
                     onDeleted={(id) => { setAssessments((all) => all.filter((x) => x.id !== id)); setEditing(null); setMessage({ ok: true, text: "Assessment deleted." }); }}
@@ -209,8 +218,9 @@ export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, i
   );
 }
 
-function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessment, onSaved, onDeleted, onChecked, onClose, onError, own = false, prefill = null }: {
+function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessment, onSaved, onDeleted, onChecked, onClose, onError, own = false, prefill = null, pdf = null, aiSuggestions = {} }: {
   studyId: string; tool: Tool; canWrite: boolean; userId: string; referenceId: string; assessment: SavedAssessment | null;
+  pdf?: StudyPdf | null; aiSuggestions?: Record<string, RobSuggestion[]>;
   onSaved: (a: SavedAssessment) => void; onDeleted: (id: string) => void; onChecked: (id: string, by: string | null) => void; onClose: () => void; onError: (t: string) => void;
   /** The signed-in person's own independent assessment (two assessors), not the agreed one. */
   own?: boolean;
@@ -224,6 +234,36 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
   const [overall, setOverall] = useState(assessment?.overall ?? "");
   const [pending, start] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // AI suggestions from the study's PDF, each used by the assessor one at a time; the PDF sits beside the form.
+  const [ai, setAi] = useState<RobSuggestion[]>(() => aiSuggestions[`${referenceId}:${tool.id}:${tool.perOutcome ? (assessment?.outcome ?? prefill?.outcome ?? "") : ""}`] ?? []);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [pdfView, setPdfView] = useState<PdfView | null>(null);
+  const aiFor = (key: string) => ai.find((x) => x.key === key);
+  const askAi = async () => {
+    setAiBusy(true);
+    try {
+      const r = await suggestRiskOfBias(studyId, referenceId, tool.id, tool.perOutcome ? outcome : "", crypto.randomUUID());
+      if (!r.ok) { onError(r.error); return; }
+      setAi(r.suggestions);
+      const first = r.suggestions.find((x) => x.quote);
+      setPdfView({ pdf: r.pdf, page: first?.page ?? 1, quote: first?.quote ?? null });
+    } catch { onError("The suggestions could not be made. Try again."); } finally { setAiBusy(false); }
+  };
+  const optionLabel = (key: string, choice: string) => robQuestions(tool).find((q) => q.key === key)?.options.find((o) => o.id === choice)?.label ?? choice;
+  const use = (s: RobSuggestion) => {
+    if (tool.kind === "judgement") {
+      setAnswers((x) => {
+        const had = x[s.key] ?? { level: "", support: "" };
+        const support = had.support.trim() ? had.support : `${s.reason}${s.quote ? ` "${s.quote}"${s.page ? ` (page ${s.page})` : ""}` : ""}`.slice(0, 2000);
+        return { ...x, [s.key]: { level: s.choice, support } };
+      });
+    } else setStars((x) => ({ ...x, [s.key]: s.choice }));
+  };
+  const note = (key: string) => {
+    const s = aiFor(key);
+    if (!s) return null;
+    return <RobNote s={s} label={optionLabel(key, s.choice)} canUse={canWrite} onUse={() => use(s)} onShow={pdf && s.quote ? () => setPdfView({ pdf, page: s.page ?? 1, quote: s.quote }) : null} />;
+  };
   const suggested = tool.kind === "stars" ? nosRating(tool, stars) : tool.kind === "checklist" ? null : suggestedOverall(tool, answers);
   const app = tool.kind === "judgement" ? applicabilityOverall(tool, answers) : null;
 
@@ -235,7 +275,15 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
   const check = (on: boolean) => start(async () => { if (!assessment) return; const r = await setAssessmentChecked(studyId, assessment.id, on); if (r.ok) onChecked(assessment.id, r.checkedBy); else onError(r.error); });
 
   return (
+    <WithPdf view={pdfView} pane={pdfView && <PdfBeside view={pdfView} onPage={(page) => setPdfView({ ...pdfView, page })} onClose={() => setPdfView(null)} />}>
     <form className="mt-3 border-t border-line pt-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      {pdf && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button type="button" className={btn} aria-pressed={!!pdfView} onClick={() => setPdfView(pdfView ? null : { pdf, page: 1, quote: null })}><FileText className="h-3.5 w-3.5" aria-hidden="true" /> {pdfView ? "Close PDF" : "Open PDF"}</button>
+          {canWrite && <AiButton busy={aiBusy} busyLabel="Reading the PDF..." disabled={aiBusy || pending || (tool.perOutcome && !outcome.trim())} onClick={() => void askAi()} label={ai.length ? "Suggest again from the PDF" : "Suggest from the PDF"} />}
+          <Hint compact label="About AI suggestions">The strongest model reads the study&apos;s PDF and suggests an answer for each {tool.kind === "judgement" ? "domain" : tool.kind === "stars" ? "item" : "question"}, with the words of the paper it relies on, checked against the PDF and highlighted on its page. Nothing changes until you press Use, and nothing is saved until you press Save. {tool.perOutcome ? "Enter the result or outcome first, as the judgement is for that result." : ""}</Hint>
+        </div>
+      )}
       <fieldset disabled={!canWrite || pending} className="space-y-3">
         {tool.perOutcome && (
           <div><label htmlFor={`rob-out-${referenceId}`} className="block text-xs text-navy/70">Result or outcome assessed</label>
@@ -257,6 +305,7 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
                 </select>
                 <textarea aria-label={`Support for ${d.label}`} rows={2} maxLength={2000} className={field} value={a.support} onChange={(e) => set({ support: e.target.value })} placeholder="Support for the judgement, with quotes from the paper" />
               </div>
+              {note(d.id)}
             </div>
           );
         }) : tool.kind === "checklist" ? tool.domains.map((q) => (
@@ -266,13 +315,14 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
               <option value="">Not answered</option>
               {tool.answers.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
+            <div className="sm:col-span-2">{note(q.id)}</div>
           </div>
         )) : tool.items.map((item) => (
           <div key={item.id}><label htmlFor={`nos-${referenceId}-${item.id}`} className="block text-xs text-navy/70">{item.label}</label>
             <select id={`nos-${referenceId}-${item.id}`} className={field} value={stars[item.id] ?? ""} onChange={(e) => setStars((x) => ({ ...x, [item.id]: e.target.value }))}>
               <option value="">Not answered</option>
               {item.options.map((o) => <option key={o.id} value={o.id}>{o.label}{o.stars ? " (star)" : ""}</option>)}
-            </select></div>
+            </select>{note(item.id)}</div>
         ))}
         {tool.kind === "stars" && (() => { const c = starCounts(tool, stars); return <p className="text-xs text-navy/70">Stars: {tool.domains.map((d) => `${d.label.split(" (")[0]} ${c.byDomain[d.id]}`).join(", ")}; total {c.total} of {tool.maxStars}.</p>; })()}
         {tool.kind === "checklist" && (() => { const c = checklistCounts(tool, stars); return <p className="text-xs text-navy/70">{tool.answers.map((a) => `${a.label} ${c.byAnswer[a.id]}`).join(", ")}; {c.answered} of {tool.domains.length} answered.</p>; })()}
@@ -296,5 +346,25 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
         <button type="button" className={btn} onClick={onClose}>Close</button>
       </div>
     </form>
+    </WithPdf>
+  );
+}
+
+function RobNote({ s, label, canUse, onUse, onShow }: { s: RobSuggestion; label: string; canUse: boolean; onUse: () => void; onShow: (() => void) | null }) {
+  return (
+    <div className="mt-1.5 rounded-md border border-dashed border-navy/25 bg-soft/30 p-2 text-xs text-navy/80" aria-label="AI suggestion">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1 text-cobalt-dark"><Sparkles className="h-3 w-3" aria-hidden="true" />AI suggests</span>
+        <span className="rounded border border-navy/30 bg-white px-1.5 py-0.5 font-medium text-navy">{label}</span>
+        {canUse && s.supported && <button type="button" onClick={onUse} className="ml-auto rounded-md border border-cobalt px-2 py-0.5 font-medium text-cobalt hover:bg-cobalt hover:text-white">Use</button>}
+      </div>
+      <p className="mt-1">{s.reason}</p>
+      {s.quote && (
+        <blockquote className="mt-1 border-l-2 border-teal pl-2 text-navy/70">&ldquo;{s.quote}&rdquo;{s.page ? ` (page ${s.page})` : ""}
+          {onShow && <button type="button" onClick={onShow} className="ml-2 text-cobalt underline-offset-2 hover:underline">Show in the PDF</button>}
+        </blockquote>
+      )}
+      {!s.supported && <p className="mt-1 text-navy/55">The words the AI relied on were not found in the PDF, so this suggestion cannot be used. Judge this one from the paper.</p>}
+    </div>
   );
 }

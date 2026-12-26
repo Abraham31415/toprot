@@ -6,6 +6,8 @@ import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
 import { includedStudies } from "@/lib/review/included";
 import { toolFromProtocol } from "@/lib/review/rob";
+import { linkedPdfs } from "@/lib/review/pdf-passages";
+import type { RobSuggestion } from "@/lib/review/rob-suggest";
 import { RobWorkspace } from "./workspace";
 import type { SavedAssessment } from "./actions";
 
@@ -18,13 +20,18 @@ export default async function RiskOfBiasPage({ params }: { params: Promise<{ id:
   if (!profile) redirect("/login");
   if (!study) notFound();
 
-  const [rows0, studies, role, protocol, settings] = await Promise.all([
+  const [rows0, studies, role, protocol, settings, pdfs, robSaved] = await Promise.all([
     supabase.from("review_rob_assessments").select("id, reference_id, tool, outcome, answers, overall, assessed_by, checked_by, reviewer_id").eq("study_id", studyId).order("updated_at").limit(5000),
     includedStudies(supabase, studyId),
     roleOf(supabase, studyId),
     supabase.from("protocol_versions").select("design_details").eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("study_review_settings").select("dual_extraction").eq("study_id", studyId).maybeSingle(),
+    linkedPdfs(supabase, studyId),
+    // The signed-in person's own AI suggestions. Missing before 20270323090000_review_ai_fulltext_rob.sql: then there are none.
+    supabase.from("review_ai_suggestions").select("reference_id, tool, outcome, payload").eq("study_id", studyId).eq("kind", "rob").eq("created_by", profile.id).limit(5000),
   ]);
+  const aiSuggestions: Record<string, RobSuggestion[]> = Object.fromEntries(((robSaved.data ?? []) as { reference_id: string; tool: string; outcome: string; payload: { suggestions?: RobSuggestion[] } }[])
+    .filter((x) => Array.isArray(x.payload?.suggestions)).map((x) => [`${x.reference_id}:${x.tool}:${x.outcome}`, x.payload.suggestions!]));
   // Before 20270319090000_review_dual_extraction.sql assessments have no reviewer: read them without it.
   const perReviewer = !rows0.error;
   const rows = perReviewer ? rows0 : await supabase.from("review_rob_assessments").select("id, reference_id, tool, outcome, answers, overall, assessed_by, checked_by").eq("study_id", studyId).order("updated_at").limit(5000);
@@ -59,6 +66,7 @@ export default async function RiskOfBiasPage({ params }: { params: Promise<{ id:
             names={Object.fromEntries((names ?? []).map((p) => [p.id as string, ((p.full_name as string) || "A reviewer").trim()]))}
             plannedTool={planned ?? (assessments[0]?.tool as never) ?? "rob2"}
             dual={perReviewer && !!(settings.data as { dual_extraction?: boolean } | null)?.dual_extraction} hidden={hidden}
+            pdfs={pdfs} aiSuggestions={aiSuggestions}
           />
         )}
       </main>

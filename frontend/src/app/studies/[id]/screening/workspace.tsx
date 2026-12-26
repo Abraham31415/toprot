@@ -2,14 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { Download, Sparkles, Trash2 } from "lucide-react";
+import { Download, FileText, Sparkles, Trash2 } from "lucide-react";
+import { PdfBeside, WithPdf, type PdfView } from "@/components/review/pdf-beside";
+import type { FullTextSuggestion } from "@/lib/review/fulltext-suggest";
+import type { StudyPdf } from "@/lib/review/pdf-passages";
 import { getReviewTable } from "@/app/studies/[id]/certainty/actions";
 import { FULL_TEXT_REASONS, prismaCounts, prismaSvg, reviewSetOf, searchStrategyText, type FullText, type TitleAbstract } from "@/lib/review/prisma";
 import { toCsv } from "@/lib/builders/instruments";
 import { ACCEPT_AS, SUGGEST_BATCH, type Criterion, type Suggestion } from "@/lib/review/suggest";
 import { deleteSearch, logSearch, saveReviewCollections, saveReviewSettings, setScreening, updateSearch, type Decision, type SearchInput } from "./actions";
 import { Hint } from "@/components/ds/hint";
-import { suggestScreening } from "./ai-actions";
+import { suggestFullText, suggestScreening } from "./ai-actions";
 import { AiButton } from "@/components/ai";
 import { kappaWords, methodsSentence, type PairAgreement, type Stage } from "@/lib/review/dual";
 import { castVote, resolveScreening, setDualScreening, type ShownVote, type VoteResult } from "./dual-actions";
@@ -42,7 +45,7 @@ function download(name: string, blob: Blob) {
 }
 const fileSafe = (t: string) => t.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 60) || "review";
 
-export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, reviewCollections: initialReview = [], searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {}, dual = null, userId = "", otherCollections = null, links: initialLinks = {}, includedLabels = {} }: {
+export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, collections, reviewCollections: initialReview = [], searches: initialSearches, decisions: initialDecisions, settings: initialSettings, criteria = [], suggestions = {}, dual = null, userId = "", otherCollections = null, links: initialLinks = {}, includedLabels = {}, pdfs = {}, ftSuggestions = {} }: {
   studyId: string; studyTitle: string; canWrite: boolean; references: ScreenRef[]; collections: { id: string; name: string }[]; reviewCollections?: string[];
   searches: LoggedSearch[]; decisions: Record<string, Decision>; settings: Settings; criteria?: Criterion[]; suggestions?: Record<string, Suggestion>;
   dual?: DualData | null; userId?: string;
@@ -52,6 +55,10 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
   links?: Record<string, string>;
   /** "Author year: title" of the records included at full text when the page loaded. */
   includedLabels?: Record<string, string>;
+  /** The PDF linked to each record, for reading it beside the full-text decision. */
+  pdfs?: Record<string, StudyPdf>;
+  /** The signed-in person's AI suggestions at full text. */
+  ftSuggestions?: Record<string, FullTextSuggestion>;
 }) {
   const [tab, setTab] = useState<"searches" | "screening" | "prisma">(initialSearches.length ? "screening" : "searches");
   const [searches, setSearches] = useState(initialSearches);
@@ -95,7 +102,7 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
       {tab === "screening" && (
         <Screening studyId={studyId} canWrite={canWrite} refs={reviewSet} decisions={decisions} setDecisions={setDecisions} onError={fail}
           collections={collections} inReview={inReview} references={references} criteria={criteria} initialSuggestions={suggestions} dual={dual} userId={userId}
-          others={others} links={links} includedLabels={includedLabels}
+          others={others} links={links} includedLabels={includedLabels} pdfs={pdfs} initialFt={ftSuggestions}
           onOthersChange={(id, on) => {
             const prev = others;
             setOthers((o) => (o ? (on ? [...o, id] : o.filter((x) => x !== id)) : o));
@@ -298,14 +305,28 @@ function ReviewSetPicker({ canWrite, collections, inReview, references, setSize,
 
 type Show = "todo" | "include" | "maybe" | "exclude" | "not_retrieved" | "all" | "mine" | "conflict" | "settled";
 
-function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, inReview, references, onReviewChange, criteria, initialSuggestions, dual, userId, others, onOthersChange, links, includedLabels, onLinkChange }: {
+function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, collections, inReview, references, onReviewChange, criteria, initialSuggestions, dual, userId, others, onOthersChange, links, includedLabels, onLinkChange, pdfs, initialFt }: {
   studyId: string; canWrite: boolean; refs: ScreenRef[]; decisions: Record<string, Decision>; setDecisions: (f: (d: Record<string, Decision>) => Record<string, Decision>) => void;
   onError: (t: string) => void; collections: { id: string; name: string }[]; inReview: string[]; references: ScreenRef[]; onReviewChange: (ids: string[]) => void;
   criteria: Criterion[]; initialSuggestions: Record<string, Suggestion>; dual: DualData | null; userId: string;
   others: string[] | null; onOthersChange: (id: string, on: boolean) => void; links: Record<string, string>; includedLabels: Record<string, string>;
   onLinkChange: (id: string, main: string | null) => Promise<void>;
+  pdfs: Record<string, StudyPdf>; initialFt: Record<string, FullTextSuggestion>;
 }) {
   const [stage, setStage] = useState<"ta" | "ft">("ta");
+  // ---- Full text: the study's PDF beside the decision, and AI suggestions read from it. ----
+  const [ft, setFt] = useState(initialFt);
+  const [ftBusy, setFtBusy] = useState<string | null>(null);
+  const [pdfView, setPdfView] = useState<PdfView | null>(null);
+  const suggestFt = async (id: string) => {
+    setFtBusy(id);
+    try {
+      const r = await suggestFullText(studyId, id, crypto.randomUUID());
+      if (!r.ok) { onError(r.error); return; }
+      setFt((x) => ({ ...x, [id]: r.suggestion }));
+      setPdfView({ pdf: r.pdf, page: r.suggestion.page ?? 1, quote: r.suggestion.quote });
+    } catch { onError("The suggestion could not be made. Try again."); } finally { setFtBusy(null); }
+  };
   const [show, setShow] = useState<Show>("todo");
   const [dualOn, setDualOn] = useState(!!dual?.on);
   const [records, setRecords] = useState<Record<string, DualRecord>>(dual?.records ?? {});
@@ -469,6 +490,10 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
       )}
       <Hint label="Where records come from" className="mt-2">If the project also holds background references, keep your search results in collections on the References tab and tick them under Records to screen. With none ticked, every reference in the project is screened. A search sent from the Literature Explorer gets a collection of its own, ticked for you when other collections are. Import records with &quot;Import file or Zotero&quot; or save them from the Literature Explorer.</Hint>
 
+      {stage === "ft" && canWrite && criteria.length > 0 && Object.keys(pdfs).length > 0 && (
+        <Hint label="AI help at full text" className="mt-2">For a record whose PDF is linked in the Library, Suggest from the PDF reads the paper against your {criteria.length} protocol criteria. It names the criteria, the exclusion reason for the PRISMA diagram and the words of the paper it relies on, checked against the PDF. Open PDF shows the paper beside the decision, with those words highlighted. It never decides: accept the suggestion yourself, or decide differently.</Hint>
+      )}
+      <WithPdf view={stage === "ft" ? pdfView : null} pane={pdfView && <PdfBeside view={pdfView} onPage={(page) => setPdfView({ ...pdfView, page })} onClose={() => setPdfView(null)} />}>
       {shown.length === 0 ? <p className="mt-4 rounded-md border border-dashed border-navy/25 bg-white p-6 text-center text-sm text-navy/60">{pool.length ? "Nothing here. Choose another filter above." : stage === "ft" ? "No records included at title and abstract yet." : "No references to screen yet."}</p> : (
         <ul className="mt-3 space-y-3">
           {onScreen.map((r) => {
@@ -483,6 +508,24 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
                 {stage === "ta" && suggestions[r.id] && (
                   <SuggestionNote s={suggestions[r.id]} critText={critText} canAccept={canWrite && (dualOn ? rec(r.id).mine === null : !x.titleAbstract)} busy={busy === r.id}
                     onAccept={() => void (dualOn ? vote(r.id, ACCEPT_AS[suggestions[r.id].suggestion]) : decide(r.id, { ...x, titleAbstract: ACCEPT_AS[suggestions[r.id].suggestion] }))} />
+                )}
+                {stage === "ft" && pdfs[r.id] && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button type="button" className={btn} aria-pressed={pdfView?.pdf.id === pdfs[r.id].id} onClick={() => setPdfView(pdfView?.pdf.id === pdfs[r.id].id ? null : { pdf: pdfs[r.id], page: ft[r.id]?.page ?? 1, quote: ft[r.id]?.quote ?? null })}><FileText className="h-3.5 w-3.5" aria-hidden="true" /> {pdfView?.pdf.id === pdfs[r.id].id ? "Close PDF" : "Open PDF"}</button>
+                    {canWrite && criteria.length > 0 && !ft[r.id] && (dualOn ? rec(r.id).mine === null : !x.fullText) && (
+                      <AiButton busy={ftBusy === r.id} busyLabel="Reading the PDF..." disabled={ftBusy !== null} onClick={() => void suggestFt(r.id)} label="Suggest from the PDF" />
+                    )}
+                  </div>
+                )}
+                {stage === "ft" && ft[r.id] && (
+                  <FullTextNote s={ft[r.id]} critText={critText} busy={busy === r.id}
+                    canAccept={canWrite && ft[r.id].suggestion !== "unsure" && (dualOn ? rec(r.id).mine === null : !x.fullText)}
+                    onShow={pdfs[r.id] && ft[r.id].quote ? () => setPdfView({ pdf: pdfs[r.id], page: ft[r.id].page ?? 1, quote: ft[r.id].quote }) : null}
+                    onAccept={() => {
+                      const s2 = ft[r.id];
+                      if (s2.suggestion === "include") void (dualOn ? vote(r.id, "include") : decide(r.id, { ...x, fullText: "include", reason: "" }));
+                      else if (s2.suggestion === "exclude") void (dualOn ? vote(r.id, "exclude", s2.excludeReason ?? "") : decide(r.id, { ...x, fullText: "exclude", reason: s2.excludeReason ?? "" }));
+                    }} />
                 )}
                 {!dualOn && stage === "ft" && x.fullText === "exclude" && <p className="mt-1 text-xs text-red-800">Excluded: {x.reason}</p>}
                 {stage === "ft" && x.fullText === "include" && (
@@ -534,6 +577,7 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
           <span className="text-xs text-navy/60">Showing {visible.toLocaleString("en-GB")} of {shown.length.toLocaleString("en-GB")}. Decided records leave this list, and the next ones move up.</span>
         </div>
       )}
+      </WithPdf>
     </section>
   );
 }
@@ -542,6 +586,30 @@ export type { FullText };
 
 const SUGGESTION_LABEL = { include: "Include", exclude: "Exclude", unsure: "Unsure" } as const;
 const ACCEPT_LABEL = { include: "Accept: include", exclude: "Accept: exclude", unsure: "Mark as maybe" } as const;
+
+const FT_ACCEPT = { include: "Accept: include in review", exclude: "Accept: exclude" } as const;
+
+function FullTextNote({ s, critText, canAccept, busy, onAccept, onShow }: { s: FullTextSuggestion; critText: Map<string, string>; canAccept: boolean; busy: boolean; onAccept: () => void; onShow: (() => void) | null }) {
+  const tone = s.suggestion === "include" ? "border-teal text-teal" : s.suggestion === "exclude" ? "border-red-600 text-red-700" : "border-amber-500 text-amber-700";
+  return (
+    <div className="mt-2 rounded-md border border-dashed border-navy/25 bg-soft/30 p-2 text-xs text-navy/80" aria-label="AI suggestion at full text">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1 text-cobalt-dark"><Sparkles className="h-3 w-3" aria-hidden="true" />AI suggests from the PDF</span>
+        <span className={`rounded border px-1.5 py-0.5 font-medium ${tone}`}>{SUGGESTION_LABEL[s.suggestion]}</span>
+        {s.criteria.map((c) => <abbr key={c} title={critText.get(c)} className="rounded bg-white px-1 text-navy/70 no-underline">{c}</abbr>)}
+        {canAccept && s.suggestion !== "unsure" && <button type="button" disabled={busy} onClick={onAccept} className="ml-auto rounded-md border border-cobalt px-2 py-0.5 font-medium text-cobalt hover:bg-cobalt hover:text-white disabled:opacity-50">{FT_ACCEPT[s.suggestion]}</button>}
+      </div>
+      {s.excludeReason && <p className="mt-1 font-medium text-navy">Reason: {s.excludeReason}</p>}
+      <p className="mt-1">{s.reason}</p>
+      {s.quote && (
+        <blockquote className="mt-1 border-l-2 border-teal pl-2 text-navy/70">&ldquo;{s.quote}&rdquo;{s.page ? ` (page ${s.page})` : ""}
+          {onShow && <button type="button" onClick={onShow} className="ml-2 text-cobalt underline-offset-2 hover:underline">Show in the PDF</button>}
+        </blockquote>
+      )}
+      {s.downgradedFrom && <p className="mt-1 text-navy/55">The AI leaned towards {s.downgradedFrom}, but its reason did not match your criteria or the paper&apos;s words, so it is shown as unsure.</p>}
+    </div>
+  );
+}
 
 function SuggestionNote({ s, critText, canAccept, busy, onAccept }: { s: Suggestion; critText: Map<string, string>; canAccept: boolean; busy: boolean; onAccept: () => void }) {
   const tone = s.suggestion === "include" ? "border-teal text-teal" : s.suggestion === "exclude" ? "border-red-600 text-red-700" : "border-amber-500 text-amber-700";
