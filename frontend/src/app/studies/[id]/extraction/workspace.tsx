@@ -300,7 +300,7 @@ function FillPanel({ response, current, onAccept, onClose }: { response: Extract
                   ? <span className="ml-auto text-xs text-teal">In the form</span>
                   : <button type="button" className={`${btn} ml-auto`} onClick={() => onAccept(p.field, p.value)}>Use</button>}
               </div>
-              <blockquote className="mt-1 border-l-2 border-teal pl-2 text-xs text-navy/70">&ldquo;{p.quote}&rdquo; (page {p.page})</blockquote>
+              <blockquote className="mt-1 border-l-2 border-line pl-2 text-xs text-navy/70">&ldquo;{p.quote}&rdquo; (page {p.page})</blockquote>
             </li>
           ))}
         </ul>

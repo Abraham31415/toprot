@@ -22,13 +22,13 @@ function Source({ s, studyId }: { s: VerifiedSource; studyId: string | null }) {
   const link = href(s, studyId);
   const Icon = s.type === "reference" ? BookMarked : FileText;
   return (
-    <li className={`rounded-md border-l-4 p-2 text-xs ${s.status === "verified" ? "border-teal bg-teal/5" : "border-line bg-paper"}`}>
+    <li className="rounded-md border border-line bg-white p-2 text-xs">
       <p className="flex flex-wrap items-center gap-x-2 font-medium text-navy">
-        {s.status === "verified" ? <BadgeCheck className="h-3.5 w-3.5 text-teal-ink" aria-label="Quote verified" /> : <Icon className="h-3.5 w-3.5 text-navy/60" aria-hidden="true" />}
+        {s.status === "verified" ? <BadgeCheck className="h-3.5 w-3.5 text-navy/60" aria-label="Quote verified" /> : <Icon className="h-3.5 w-3.5 text-navy/60" aria-hidden="true" />}
         <span>{s.label}</span>
         {link && <Link href={link} className="font-normal text-cobalt underline">Open</Link>}
       </p>
-      {s.quote && <blockquote className="mt-1 italic text-navy/85"><span className="not-italic font-semibold text-teal-ink">Verified in your document: </span>&ldquo;{s.quote}&rdquo;</blockquote>}
+      {s.quote && <blockquote className="mt-1 italic text-navy/85"><span className="not-italic font-semibold text-navy">Verified in your document: </span>&ldquo;{s.quote}&rdquo;</blockquote>}
       {!s.quote && s.status === "cited" && <p className="mt-0.5 text-navy/60">Exists in your project. No quotation was verified.</p>}
       {s.note && <p className="mt-0.5 text-amber-900">{s.note}</p>}
     </li>

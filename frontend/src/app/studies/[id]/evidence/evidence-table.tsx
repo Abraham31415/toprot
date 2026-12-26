@@ -319,7 +319,7 @@ function FillPanel({ fill, cells, label, onUse, onClose }: { fill: Fill; cells: 
                     className="ml-auto rounded-md border border-cobalt px-2 py-0.5 text-xs font-medium text-cobalt hover:bg-cobalt hover:text-white disabled:border-teal disabled:bg-teal disabled:text-white">{used ? "Used" : current ? "Use (replaces)" : "Use"}</button>
                 </div>
                 <p className="mt-1 text-navy">{p.value}</p>
-                <blockquote className="mt-1.5 border-l-2 border-teal pl-2 text-xs text-navy/75">&ldquo;{p.quote}&rdquo; <span className="text-navy/55">PDF page {p.page}</span></blockquote>
+                <blockquote className="mt-1.5 border-l-2 border-line pl-2 text-xs text-navy/75">&ldquo;{p.quote}&rdquo; <span className="text-navy/55">PDF page {p.page}</span></blockquote>
                 {current && !used && <p className="mt-1.5 text-xs text-navy/55">Now in the table: {current.length > 140 ? `${current.slice(0, 140)}...` : current}</p>}
               </li>
             );
