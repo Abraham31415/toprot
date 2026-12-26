@@ -24,7 +24,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
   const supabase = await createClient();
 
   // Every lookup starts at once; only the highlights wait on the filed PDFs, so the editor costs about three round trips instead of eight.
-  const [profile, { data: study }, { data: ms }, { data: refs }, { data: evidence }, pdfs, role, { data: tj }, { data: linked }, { data: cj }, { data: jr }] = await Promise.all([
+  const [profile, { data: study }, { data: ms }, { data: refs }, { data: evidence }, pdfs, role, { data: tj }, { data: linked }, { data: cj }, { data: jr }, screened] = await Promise.all([
     getCurrentProfile(),
     supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single(),
     supabase.from("manuscripts").select("id, study_id, title, template, style_id, revision, content").eq("id", mid).eq("study_id", studyId).single(),
@@ -39,6 +39,8 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
     // Also on its own, for the same reason: a database without the custom_journal column still opens the editor.
     supabase.from("manuscripts").select("custom_journal").eq("id", mid).maybeSingle(),
     supabase.from("manuscripts").select("journal_fit_review").eq("id", mid).maybeSingle(),
+    // A project that has screened records is a review: Writing then offers its report tables and figures.
+    supabase.from("reference_screening").select("reference_id").eq("study_id", studyId).limit(1),
   ]);
   const customJournal = parseCustomJournal(cj?.custom_journal);
   if (!profile) redirect("/login");
@@ -60,6 +62,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
         userId={profile.id}
         myName={profile.full_name || "Someone"}
         myOrcid={profile.orcid_id ?? null}
+        review={!!screened.data?.length}
       />
     </div>
   );

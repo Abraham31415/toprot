@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import type { Editor } from "@tiptap/react";
 import { X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { Chart, pngBlob } from "@/components/datastudio/chart";
+import { Chart, fitHeight, pngBlob } from "@/components/datastudio/chart";
 import { buildChart, type ChartSpec } from "@/lib/datastudio/chart-builder";
 import { DEFAULT_STYLE, type ChartStyle } from "@/lib/datastudio/chart-style";
 import { loadDataset } from "@/app/studies/[id]/data/actions";
@@ -55,7 +55,7 @@ export async function drawLinkedChart(studyId: string, chartId: string, userId: 
     const path = `${userId}/${manuscriptId}/${crypto.randomUUID()}.png`;
     const { error } = await createClient().storage.from("manuscript-figures").upload(path, blob, { contentType: "image/png", upsert: false });
     if (error) throw new Error(/security|policy|exceed|size/i.test(error.message) ? "Could not store the figure: you may have reached the 50 MB figure limit." : "Could not store the figure. Try again.");
-    return { path, width: style.width, height: style.height, version, title: style.title || src.chart.title };
+    return { path, width: style.width, height: fitHeight(svg, style.width, style.height), version, title: style.title || src.chart.title };
   } finally {
     root.unmount();
     host.remove();

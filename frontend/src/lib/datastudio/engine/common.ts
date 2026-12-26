@@ -23,9 +23,30 @@ export type ChartData =
   | { kind: "means"; title: string; groups: { label: string; mean: number; lo: number; hi: number; n: number }[]; yLabel: string }
   | { kind: "step"; title: string; xLabel: string; yLabel: string; series: { name: string; points: [number, number][]; lower?: [number, number][]; upper?: [number, number][]; censored?: [number, number][] }[] }
   | { kind: "roc"; title: string; points: [number, number][]; auc: number }
-  | { kind: "forest"; title: string; rows: { label: string; est: number; lo: number; hi: number }[]; ref: number; log: boolean; xLabel: string }
+  | {
+      kind: "forest"; title: string; rows: ForestRow[]; ref: number; log: boolean; xLabel: string;
+      /** Column headings for a meta-analysis forest plot: the study data (counts or sizes) and the effect with its interval. */
+      dataLabel?: string; effectLabel?: string;
+      /** Lines under the plot: heterogeneity, the test for the overall effect, the test for subgroup differences. */
+      notes?: string[];
+    }
+  | { kind: "funnel"; title: string; points: { x: number; se: number; label: string }[]; center: number; log: boolean; xLabel: string }
   | { kind: "heatmap"; title: string; labels: string[]; values: (number | null)[][] }
   | { kind: "bland_altman"; title: string; points: [number, number][]; bias: number; loaLo: number; loaHi: number };
+
+/**
+ * One line of a forest plot. Plain rows (regression coefficients) give only label, est, lo and hi. A meta-analysis adds the study's weight
+ * (a square sized by it), its data and the effect as text, and rows of other kinds: a subgroup heading, a pooled diamond and a
+ * prediction interval.
+ */
+export type ForestRow = {
+  label: string; est: number; lo: number; hi: number;
+  kind?: "study" | "heading" | "pooled" | "pi";
+  /** Percent weight in the pooled result it belongs to. */
+  weight?: number;
+  data?: string;
+  text?: string;
+};
 
 export type AnalysisResult = {
   method: string;

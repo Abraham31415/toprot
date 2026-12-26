@@ -18,6 +18,8 @@ export type Doc = { type: "doc"; content: DocNode[] };
 export const EMPTY_DOC: Doc = { type: "doc", content: [] };
 
 export const MAX_DOC_BYTES = 2_000_000;
+/** Which review table or figure a manuscript table or figure was placed from: included, excluded, sof, prisma or rob_<plot>_<tool>. */
+const REVIEW_LINK = /^(included|excluded|sof|prisma|rob_(traffic|summary)_[a-z0-9_]{2,40})$/;
 const MAX_NODES = 150_000;
 const MAX_DEPTH = 24;
 const MAX_TEXT = 200_000;
@@ -59,6 +61,11 @@ function cleanAttrs(node: DocNode, manuscriptId: string | null): Record<string, 
     }
     case "codeBlock": return { language: str(a.language, 40) ?? null };
     case "table": {
+      // A review report table remembers which one it is, so "Update linked tables and figures" builds it again (lib/review/report-data.ts).
+      if (a.linkedReview != null) {
+        if (!REVIEW_LINK.test(String(a.linkedReview))) throw new DocError("A linked table points to an unknown review table.");
+        return { linkedReview: a.linkedReview };
+      }
       // A table copied from a saved Data Studio analysis remembers its source, so it can be updated later (lib/writing/linked-table.ts).
       if (a.linkedAnalysis == null) return undefined;
       if (typeof a.linkedAnalysis !== "string" || !UUID.test(a.linkedAnalysis)) throw new DocError("A linked table points to an unknown analysis.");
@@ -76,6 +83,8 @@ function cleanAttrs(node: DocNode, manuscriptId: string | null): Record<string, 
       const out: Record<string, unknown> = { path, alt: str(a.alt, 300) ?? "", caption: str(a.caption, 1000) ?? "", width: int(a.width, 1, 20000, 600), height: int(a.height, 1, 20000, 400) };
       // A figure drawn from a saved Data Studio chart remembers it (plan PR 42), so it can be drawn again; linkLost marks one whose chart was deleted.
       if (typeof a.linkedChart === "string" && UUID.test(a.linkedChart)) { out.linkedChart = a.linkedChart; out.chartVersion = int(a.chartVersion, 0, 1_000_000, 0); if (a.linkLost === true) out.linkLost = true; }
+      // A review figure (the PRISMA diagram or a risk of bias plot) remembers which one it is.
+      else if (typeof a.linkedReview === "string" && REVIEW_LINK.test(a.linkedReview)) out.linkedReview = a.linkedReview;
       return out;
     }
     case "citation": {

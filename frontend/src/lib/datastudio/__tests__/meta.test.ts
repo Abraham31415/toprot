@@ -77,8 +77,8 @@ describe("the Data Studio method", () => {
     close(Number(result.keyResults.ci_lower), Math.exp(f.ci_lb));
     close(Number(result.keyResults.tau2), f.tau2, 1e-5);
     close(Number(result.keyResults.I2), f.I2, 1e-5);
-    expect(result.charts[0]).toMatchObject({ kind: "forest", log: true, ref: 1 });
-    expect(result.tables.map((t) => t.title)).toEqual(["Studies", "Pooled estimate: random-effects model (restricted maximum likelihood)", "Heterogeneity"]);
+    expect(result.charts[0]).toMatchObject({ kind: "forest", log: true, ref: 1, dataLabel: "Events", effectLabel: "RR [95% CI]" });
+    expect(result.tables.map((t) => t.title)).toEqual(["Studies", "Pooled estimate: random-effects model (restricted maximum likelihood)", "Heterogeneity", "Egger's test for funnel plot asymmetry"]);
     expect(result.methodsText).not.toContain("—");
   });
   it("names the study with impossible counts", () => {

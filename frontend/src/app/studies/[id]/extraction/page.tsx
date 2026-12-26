@@ -4,11 +4,17 @@ import { createClient } from "@/lib/supabase/server";
 import { StudyNav } from "@/components/study-nav";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
-import { cleanFields, type ExtractionValues } from "@/lib/review/extraction";
+import type { ExtractionValues } from "@/lib/review/extraction";
+import { formState } from "@/lib/review/extraction-server";
+import { allRows } from "@/lib/supabase/all-rows";
 import { includedStudies } from "@/lib/review/included";
 import { ExtractionWorkspace, type StudyRecord } from "./workspace";
 
 export const metadata = { title: "Data extraction" };
+
+type RecRow = { reference_id: string; values: ExtractionValues; extracted_by: string | null; checked_by: string | null; reviewer_id?: string | null };
+/** Before 20270319090000_review_dual_extraction.sql records have no reviewer column. */
+const REC_COLUMNS = ["id, reference_id, values, extracted_by, checked_by", "id, reference_id, values, extracted_by, checked_by, reviewer_id"] as const;
 
 export default async function ExtractionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: studyId } = await params;
@@ -17,23 +23,29 @@ export default async function ExtractionPage({ params }: { params: Promise<{ id:
   if (!profile) redirect("/login");
   if (!study) notFound();
 
-  const [form, recs, studies, role] = await Promise.all([
-    supabase.from("review_extraction_forms").select("fields, dataset_id").eq("study_id", studyId).maybeSingle(),
-    supabase.from("review_extraction_records").select("reference_id, values, extracted_by, checked_by, updated_at").eq("study_id", studyId).limit(5000),
-    includedStudies(supabase, studyId),
-    roleOf(supabase, studyId),
-  ]);
-  const unavailable = !!(form.error || recs.error);
-  const c = cleanFields(form.data?.fields ?? []);
-  const byRef = new Map((recs.data ?? []).map((r) => [r.reference_id as string, r]));
-  const people = [...new Set((recs.data ?? []).flatMap((r) => [r.extracted_by, r.checked_by]).filter(Boolean) as string[])];
+  const [form, studies, role] = await Promise.all([formState(supabase, studyId), includedStudies(supabase, studyId), roleOf(supabase, studyId)]);
+  const recs = form
+    ? await allRows<RecRow>((from, to) =>
+      supabase.from("review_extraction_records").select(REC_COLUMNS[form.perReviewer ? 1 : 0]).eq("study_id", studyId).order("id").range(from, to) as unknown as PromiseLike<{ data: RecRow[] | null; error: unknown }>)
+    : { data: [], error: null };
+  const unavailable = !form || !!recs.error;
+  const agreed = new Map(recs.data.filter((r) => !r.reviewer_id).map((r) => [r.reference_id, r]));
+  // Each reviewer's own copy. Another reviewer's values reach the browser only once the signed-in person has saved their own copy of
+  // that study, so the two extractions stay independent.
+  const copiesOf = new Map<string, { reviewerId: string; values: ExtractionValues }[]>();
+  for (const r of recs.data) if (r.reviewer_id) (copiesOf.get(r.reference_id) ?? copiesOf.set(r.reference_id, []).get(r.reference_id)!).push({ reviewerId: r.reviewer_id, values: r.values ?? {} });
+  const people = [...new Set(recs.data.flatMap((r) => [r.extracted_by, r.checked_by, r.reviewer_id]).filter(Boolean) as string[])];
   const { data: names } = people.length ? await supabase.from("profiles").select("id, full_name").in("id", people) : { data: [] };
   const nameOf = new Map((names ?? []).map((p) => [p.id as string, ((p.full_name as string) || "A reviewer").trim()]));
   const records: StudyRecord[] = studies.map((s) => {
-    const r = byRef.get(s.id);
+    const r = agreed.get(s.id);
+    const copies = copiesOf.get(s.id) ?? [];
+    const own = copies.find((c) => c.reviewerId === profile.id) ?? null;
     return {
       ...s, values: (r?.values ?? {}) as ExtractionValues, saved: !!r,
       extractedBy: (r?.extracted_by as string | null) ?? null, checkedBy: (r?.checked_by as string | null) ?? null,
+      own: own ? own.values : null,
+      others: copies.filter((c) => c.reviewerId !== profile.id).map((c) => ({ reviewerId: c.reviewerId, values: own ? c.values : null })),
     };
   });
 
@@ -50,7 +62,8 @@ export default async function ExtractionPage({ params }: { params: Promise<{ id:
         ) : (
           <ExtractionWorkspace
             studyId={study.id} studyTitle={study.title} canWrite={can(role, "write")} userId={profile.id}
-            initialFields={c.ok ? c.fields : []} records={records} names={Object.fromEntries(nameOf)} datasetId={(form.data?.dataset_id as string | null) ?? null}
+            initialFields={form!.fields} initialOutcomes={form!.outcomes} records={records} names={Object.fromEntries(nameOf)} datasetId={form!.datasetId}
+            dual={form!.dual} perReviewer={form!.perReviewer}
           />
         )}
       </main>

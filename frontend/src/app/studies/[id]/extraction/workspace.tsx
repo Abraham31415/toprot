@@ -5,13 +5,20 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
 import { Hint } from "@/components/ds/hint";
 import { toCsv } from "@/lib/builders/instruments";
-import { addTemplate, extractionCsvRows, FIELD_TYPES, filledCount, keyFor, TEMPLATES, type ExtractionField, type ExtractionValues, type FieldType } from "@/lib/review/extraction";
+import { addTemplate, expandFields, extractionCsvRows, FIELD_TYPES, filledCount, keyFor, TEMPLATES, type ExtractionField, type ExtractionValues, type FieldType, type ReviewOutcome } from "@/lib/review/extraction";
+import { agreedStart, differences } from "@/lib/review/agree";
 import type { IncludedStudy } from "@/lib/review/included";
-import { extractionToDataset, saveExtraction, saveExtractionForm, setExtractionChecked } from "./actions";
+import { extractionToDataset, saveExtraction, saveExtractionForm, setDualExtraction, setExtractionChecked } from "./actions";
+import { MeanSdHelper } from "./mean-sd-helper";
 import { proposeExtraction, type ExtractionFillResponse } from "./ai-actions";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
 
-export type StudyRecord = IncludedStudy & { values: ExtractionValues; saved: boolean; extractedBy: string | null; checkedBy: string | null };
+export type StudyRecord = IncludedStudy & {
+  /** The agreed record, which analyses use. */
+  values: ExtractionValues; saved: boolean; extractedBy: string | null; checkedBy: string | null;
+  /** With two extractors: the signed-in person's own copy, and the others' (values hidden until the person has saved their own). */
+  own?: ExtractionValues | null; others?: { reviewerId: string; values: ExtractionValues | null }[];
+};
 
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 const primary = "rounded-md bg-cobalt px-4 py-1.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50";
@@ -26,11 +33,13 @@ function download(name: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function ExtractionWorkspace({ studyId, studyTitle, canWrite, userId, initialFields, records: initialRecords, names, datasetId: initialDataset }: {
-  studyId: string; studyTitle: string; canWrite: boolean; userId: string; initialFields: ExtractionField[]; records: StudyRecord[];
-  names: Record<string, string>; datasetId: string | null;
+export function ExtractionWorkspace({ studyId, studyTitle, canWrite, userId, initialFields, initialOutcomes = [], records: initialRecords, names, datasetId: initialDataset, dual: initialDual = false, perReviewer = false }: {
+  studyId: string; studyTitle: string; canWrite: boolean; userId: string; initialFields: ExtractionField[]; initialOutcomes?: ReviewOutcome[]; records: StudyRecord[];
+  names: Record<string, string>; datasetId: string | null; dual?: boolean; perReviewer?: boolean;
 }) {
   const [savedFields, setSavedFields] = useState(initialFields);
+  const [outcomes, setOutcomes] = useState(initialOutcomes);
+  const [dual, setDual] = useState(initialDual);
   const [records, setRecords] = useState(initialRecords);
   const [tab, setTab] = useState<"form" | "studies">(initialFields.length ? "studies" : "form");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -39,7 +48,7 @@ export function ExtractionWorkspace({ studyId, studyTitle, canWrite, userId, ini
   const extracted = records.filter((r) => r.saved).length;
 
   const exportCsv = () => {
-    const { header, rows } = extractionCsvRows(savedFields, records.filter((r) => r.saved).map((r) => ({ label: r.label, year: r.year, values: r.values })));
+    const { header, rows } = extractionCsvRows(savedFields, records.filter((r) => r.saved).map((r) => ({ label: r.label, year: r.year, values: r.values })), outcomes);
     download(`${fileSafe(studyTitle)}_extraction.csv`, new Blob([toCsv(header, rows)], { type: "text/csv;charset=utf-8" }));
   };
   const send = () => start(async () => {
@@ -47,6 +56,11 @@ export function ExtractionWorkspace({ studyId, studyTitle, canWrite, userId, ini
     if (!r.ok) { setMessage({ ok: false, text: r.error }); return; }
     setDatasetId(r.datasetId);
     setMessage({ ok: true, text: `Sent ${r.rows} stud${r.rows === 1 ? "y" : "ies"} to Data Studio as a new version of the dataset "Review extraction".` });
+  });
+  const toggleDual = (on: boolean) => start(async () => {
+    setDual(on);
+    const r = await setDualExtraction(studyId, on);
+    if (!r.ok) { setDual(!on); setMessage({ ok: false, text: r.error }); }
   });
 
   return (
@@ -63,19 +77,30 @@ export function ExtractionWorkspace({ studyId, studyTitle, canWrite, userId, ini
       {!canWrite && <p className="mt-3 text-sm text-navy/60">You can read this extraction. Only the project owner and editors can change it.</p>}
 
       {tab === "form"
-        ? <FormBuilder studyId={studyId} canWrite={canWrite} saved={savedFields} onSaved={(f) => { setSavedFields(f); setMessage({ ok: true, text: "Form saved." }); }} onError={(t) => setMessage({ ok: false, text: t })} />
+        ? <FormBuilder studyId={studyId} canWrite={canWrite} saved={savedFields} savedOutcomes={outcomes} perReviewer={perReviewer}
+            onSaved={(f, o) => { setSavedFields(f); setOutcomes(o); setMessage({ ok: true, text: "Form saved." }); }} onError={(t) => setMessage({ ok: false, text: t })} />
         : (
           <>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button type="button" className={btn} disabled={!extracted || !savedFields.length} onClick={exportCsv}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
               {canWrite && <button type="button" className={btn} disabled={pending || !extracted || !savedFields.length} onClick={send}>{pending ? "Sending..." : "Send to Data Studio"}</button>}
               {datasetId && <Link href={`/studies/${studyId}/data/${datasetId}`} className="text-xs font-medium text-cobalt underline">Open the dataset</Link>}
+              {perReviewer && (
+                <label className="inline-flex items-center gap-2 text-sm text-navy">
+                  <input type="checkbox" checked={dual} disabled={!canWrite || pending} onChange={(e) => toggleDual(e.target.checked)} />
+                  Two people extract each study
+                </label>
+              )}
               <Hint label="Using the data for a meta-analysis">
-                <p>Send to Data Studio makes a dataset with one row per included study, or a new version of it each time. Then choose Meta-analysis there.</p>
+                <p>Send to Data Studio makes a dataset with one row per included study (per study and outcome when the form lists outcomes), or a new version of it each time. Then choose Meta-analysis there; with several outcomes, analyse one outcome at a time.</p>
                 <p>With the two-group templates the columns are already named e1, n1, e2, n2 (counts) or m1, sd1, n1, m2, sd2, n2 (means). With the effect template, yi and se_yi are worked out from each estimate and its 95% CI: choose effect estimates with standard errors, and tick log scale for ratios. With the prevalence template, choose cases out of a total.</p>
               </Hint>
             </div>
-            <Studies studyId={studyId} canWrite={canWrite} userId={userId} fields={savedFields} records={records} setRecords={setRecords} names={names}
+            {dual && <Hint label="How two extractors work" className="mt-2">
+              <p>Each person saves their own extraction. You see the other&apos;s values only after saving yours, so the two stay independent.</p>
+              <p>Once two people have extracted a study, Agreed data shows every value where they differ. Pick the right one, check the paper where needed, and save. Only the agreed data go to Data Studio. The same applies on the Risk of bias page.</p>
+            </Hint>}
+            <Studies studyId={studyId} canWrite={canWrite} userId={userId} fields={expandFields(savedFields, outcomes)} records={records} setRecords={setRecords} names={names} dual={dual}
               onError={(t) => setMessage({ ok: false, text: t })} onGoToForm={() => setTab("form")} />
           </>
         )}
@@ -85,15 +110,19 @@ export function ExtractionWorkspace({ studyId, studyTitle, canWrite, userId, ini
 
 // ---- Form builder ----
 
-function FormBuilder({ studyId, canWrite, saved, onSaved, onError }: { studyId: string; canWrite: boolean; saved: ExtractionField[]; onSaved: (f: ExtractionField[]) => void; onError: (t: string) => void }) {
+function FormBuilder({ studyId, canWrite, saved, savedOutcomes, perReviewer, onSaved, onError }: {
+  studyId: string; canWrite: boolean; saved: ExtractionField[]; savedOutcomes: ReviewOutcome[]; perReviewer: boolean;
+  onSaved: (f: ExtractionField[], o: ReviewOutcome[]) => void; onError: (t: string) => void;
+}) {
   const [fields, setFields] = useState(saved);
+  const [outcomes, setOutcomes] = useState(savedOutcomes);
   const [template, setTemplate] = useState(TEMPLATES[0].id);
   const [pending, start] = useTransition();
-  const dirty = JSON.stringify(fields) !== JSON.stringify(saved);
+  const dirty = JSON.stringify(fields) !== JSON.stringify(saved) || JSON.stringify(outcomes) !== JSON.stringify(savedOutcomes);
   const set = (i: number, patch: Partial<ExtractionField>) => setFields((fs) => fs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const move = (i: number, by: number) => setFields((fs) => { const n = [...fs]; const [x] = n.splice(i, 1); n.splice(i + by, 0, x); return n; });
   const add = () => setFields((fs) => [...fs, { key: keyFor(`Field ${fs.length + 1}`, fs.map((x) => x.key)), label: `Field ${fs.length + 1}`, type: "text" }]);
-  const save = () => start(async () => { const r = await saveExtractionForm(studyId, fields); if (r.ok) { setFields(r.fields); onSaved(r.fields); } else onError(r.error); });
+  const save = () => start(async () => { const r = await saveExtractionForm(studyId, fields, outcomes); if (r.ok) { setFields(r.fields); setOutcomes(r.outcomes); onSaved(r.fields, r.outcomes); } else onError(r.error); });
 
   return (
     <section className="mt-4">
@@ -109,6 +138,22 @@ function FormBuilder({ studyId, canWrite, saved, onSaved, onError }: { studyId: 
             {TEMPLATES.map((t) => <p key={t.id}><span className="font-medium">{t.name}:</span> {t.use}</p>)}
             <p>Fields already on the form are not added twice. Change or remove any field after adding it.</p>
           </Hint>
+        </div>
+      )}
+      {perReviewer && (
+        <div className="mt-3 rounded-md border border-line bg-white p-3">
+          <p className="text-sm font-medium text-navy">Outcomes</p>
+          <Hint label="Several outcomes per study" className="mt-1">List each outcome (with its time point) you extract results for. Fields ticked &quot;Once per outcome&quot; are then filled for each outcome, so a study can give results for several. With no outcomes listed, every field is filled once per study.</Hint>
+          <ul className="mt-2 space-y-1.5">
+            {outcomes.map((o, i) => (
+              <li key={o.id || i} className="flex items-center gap-2">
+                <label htmlFor={`oc-${i}`} className="sr-only">Outcome {i + 1}</label>
+                <input id={`oc-${i}`} className={field} maxLength={120} disabled={!canWrite} value={o.name} onChange={(e) => setOutcomes((os) => os.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                {canWrite && <button type="button" className={btn} aria-label={`Remove outcome ${o.name || i + 1}`} onClick={() => setOutcomes((os) => os.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+              </li>
+            ))}
+          </ul>
+          {canWrite && <button type="button" className={`${btn} mt-2`} onClick={() => setOutcomes((os) => [...os, { id: "", name: "" }])}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add an outcome</button>}
         </div>
       )}
       {fields.length === 0 ? (
@@ -134,6 +179,9 @@ function FormBuilder({ studyId, canWrite, saved, onSaved, onError }: { studyId: 
                   <input id={`f-help-${i}`} className={field} maxLength={300} value={x.help ?? ""} onChange={(e) => set(i, { help: e.target.value })} /></div>
                 <div><label htmlFor={`f-group-${i}`} className="block text-xs text-navy/70">Heading (optional)</label>
                   <input id={`f-group-${i}`} className={field} maxLength={80} value={x.group ?? ""} onChange={(e) => set(i, { group: e.target.value })} /></div>
+                {perReviewer && <label className="flex items-center gap-1.5 text-xs text-navy/75 sm:col-span-3">
+                  <input type="checkbox" checked={!!x.perOutcome} onChange={(e) => set(i, { perOutcome: e.target.checked || undefined })} /> Once per outcome (a result)
+                </label>}
               </fieldset>
               {canWrite && (
                 <div className="mt-2 flex gap-1">
@@ -161,12 +209,14 @@ function FormBuilder({ studyId, canWrite, saved, onSaved, onError }: { studyId: 
 
 type Filter = "all" | "todo" | "unchecked" | "checked";
 
-function Studies({ studyId, canWrite, userId, fields, records, setRecords, names, onError, onGoToForm }: {
+function Studies({ studyId, canWrite, userId, fields, records, setRecords, names, onError, onGoToForm, dual = false }: {
   studyId: string; canWrite: boolean; userId: string; fields: ExtractionField[]; records: StudyRecord[]; setRecords: (f: (r: StudyRecord[]) => StudyRecord[]) => void;
-  names: Record<string, string>; onError: (t: string) => void; onGoToForm: () => void;
+  names: Record<string, string>; onError: (t: string) => void; onGoToForm: () => void; dual?: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
-  const [open, setOpen] = useState<string | null>(null);
+  const [openState, setOpenState] = useState<{ id: string; mode: "own" | "agreed" } | null>(null);
+  const open = openState?.id ?? null;
+  const toggle = (id: string, mode: "own" | "agreed") => setOpenState(openState?.id === id && openState.mode === mode ? null : { id, mode });
   // Kept here, per study, so a fill still reading (or its suggestions) is not lost when another study is opened.
   const [fills, setFills] = useState<Record<string, ExtractionFill>>({});
   const shown = useMemo(() => records.filter((r) => filter === "all" || (filter === "todo" ? !r.saved : filter === "unchecked" ? r.saved && !r.checkedBy : !!r.checkedBy)), [records, filter]);
@@ -188,14 +238,23 @@ function Studies({ studyId, canWrite, userId, fields, records, setRecords, names
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-navy">{r.label}</p>
                 <p className="text-xs text-navy/70">{r.link ? <a href={r.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{r.title}</a> : r.title}</p>
+                {r.reports.length > 0 && <p className="text-xs text-navy/60">Also reported in {r.reports.map((x) => x.label).join("; ")}</p>}
                 <p className="mt-1 text-xs text-navy/60">
-                  {r.saved ? `${filledCount(fields, r.values)} of ${fields.length} fields. Extracted by ${who(r.extractedBy)}.` : "Not extracted yet."}
-                  {r.checkedBy ? ` Checked by ${who(r.checkedBy)}.` : r.saved ? " Not checked yet." : ""}
+                  {dual && <>{r.own ? "You have extracted it. " : "Not extracted by you yet. "}{(r.others ?? []).length ? `Also extracted by ${(r.others ?? []).map((o) => who(o.reviewerId)).join(" and ")}. ` : ""}{r.own && (r.others ?? []).some((o) => o.values) ? `${differences(fields, [{ reviewerId: userId, values: r.own }, ...(r.others ?? []).filter((o) => o.values).map((o) => ({ reviewerId: o.reviewerId, values: o.values! }))]).length} difference(s). ` : ""}</>}
+                  {r.saved ? `${dual ? "Agreed data: " : ""}${filledCount(fields, r.values)} of ${fields.length} fields. ${dual ? "Saved" : "Extracted"} by ${who(r.extractedBy)}.` : dual ? "No agreed data yet." : "Not extracted yet."}
+                  {!dual && (r.checkedBy ? ` Checked by ${who(r.checkedBy)}.` : r.saved ? " Not checked yet." : "")}
                 </p>
               </div>
-              <button type="button" className={btn} aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Close" : canWrite ? (r.saved ? "Edit" : "Extract") : "View"}</button>
+              {dual ? (
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" className={btn} aria-expanded={openState?.id === r.id && openState.mode === "own"} onClick={() => toggle(r.id, "own")}>{openState?.id === r.id && openState.mode === "own" ? "Close" : canWrite ? (r.own ? "Your extraction" : "Extract") : "View"}</button>
+                  <button type="button" className={btn} disabled={!r.saved && !(r.own && (r.others ?? []).some((o) => o.values))} aria-expanded={openState?.id === r.id && openState.mode === "agreed"} onClick={() => toggle(r.id, "agreed")}>{openState?.id === r.id && openState.mode === "agreed" ? "Close" : "Agreed data"}</button>
+                </div>
+              ) : (
+                <button type="button" className={btn} aria-expanded={open === r.id} onClick={() => toggle(r.id, "agreed")}>{open === r.id ? "Close" : canWrite ? (r.saved ? "Edit" : "Extract") : "View"}</button>
+              )}
             </div>
-            {open === r.id && <RecordForm studyId={studyId} canWrite={canWrite} userId={userId} fields={fields} record={r} onError={onError}
+            {open === r.id && <RecordForm key={openState!.mode} mode={dual ? openState!.mode : "agreed"} dual={dual} names={names} studyId={studyId} canWrite={canWrite} userId={userId} fields={fields} record={r} onError={onError}
               fill={fills[r.id] ?? null} setFill={(f) => setFills((m) => { const n = { ...m }; if (f) n[r.id] = f; else delete n[r.id]; return n; })}
               onSaved={(next) => setRecords((all) => all.map((x) => (x.id === r.id ? { ...x, ...next } : x)))} />}
           </li>
@@ -208,12 +267,22 @@ function Studies({ studyId, canWrite, userId, fields, records, setRecords, names
 
 type ExtractionFill = { busy: boolean; response?: ExtractionFillResponse };
 
-function RecordForm({ studyId, canWrite, userId, fields, record, fill, setFill, onSaved, onError }: {
+function RecordForm({ studyId, canWrite, userId, fields, record, fill, setFill, onSaved, onError, mode = "agreed", dual = false, names = {} }: {
   studyId: string; canWrite: boolean; userId: string; fields: ExtractionField[]; record: StudyRecord;
   fill: ExtractionFill | null; setFill: (f: ExtractionFill | null) => void;
-  onSaved: (r: Partial<StudyRecord>) => void; onError: (t: string) => void;
+  onSaved: (r: Partial<StudyRecord>) => void; onError: (t: string) => void; mode?: "own" | "agreed"; dual?: boolean; names?: Record<string, string>;
 }) {
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, record.values[f.key] === undefined || record.values[f.key] === null ? "" : String(record.values[f.key])])));
+  // The copies to compare, for the agreed data: the person's own and the others' they may now see.
+  const copies = useMemo(() => [
+    ...(record.own ? [{ reviewerId: userId, values: record.own }] : []),
+    ...(record.others ?? []).filter((o) => o.values).map((o) => ({ reviewerId: o.reviewerId, values: o.values! })),
+  ], [record, userId]);
+  const diffs = useMemo(() => (dual && mode === "agreed" ? differences(fields, copies) : []), [dual, mode, fields, copies]);
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const src = mode === "own" ? record.own ?? {} : record.values;
+    if (mode === "agreed" && dual && !record.saved) return agreedStart(fields, copies);
+    return Object.fromEntries(fields.map((f) => [f.key, src[f.key] === undefined || src[f.key] === null ? "" : String(src[f.key])]));
+  });
   const [pending, start] = useTransition();
   const [note, setNote] = useState("");
   const fromPdf = async () => {
@@ -227,10 +296,11 @@ function RecordForm({ studyId, canWrite, userId, fields, record, fill, setFill, 
     return out;
   }, [fields]);
   const save = () => start(async () => {
-    const r = await saveExtraction(studyId, record.id, values);
+    const r = await saveExtraction(studyId, record.id, values, mode);
     if (!r.ok) { onError(r.error); return; }
-    onSaved({ values: r.record.values, saved: true, extractedBy: r.record.extractedBy, checkedBy: r.record.checkedBy });
-    setNote("Saved.");
+    if (mode === "own") onSaved({ own: r.record.values });
+    else onSaved({ values: r.record.values, saved: true, extractedBy: r.record.extractedBy, checkedBy: r.record.checkedBy });
+    setNote(mode === "own" && dual ? "Saved. Reload the page to compare with the other extraction." : "Saved.");
   });
   const check = (on: boolean) => start(async () => {
     const r = await setExtractionChecked(studyId, record.id, on);
@@ -248,6 +318,27 @@ function RecordForm({ studyId, canWrite, userId, fields, record, fill, setFill, 
         </div>
       )}
       {fill?.response && <FillPanel response={fill.response} current={values} onAccept={accept} onClose={() => setFill(null)} />}
+      {dual && mode === "agreed" && (
+        diffs.length === 0
+          ? <p className="mb-3 rounded-md bg-soft p-2 text-xs text-navy">{copies.length >= 2 ? "The extractions agree on every field." : "The other extraction is not visible yet."}</p>
+          : <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm">
+              <p className="text-xs font-medium text-amber-900">{diffs.length} field{diffs.length === 1 ? "" : "s"} differ. Pick the right value, checking the paper where needed.</p>
+              <ul className="mt-1.5 space-y-1.5">
+                {diffs.map((d) => (
+                  <li key={d.key} className="text-xs text-navy">
+                    <span className="font-medium">{d.group ? `${d.group}: ` : ""}{d.label}</span>
+                    <span className="ml-1 inline-flex flex-wrap gap-1">{d.values.map((v) => (
+                      <button key={v.reviewerId} type="button" disabled={!canWrite} onClick={() => accept(d.key, v.value)}
+                        className={`rounded border px-1.5 py-0.5 ${values[d.key] === v.value ? "border-teal bg-teal text-white" : "border-navy/25 bg-white hover:border-cobalt"}`}>
+                        {v.reviewerId === userId ? "You" : names[v.reviewerId] ?? "Another reviewer"}: {v.value || "blank"}
+                      </button>
+                    ))}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+      )}
+      {canWrite && <MeanSdHelper id={`msd-${record.id}-${mode}`} fields={fields} onUse={(k, v) => accept(k, v)} />}
       <fieldset disabled={!canWrite || pending} className="space-y-3">
         {groups.map((g, gi) => (
           <div key={gi}>
@@ -275,11 +366,11 @@ function RecordForm({ studyId, canWrite, userId, fields, record, fill, setFill, 
       {canWrite && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button type="submit" className={primary} disabled={pending}>{pending ? "Saving..." : "Save"}</button>
-          {record.saved && (record.checkedBy
+          {mode === "agreed" && !dual && record.saved && (record.checkedBy
             ? <button type="button" className={btn} disabled={pending} onClick={() => check(false)}>Take the check off</button>
             : record.extractedBy !== userId && <button type="button" className={btn} disabled={pending} onClick={() => check(true)}>Mark as checked</button>)}
           <span role="status" className="text-xs text-navy/65">{note}</span>
-          <Hint label="Checking">A second person compares the saved data with the paper and marks them as checked. Changing the data afterwards takes the check off.</Hint>
+          {!dual && <Hint label="Checking">A second person compares the saved data with the paper and marks them as checked. Changing the data afterwards takes the check off.</Hint>}
         </div>
       )}
     </form>

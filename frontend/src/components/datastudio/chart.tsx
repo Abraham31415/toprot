@@ -162,6 +162,7 @@ function body(chart: ChartData, s: ChartStyle): ReactNode {
       return <Frame s={{ ...s, xLabel: s.xLabel ?? "1 - specificity", yLabel: s.yLabel ?? "Sensitivity" }} x={xs} y={ys}><line x1={xs(0)} x2={xs(1)} y1={ys(0)} y2={ys(1)} stroke="#999" strokeDasharray="4 3" /><polyline points={chart.points.map((p) => `${xs(p[0])},${ys(p[1])}`).join(" ")} fill="none" stroke={col(0)} strokeWidth={s.lineWidth * 1.5} /></Frame>;
     }
     case "forest": {
+      if (richForest(chart)) return <MetaForest chart={chart} s={s} col={col(0)} />;
       const vals = chart.rows.flatMap((r) => [r.lo, r.hi, r.est]).filter((v) => Number.isFinite(v) && (!chart.log || v > 0));
       let [lo, hi] = ext([...vals, chart.ref]);
       if (chart.log) { lo = Math.max(lo, 1e-3); hi = Math.min(hi, 1e3); }
@@ -182,6 +183,26 @@ function body(chart: ChartData, s: ChartStyle): ReactNode {
               </g>
             );
           })}
+        </Frame>
+      );
+    }
+    case "funnel": {
+      // Each study's effect against its standard error (zero at the top), with the pooled line and the triangle where 95% of studies
+      // would fall without small-study effects or heterogeneity (pseudo 95% limits, as metafor's funnel()).
+      const maxSe = Math.max(...chart.points.map((p) => p.se), 1e-9) * 1.05;
+      const tf = (v: number) => (chart.log ? Math.log(v) : v), inv = (v: number) => (chart.log ? Math.exp(v) : v);
+      const c0 = tf(chart.center);
+      const xsT = [...chart.points.map((p) => tf(p.x)), c0 - 1.96 * maxSe, c0 + 1.96 * maxSe];
+      const [lo, hi] = ext(xsT);
+      const xs = chart.log ? logScale(inv(lo), inv(hi), X0, X1) : linear(lo, hi, X0, X1);
+      const ys = linear(0, maxSe, Y1, Y0, false);
+      ys.ticks = niceTicks(0, maxSe).filter((t) => t <= maxSe);
+      const tri = [[c0 - 1.96 * maxSe, maxSe], [c0, 0], [c0 + 1.96 * maxSe, maxSe]].map(([x, y]) => `${xs(inv(x))},${ys(y)}`).join(" ");
+      return (
+        <Frame s={{ ...s, xLabel: s.xLabel ?? chart.xLabel, yLabel: s.yLabel ?? "Standard error" }} x={xs} y={ys}>
+          <polygon points={tri} fill="#F4F4F4" stroke="#999" strokeDasharray="4 3" />
+          <line x1={xs(chart.center)} x2={xs(chart.center)} y1={ys(0)} y2={ys(maxSe)} stroke="#555" />
+          {chart.points.map((p, i) => <circle key={i} cx={xs(p.x)} cy={ys(p.se)} r={s.markerSize + 1} fill={col(0)} fillOpacity={0.75}><title>{p.label}</title></circle>)}
         </Frame>
       );
     }
@@ -217,9 +238,98 @@ function body(chart: ChartData, s: ChartStyle): ReactNode {
   }
 }
 
+type ForestChart = Extract<ChartData, { kind: "forest" }>;
+/** A meta-analysis forest plot (weights, study data, diamonds) rather than a plain list of coefficients. */
+const richForest = (c: ForestChart) => c.rows.some((r) => r.kind || r.weight !== undefined || r.text);
+const FOREST_ROW = 20;
+/** Height a meta-analysis forest plot needs for its rows and notes. */
+function forestHeight(c: ForestChart, s: ChartStyle): number {
+  const top = (s.title ? s.fontSize * 3 : s.fontSize * 1.5) + FOREST_ROW;
+  return Math.round(top + FOREST_ROW * c.rows.length + s.fontSize * 4.5 + (c.notes?.length ?? 0) * (s.fontSize + 4) + 8);
+}
+
+/**
+ * Forest plot laid out as journals print them: the study label and its data on the left, the interval in the middle with a square sized
+ * by weight, then the effect with its interval and the weight as text; pooled results as diamonds, a prediction interval as a bar, and
+ * heterogeneity and tests underneath.
+ */
+function MetaForest({ chart, s, col }: { chart: ForestChart; s: ChartStyle; col: string }) {
+  const fs = s.fontSize, W = s.width;
+  const hasData = chart.rows.some((r) => r.data), hasW = chart.rows.some((r) => r.weight !== undefined);
+  const labelW = Math.min(170, W * 0.27), dataW = hasData ? Math.min(90, W * 0.14) : 0, textW = Math.min(118, W * 0.19), weightW = hasW ? 44 : 0;
+  const X0 = 6 + labelW + dataW + 6, X1 = W - textW - weightW - 10;
+  const top = s.title ? fs * 3 : fs * 1.5;
+  const yRow = (i: number) => top + FOREST_ROW * (i + 1.5);
+  const axisY = top + FOREST_ROW * (chart.rows.length + 1) + 4;
+  const vals = chart.rows.flatMap((r) => [r.lo, r.hi, r.est]).filter((v) => Number.isFinite(v) && (!chart.log || v > 0));
+  let [lo, hi] = ext([...vals, chart.ref]);
+  if (chart.log) { lo = Math.max(lo, 1e-3); hi = Math.min(hi, 1e3); }
+  const xs = chart.log ? logScale(lo * 0.9, hi * 1.1, X0, X1) : linear(lo, hi, X0, X1);
+  const clip = (v: number) => Math.max(X0, Math.min(X1, xs(v)));
+  const maxW = Math.max(...chart.rows.filter((r) => (r.kind ?? "study") === "study").map((r) => r.weight ?? 0), 1e-9);
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const labelChars = Math.floor(labelW / (fs * 0.52));
+  return (
+    <g fontFamily={s.fontFamily} fontSize={fs * 0.9} fill="#222">
+      {s.title && <text x={W / 2} y={fs * 1.6} textAnchor="middle" fontWeight="bold" fontSize={fs * 1.2}>{s.title}</text>}
+      <g fontWeight="bold">
+        <text x={6} y={top + FOREST_ROW * 0.6} dominantBaseline="middle">Study</text>
+        {hasData && <text x={6 + labelW + dataW} y={top + FOREST_ROW * 0.6} textAnchor="end" dominantBaseline="middle">{chart.dataLabel ?? ""}</text>}
+        <text x={X1 + 8 + textW} y={top + FOREST_ROW * 0.6} textAnchor="end" dominantBaseline="middle">{chart.effectLabel ?? ""}</text>
+        {hasW && <text x={W - 6} y={top + FOREST_ROW * 0.6} textAnchor="end" dominantBaseline="middle">Weight</text>}
+      </g>
+      <line x1={6} x2={W - 6} y1={top + FOREST_ROW} y2={top + FOREST_ROW} stroke="#BBB" />
+      <line x1={xs(chart.ref)} x2={xs(chart.ref)} y1={top + FOREST_ROW} y2={axisY} stroke="#999" strokeDasharray="4 3" />
+      {chart.rows.map((r, i) => {
+        const cy = yRow(i), kind = r.kind ?? "study", ok = Number.isFinite(r.est) && Number.isFinite(r.lo) && Number.isFinite(r.hi);
+        const bold = kind === "pooled" || kind === "heading";
+        return (
+          <g key={i}>
+            <text x={kind === "study" || kind === "pi" ? 12 : 6} y={cy} dominantBaseline="middle" fontWeight={bold ? "bold" : undefined} fontStyle={kind === "pi" ? "italic" : undefined}>{cut(r.label, kind === "heading" ? labelChars + Math.floor(dataW / (fs * 0.52)) : labelChars)}</text>
+            {r.data && <text x={6 + labelW + dataW} y={cy} textAnchor="end" dominantBaseline="middle">{r.data}</text>}
+            {kind === "study" && ok && (() => {
+              const side = 3 + 9 * Math.sqrt((r.weight ?? maxW) / maxW);
+              return (
+                <>
+                  <line x1={clip(r.lo)} x2={clip(r.hi)} y1={cy} y2={cy} stroke="#222" strokeWidth={1} />
+                  <rect x={clip(r.est) - side / 2} y={cy - side / 2} width={side} height={side} fill={col} />
+                </>
+              );
+            })()}
+            {kind === "pooled" && ok && <polygon points={`${clip(r.lo)},${cy} ${clip(r.est)},${cy - 6} ${clip(r.hi)},${cy} ${clip(r.est)},${cy + 6}`} fill="#222" />}
+            {kind === "pi" && ok && (
+              <g stroke="#222"><line x1={clip(r.lo)} x2={clip(r.hi)} y1={cy} y2={cy} strokeWidth={2.5} /><line x1={clip(r.lo)} x2={clip(r.lo)} y1={cy - 4} y2={cy + 4} /><line x1={clip(r.hi)} x2={clip(r.hi)} y1={cy - 4} y2={cy + 4} /></g>
+            )}
+            {r.text && <text x={X1 + 8 + textW} y={cy} textAnchor="end" dominantBaseline="middle" fontWeight={kind === "pooled" ? "bold" : undefined}>{r.text}</text>}
+            {r.weight !== undefined && <text x={W - 6} y={cy} textAnchor="end" dominantBaseline="middle" fontWeight={kind === "pooled" ? "bold" : undefined}>{`${r.weight.toFixed(1)}%`}</text>}
+          </g>
+        );
+      })}
+      <line x1={X0} x2={X1} y1={axisY} y2={axisY} stroke="#333" />
+      {spacedTicks(xs, chart.ref).map((t) => (
+        <g key={t}><line x1={xs(t)} x2={xs(t)} y1={axisY} y2={axisY + 4} stroke="#333" /><text x={xs(t)} y={axisY + fs + 4} textAnchor="middle">{tickLabel(t)}</text></g>
+      ))}
+      <text x={(X0 + X1) / 2} y={axisY + fs * 2.4 + 2} textAnchor="middle">{s.xLabel ?? chart.xLabel}</text>
+      {chart.notes?.map((n, i) => <text key={i} x={6} y={axisY + fs * 3.8 + i * (fs + 4)} fontSize={fs * 0.85}>{n}</text>)}
+    </g>
+  );
+}
+
+/** Axis ticks at least 32 units apart, keeping the reference line's value and preferring round values (1, 10, 0.5, ...). */
+function spacedTicks(xs: Scale, ref: number): number[] {
+  const rank = (t: number) => { if (t === ref) return 0; const m = Math.abs(t) / 10 ** Math.floor(Math.log10(Math.abs(t) || 1)); return Math.abs(m - 1) < 1e-9 ? 1 : Math.abs(m - 5) < 1e-9 ? 2 : Math.abs(m - 2) < 1e-9 ? 3 : 4; };
+  const kept: number[] = [];
+  for (const t of [...new Set([...xs.ticks, ...(Number.isFinite(xs(ref)) ? [ref] : [])])].sort((a, b) => rank(a) - rank(b))) {
+    if (kept.every((k) => Math.abs(xs(k) - xs(t)) >= 32)) kept.push(t);
+  }
+  return kept.sort((a, b) => a - b);
+}
+
 /** The chart as an <svg>. Forwarded ref gives the export functions the element. */
 export const Chart = forwardRef<SVGSVGElement, { chart: ChartData; style?: Partial<ChartStyle>; responsive?: boolean }>(function Chart({ chart, style, responsive = true }, ref) {
-  const s: ChartStyle = { ...DEFAULT_STYLE, title: chart.title, ...(chart.kind === "scatter" ? { xLabel: chart.xLabel, yLabel: chart.yLabel } : {}), ...(chart.kind === "step" ? { xLabel: chart.xLabel, yLabel: chart.yLabel } : {}), ...(chart.kind === "forest" ? { xLabel: chart.xLabel } : {}), ...((chart.kind === "box" || chart.kind === "bar" || chart.kind === "means") ? { yLabel: chart.yLabel } : {}), ...(chart.kind === "histogram" ? { xLabel: chart.variable, yLabel: "Count" } : {}), ...stripUndefined(style ?? {}) };
+  const s: ChartStyle = { ...DEFAULT_STYLE, title: chart.title, ...(chart.kind === "scatter" ? { xLabel: chart.xLabel, yLabel: chart.yLabel } : {}), ...(chart.kind === "step" ? { xLabel: chart.xLabel, yLabel: chart.yLabel } : {}), ...(chart.kind === "forest" ? { xLabel: chart.xLabel } : {}), ...(chart.kind === "funnel" ? { xLabel: chart.xLabel, yLabel: "Standard error" } : {}), ...((chart.kind === "box" || chart.kind === "bar" || chart.kind === "means") ? { yLabel: chart.yLabel } : {}), ...(chart.kind === "histogram" ? { xLabel: chart.variable, yLabel: "Count" } : {}), ...stripUndefined(style ?? {}) };
+  // A meta-analysis forest plot grows with its rows, so the whole table fits however many studies there are.
+  if (chart.kind === "forest" && richForest(chart)) s.height = Math.max(s.height, forestHeight(chart, s));
   return (
     <svg ref={ref} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${s.width} ${s.height}`} width={responsive ? "100%" : s.width} height={responsive ? undefined : s.height} role="img" aria-label={s.title ?? chart.title} style={{ maxWidth: s.width, background: "#fff" }}>
       <rect width={s.width} height={s.height} fill="#fff" />
@@ -230,8 +340,15 @@ export const Chart = forwardRef<SVGSVGElement, { chart: ChartData; style?: Parti
 
 function stripUndefined<T extends object>(o: T): Partial<T> { return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as Partial<T>; }
 
+/** The height that keeps the chart's own proportions (a forest plot is as tall as its rows need), whatever height the caller assumed. */
+export function fitHeight(el: SVGSVGElement, width: number, height: number): number {
+  const vb = el.getAttribute("viewBox")?.split(/\s+/).map(Number);
+  return vb && vb.length === 4 && vb[2] > 0 && vb[3] > 0 ? Math.round((width * vb[3]) / vb[2]) : height;
+}
+
 /** Serialises an SVG element to a standalone file. */
 export function svgString(el: SVGSVGElement, width: number, height: number): string {
+  height = fitHeight(el, width, height);
   const clone = el.cloneNode(true) as SVGSVGElement;
   clone.setAttribute("width", String(width)); clone.setAttribute("height", String(height));
   clone.removeAttribute("style");
@@ -240,6 +357,7 @@ export function svgString(el: SVGSVGElement, width: number, height: number): str
 
 /** Rasterises the SVG to PNG at `scale` times its size (e.g. 300 dpi for a 96 dpi layout is scale 3.125). */
 export async function pngBlob(el: SVGSVGElement, width: number, height: number, scale: number): Promise<Blob> {
+  height = fitHeight(el, width, height);
   const svg = svgString(el, width, height);
   const img = new Image();
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
