@@ -14,7 +14,7 @@ import { browserStorage, clearDraft, defaultValues, isDefault, readDraft, writeD
 import { buildXlsx } from "@/lib/xlsx/write";
 import { getCalculator } from "@/lib/tools/registry";
 import { returnWithDesign, safeReturnPath } from "@/lib/tools/design-handoff";
-import { parseNumbers } from "@/lib/tools/helpers";
+import { numberInputAttrs, parseNumbers } from "@/lib/tools/helpers";
 import type { Calculator, Field, ToolResult } from "@/lib/tools/types";
 
 const visible = (f: Field, v: Record<string, string>) => !f.showIf || v[f.showIf.id] === f.showIf.equals;
@@ -229,7 +229,7 @@ export function ToolRunner({ slug }: { slug: string }) {
       ) : f.kind === "textarea" ? (
         <textarea id={`f-${f.id}`} rows={f.rows ?? 4} className={`${inputClass} font-mono`} placeholder={f.placeholder} value={values[f.id]} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))} />
       ) : (
-        <input id={`f-${f.id}`} type="number" inputMode="decimal" className={inputClass} value={values[f.id]} min={f.min} max={f.max} step={f.step ?? "any"} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))} />
+        <input id={`f-${f.id}`} type="number" inputMode={f.integer ? "numeric" : "decimal"} className={inputClass} value={values[f.id]} {...numberInputAttrs(f)} onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))} />
       )}
       {f.help && <p className="mt-1 text-xs text-navy/65">{f.help}</p>}
     </div>
