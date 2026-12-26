@@ -15,7 +15,8 @@ const STUDIES = [
 
 /** Presses a decision button unless it is already pressed (a retry finds earlier decisions). */
 async function press(page: Page, title: string, name: string) {
-  const button = page.getByRole("listitem").filter({ hasText: title }).getByRole("button", { name, exact: true });
+  // Matched by the title itself: once both are included, each record's Study choice names the other one.
+  const button = page.getByRole("listitem").filter({ has: page.getByText(title, { exact: true }) }).getByRole("button", { name, exact: true });
   if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
