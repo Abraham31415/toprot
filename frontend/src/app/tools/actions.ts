@@ -194,9 +194,11 @@ export async function applyToolAction(studyId: string, slug: string, raw: Record
   }
 
   if (action.kind === "variables") {
-    const { data: existingRows } = await supabase.from("protocol_variables").select("variable_name, variable_slug, variable_type, role, unit, value_labels, measurement_timepoint, description, display_order, objective_refs").eq("protocol_version_id", v.id).order("display_order");
-    // objective_refs is sent back so existing variables keep their objective links.
-    const existing = (existingRows ?? []) as { variable_name: string; variable_slug: string; variable_type: string; role: string; unit: string | null; value_labels: Record<string, string> | null; measurement_timepoint: string | null; description: string | null; objective_refs: string[] | null }[];
+    const { data: existingRows } = await supabase.from("protocol_variables").select("*").eq("protocol_version_id", v.id).order("display_order");
+    // objective_refs and variable_group are sent back so existing variables keep their objective links and groups. Every column is
+    // read, so variable_group comes along once its migration is applied, and nothing breaks before.
+    const existing = ((existingRows ?? []) as { variable_name: string; variable_slug: string; variable_type: string; role: string; unit: string | null; value_labels: Record<string, string> | null; measurement_timepoint: string | null; description: string | null; objective_refs: string[] | null; variable_group?: string | null }[])
+      .map(({ variable_name, variable_slug, variable_type, role, unit, value_labels, measurement_timepoint, description, objective_refs, variable_group }) => ({ variable_name, variable_slug, variable_type, role, unit, value_labels, measurement_timepoint, description, objective_refs, variable_group: variable_group ?? null }));
     const haveNames = new Set(existing.map((x) => norm(x.variable_name)));
     const taken = new Set(existing.map((x) => x.variable_slug));
     const fresh = action.items.filter((i) => !haveNames.has(norm(i.variable_name)));

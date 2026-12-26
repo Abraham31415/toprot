@@ -50,14 +50,15 @@ describe("frameworkFromAi", () => {
       ["Hypertension", "confounder", "htn"],
       ["Ocular outcomes", "dependent", ["dry", "cat"]],
     ]);
-    expect(fw.arrows).toEqual([{ from: "ai_0", to: "ai_2" }, { from: "ai_1", to: "ai_2" }, { from: "ai_1", to: "ai_0" }]);
+    // Arrows from a confounder box are dashed.
+    expect(fw.arrows).toEqual([{ from: "ai_0", to: "ai_2" }, { from: "ai_1", to: "ai_2", dashed: true }, { from: "ai_1", to: "ai_0", dashed: true }]);
   });
 });
 
 describe("suggestFramework and checkFramework", () => {
   it("sends the variables with their roles and returns a usable framework, leaving the identifier out", async () => {
     const { suggestFramework } = await import("../framework-ai");
-    const r = await suggestFramework(snap, vars, { independent: "Independent variables", confounder: "Confounding variables", dependent: "Dependent variable" }, "k1", "deep");
+    const r = await suggestFramework(snap, vars, { independent: "Independent variables", confounder: "Confounding variables", dependent: "Dependent variable", consequence: "Consequences (not measured)" }, "k1", "deep");
     expect(calls[0].feature).toBe("protocol_review_deep");
     expect(calls[0].untrusted).toContain('slug "htn": Hypertension (role: covariate)');
     expect(calls[0].untrusted).not.toContain("Participant ID");
@@ -66,7 +67,7 @@ describe("suggestFramework and checkFramework", () => {
   });
   it("asks for roles first, and charges nothing", async () => {
     const { suggestFramework } = await import("../framework-ai");
-    const r = await suggestFramework(snap, [vars[5]], { independent: "", confounder: "", dependent: "" }, "k2");
+    const r = await suggestFramework(snap, [vars[5]], { independent: "", confounder: "", dependent: "", consequence: "" }, "k2");
     expect(r).toHaveProperty("error");
     expect(calls).toHaveLength(0);
   });

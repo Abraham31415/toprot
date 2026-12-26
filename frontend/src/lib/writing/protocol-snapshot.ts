@@ -62,7 +62,8 @@ async function loadScoped(supabase: Client, studyId: string, scope: Scope): Prom
   const [{ data: objectives }, { data: variables }, { data: qv }] = await Promise.all([
     // Every column, so each objective's research question comes along once its migration is applied, and nothing breaks before.
     supabase.from("protocol_objectives").select("*").eq("protocol_version_id", (v as unknown as { id: string }).id).order("display_order"),
-    supabase.from("protocol_variables").select("variable_name, variable_slug, variable_type, role, unit, measurement_timepoint, description").eq("protocol_version_id", (v as unknown as { id: string }).id).order("display_order"),
+    // Every column, so each variable's group comes along once its migration is applied, and nothing breaks before.
+    supabase.from("protocol_variables").select("*").eq("protocol_version_id", (v as unknown as { id: string }).id).order("display_order"),
     // The saved questionnaires, for the protocol's appendix.
     supabase.from("study_questionnaire_versions").select("questionnaire_id, title, version_number, definition, created_at").eq("study_id", studyId).order("created_at", { ascending: false }).limit(200),
   ]);

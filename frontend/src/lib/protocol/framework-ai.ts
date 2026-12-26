@@ -22,8 +22,8 @@ export type FrameworkCheckResult = { error: string; items?: undefined } | { erro
 
 const SUGGEST_SYSTEM = `You draft the conceptual framework diagram for a health research protocol from its objectives, design and variables.
 
-The diagram has three columns: "independent" (exposures and other factors studied), "confounder" (the middle column) and "dependent" (outcomes). Rules:
-- Group related variables into one labelled box, such as "Sociodemographic factors", "Clinical characteristics", "Comorbidities", "Lifestyle and environment". Put all outcomes in one box unless the objectives treat them as separate outcomes with different determinants.
+Draw it the way health research protocols usually present it: "independent" boxes on the left, one "dependent" box for the outcomes on the right, and one arrow from each independent box to the outcome box. "confounder" boxes are drawn below the main arrows; use them only for a confounder that belongs to none of the groups. Rules:
+- Group related variables into one labelled box. Where the researcher gave variables a group, use those groups and their names. Otherwise use headings such as "Sociodemographic factors", "Clinical characteristics", "Treatment", "Comorbidities", "Lifestyle and environment". Keep confounders (role covariate) in the group they belong to, in an "independent" box; they are marked as confounders on the diagram. Put all outcomes in one box unless the objectives treat them as separate outcomes with different determinants.
 - Use each variable at most once, by its slug exactly as listed. Leave out identifiers and variables with no place in the framework.
 - Follow the variables' roles unless the objectives clearly say otherwise; if you move a variable to another column, say why in a note.
 - Draw only arrows the objectives or design support: each box of exposures to the outcomes it is studied against; a confounder box to the outcomes and, where it plausibly affects the exposure too, to that exposure box. If the design implies a mediator, place it in the middle column, say so in its heading, and draw exposure to mediator to outcome.
@@ -55,7 +55,7 @@ async function signedInUser(): Promise<string | null> {
   return user?.id ?? null;
 }
 
-const variableLines = (vs: FrameworkVariable[]) => vs.map((v) => `  - slug "${v.variable_slug}": ${v.variable_name} (role: ${v.role})`).join("\n");
+const variableLines = (vs: FrameworkVariable[]) => vs.map((v) => `  - slug "${v.variable_slug}": ${v.variable_name} (role: ${v.role}${v.variable_group?.trim() ? `; group: ${v.variable_group.trim()}` : ""})`).join("\n");
 
 /** A suggested framework for the study's variables. Nothing changes until the person chooses to use it. */
 export async function suggestFramework(

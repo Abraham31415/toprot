@@ -127,7 +127,12 @@ export type ProtocolSnapshot = {
   work_plan?: unknown;
   extra_appendices?: unknown;
   objectives?: { objective_type: "primary" | "secondary"; description: string; research_question?: string | null; ref?: string | null }[];
-  variables?: { variable_name: string; variable_slug?: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null }[];
+  variables?: {
+    variable_name: string; variable_slug?: string; variable_type: string; role: string; unit?: string | null; measurement_timepoint?: string | null; description?: string | null;
+    /** Its group, such as "Host factors" (absent before the variable groups migration). */
+    variable_group?: string | null;
+    objective_refs?: string[] | null;
+  }[];
 };
 
 // ---- Building the content ----
@@ -225,7 +230,7 @@ const ROLE_ORDER: [string, string][] = [["outcome", "Outcome variables"], ["expo
 
 /** The stored framework with each box showing its variable's current name (boxes link to variables by slug, so a rename carries through). */
 export function currentFramework(p: Pick<ProtocolSnapshot, "conceptual_framework" | "variables">): Framework {
-  const vars = (p.variables ?? []).filter((v) => v.variable_slug).map((v) => ({ variable_slug: v.variable_slug!, variable_name: v.variable_name, role: v.role as VariableRole }));
+  const vars = (p.variables ?? []).filter((v) => v.variable_slug).map((v) => ({ variable_slug: v.variable_slug!, variable_name: v.variable_name, role: v.role as VariableRole, variable_group: v.variable_group ?? null, objective_refs: v.objective_refs ?? null }));
   return withVariableNames(cleanFramework(p.conceptual_framework), vars);
 }
 
@@ -407,7 +412,12 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
       const vars = (p.variables ?? []).filter((v) => v.role !== "identifier" && clean(v.variable_name));
       return ROLE_ORDER.flatMap(([role, label]) => {
         const these = vars.filter((v) => (role === "other" ? !["outcome", "exposure", "covariate"].includes(v.role) : v.role === role));
-        return these.length ? [para(txt(label, true)), list(these.map(variableLine))] : [];
+        if (!these.length) return [];
+        // With groups (as in the conceptual framework), each group's variables under its name, in the order the groups first appear.
+        if (!these.some((v) => clean(v.variable_group))) return [para(txt(label, true)), list(these.map(variableLine))];
+        const order: string[] = [];
+        for (const v of these) { const g = clean(v.variable_group) || "Other"; if (!order.includes(g)) order.push(g); }
+        return [para(txt(label, true)), ...order.flatMap((g) => [para(txt(`${g}:`)), list(these.filter((v) => (clean(v.variable_group) || "Other") === g).map(variableLine))])];
       });
     }
     case "data_collection":

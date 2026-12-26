@@ -85,6 +85,8 @@ export type VariableInput = {
   description: string | null;
   /** Refs of the objectives this variable serves. */
   objective_refs?: string[];
+  /** Its group in the conceptual framework, such as "Host factors". */
+  variable_group?: string | null;
 };
 
 export async function saveVariables(
@@ -106,6 +108,7 @@ export async function saveVariables(
       measurement_timepoint: v.measurement_timepoint,
       description: v.description,
       objective_refs: cleanRefs(v.objective_refs),
+      variable_group: (v.variable_group ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || null,
     }));
 
   // Atomic replace: a duplicate slug or other failure rolls back the delete too.

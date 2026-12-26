@@ -18,6 +18,7 @@ GitHub runs them on every pull request (`.github/workflows/e2e.yml`), so a broke
 | `public.spec.ts` | Public pages load and fit the screen; the dashboard sends a signed-out visitor to log in. |
 | `account.spec.ts` | Sign up, a wrong password, log in, start a cross-sectional study and a systematic review. |
 | `protocol.spec.ts` | Save a protocol section, build the protocol document, download it as Word. |
+| `framework.spec.ts` | Give variables a group, draft the conceptual framework (one box per group, confounders marked) and open it full screen with zoom. |
 | `questionnaire.spec.ts` | Publish a questionnaire, enter a response, answer by public link, send to Data Studio. |
 | `review.spec.ts` | Import a RIS file, screen two studies in, extract their counts with the prevalence form, send them to Data Studio, pool them (meta-analysis of prevalence), see them on risk of bias. |
 | `pages.spec.ts` | Every main signed-in page opens without an error and fits the screen. |
