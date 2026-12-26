@@ -580,7 +580,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
           <Sep />
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setProtocolDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Insert from protocol</button>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
-            if (editor) setMessage(await updateProtocolBlocks(studyId, editor, (n) => window.confirm(`${n} protocol block${n === 1 ? " has" : "s have"} been edited in this manuscript. Replace ${n === 1 ? "it" : "them"} with the current protocol text too? Choose Cancel to keep your edits.`)));
+            if (editor) setMessage(await updateProtocolBlocks(studyId, editor, (n) => window.confirm(`${n} protocol block${n === 1 ? " has" : "s have"} been edited in this manuscript. Replace ${n === 1 ? "it" : "them"} with the current protocol text too? Choose Cancel to keep your edits.`), { userId, manuscriptId: id }));
           }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update from protocol</button>
           <Sep />
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setTableDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio table</button>

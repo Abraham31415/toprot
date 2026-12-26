@@ -7,6 +7,13 @@ import type { DocNode } from "@/lib/writing/doc";
 import { fieldsForDesign } from "@/lib/protocol/design-details";
 import { DESIGN_BLOCKS, PROTOCOL_BLOCKS, blockLabel, buildBlockContent, contentText, protocolBlockNode, textHash, type ProtocolBlockId, type ProtocolSnapshot } from "@/lib/writing/protocol-blocks";
 import { getProtocolSnapshot } from "@/app/studies/[id]/writing/actions";
+import { currentFramework } from "@/lib/writing/protocol-blocks";
+import { canvasSize } from "@/lib/protocol/framework";
+import { frameworkPng } from "@/lib/protocol/framework-image";
+import { createClient } from "@/lib/supabase/client";
+
+/** The alt text Build gives the conceptual framework's picture (lib/writing/protocol-document.ts), by which it is found again. */
+const FRAMEWORK_ALT = "Conceptual framework diagram";
 
 /** Picks a part of the protocol and places it, linked, at the cursor. */
 export function ProtocolBlockDialog({ studyId, editor, onClose, onMessage }: { studyId: string; editor: Editor; onClose: () => void; onMessage: (m: string) => void }) {
@@ -67,21 +74,26 @@ export function ProtocolBlockDialog({ studyId, editor, onClose, onMessage }: { s
 
 /**
  * Rewords every protocol block from the current protocol. A block edited in the manuscript is only replaced if the user agrees,
- * so their own wording is never lost without asking. Returns a summary for the user.
+ * so their own wording is never lost without asking. The conceptual framework's picture, where Build placed one, is drawn again from
+ * the current framework (`figure` gives where to store it). Returns a summary for the user.
  */
-export async function updateProtocolBlocks(studyId: string, editor: Editor, confirmReplaceEdited: (n: number) => boolean): Promise<string> {
+export async function updateProtocolBlocks(studyId: string, editor: Editor, confirmReplaceEdited: (n: number) => boolean, figure?: { userId: string; manuscriptId: string }): Promise<string> {
   const found: { pos: number; field: ProtocolBlockId; edited: boolean }[] = [];
+  let hasFramework = false;
   editor.state.doc.descendants((node, pos) => {
     if (node.type.name === "protocolBlock") {
       const content = (node.toJSON().content ?? []) as DocNode[];
       found.push({ pos, field: node.attrs.field as ProtocolBlockId, edited: textHash(contentText(content)) !== node.attrs.hash });
       return false;
     }
+    if (node.type.name === "figure" && node.attrs.alt === FRAMEWORK_ALT) hasFramework = true;
     return true;
   });
-  if (!found.length) return "This manuscript has no protocol blocks. Use Insert from protocol to place one.";
+  if (!found.length && !(hasFramework && figure)) return "This manuscript has no protocol blocks. Use Insert from protocol to place one.";
   const r = await getProtocolSnapshot(studyId);
   if (!r.snapshot) return r.error ?? "Could not load the protocol.";
+  const picture = hasFramework && figure ? await redrawFramework(editor, currentFramework(r.snapshot), figure) : null;
+  if (!found.length) return picture ?? "";
   const editedCount = found.filter((f) => f.edited).length;
   const replaceEdited = editedCount > 0 && confirmReplaceEdited(editedCount);
   let tr = editor.state.tr, updated = 0, keptEdited = 0, empty = 0, moved = 0;
@@ -101,5 +113,23 @@ export async function updateProtocolBlocks(studyId: string, editor: Editor, conf
   if (keptEdited) parts.push(`${keptEdited} you had edited ${keptEdited === 1 ? "was" : "were"} left as ${keptEdited === 1 ? "it is" : "they are"}`);
   if (empty) parts.push(`${empty} left unchanged because that part of the protocol is now empty`);
   if (moved) parts.push(`${moved} left unchanged because the manuscript changed while updating (update again)`);
-  return parts.join("; ") + ".";
+  return parts.join("; ") + "." + (picture ? ` ${picture}` : "");
+}
+
+/** Draws the conceptual framework's picture again, stores it in the manuscript's folder and puts it in place of the old one. */
+async function redrawFramework(editor: Editor, fw: ReturnType<typeof currentFramework>, figure: { userId: string; manuscriptId: string }): Promise<string> {
+  if (!fw.boxes.length) return "The conceptual framework is empty now, so its picture was left as it is.";
+  const blob = await frameworkPng(fw);
+  if (!blob) return "The conceptual framework's picture could not be drawn, so it was left as it is.";
+  const path = `${figure.userId}/${figure.manuscriptId}/${crypto.randomUUID()}.png`;
+  const { error } = await createClient().storage.from("manuscript-figures").upload(path, blob, { contentType: "image/png", upsert: false });
+  if (error) return "The conceptual framework's new picture could not be stored, so the old one was left as it is.";
+  const size = canvasSize(fw);
+  let tr = editor.state.tr, n = 0;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === "figure" && node.attrs.alt === FRAMEWORK_ALT) { tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, path, width: size.width, height: size.height }); n++; }
+    return true;
+  });
+  if (n) editor.view.dispatch(tr);
+  return n ? "The conceptual framework's picture was drawn again." : "";
 }
