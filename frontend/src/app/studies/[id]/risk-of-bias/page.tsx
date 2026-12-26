@@ -18,17 +18,27 @@ export default async function RiskOfBiasPage({ params }: { params: Promise<{ id:
   if (!profile) redirect("/login");
   if (!study) notFound();
 
-  const [rows, studies, role, protocol] = await Promise.all([
-    supabase.from("review_rob_assessments").select("id, reference_id, tool, outcome, answers, overall, assessed_by, checked_by").eq("study_id", studyId).order("updated_at").limit(5000),
+  const [rows0, studies, role, protocol, settings] = await Promise.all([
+    supabase.from("review_rob_assessments").select("id, reference_id, tool, outcome, answers, overall, assessed_by, checked_by, reviewer_id").eq("study_id", studyId).order("updated_at").limit(5000),
     includedStudies(supabase, studyId),
     roleOf(supabase, studyId),
     supabase.from("protocol_versions").select("design_details").eq("study_id", studyId).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("study_review_settings").select("dual_extraction").eq("study_id", studyId).maybeSingle(),
   ]);
-  const assessments: SavedAssessment[] = (rows.data ?? []).map((d) => ({
+  // Before 20270319090000_review_dual_extraction.sql assessments have no reviewer: read them without it.
+  const perReviewer = !rows0.error;
+  const rows = perReviewer ? rows0 : await supabase.from("review_rob_assessments").select("id, reference_id, tool, outcome, answers, overall, assessed_by, checked_by").eq("study_id", studyId).order("updated_at").limit(5000);
+  const all: SavedAssessment[] = (rows.data ?? []).map((d) => ({
     id: d.id as string, referenceId: d.reference_id as string, tool: d.tool as string, outcome: (d.outcome as string) ?? "", answers: d.answers,
     overall: (d.overall as string | null) ?? null, assessedBy: (d.assessed_by as string | null) ?? null, checkedBy: (d.checked_by as string | null) ?? null,
+    reviewerId: ((d as { reviewer_id?: string | null }).reviewer_id) ?? null,
   }));
-  const people = [...new Set(assessments.flatMap((x) => [x.assessedBy, x.checkedBy]).filter(Boolean) as string[])];
+  // Another reviewer's own assessment of a study reaches the browser only once the signed-in person has made their own with the same
+  // tool, so the two judgements stay independent.
+  const mineFor = new Set(all.filter((x) => x.reviewerId === profile.id).map((x) => `${x.referenceId}:${x.tool}`));
+  const assessments = all.filter((x) => !x.reviewerId || x.reviewerId === profile.id || mineFor.has(`${x.referenceId}:${x.tool}`));
+  const hidden = all.filter((x) => x.reviewerId && x.reviewerId !== profile.id && !mineFor.has(`${x.referenceId}:${x.tool}`)).map((x) => ({ referenceId: x.referenceId, tool: x.tool, reviewerId: x.reviewerId! }));
+  const people = [...new Set(all.flatMap((x) => [x.assessedBy, x.checkedBy, x.reviewerId]).filter(Boolean) as string[])];
   const { data: names } = people.length ? await supabase.from("profiles").select("id, full_name").in("id", people) : { data: [] };
   const details = (protocol.data?.design_details ?? {}) as Record<string, unknown>;
   const planned = toolFromProtocol(typeof details.risk_of_bias_tool === "string" ? details.risk_of_bias_tool : "");
@@ -48,6 +58,7 @@ export default async function RiskOfBiasPage({ params }: { params: Promise<{ id:
             studyId={study.id} studyTitle={study.title} canWrite={can(role, "write")} userId={profile.id} studies={studies} initial={assessments}
             names={Object.fromEntries((names ?? []).map((p) => [p.id as string, ((p.full_name as string) || "A reviewer").trim()]))}
             plannedTool={planned ?? (assessments[0]?.tool as never) ?? "rob2"}
+            dual={perReviewer && !!(settings.data as { dual_extraction?: boolean } | null)?.dual_extraction} hidden={hidden}
           />
         )}
       </main>

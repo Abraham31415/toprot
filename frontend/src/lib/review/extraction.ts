@@ -14,7 +14,11 @@ export type ExtractionField = {
   help?: string;
   /** A heading the field sits under on the form, such as "Group 1". */
   group?: string;
+  /** Filled once for each outcome on the form's outcome list (results), not once per study (characteristics). */
+  perOutcome?: boolean;
 };
+/** An outcome the review extracts results for, such as "Visual acuity at 12 months". Its id names its values: field key, "@", id. */
+export type ReviewOutcome = { id: string; name: string };
 export type ExtractionValues = Record<string, string | number | null>;
 
 export const FIELD_TYPES: readonly { id: FieldType; label: string }[] = [
@@ -24,7 +28,8 @@ export const FIELD_TYPES: readonly { id: FieldType; label: string }[] = [
 const TYPE_IDS = new Set(FIELD_TYPES.map((t) => t.id));
 
 /** Columns every dataset starts with, so they cannot be used as field names. */
-export const RESERVED_KEYS = ["study", "year", "yi", "se_yi"];
+export const RESERVED_KEYS = ["study", "year", "yi", "se_yi", "review_outcome"];
+export const MAX_OUTCOMES = 30;
 export const MAX_FIELDS = 150;
 
 const s = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -53,9 +58,44 @@ export function cleanFields(raw: unknown): { ok: true; fields: ExtractionField[]
     }
     const help = s(o.help, 300); if (help) field.help = help;
     const group = s(o.group, 80); if (group) field.group = group;
+    if (o.perOutcome === true) field.perOutcome = true;
     out.push(field);
   }
   return { ok: true, fields: out };
+}
+
+/** The outcome list as sent by the browser, cleaned: names of 1 to 120 characters, unique, each with a stable id (o1, o2, ...). */
+export function cleanOutcomes(raw: unknown): { ok: true; outcomes: ReviewOutcome[] } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, outcomes: [] };
+  if (!Array.isArray(raw)) return { ok: false, error: "The outcome list could not be read." };
+  if (raw.length > MAX_OUTCOMES) return { ok: false, error: `A form can list up to ${MAX_OUTCOMES} outcomes.` };
+  const out: ReviewOutcome[] = [];
+  const names = new Set<string>(), ids = new Set<string>();
+  const given = raw.map((x) => { const o = (x ?? {}) as Record<string, unknown>; return { id: typeof o.id === "string" && /^o\d{1,3}$/.test(o.id) ? o.id : "", name: s(o.name, 120) }; });
+  for (const g of given) if (g.id) ids.add(g.id);
+  let next = 1;
+  const fresh = () => { while (ids.has(`o${next}`)) next++; ids.add(`o${next}`); return `o${next}`; };
+  const used = new Set<string>();
+  for (const [i, g] of given.entries()) {
+    if (!g.name) return { ok: false, error: `Outcome ${i + 1} needs a name.` };
+    if (names.has(g.name.toLowerCase())) return { ok: false, error: `Two outcomes are called "${g.name}".` };
+    names.add(g.name.toLowerCase());
+    const id = g.id && !used.has(g.id) ? g.id : fresh();
+    used.add(id);
+    out.push({ id, name: g.name });
+  }
+  return { ok: true, outcomes: out };
+}
+
+/**
+ * The fields a study's record holds: the study-level fields, then the per-outcome fields once for each outcome (keyed "key@id" and
+ * grouped under the outcome's name). A form with no outcomes listed is filled once per study, as before.
+ */
+export function expandFields(fields: readonly ExtractionField[], outcomes: readonly ReviewOutcome[]): ExtractionField[] {
+  if (!outcomes.length) return [...fields];
+  const study = fields.filter((f) => !f.perOutcome);
+  const per = fields.filter((f) => f.perOutcome);
+  return [...study, ...outcomes.flatMap((o) => per.map((f) => ({ ...f, key: `${f.key}@${o.id}`, group: f.group ? `${o.name} · ${f.group}` : o.name })))];
 }
 
 /** One study's values, cleaned against the form: numbers must be numbers, choices one of the choices. Unknown keys are dropped. */
@@ -97,7 +137,7 @@ export type Template = { id: string; name: string; use: string; fields: Extracti
 const choice = (key: string, label: string, options: string[], help?: string): ExtractionField => ({ key, label, type: "choice", options, ...(help ? { help } : {}) });
 const f = (key: string, label: string, type: FieldType, extra: Partial<ExtractionField> = {}): ExtractionField => ({ key, label, type, ...extra });
 
-export const TEMPLATES: readonly Template[] = [
+const BASE_TEMPLATES: readonly Template[] = [
   {
     id: "characteristics", name: "Study characteristics", use: "Any review: the table of included studies.",
     fields: [
@@ -176,6 +216,18 @@ export const TEMPLATES: readonly Template[] = [
   },
 ];
 
+/** Result fields, filled once per outcome when the form lists outcomes. */
+const RESULT_FIELDS: Record<string, readonly string[]> = {
+  binary: ["outcome", "group1", "e1", "n1", "group2", "e2", "n2"],
+  continuous: ["outcome", "group1", "m1", "sd1", "n1", "group2", "m2", "sd2", "n2"],
+  effect: ["outcome", "measure", "effect", "ci_lower", "ci_upper", "adjusted", "adjusted_for"],
+  prevalence: ["cases", "total"],
+};
+
+export const TEMPLATES: readonly Template[] = BASE_TEMPLATES.map((t) => ({
+  ...t, fields: t.fields.map((x) => (RESULT_FIELDS[t.id]?.includes(x.key) ? { ...x, perOutcome: true } : x)),
+}));
+
 /** The form with a template's fields added, skipping any whose column name the form already has. */
 export function addTemplate(fields: readonly ExtractionField[], templateId: string): { fields: ExtractionField[]; added: number; skipped: number } {
   const t = TEMPLATES.find((x) => x.id === templateId);
@@ -196,6 +248,27 @@ export function keyFor(label: string, taken: readonly string[]): string {
 // ---- Dataset ----
 
 export type ExtractedStudy = { label: string; year: number | null; values: ExtractionValues };
+type Row = ExtractedStudy & { outcome?: string };
+
+const has = (v: unknown) => v !== undefined && v !== null && v !== "";
+
+/**
+ * With an outcome list, one row per study and outcome that has any result: the study's own fields repeated, the outcome's results
+ * under the fields' own names, and the outcome's name. Without one, one row per study.
+ */
+function rowsByOutcome(fields: readonly ExtractionField[], studies: readonly ExtractedStudy[], outcomes: readonly ReviewOutcome[]): Row[] {
+  if (!outcomes.length) return [...studies];
+  const per = fields.filter((f) => f.perOutcome);
+  const out: Row[] = [];
+  for (const st of studies) {
+    const base = Object.fromEntries(fields.filter((f) => !f.perOutcome).map((f) => [f.key, st.values[f.key] ?? null]));
+    for (const o of outcomes) {
+      const vals = Object.fromEntries(per.map((f) => [f.key, st.values[`${f.key}@${o.id}`] ?? null]));
+      if (per.some((f) => has(vals[f.key]))) out.push({ label: st.label, year: st.year, outcome: o.name, values: { ...base, ...vals } as ExtractionValues });
+    }
+  }
+  return out;
+}
 
 const RATIO = new Set(["Odds ratio", "Risk ratio", "Hazard ratio"]);
 const Z95 = 1.959963984540054;
@@ -221,12 +294,17 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : n
  * One row per study: study (author and year), year, then one column per field in form order. A form with the effect template's fields
  * also gets yi and se_yi (the effect on the analysis scale and its standard error), ready for a meta-analysis of effect estimates.
  */
-export function extractionDataset(fields: readonly ExtractionField[], studies: readonly ExtractedStudy[]): Dataset {
+export function extractionDataset(fields: readonly ExtractionField[], all: readonly ExtractedStudy[], outcomes: readonly ReviewOutcome[] = []): Dataset {
+  const studies = rowsByOutcome(fields, all, outcomes);
   const variables: Variable[] = [
     { name: "study", label: "Study", type: "string", measure: "nominal", role: "id" },
     { name: "year", label: "Year of publication", type: "numeric", measure: "scale", decimals: 0 },
   ];
   const columns: (string | number | null)[][] = [studies.map((x) => x.label), studies.map((x) => x.year)];
+  if (outcomes.length) {
+    variables.push({ name: "review_outcome", label: "Outcome", type: "string", measure: "nominal" });
+    columns.push(studies.map((x) => x.outcome ?? null));
+  }
   for (const fl of fields) {
     if (fl.type === "number" || fl.type === "integer") {
       variables.push({ name: fl.key, label: fl.label, type: "numeric", measure: "scale", ...(fl.type === "integer" ? { decimals: 0 } : {}) });
@@ -250,9 +328,11 @@ export function extractionDataset(fields: readonly ExtractionField[], studies: r
 }
 
 /** The extracted data as CSV text, one row per study, for an appendix or another program. */
-export function extractionCsvRows(fields: readonly ExtractionField[], studies: readonly ExtractedStudy[]): { header: string[]; rows: string[][] } {
+export function extractionCsvRows(fields: readonly ExtractionField[], all: readonly ExtractedStudy[], outcomes: readonly ReviewOutcome[] = []): { header: string[]; rows: string[][] } {
+  const studies = rowsByOutcome(fields, all, outcomes);
+  const o = outcomes.length > 0;
   return {
-    header: ["Study", "Year", ...fields.map((x) => x.label)],
-    rows: studies.map((st) => [st.label, st.year === null ? "" : String(st.year), ...fields.map((x) => { const v = st.values[x.key]; return v === undefined || v === null ? "" : String(v); })]),
+    header: ["Study", "Year", ...(o ? ["Outcome"] : []), ...fields.map((x) => x.label)],
+    rows: studies.map((st) => [st.label, st.year === null ? "" : String(st.year), ...(o ? [st.outcome ?? ""] : []), ...fields.map((x) => { const v = st.values[x.key]; return v === undefined || v === null ? "" : String(v); })]),
   };
 }

@@ -43,16 +43,53 @@ function overallOf(tool: Tool, a: { answers: unknown; overall: string | null }):
   return suggestedFor(tool, a.answers);
 }
 
-export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, initial, names, plannedTool }: {
+/** The answers every independent assessment shares, as the start of the agreed one; where they differ the item is left blank. */
+function agreedAnswers(tool: Tool, copies: SavedAssessment[]): unknown {
+  if (tool.kind === "judgement") {
+    const out: Answers = {};
+    for (const d of tool.domains) { const ls = copies.map((c) => cleanAnswers(tool, c.answers)[d.id]?.level ?? ""); if (ls[0] && new Set(ls).size === 1) out[d.id] = { level: ls[0], support: "" }; }
+    return out;
+  }
+  const all = copies.map((c) => (tool.kind === "stars" ? cleanStarAnswers(tool, c.answers) : cleanChecklistAnswers(tool, c.answers)));
+  const out: StarAnswers = {};
+  for (const k of new Set(all.flatMap((x) => Object.keys(x)))) { const vs = all.map((x) => x[k] ?? ""); if (vs[0] && new Set(vs).size === 1) out[k] = vs[0]; }
+  return out;
+}
+
+/** The items the independent assessments disagree on, with each person's answer. */
+function disagreements(tool: Tool, copies: SavedAssessment[], who: (id: string | null) => string): { item: string; answers: string }[] {
+  if (tool.kind === "judgement") {
+    return tool.domains.flatMap((d) => {
+      const ls = copies.map((c) => cleanAnswers(tool, c.answers)[d.id]?.level ?? "");
+      return new Set(ls).size > 1 ? [{ item: `${d.short} ${d.label}`, answers: copies.map((c, i) => `${who(c.reviewerId ?? null)}: ${levelOf(tool, ls[i])?.label ?? "not judged"}`).join("; ") }] : [];
+    });
+  }
+  const items = tool.kind === "stars" ? tool.items.map((x) => ({ id: x.id, label: x.label, name: (v: string) => x.options.find((o) => o.id === v)?.label ?? "not answered" }))
+    : tool.domains.map((q) => ({ id: q.id, label: `${q.short} ${q.label}`, name: (v: string) => tool.answers.find((a) => a.id === v)?.label ?? "not answered" }));
+  const all = copies.map((c) => (tool.kind === "stars" ? cleanStarAnswers(tool, c.answers) : cleanChecklistAnswers(tool, c.answers)));
+  return items.flatMap((it) => {
+    const vs = all.map((x) => x[it.id] ?? "");
+    return new Set(vs).size > 1 ? [{ item: it.label, answers: copies.map((c, i) => `${who(c.reviewerId ?? null)}: ${it.name(vs[i])}`).join("; ") }] : [];
+  });
+}
+
+export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, initial, names, plannedTool, dual = false, hidden = [] }: {
   studyId: string; studyTitle: string; canWrite: boolean; userId: string; studies: IncludedStudy[]; initial: SavedAssessment[]; names: Record<string, string>; plannedTool: ToolId;
+  /** Two people assess each study on their own, then agree (set on the Data extraction page). */
+  dual?: boolean;
+  /** Other reviewers' own assessments not shown yet, because the signed-in person has not made theirs. */
+  hidden?: { referenceId: string; tool: string; reviewerId: string }[];
 }) {
   const [toolId, setToolId] = useState<ToolId>(plannedTool);
   const [view, setView] = useState<"assess" | "plots">("assess");
   const [assessments, setAssessments] = useState(initial);
-  const [editing, setEditing] = useState<{ referenceId: string; id: string | null } | null>(null);
+  const [editing, setEditing] = useState<{ referenceId: string; id: string | null; own?: boolean; agreeFrom?: SavedAssessment[] } | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const tool = toolById(toolId)!;
-  const mine = assessments.filter((a) => a.tool === toolId);
+  const withTool = assessments.filter((a) => a.tool === toolId);
+  // The agreed assessments are the review's result; with two assessors, each one's own sits beside them until they agree.
+  const mine = withTool.filter((a) => !a.reviewerId);
+  const copiesOf = (ref: string) => withTool.filter((a) => a.reviewerId && a.referenceId === ref);
   const label = useMemo(() => new Map(studies.map((s) => [s.id, s.label])), [studies]);
   const who = (id: string | null) => (id === userId ? "you" : id ? names[id] ?? "another reviewer" : "");
 
@@ -78,7 +115,7 @@ export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, i
           <p>The overall judgement follows the tool&apos;s rule from your domain judgements unless you choose another. RoB 2 suggests the worst domain; several domains with some concerns can still justify high risk, and that is your call.</p>
           <p>Newcastle-Ottawa ratings use the good, fair and poor thresholds reviews usually report; the cross-sectional version uses Herzog and colleagues&apos; very good to unsatisfactory bands.</p>
           <p>JBI and CASP checklists record yes, no or unclear for each question. They suggest no overall result: whether to include, exclude or seek more information is your decision.</p>
-          <p>A second person can mark each assessment as checked.</p>
+          <p>{dual ? "Two people assess each study on their own; you see the other's judgements only after saving yours. Then agree on one assessment, which the plots use." : "A second person can mark each assessment as checked. To have two people assess each study independently, switch it on under Data extraction."}</p>
         </Hint>
       </div>
       {message && <p role={message.ok ? "status" : "alert"} className={`mt-3 rounded-md px-3 py-2 text-sm ${message.ok ? "bg-soft text-navy" : "border border-red-200 bg-red-50 text-red-800"}`}>{message.text}</p>}
@@ -111,8 +148,14 @@ export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, i
                     <p className="text-xs text-navy/70">{s.link ? <a href={s.link} target="_blank" rel="noopener noreferrer" className="hover:text-cobalt">{s.title}</a> : s.title}</p>
                 {s.reports.length > 0 && <p className="text-xs text-navy/60">Also reported in {s.reports.map((x) => x.label).join("; ")}</p>}
                   </div>
-                  {canWrite && (done.length === 0 || tool.perOutcome) && (
+                  {canWrite && !dual && (done.length === 0 || tool.perOutcome) && (
                     <button type="button" className={btn} onClick={() => setEditing({ referenceId: s.id, id: null })}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> {done.length ? "Another outcome" : "Assess"}</button>
+                  )}
+                  {canWrite && dual && (copiesOf(s.id).every((c) => c.reviewerId !== userId) || tool.perOutcome) && (
+                    <button type="button" className={btn} onClick={() => setEditing({ referenceId: s.id, id: null, own: true })}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> {copiesOf(s.id).some((c) => c.reviewerId === userId) ? "Another outcome" : "Assess"}</button>
+                  )}
+                  {canWrite && dual && copiesOf(s.id).some((c) => c.reviewerId === userId) && copiesOf(s.id).some((c) => c.reviewerId !== userId) && (done.length === 0 || tool.perOutcome) && (
+                    <button type="button" className={btn} onClick={() => setEditing({ referenceId: s.id, id: null, agreeFrom: copiesOf(s.id) })}>Agree on the assessment</button>
                   )}
                 </div>
                 {done.map((a) => {
@@ -126,8 +169,31 @@ export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, i
                     </div>
                   );
                 })}
+                {dual && (copiesOf(s.id).length > 0 || hidden.some((h) => h.referenceId === s.id && h.tool === toolId)) && (
+                  <div className="mt-2 border-t border-line pt-2 text-xs text-navy/75">
+                    <p className="font-medium text-navy">Independent assessments</p>
+                    {copiesOf(s.id).map((a) => {
+                      const o = levelOf(tool, overallOf(tool, a));
+                      return (
+                        <div key={a.id} className="mt-1 flex flex-wrap items-center gap-2">
+                          <span>{who(a.reviewerId ?? null)}{a.outcome ? ` (${a.outcome})` : ""}:</span>
+                          {o ? <span className={`rounded px-1.5 py-0.5 font-medium ${TONE_CLASS[o.tone]}`}>{o.label}</span> : <span className="text-navy/55">Not finished</span>}
+                          {a.reviewerId === userId && <button type="button" className={`${btn} ml-auto`} onClick={() => setEditing(editing?.id === a.id ? null : { referenceId: s.id, id: a.id, own: true })}>{editing?.id === a.id ? "Close" : "Edit yours"}</button>}
+                        </div>
+                      );
+                    })}
+                    {hidden.filter((h) => h.referenceId === s.id && h.tool === toolId).map((h, i) => <p key={i} className="mt-1 text-navy/60">{who(h.reviewerId)} has assessed it. You see their judgements once you save yours.</p>)}
+                    {(() => {
+                      const cs = copiesOf(s.id);
+                      if (cs.length < 2 || !cs.some((c) => c.reviewerId === userId)) return null;
+                      const d = disagreements(tool, cs, who);
+                      return d.length ? <ul className="mt-1 list-disc pl-4 text-amber-900">{d.map((x) => <li key={x.item}>{x.item}: {x.answers}</li>)}</ul> : <p className="mt-1 text-teal">The assessments agree on every item.</p>;
+                    })()}
+                  </div>
+                )}
                 {editing?.referenceId === s.id && (
-                  <AssessmentForm key={`${toolId}-${editing.id ?? "new"}`} studyId={studyId} tool={tool} canWrite={canWrite} userId={userId} referenceId={s.id}
+                  <AssessmentForm key={`${toolId}-${editing.id ?? "new"}-${editing.own ? "own" : "agreed"}`} studyId={studyId} tool={tool} canWrite={canWrite} userId={userId} referenceId={s.id}
+                    own={!!editing.own} prefill={editing.agreeFrom ? { answers: agreedAnswers(tool, editing.agreeFrom), outcome: editing.agreeFrom.find((c) => c.outcome)?.outcome ?? "" } : null}
                     assessment={assessments.find((a) => a.id === editing.id) ?? null}
                     onClose={() => setEditing(null)} onError={(t) => setMessage({ ok: false, text: t })}
                     onSaved={(a) => { setAssessments((all) => [...all.filter((x) => x.id !== a.id), a]); setEditing({ referenceId: s.id, id: a.id }); setMessage({ ok: true, text: "Saved." }); }}
@@ -143,13 +209,18 @@ export function RobWorkspace({ studyId, studyTitle, canWrite, userId, studies, i
   );
 }
 
-function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessment, onSaved, onDeleted, onChecked, onClose, onError }: {
+function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessment, onSaved, onDeleted, onChecked, onClose, onError, own = false, prefill = null }: {
   studyId: string; tool: Tool; canWrite: boolean; userId: string; referenceId: string; assessment: SavedAssessment | null;
   onSaved: (a: SavedAssessment) => void; onDeleted: (id: string) => void; onChecked: (id: string, by: string | null) => void; onClose: () => void; onError: (t: string) => void;
+  /** The signed-in person's own independent assessment (two assessors), not the agreed one. */
+  own?: boolean;
+  /** Where a new agreed assessment starts: the answers the independent ones share. */
+  prefill?: { answers: unknown; outcome: string } | null;
 }) {
-  const [answers, setAnswers] = useState<Answers>(() => (tool.kind === "judgement" ? cleanAnswers(tool, assessment?.answers) : {}));
-  const [stars, setStars] = useState<StarAnswers>(() => (tool.kind === "stars" ? cleanStarAnswers(tool, assessment?.answers) : tool.kind === "checklist" ? cleanChecklistAnswers(tool, assessment?.answers) : {}));
-  const [outcome, setOutcome] = useState(assessment?.outcome ?? "");
+  const start0 = assessment?.answers ?? prefill?.answers;
+  const [answers, setAnswers] = useState<Answers>(() => (tool.kind === "judgement" ? cleanAnswers(tool, start0) : {}));
+  const [stars, setStars] = useState<StarAnswers>(() => (tool.kind === "stars" ? cleanStarAnswers(tool, start0) : tool.kind === "checklist" ? cleanChecklistAnswers(tool, start0) : {}));
+  const [outcome, setOutcome] = useState(assessment?.outcome ?? prefill?.outcome ?? "");
   const [overall, setOverall] = useState(assessment?.overall ?? "");
   const [pending, start] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -157,7 +228,7 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
   const app = tool.kind === "judgement" ? applicabilityOverall(tool, answers) : null;
 
   const save = () => start(async () => {
-    const r = await saveAssessment(studyId, { id: assessment?.id ?? null, referenceId, tool: tool.id, outcome, answers: tool.kind === "judgement" ? answers : stars, overall: overall || null });
+    const r = await saveAssessment(studyId, { id: assessment?.id ?? null, referenceId, tool: tool.id, outcome, answers: tool.kind === "judgement" ? answers : stars, overall: overall || null, own });
     if (r.ok) onSaved(r.assessment); else onError(r.error);
   });
   const remove = () => start(async () => { if (!assessment) return; const r = await deleteAssessment(studyId, assessment.id); if (r.ok) onDeleted(assessment.id); else onError(r.error); });
@@ -216,7 +287,7 @@ function AssessmentForm({ studyId, tool, canWrite, userId, referenceId, assessme
       </fieldset>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {canWrite && <button type="submit" className={primary} disabled={pending}>{pending ? "Saving..." : "Save"}</button>}
-        {canWrite && assessment && (assessment.checkedBy
+        {canWrite && assessment && !own && !assessment.reviewerId && (assessment.checkedBy
           ? <button type="button" className={btn} disabled={pending} onClick={() => check(false)}>Take the check off</button>
           : assessment.assessedBy !== userId && <button type="button" className={btn} disabled={pending} onClick={() => check(true)}>Mark as checked</button>)}
         {canWrite && assessment && (confirmDelete

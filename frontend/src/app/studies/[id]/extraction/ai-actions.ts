@@ -12,7 +12,8 @@ import type { Passage } from "@/lib/pdf/qa";
 import { hybridPassages } from "@/lib/pdf/retrieve";
 import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import { shortCitation } from "@/lib/literature/convert";
-import { cleanFields } from "@/lib/review/extraction";
+import { expandFields } from "@/lib/review/extraction";
+import { formState } from "@/lib/review/extraction-server";
 import { checkFill, FILL_FIELDS, fieldQuery, fillSchema, fillSystem, fillUser, type FillCheck } from "@/lib/review/extraction-fill";
 
 // "Fill from the PDF" on the extraction form. Reads the study's own PDF (only one the caller can read: row-level security decides),
@@ -32,15 +33,15 @@ export async function proposeExtraction(studyId: string, referenceId: string, id
   if (!a.ok) return { ok: false, error: a.error };
   if (!process.env.ANTHROPIC_API_KEY) return { ok: false, error: "AI help is not configured yet (the ANTHROPIC_API_KEY environment variable is missing)." };
 
-  const [{ data: form }, { data: incl }, { data: refRow }] = await Promise.all([
-    a.supabase.from("review_extraction_forms").select("fields").eq("study_id", studyId).maybeSingle(),
+  const [form, { data: incl }, { data: refRow }] = await Promise.all([
+    formState(a.supabase, studyId),
     a.supabase.from("reference_screening").select("full_text").eq("study_id", studyId).eq("reference_id", referenceId).maybeSingle(),
     a.supabase.from("study_references").select("*").eq("id", referenceId).eq("study_id", studyId).maybeSingle(),
   ]);
   if (incl?.full_text !== "include") return { ok: false, error: "Only studies included at full text can be extracted." };
   if (!refRow) return { ok: false, error: "That reference is no longer in this project." };
-  const c = cleanFields(form?.fields ?? []);
-  const all = c.ok ? c.fields : [];
+  // Results fields once per outcome, each named with its outcome so the values are taken for the right one.
+  const all = expandFields(form?.fields ?? [], form?.outcomes ?? []).map((f) => (f.key.includes("@") ? { ...f, label: `${f.label} (${f.group})` } : f));
   if (!all.length) return { ok: false, error: "Set up the extraction form first." };
   const fields = all.slice(0, FILL_FIELDS);
 
