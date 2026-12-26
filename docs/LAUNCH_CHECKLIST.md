@@ -141,7 +141,7 @@ against the production project):
 | `20261203090000_reporting_checklists.sql` | Reporting checklists (STROBE, CONSORT, PRISMA, STARD, CARE) |
 | `20261204090000_ds_variable_mappings.sql` | Protocol to Data Studio variable mapping |
 | `20261205090000_ds_dataset_links.sql` | Dataset lineage links |
-| `20261206090000_project_context.sql` | Shared project context |
+| `20261206090000_project_context.sql` | Shared project context (tab removed; text copied to Discussion by `20270317090000`) |
 | `20261207090000_review_tasks.sql` | Tasks from supervisor comments |
 | `20261208090000_ai_commit_respects_reservations.sql` | Fix: AI charges no longer take credits another request is holding |
 | `20261209090000_consort_2025.sql` | CONSORT 2025 checklist; existing CONSORT marks move to the CONSORT 2010 list |
@@ -310,7 +310,7 @@ With a fresh account in a private window. **Not verified** until someone does it
 - [ ] Data Studio: import a small CSV, run a descriptive analysis (and, on a Pro account, a meta-analysis), link a protocol variable on the mapping page,
   validate the dataset on its lineage page.
 - [ ] Reporting checklist: mark two items; open the consistency report.
-- [ ] Write the project context; ask the AI assistant a question about the project (uses credits).
+- [ ] Add abbreviations and definitions in the protocol; ask the AI assistant a question about the project (uses credits).
 - [ ] Invite a second account as supervisor; comment; make a task from the comment; assign it; mark it done.
 - [ ] Questionnaire Builder: add a question with skip logic, copy the XLSForm sheets into a spreadsheet, and load it in KoBoToolbox's
   form preview.

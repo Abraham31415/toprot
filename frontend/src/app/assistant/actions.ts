@@ -14,7 +14,6 @@ import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
 import { buildSystem } from "@/lib/assistant/prompts";
 import { FEATURE_FOR_TIER, routeRequest } from "@/lib/assistant/router";
-import { contextForPrompt } from "@/lib/assistant/project-context";
 import { getTask, type Tier } from "@/lib/assistant/tasks";
 import type { Effort } from "@/lib/ai/structured";
 import type { OnStep } from "@/lib/assistant/progress";
@@ -73,13 +72,10 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
   const step: OnStep = (s) => { try { onStep?.(s); } catch { /* progress must never break the request */ } };
   step({ kind: "start" });
   let studyTitle = "";
-  let projectContext = "";
   if (studyId) {
     const { data: study } = await db.from("studies").select("title").eq("id", studyId).single();
     if (!study) return { error: "That project was not found." };
     studyTitle = study.title as string;
-    const { data: ctx } = await db.from("project_contexts").select("body").eq("study_id", studyId).maybeSingle();
-    projectContext = contextForPrompt((ctx?.body as string | undefined) ?? "");
   }
   let manuscriptTitle = "";
   if (manuscriptId) {
@@ -127,7 +123,6 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
   // ---- Route ----
   const card = [
     studyTitle ? `Project: ${studyTitle} (id ${studyId})` : "No project selected.",
-    projectContext,
     manuscriptId ? `Manuscript for this request: "${manuscriptTitle}" (id ${manuscriptId})` : "",
     scope.length ? `${scope.length} uploaded PDF(s) are in scope; use list_pdfs and search_pdfs.` : "",
   ].filter(Boolean).join("\n");
