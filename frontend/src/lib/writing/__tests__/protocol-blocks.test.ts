@@ -149,7 +149,7 @@ describe("renamed variables in the protocol document", () => {
 
   it("labels framework boxes with the variable's current name", () => {
     const text = contentText(buildBlockContent("conceptual_framework", R));
-    expect(text).toContain("Maternal smoking → Birth weight of the baby");
-    expect(text).not.toContain("Smoking →");
+    expect(text).toBe("Maternal smoking is expected to be associated with birth weight of the baby.");
+    expect(text).not.toContain("→");
   });
 });
