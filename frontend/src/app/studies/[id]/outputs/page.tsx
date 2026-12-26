@@ -8,6 +8,9 @@ import { computeCompletion } from "@/lib/protocol/completion";
 import { buildInitialSnapshot } from "@/lib/protocol/quality";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
 import { OutputRow } from "./output-row";
+import { ProsperoAnswers } from "./prospero-answers";
+import { designFamily } from "@/lib/protocol/design-details";
+import { prosperoAnswers } from "@/lib/review/prospero";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
 
@@ -114,6 +117,11 @@ export default async function OutputsPage({ params }: { params: Promise<{ id: st
             />
           ))}
         </div>
+
+        {designFamily(version.study_design as string | null) === "systematic_review" && (() => {
+          const p = prosperoAnswers(version as ProtocolVersionRow, (objectives ?? []) as ObjectiveRow[]);
+          return <ProsperoAnswers answers={p.answers} missing={p.missing} title={(version.study_title as string | null) || study.title} />;
+        })()}
 
         <section className="mt-8" aria-labelledby="questionnaires-heading">
           <h2 id="questionnaires-heading" className="text-base font-semibold text-navy">Questionnaires</h2>

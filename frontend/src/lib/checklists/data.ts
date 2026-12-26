@@ -3,7 +3,7 @@
 // is not reproduced. Nothing here is scored: the researcher marks each item themselves.
 import { formulaSafe } from "@/lib/csv-safe";
 
-export type ChecklistId = "strobe" | "consort" | "consort2010" | "prisma" | "stard" | "care";
+export type ChecklistId = "strobe" | "consort" | "consort2010" | "prisma" | "prisma_scr" | "prisma_p" | "stard" | "care";
 export type ChecklistItem = { key: string; section: string; topic: string };
 export type Checklist = {
   id: ChecklistId; name: string; fullName: string; forDesigns: string;
@@ -193,6 +193,70 @@ export const CHECKLISTS: Checklist[] = [
     ]),
   },
   {
+    id: "prisma_scr", name: "PRISMA-ScR", fullName: "PRISMA extension for Scoping Reviews (2018)",
+    forDesigns: "Scoping reviews",
+    citation: "Tricco AC, Lillie E, Zarin W, O'Brien KK, Colquhoun H, Levac D, et al. PRISMA Extension for Scoping Reviews (PRISMA-ScR): checklist and explanation. Ann Intern Med. 2018;169(7):467-73.",
+    doi: "10.7326/M18-0850", url: "https://www.equator-network.org/reporting-guidelines/prisma-scr/",
+    items: items([
+      ["1", "Title", "Identified as a scoping review"],
+      ["2", "Abstract", "Structured summary: background, objectives, eligibility, sources, charting, results and conclusions"],
+      ["3", "Introduction", "Rationale in the context of what is already known, and why a scoping review suits the question"],
+      ["4", "Introduction", "Objectives or questions, with their key elements (such as population, concept and context)"],
+      ["5", "Methods", "Whether a protocol exists, where to find it, and registration details"],
+      ["6", "Methods", "Characteristics of the sources of evidence used as eligibility criteria, with the rationale"],
+      ["7", "Methods", "All information sources searched, with the date last searched"],
+      ["8", "Methods", "Full electronic search strategy for at least one database"],
+      ["9", "Methods", "Process for selecting sources of evidence"],
+      ["10", "Methods", "Data charting process: forms, independence, duplication and confirming data with investigators"],
+      ["11", "Methods", "All variables for which data were sought, and any assumptions or simplifications"],
+      ["12", "Methods", "Critical appraisal of individual sources of evidence, if done, with the methods used (optional)"],
+      ["13", "Methods", "Methods of handling and summarising the charted data"],
+      ["14", "Results", "Number of sources screened, assessed and included, with reasons for exclusion, ideally in a flow diagram"],
+      ["15", "Results", "Characteristics of each source of evidence, with citations"],
+      ["16", "Results", "Critical appraisal of the included sources, if done (optional)"],
+      ["17", "Results", "Relevant data charted from each source, related to the objectives"],
+      ["18", "Results", "Summary or presentation of the charting results related to the objectives"],
+      ["19", "Discussion", "Summary of the main results, including an overview of concepts, themes and types of evidence"],
+      ["20", "Discussion", "Limitations of the scoping review process"],
+      ["21", "Discussion", "General interpretation and implications related to the objectives, and next steps"],
+      ["22", "Funding", "Sources of funding for the included sources and for the scoping review, and the role of funders"],
+    ]),
+  },
+  {
+    id: "prisma_p", name: "PRISMA-P", fullName: "PRISMA for systematic review Protocols (2015)",
+    forDesigns: "Protocols for systematic reviews (for example before PROSPERO registration)",
+    citation: "Moher D, Shamseer L, Clarke M, Ghersi D, Liberati A, Petticrew M, et al. Preferred reporting items for systematic review and meta-analysis protocols (PRISMA-P) 2015 statement. Syst Rev. 2015;4:1.",
+    doi: "10.1186/2046-4053-4-1", url: "https://www.equator-network.org/reporting-guidelines/prisma-protocols/",
+    items: items([
+      ["1a", "Administrative information", "Identified as a protocol of a systematic review"],
+      ["1b", "Administrative information", "If an update of a previous review, identified as such"],
+      ["2", "Administrative information", "Registry name and registration number, if registered"],
+      ["3a", "Administrative information", "Names, affiliations and email addresses of authors, with a corresponding author"],
+      ["3b", "Administrative information", "Contributions of each author, and the guarantor of the review"],
+      ["4", "Administrative information", "How amendments to the protocol will be documented"],
+      ["5a", "Administrative information", "Sources of financial or other support"],
+      ["5b", "Administrative information", "Name of the funder or sponsor"],
+      ["5c", "Administrative information", "Role of funders, sponsors or institutions in developing the protocol"],
+      ["6", "Introduction", "Rationale in the context of what is already known"],
+      ["7", "Introduction", "Explicit question, with participants, interventions, comparators and outcomes (PICO)"],
+      ["8", "Methods", "Eligibility criteria: study and report characteristics such as design, setting, time frame and language"],
+      ["9", "Methods", "All intended information sources, with planned dates of coverage"],
+      ["10", "Methods", "Draft search strategy for at least one database, with planned limits, so it could be repeated"],
+      ["11a", "Methods", "How records and data will be managed through the review"],
+      ["11b", "Methods", "Selection process at each phase: screening, eligibility and inclusion"],
+      ["11c", "Methods", "Data collection process: piloted forms, independent or in duplicate, confirming data with investigators"],
+      ["12", "Methods", "All variables for which data will be sought, and any pre-planned assumptions"],
+      ["13", "Methods", "All outcomes for which data will be sought, with prioritisation of main and additional outcomes"],
+      ["14", "Methods", "Planned methods for assessing risk of bias of individual studies, and how it will be used in the synthesis"],
+      ["15a", "Methods", "Criteria for when study data will be synthesised quantitatively"],
+      ["15b", "Methods", "If appropriate, planned summary measures, methods of combining data and heterogeneity checks"],
+      ["15c", "Methods", "Any proposed additional analyses, such as sensitivity or subgroup analyses or meta-regression"],
+      ["15d", "Methods", "If quantitative synthesis is not appropriate, the type of summary planned"],
+      ["16", "Methods", "Any planned assessment of meta-bias, such as publication bias or selective reporting"],
+      ["17", "Methods", "How the strength of the body of evidence will be assessed, for example with GRADE"],
+    ]),
+  },
+  {
     id: "stard", name: "STARD", fullName: "Standards for Reporting Diagnostic accuracy studies (2015)",
     forDesigns: "Diagnostic accuracy studies",
     citation: "Bossuyt PM, Reitsma JB, Bruns DE, Gatsonis CA, Glasziou PP, Irwig L, et al. STARD 2015: an updated list of essential items for reporting diagnostic accuracy studies. BMJ. 2015;351:h5527.",
@@ -272,7 +336,8 @@ export const isItemStatus = (s: unknown): s is ItemStatus => typeof s === "strin
 export function suggestChecklist(design: string | null | undefined): ChecklistId | null {
   const d = (design ?? "").toLowerCase();
   if (!d.trim()) return null;
-  if (/systematic review|meta-?analys|scoping review/.test(d)) return "prisma";
+  if (/scoping review|evidence map|mapping review/.test(d)) return "prisma_scr";
+  if (/systematic review|meta-?analys/.test(d)) return "prisma";
   if (/case report|case series of one|single case/.test(d)) return "care";
   if (/diagnostic|accuracy|sensitivity and specificity|screening test/.test(d)) return "stard";
   if (/random|\brct\b|controlled trial|clinical trial/.test(d)) return "consort";
