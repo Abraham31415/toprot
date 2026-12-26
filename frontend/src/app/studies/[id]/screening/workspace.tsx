@@ -14,6 +14,7 @@ import { deleteSearch, logSearch, saveReviewCollections, saveReviewSettings, set
 import { Hint } from "@/components/ds/hint";
 import { suggestFullText, suggestScreening } from "./ai-actions";
 import { AiButton } from "@/components/ai";
+import { retryWhenBusy } from "@/lib/ai/pacing";
 import { kappaWords, methodsSentence, type PairAgreement, type Stage } from "@/lib/review/dual";
 import { castVote, resolveScreening, setDualScreening, type ShownVote, type VoteResult } from "./dual-actions";
 import { screeningRecords } from "./import-actions";
@@ -336,7 +337,7 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState(initialSuggestions);
-  const [run, setRun] = useState<{ done: number; total: number; credits: number; active: boolean } | null>(null);
+  const [run, setRun] = useState<{ done: number; total: number; credits: number; active: boolean; waiting?: boolean } | null>(null);
   const stop = useRef(false);
 
   const decide = async (id: string, next: Decision) => {
@@ -425,13 +426,19 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
     setRun({ done: 0, total: targets.length, credits: 0, active: true });
     for (let i = 0; i < targets.length && !stop.current; i += SUGGEST_BATCH) {
       const batch = targets.slice(i, i + SUGGEST_BATCH);
-      const r = await suggestScreening(studyId, batch, crypto.randomUUID());
+      const key = crypto.randomUUID();
+      // A big review reaches the limit on AI requests a minute. The run waits and carries on by itself, on the same model.
+      const r = await retryWhenBusy(() => suggestScreening(studyId, batch, key), {
+        waitMs: SUGGEST_WAIT_MS, retries: SUGGEST_RETRIES, stop,
+        onWait: (waiting) => setRun({ done: i, total: targets.length, credits, active: true, waiting }),
+      });
+      if (stop.current) break;
       if (!r.ok) { onError(r.error); break; }
       credits += r.credits;
       setSuggestions((s) => ({ ...s, ...Object.fromEntries(r.suggestions.map((x) => [x.referenceId, x])) }));
       setRun({ done: Math.min(i + batch.length, targets.length), total: targets.length, credits, active: true });
     }
-    setRun((x) => (x ? { ...x, active: false } : x));
+    setRun((x) => (x ? { ...x, active: false, waiting: false } : x));
   };
   const running = !!run?.active;
   // Records included at full text, for tying an extra report to its study. Labels come from the page, or from the records on screen.
@@ -481,7 +488,7 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
                 label={unsuggested.length ? `Suggest for ${unsuggested.length} record${unsuggested.length === 1 ? "" : "s"} still to screen` : "Every record to screen has a suggestion"} />
               {running && <button type="button" className={btn} onClick={() => { stop.current = true; }}>Stop</button>}
               <span role="status" className="text-xs text-navy/65">
-                {run ? `${running ? "Suggesting" : "Suggested"} ${run.done} of ${run.total}${run.credits ? ` · ${run.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credits` : ""}` : ""}
+                {run ? `${run.waiting ? "Pausing for the AI's limit of requests a minute, then carrying on." : ""}${run.waiting ? " " : ""}${running ? "Suggesting" : "Suggested"} ${run.done} of ${run.total}${run.credits ? ` · ${run.credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credits` : ""}` : ""}
               </span>
               <Hint label="How suggestions work" className="w-full">Suggestions are checked against your {criteria.length} protocol criteria and the record&apos;s own words. They never decide: accept each one yourself, or decide differently.</Hint>
             </>
@@ -583,6 +590,10 @@ function Screening({ studyId, canWrite, refs, decisions, setDecisions, onError, 
 }
 
 export type { FullText };
+
+/** How long a suggestion run waits when the AI's per-minute limit turns a request away, and how often it tries again before stopping. */
+const SUGGEST_WAIT_MS = 15_000;
+const SUGGEST_RETRIES = 8;
 
 const SUGGESTION_LABEL = { include: "Include", exclude: "Exclude", unsure: "Unsure" } as const;
 const ACCEPT_LABEL = { include: "Accept: include", exclude: "Accept: exclude", unsure: "Mark as maybe" } as const;

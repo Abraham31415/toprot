@@ -137,10 +137,22 @@ export function sentNote(o: { ranked: boolean; sent: number; total: number }, co
  * When the search is being sent to Screening (`send`), the records identified are the records taken from each database,
  * and the note says which collection they went to.
  */
+/**
+ * The form a citation search starts from. The words and limits of the search that found the paper would also have to match each
+ * citing or cited paper, which usually leaves nothing, so they are cleared; only the choice to leave out retracted papers is kept.
+ * The researcher can narrow the list afterwards.
+ */
+export function chaseForm(f: Form): Form {
+  return { ...EMPTY, excludeRetracted: f.excludeRetracted };
+}
+
+/** Citation searching is an "other method" in PRISMA 2020, so a citation search is logged as one, not as a database search. */
+export const searchKind = (citation: boolean): "database" | "other" => (citation ? "other" : "database");
+
 export function logEntries(
   result: Pick<SearchResult, "source" | "total" | "sentQuery" | "perSource">, typed: string, citation: boolean,
   send?: { counts: Partial<Record<LitSource, number>>; collection: string },
-): { source: LitSource; name: string; query: string; total: number | null; identified: number | null; note: string }[] {
+): { source: LitSource; name: string; kind: "database" | "other"; query: string; total: number | null; identified: number | null; note: string }[] {
   const outcomes = result.perSource
     ? result.perSource.filter((o) => !o.error).map((o) => ({ source: o.source, total: o.total, sentQuery: o.sentQuery }))
     : result.source === "all" ? [] : [{ source: result.source, total: result.total, sentQuery: result.sentQuery }];
@@ -148,7 +160,7 @@ export function logEntries(
     const ranked = RANKED_ONLY.has(o.source);
     const sent = send ? send.counts[o.source] ?? 0 : null;
     return {
-      source: o.source, name: SOURCE_INFO[o.source].name, query: o.sentQuery || typed, total: ranked ? null : o.total,
+      source: o.source, name: SOURCE_INFO[o.source].name, kind: searchKind(citation), query: o.sentQuery || typed, total: ranked ? null : o.total,
       identified: sent ?? (ranked ? null : o.total),
       note: [citation ? "Citation searching" : "", send ? sentNote({ ranked, sent: sent ?? 0, total: o.total }, send.collection) : ranked ? RANKED_NOTE : ""].filter(Boolean).join(". "),
     };

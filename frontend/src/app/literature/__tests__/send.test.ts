@@ -62,6 +62,14 @@ describe("startSearchSend", () => {
     expect(r).toMatchObject({ collectionName: "PubMed: q (2026-12-15)", reviewSet: "all" });
     expect(state.logged.map((l) => [l.source, l.kind, l.recordsIdentified])).toEqual([["PubMed", "database", 40], ["Semantic Scholar", "database", 100]]);
   });
+  it("logs a citation search as another method and marks its collection for PRISMA's second column", async () => {
+    await startSearchSend(STUDY, { name: "OpenAlex: references of T (2026-12-26)", otherMethods: true, entries: [{ ...entry("OpenAlex", 31), kind: "other" as const }] });
+    expect(state.logged.map((l) => l.kind)).toEqual(["other"]);
+    expect(state.collections[0]).toMatchObject({ other_methods: true });
+    await startSearchSend(STUDY, { name: "PubMed: q (2026-12-26)", entries: [entry("PubMed", 4)] });
+    expect(state.logged[1].kind).toBe("database");
+    expect(state.collections[1].other_methods).toBeUndefined();
+  });
   it("numbers the collection when the name is taken, and says so in the log notes", async () => {
     state.collections.push({ id: "x", study_id: STUDY, name: "PubMed: q (2026-12-15)" });
     const r = await startSearchSend(STUDY, { name: "PubMed: q (2026-12-15)", entries: [entry("PubMed", 40)] });

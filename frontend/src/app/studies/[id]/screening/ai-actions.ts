@@ -16,7 +16,8 @@ import { buildSuggestUser, criteriaKey, reviewCriteria, SUGGEST_BATCH, SUGGEST_S
 // review's own criteria (lib/review/suggest.ts). It never records a decision: suggestions are stored for the page to show, and the
 // researcher accepts one with the normal screening action. Metered as "screening_suggest" (Claude Haiku 5.5).
 
-export type SuggestResponse = { ok: true; suggestions: Suggestion[]; criteriaKey: string; credits: number } | { ok: false; error: string };
+/** `busy` is set when the request was turned away only because of the per-minute or at-once limit on AI requests, so it can be sent again shortly. */
+export type SuggestResponse = { ok: true; suggestions: Suggestion[]; criteriaKey: string; credits: number } | { ok: false; error: string; busy?: boolean };
 
 export async function suggestScreening(studyId: string, referenceIds: string[], idempotencyKey: string): Promise<SuggestResponse> {
   const ids = [...new Set(Array.isArray(referenceIds) ? referenceIds : [])].filter((x) => typeof x === "string" && isUuid(x));
@@ -45,7 +46,7 @@ export async function suggestScreening(studyId: string, referenceIds: string[], 
       return { value: { suggestions: verifySuggestions(r.value, records, criteria), model }, usage: r.usage };
     },
   });
-  if (!outcome.ok) return { ok: false, error: outcome.message };
+  if (!outcome.ok) return { ok: false, error: outcome.message, ...(outcome.code === "rate_limited" || outcome.code === "too_many_concurrent" ? { busy: true } : {}) };
 
   // Kept so a reload shows them without paying again. If this fails the suggestions are still shown on the page.
   const key = criteriaKey(criteria);
