@@ -37,7 +37,9 @@ test("group variables, draft the framework and open it full screen", async ({ pa
   const diagram = page.getByRole("img", { name: "Conceptual framework diagram" });
   await expect(diagram).toBeVisible();
   await expect(diagram.getByText("E2E environment")).toBeVisible();
-  await expect(diagram.getByText("• E2E occupational dust (confounder)")).toBeVisible();
+  // The row wraps: the name on one line, the confounder mark on the next.
+  await expect(diagram.getByText("• E2E occupational dust", { exact: true })).toBeVisible();
+  await expect(diagram.getByText("(confounder)", { exact: true }).first()).toBeVisible();
   await expectHealthyPage(page, errors);
 
   // Full screen with zoom, and back.
