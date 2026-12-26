@@ -24,9 +24,9 @@ export function Headline({ text }: { text: string }) {
 
 function SourceQuote({ quote, title, page, documentId, ocr }: { quote: string; title?: string; page?: number; documentId?: string; ocr?: boolean }) {
   return (
-    <figure className="mt-2 rounded-md border-l-4 border-teal bg-teal/5 p-3">
-      <figcaption className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-teal-ink">
-        <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" /> {ocr ? "Found in the OCR text" : "Verified in the document"}
+    <figure className="mt-2 rounded-md border border-line bg-white p-3">
+      <figcaption className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-navy">
+        <BadgeCheck className="h-3.5 w-3.5 text-navy/60" aria-hidden="true" /> {ocr ? "Found in the OCR text" : "Verified in the document"}
         {title && <span className="font-normal text-navy/70">{title}{page ? `, PDF page ${page}` : ""}</span>}
         {documentId && page && <Link className="font-normal text-cobalt underline" href={`/library/${documentId}?page=${page}`}>Open page</Link>}
       </figcaption>
@@ -111,7 +111,7 @@ export function CompareView({ papers, canSend }: { papers: VerifiedPaper[]; canS
                         <>
                           <span className="flex items-start gap-1 text-navy"><Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-cobalt" aria-label="AI wording" />{c.value}</span>
                           {c.status === "verified" && c.quote ? (
-                            <span className="mt-1 block rounded border-l-2 border-teal bg-teal/5 px-2 py-1 text-xs italic text-navy/80"><span className="not-italic font-semibold text-teal-ink">{c.ocr ? "Found in the OCR text" : STATUS_LABEL.verified}{c.page ? `, p. ${c.page}` : ""}: </span>&ldquo;{c.quote}&rdquo;</span>
+                            <span className="mt-1 block rounded border border-line bg-white px-2 py-1 text-xs italic text-navy/80"><span className="not-italic font-semibold text-navy">{c.ocr ? "Found in the OCR text" : STATUS_LABEL.verified}{c.page ? `, p. ${c.page}` : ""}: </span>&ldquo;{c.quote}&rdquo;</span>
                           ) : <span className="mt-1 block text-xs text-amber-900">{STATUS_LABEL.unverified}: no matching quote found. Treat as AI interpretation.</span>}
                           {c.numbersNotInQuote.length > 0 && <span className="mt-1 block text-xs text-amber-900">Numbers not in the quote: {c.numbersNotInQuote.join(", ")}</span>}
                           {c.status === "verified" && c.quote && c.page && canSend?.(p.documentId) && <SendToEvidence documentId={p.documentId} page={c.page} quote={c.quote} defaultColumn={COMPARE_TO_EVIDENCE[c.field]} />}

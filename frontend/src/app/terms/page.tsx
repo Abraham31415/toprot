@@ -70,7 +70,7 @@ export default function TermsPage() {
 
         <h3 id="ai-library" className="mt-4 font-semibold text-ink">PDF library and the AI research assistant</h3>
         <ul>
-          <li>When you ask your PDFs, every quote is checked against the PDF text. Statements marked with the sparkle are written by AI; only the green quoted passages are checked word for word against the PDF&apos;s extracted text.</li>
+          <li>When you ask your PDFs, every quote is checked against the PDF text. Statements marked with the sparkle are written by AI; only the quoted passages marked &ldquo;Verified in the document&rdquo; are checked word for word against the PDF&apos;s extracted text.</li>
           <li>Page numbers are PDF pages, which can differ from the printed page numbers. &ldquo;Not stated&rdquo; in a comparison means the passages read did not say, not that the paper does not.</li>
           <li>Text read from a scanned page by OCR can misread letters and numbers. Check it against the original page before you quote it.</li>
           <li>Matching by meaning compares passages using embeddings from Voyage AI.</li>
