@@ -1,5 +1,5 @@
 import {
-  AlignmentType, DeletedTextRun, Document, ExternalHyperlink, Footer, FootnoteReference, FootnoteReferenceRun, HeadingLevel, ImageRun, InsertedTextRun, LevelFormat, PageBreak, Paragraph, PageNumber,
+  AlignmentType, LineRuleType, DeletedTextRun, Document, ExternalHyperlink, Footer, FootnoteReference, FootnoteReferenceRun, HeadingLevel, ImageRun, InsertedTextRun, LevelFormat, PageBreak, Paragraph, PageNumber,
   SequentialIdentifier, ShadingType, Table, TableCell, TableOfContents, TableRow, TextRun, WidthType, type IRunOptions,
 } from "docx";
 import { DEFAULT_LAYOUT, MARGINS, titleLines, titlePageAuthors, type Layout } from "./layout";
@@ -275,7 +275,7 @@ export async function buildDocx(source: Doc, fmt: FormattedManuscript | null, op
     // A table of contents is a field: Word fills it in when it asks to update fields on opening.
     ...(layout.toc || layout.lot || layout.lof ? { features: { updateFields: true } } : {}),
     styles: {
-      default: { document: { run: { font: FONT, size: SIZE }, paragraph: { spacing: { line: Math.round(240 * layout.lineSpacing), after: 120 } } } },
+      default: { document: { run: { font: FONT, size: SIZE }, paragraph: { spacing: { line: Math.round(240 * layout.lineSpacing), lineRule: LineRuleType.AUTO, after: 120 } } } },
       paragraphStyles: [
         { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 32, bold: true }, paragraph: { spacing: { before: 320, after: 120 }, keepNext: true } },
         { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 27, bold: true }, paragraph: { spacing: { before: 240, after: 100 }, keepNext: true } },
