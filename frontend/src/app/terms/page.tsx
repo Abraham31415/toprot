@@ -40,10 +40,10 @@ export default function TermsPage() {
           guarantee that they are correct or suitable for a particular submission.
         </p>
         <h2 id="ai">How AI works in ToProt</h2>
-        <p>What the AI features read, what their output is checked against, and what stays your decision. Working screens keep only a short &ldquo;AI draft, check before use&rdquo; label, so these notes are gathered here.</p>
+        <p>What the AI features read, what their output is checked against, and what stays your decision. Working screens keep only a short &ldquo;AI draft&rdquo; tag, which opens a reminder to check it before use, so these notes are gathered here.</p>
         <h3 id="ai-general" className="mt-4 font-semibold text-ink">Everywhere</h3>
         <ul>
-          <li>Everything AI writes is marked &ldquo;AI draft, check before use&rdquo;. It is written from your own project material, and it can be wrong or miss things, so check it against your sources before you use it.</li>
+          <li>Everything AI writes is marked &ldquo;AI draft&rdquo;. It is written from your own project material, and it can be wrong or miss things, so check it against your sources before you use it.</li>
           <li>Nothing changes in your project until you choose to use a suggestion, and you can edit it after.</li>
           <li>AI findings, reviewer questions and checks are prompts for your own judgement, not a verdict. ToProt does not approve or grade your work.</li>
           <li>Where AI quotes your text, a PDF or a paper, the quote is only shown when the words are found there. A point whose words cannot be found is left out and counted.</li>

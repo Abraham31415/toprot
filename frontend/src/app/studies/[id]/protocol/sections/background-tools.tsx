@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Sparkles } from "lucide-react";
 import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
+import { Hint } from "@/components/ds/hint";
 import type { AiMode } from "@/lib/ai/modes";
 import { FIELD_SCOPE, type BackgroundKey, type PaperScope } from "@/lib/protocol/background";
 import { findQuery, type CheckItem, type FieldDraft, type Place } from "@/lib/protocol/background-ai";
@@ -269,8 +270,10 @@ export function BackgroundCheck({ studyId, fields, readOnly }: { studyId: string
         <span className="font-medium text-navy">Check against your objectives</span>
         <AiButton label={items ? "Check again" : "Check"} busyLabel="Checking..." busy={busy} onClick={() => void run()} />
       </div>
-      <p className="text-xs text-navy/60">Do the problem, the gap and the justification fit your saved objectives and research questions?</p>
-      <AiModeSwitch value={mode} onChange={setMode} disabled={busy} />
+      <div className="flex flex-wrap items-center gap-2">
+        <AiModeSwitch value={mode} onChange={setMode} disabled={busy} />
+        <Hint label="What this checks" compact>Whether the problem, the gap and the justification fit your saved objectives and research questions.</Hint>
+      </div>
       <AiError message={error} />
       {items && items.length > 0 && <AiLabel />}
       {items && (items.length === 0
