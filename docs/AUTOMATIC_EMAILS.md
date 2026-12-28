@@ -9,7 +9,7 @@ recorded in the audit log.
 
 When they go out:
 - **Once a day** at 07:13 UTC (Vercel Cron, `/api/email/lifecycle`), for everyone who qualifies at that moment.
-- **Straight away** for the person concerned right after onboarding (Welcome), after returning from checkout and when the payment
+- **Straight away** for the person concerned right after onboarding or email confirmation (Welcome), after returning from checkout and when the payment
   provider confirms a payment (Welcome to a paid plan, Credits bought), so a buyer who closes the checkout page still gets theirs.
   The daily run catches anything these miss.
 - **When you press "Send due emails now"** in the console.
@@ -58,7 +58,8 @@ Plan numbers (`{intro_credits}`, `{pro_credits}`) are read from the plans table,
 
 ### 1. Welcome
 
-- **When:** right after someone finishes onboarding (chooses student/researcher), for accounts created in the last 3 days. Once.
+- **When:** right after someone finishes onboarding (chooses student/researcher), or confirms their email after signing up with email and
+  password (they chose their account type on the sign-up form), for accounts created in the last 3 days. Once.
 - **Kind:** Service.
 
 **Subject:** Welcome to ToProt, {first_name}
@@ -86,7 +87,7 @@ ToProt.org
 
 ### 1b. Welcome (supervisors)
 
-- **When:** right after someone finishes onboarding as a supervisor. Once. Sent instead of 1.
+- **When:** right after someone finishes onboarding as a supervisor, or confirms their email after signing up as one. Once. Sent instead of 1.
 - **Kind:** Service.
 
 **Subject:** Welcome to ToProt, {first_name}

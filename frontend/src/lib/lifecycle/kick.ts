@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { dispatchLifecycle } from "./dispatch";
+import { dispatchLifecycle, NOT_CONFIGURED } from "./dispatch";
 
 /**
  * Sends whatever automatic email is due for this one person (a welcome after onboarding, a welcome to their paid plan) once the
@@ -11,7 +11,9 @@ export function sendDueEmailsSoon(userId: string): void {
   try {
     after(async () => {
       try {
-        await dispatchLifecycle(createAdminClient(), {}, { user: userId, limit: 1 });
+        const r = await dispatchLifecycle(createAdminClient(), {}, { user: userId, limit: 1 });
+        // Say so in the logs rather than skip quietly: without a sender no welcome or other automatic email can go.
+        if (r.notConfigured) console.error(JSON.stringify({ evt: "lifecycle_not_configured", need: NOT_CONFIGURED }));
       } catch (e) {
         console.error(JSON.stringify({ evt: "lifecycle_kick_failed", err: e instanceof Error ? e.message.slice(0, 160) : "unknown" }));
       }

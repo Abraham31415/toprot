@@ -18,6 +18,9 @@ export type LifecycleResult = { claimed: number; sent: number; failed: number; r
 
 const CHUNK = 50;
 
+/** What a run needs before any automatic email can go, for logs and the scheduled-job record. */
+export const NOT_CONFIGURED = "Sending is not set up: add SUPPORT_FROM_EMAIL or BROADCAST_FROM_EMAIL, and RESEND_API_KEY, in Vercel and redeploy.";
+
 export async function dispatchLifecycle(
   db: Db,
   deps: { send?: typeof sendEmailBatch; env?: Record<string, string | undefined>; site?: string } = {},
