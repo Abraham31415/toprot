@@ -15,7 +15,8 @@ test("a plain question opens the question search with its cost", async ({ page }
   await box.fill("How common is diabetic retinopathy among adults with type 2 diabetes in Uganda?");
   await expect(page.getByText(/^Up to [\d,]+ credits$/)).toBeVisible();
   await page.getByRole("button", { name: "Build search" }).click();
-  await expect(page.getByRole("alert")).toContainText(/temporarily unavailable|not configured/i);
+  // Next.js keeps its own empty alert for page changes, so the panel's alert is found inside the panel.
+  await expect(page.getByRole("region", { name: "Start from a question" }).getByRole("alert")).toContainText(/temporarily unavailable|not configured/i);
   await expectHealthyPage(page, errors);
   // The PubMed tab offers it too; single databases other than PubMed do not.
   await page.getByRole("tab", { name: "OpenAlex" }).click();
