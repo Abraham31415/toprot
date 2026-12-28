@@ -13,6 +13,7 @@ import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
 import type { AiMode } from "@/lib/ai/modes";
 import { DESIGN_AI_LABEL, designAiMode, guidelineFor } from "@/lib/protocol/design-ai-spec";
 import { checkDesignSection, suggestDesignField, type DesignCheckResult, type DesignSuggestResult } from "@/lib/protocol/design-ai";
+import { Hint } from "@/components/ds/hint";
 
 /**
  * The fields this study's design needs, on top of the common sections. Which fields show follows the study design as it is typed
@@ -94,9 +95,8 @@ function DesignInput({ field, value, onChange, disabled }: { field: DesignField;
   return (
     <div className="flex flex-col gap-1">
       {field.options
-        ? <TextField label={label} value={value} onChange={onChange} options={field.options} placeholder={field.placeholder} disabled={disabled} aiAction={button} />
-        : <TextAreaField label={label} value={value} onChange={onChange} rows={3} placeholder={field.placeholder} disabled={disabled} aiAction={button} />}
-      {field.hint && <p className="text-xs text-navy/60">{field.hint}</p>}
+        ? <TextField label={label} value={value} onChange={onChange} options={field.options} placeholder={field.placeholder ?? field.hint} disabled={disabled} aiAction={button} />
+        : <TextAreaField label={label} value={value} onChange={onChange} rows={3} placeholder={field.placeholder ?? field.hint} disabled={disabled} aiAction={button} />}
       {result && (
         <div className="mt-1 rounded-lg border border-cobalt/25 bg-soft/40 p-3 text-sm" role="region" aria-label={`AI help: ${field.label}`}>
           <div className="mb-2 flex items-start justify-between gap-3">
@@ -147,8 +147,8 @@ function SectionCheck() {
       <div className="flex flex-wrap items-center gap-2">
         <AiButton onClick={run} busy={pending} label={result && !result.error ? "Check again" : "Check this section"} busyLabel="Checking..." />
         <AiModeSwitch value={mode} onChange={setMode} disabled={pending} />
+        <Hint label="What this checks" compact>Looks for gaps against {guideline} and for anything that clashes with your objectives, sites or sample size.</Hint>
       </div>
-      <p className="text-xs text-navy/60">Looks for gaps against {guideline} and for anything that clashes with your objectives, sites or sample size.</p>
       {result?.error && <AiError message={result.error} />}
       {result?.items && (
         <div className="flex flex-col gap-2">

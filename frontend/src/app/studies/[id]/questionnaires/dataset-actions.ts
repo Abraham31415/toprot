@@ -9,6 +9,7 @@ import { alignResponses, linksToMove, movedKeys, type VersionQuestions } from "@
 import { admin, audit, getVersion, loadVersionData, projectLimits, writeVersion, type VersionRow } from "@/lib/datastudio/server";
 import { isFormBase, replayCleaning, stepsSinceBase } from "@/lib/datastudio/replay";
 import { DataError } from "@/lib/datastudio/types";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 const PAGE = 1000;
 
@@ -91,6 +92,7 @@ export async function responsesToDatasetAction(studyId: string, formId: string, 
         study_id: studyId, name: `${form.title} responses`.slice(0, 120), description: `Responses collected with the form "${form.title}". Converted again from Questionnaires to add new responses.`.slice(0, 2000),
         source_filename: null, source_format: "form", created_by: a.userId,
       }).select("id").single();
+      if (error) await noteLimitHit(error.message);
       if (error || !ds) throw new DataError(error?.message.includes("ds_dataset_limit") ? `This project has reached its plan's limit of ${limits.max_datasets_per_project} datasets. Delete one or upgrade.` : "The dataset could not be created.");
       try { await writeVersion({ studyId, datasetId: ds.id, userId: a.userId, data: dataset, parent: null, operations: [], description, importReport, limits }); }
       catch (e) { await db.from("ds_datasets").delete().eq("id", ds.id); throw e; }

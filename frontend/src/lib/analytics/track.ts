@@ -56,7 +56,7 @@ export function visitorCode(ip: string, ua: string, salt: string, day: string): 
 /** Do Not Track or Global Privacy Control: either one switches tracking off for that request. */
 export const optedOut = (h: { get(name: string): string | null }): boolean => h.get("dnt") === "1" || h.get("sec-gpc") === "1";
 
-export const EVENTS = ["page_view", "calculator_completed", "literature_search"] as const;
+export const EVENTS = ["page_view", "calculator_completed", "literature_search", "area_view"] as const;
 export type BrowserEvent = (typeof EVENTS)[number];
 /** Only a short tool name is accepted as a property of a calculator event. */
 export const toolName = (raw: unknown): string | null => (typeof raw === "string" && /^[a-z0-9-]{2,60}$/.test(raw) ? raw : null);

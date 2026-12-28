@@ -7,6 +7,7 @@ import { requireAdmin, requestIp } from "@/lib/admin/auth";
 import { date, dateTime, dec, money, num } from "@/lib/admin/format";
 import { loadReport } from "@/lib/admin/load";
 import { adminTimeZone } from "@/lib/admin/range";
+import { LIMIT_STATE, MILESTONES, limitUse, planLimitLabel, stageLabel, usageLabel, type LimitRow } from "@/lib/admin/insights";
 
 export const metadata = { title: "User" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,6 +26,13 @@ type Detail = {
   recent_activity: { at: string; kind: string }[];
   audit: { created_at: string; actor_email: string | null; action: string; reason: string | null }[];
 };
+type Usage = {
+  areas: { area: string; count: number; first: string; last: string }[];
+  milestones: Record<string, string | null>;
+  stage: string | null;
+  days_active_30: number;
+  limits: LimitRow[];
+};
 
 export default async function UserDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await requireAdmin();
@@ -35,7 +43,11 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
   if (r.error) return <><PageTitle title="User" /><Notice tone="danger">{r.error}</Notice></>;
   if (!r.data) notFound();
   const d = r.data;
-  const support = await loadReport<ThreadList>(s, "admin_support_threads", { p_status: "all", p_user: id, p_limit: 20 });
+  const [support, usage] = await Promise.all([
+    loadReport<ThreadList>(s, "admin_support_threads", { p_status: "all", p_user: id, p_limit: 20 }),
+    loadReport<Usage | null>(s, "admin_user_usage", { p_user: id }),
+  ]);
+  const u = usage.data;
   const readOnly = s.role === "viewer";
   const maxGrant = 500;
 
@@ -54,8 +66,25 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
           <Kpi label="Last sign-in" value={d.account.last_sign_in_at ? dateTime(d.account.last_sign_in_at, tz) : "-"} />
           <Kpi label="Projects" value={num(d.counts.projects)} note={`${num(d.counts.supervised_projects)} supervised`} />
           <Kpi label="Saved calculations" value={num(d.counts.saved_calculations)} note={`${num(d.counts.references)} references, ${num(d.counts.manuscripts)} manuscripts, ${num(d.counts.pdfs)} PDFs`} />
+          {u && <Kpi label="Days active, last 30" value={num(u.days_active_30)} note="Days with a recorded action" />}
+          {u && <Kpi label="Furthest stage" value={stageLabel(u.stage)} note="Across their current projects" />}
         </KpiGrid>
       </Section>
+
+      {usage.error ? <Notice tone="warning">Use by area, milestones and plan limits need the database update 20270325090000_admin_insights.sql.</Notice> : u && (
+        <>
+          <Section title="Use by area" lead="How much of each part of ToProt this person has used, and when. Counts and dates only.">
+            <Table caption="Use by area" numeric={[1]} head={["Area", "Count", "First", "Last"]} empty="Nothing recorded yet."
+              rows={u.areas.map((a) => [usageLabel(a.area), num(a.count), date(a.first, tz), date(a.last, tz)])} />
+          </Section>
+          <Section title="Milestones" lead="The first time each step happened.">
+            <Table caption="Milestones" head={["Step", "Date"]} rows={MILESTONES.map((m) => [m.label, u.milestones[m.key] ? date(u.milestones[m.key], tz) : "Not yet"])} />
+          </Section>
+          <Section title="Plan limits" lead="Where this account stands against its plan now. Nearly full means 90% used, or for AI credits 10% left.">
+            <Table caption="Plan limits" head={["Limit", "Use", "State"]} rows={u.limits.map((l) => [planLimitLabel(l.key), limitUse(l), <Badge key="s" tone={LIMIT_STATE[l.state].tone}>{LIMIT_STATE[l.state].text}</Badge>])} />
+          </Section>
+        </>
+      )}
 
       <Section title="Subscription" lead="From the billing records. Access ends at the end of the paid period even when cancellation was requested.">
         {d.subscription ? (

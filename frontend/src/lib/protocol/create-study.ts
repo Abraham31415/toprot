@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { MILESTONE_TYPES } from "@/lib/protocol/milestones";
 import { STUDY_DESIGN_OPTIONS } from "@/lib/protocol/options";
 import { cleanStageSettings, resolvePathway, type StageId, type StageSettings } from "@/lib/protocol/pathways";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 export type CreateStudyResult = { id: string; stage: StageId; error?: undefined } | { id?: undefined; error: string };
 
@@ -47,6 +48,7 @@ export async function createStudyRecord(supabase: SupabaseClient, ownerId: strin
     : { owner_id: ownerId, title };
   if (options.teamId) row.team_id = options.teamId;
   const { data: study, error: studyError } = await supabase.from("studies").insert(row).select("id").single();
+  if (studyError) await noteLimitHit(studyError.message);
   if (studyError?.message?.includes("plan_project_limit")) {
     return { error: `You have reached the project limit for your plan${studyError.details ? ` (${studyError.details})` : ""}. Delete a project you no longer need, or open Billing to see the plans.` };
   }

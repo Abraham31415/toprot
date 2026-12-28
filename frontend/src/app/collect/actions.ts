@@ -6,6 +6,7 @@ import type { Answers } from "@/lib/builders/questionnaire-preview";
 import { collectorError } from "@/lib/data-collection/collectors";
 import { entryProblem, questionsOf, toRecord } from "@/lib/data-collection/entry";
 import { createClient } from "@/lib/supabase/server";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 /** Answers kept to the questions asked, with the same length limits as team entry. */
 function clean(definition: unknown, answers: Answers, others: Record<string, string>) {
@@ -32,7 +33,7 @@ export async function submitAsCollector(formId: string, answers: Answers, others
   const c = clean((form as { definition: unknown }).definition, answers, others);
   if ("error" in c) return { error: c.error };
   const { data, error } = await supabase.rpc("dc_submit_response", { p_form: formId, p_answers: c.record });
-  if (error) return { error: collectorError(error.message, "The response could not be saved. Try again.") };
+  if (error) { await noteLimitHit(error.message); return { error: collectorError(error.message, "The response could not be saved. Try again.") }; }
   revalidatePath(`/collect/${formId}`);
   return { recordNumber: (data as { record_number: number }).record_number };
 }

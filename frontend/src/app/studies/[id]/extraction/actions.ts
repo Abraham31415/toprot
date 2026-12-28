@@ -9,6 +9,7 @@ import { sameJson } from "@/lib/review/same-json";
 import { cleanFields, cleanOutcomes, cleanValues, expandFields, extractionDataset, type ExtractedStudy, type ExtractionField, type ExtractionValues, type ReviewOutcome } from "@/lib/review/extraction";
 import { admin, audit, getVersion, projectLimits, writeVersion } from "@/lib/datastudio/server";
 import { DataError } from "@/lib/datastudio/types";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 // Data extraction (20270302090000_review_extraction.sql). Row level security (members read; owners and editors write) decides what is
 // allowed; these actions check the project role first so the message is clear, and validate everything the browser sends against the
@@ -147,6 +148,7 @@ export async function extractionToDataset(studyId: string): Promise<{ ok: true; 
         study_id: studyId, name: "Review extraction", description: "Data extracted from the review's included studies. Send again from Data extraction to add new data.",
         source_filename: null, source_format: "extraction", created_by: a.userId,
       }).select("id").single();
+      if (error) await noteLimitHit(error.message);
       if (error || !ds) throw new DataError(error?.message.includes("ds_dataset_limit") ? `This project has reached its plan's limit of ${limits.max_datasets_per_project} datasets. Delete one or upgrade.` : "The dataset could not be created.");
       try { await writeVersion({ studyId, datasetId: ds.id, userId: a.userId, data, parent: null, operations: [], description, importReport: { source: "extraction", studies: rows.length }, limits }); }
       catch (e) { await db.from("ds_datasets").delete().eq("id", ds.id); throw e; }

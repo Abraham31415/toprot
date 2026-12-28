@@ -14,6 +14,7 @@ import {
   type UsageReport,
 } from "./types";
 import { detectInjectionAttempt } from "./untrusted";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 export interface CallContext {
   model: string;
@@ -162,7 +163,10 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
     log("ai_reserve_error", { userId, feature, err: String(e) });
     return fail("unavailable");
   }
-  if (!r.ok) return fail(r.code, r.eventId);
+  if (!r.ok) {
+    if (r.code === "insufficient_credits") await noteLimitHit(r.code);
+    return fail(r.code, r.eventId);
+  }
   const reserved = r;
 
   const eventId = reserved.eventId;
