@@ -67,7 +67,7 @@ export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { st
             {doc.words > 0 ? ` (${doc.words.toLocaleString("en-GB")} words)` : ""}
           </p>
           <Hint label="What to do next">
-            <p>Rewrite it in your own words there, then download it as Word or PDF from the buttons above the text. Update from protocol brings in later changes and asks before replacing text you edited.</p>
+            <p>Rewrite it in your own words there, then download it there as Word or PDF. Update from protocol brings in later changes and asks before replacing text you edited.</p>
           </Hint>
           {!readOnly && (confirmNew ? (
             <div className="flex flex-wrap items-center gap-2 text-xs text-navy/75">
