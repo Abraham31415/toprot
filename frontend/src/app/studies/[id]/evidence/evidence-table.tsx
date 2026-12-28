@@ -10,6 +10,7 @@ import { proposeEvidenceRow, type FillResponse } from "./ai-actions";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { closeRowFill, finishRowFill, markRowFillUsed, startRowFill, type RowFill, type RowFills } from "@/lib/evidence/fill-state";
+import { Hint } from "@/components/ds/hint";
 
 type Status = "saved" | "dirty" | "saving" | "error";
 type FillResult = Extract<FillResponse, { ok: true }>["result"];
@@ -283,7 +284,9 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
           </table>
         </div>
       )}
-      <p className="mt-2 text-xs text-navy/55">Removing a study here keeps it in your references. Deleting a reference removes its row and notes.</p>
+      <Hint className="mt-2" label="Removing a study">
+        <p>Removing a study here keeps it in your references. Deleting a reference removes its row and notes.</p>
+      </Hint>
     </section>
   );
 }

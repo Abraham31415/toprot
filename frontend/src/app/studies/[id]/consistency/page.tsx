@@ -9,6 +9,7 @@ import { loadConsistencyInput } from "@/lib/consistency/load";
 import { loadTraceInput } from "@/lib/consistency/load-trace";
 import { buildTrace, unlinkedVariables } from "@/lib/consistency/trace";
 import { TraceView } from "./trace-view";
+import { Hint } from "@/components/ds/hint";
 
 export const metadata = { title: "Consistency report" };
 export const dynamic = "force-dynamic";
@@ -35,9 +36,9 @@ export default async function ConsistencyPage({ params }: { params: Promise<{ id
         <StudyNav studyId={study.id} active="consistency" />
         <h1 className="flex items-center gap-2 text-xl font-semibold text-navy"><SearchCheck className="h-5 w-5 text-cobalt" aria-hidden="true" />Consistency report</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
-        <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          A finding is a prompt to check something. An empty list does not mean the study is approved or complete.
-        </p>
+        <Hint className="mt-2" label="What the findings mean">
+          <p>A finding is a prompt to check something. An empty list does not mean the study is approved or complete.</p>
+        </Hint>
         <section className="mt-6" aria-labelledby="h-trace">
           <h2 id="h-trace" className="text-sm font-semibold text-navy">From objectives to analyses</h2>
           <TraceView studyId={study.id} trace={trace} unlinked={unlinked} />

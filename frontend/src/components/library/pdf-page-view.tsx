@@ -176,7 +176,7 @@ export function PdfPageView({ loadFile, page, highlights, selectionRef }: { load
       <div className="space-y-1 px-3 py-2 text-xs text-navy/60">
         {noText && <p>This page has no text layer (it is a scan or an image), so text cannot be selected here and highlights show only in the Text view.</p>}
         {!noText && unplaced > 0 && <p>{unplaced} highlight{unplaced === 1 ? "" : "s"} on this page could not be placed on the page image; {unplaced === 1 ? "it shows" : "they show"} in the Text view.</p>}
-        <p>Select text on the page and use Highlight to save a passage.{mine && "url" in mine ? <> Trouble viewing? <a className="text-cobalt underline" href={mine.url} target="_blank" rel="noopener noreferrer">Open the file <ExternalLink className="inline h-3 w-3" aria-hidden="true" /></a> (link valid for 15 minutes).</> : null}</p>
+        {mine && "url" in mine ? <p>Trouble viewing? <a className="text-cobalt underline" href={mine.url} target="_blank" rel="noopener noreferrer">Open the file <ExternalLink className="inline h-3 w-3" aria-hidden="true" /></a> (link valid for 15 minutes).</p> : null}
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import { can } from "@/lib/collab/roles";
 import { checklistsFor, getChecklist, isItemStatus, suggestChecklist, type ItemStatus } from "@/lib/checklists/data";
 import { ChecklistEditor, type SavedRow } from "./checklist-editor";
 import { outline, type Doc } from "@/lib/writing/doc";
+import { Hint } from "@/components/ds/hint";
 
 export const metadata = { title: "Reporting checklists" };
 
@@ -43,9 +44,10 @@ export default async function ChecklistsPage({ params, searchParams }: { params:
         <StudyNav studyId={study.id} active="checklists" />
         <h1 className="text-xl font-semibold text-navy">Reporting checklists</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}</p>
-        <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          Item numbers match the official checklist; read its full wording there before you mark an item.
-        </p>
+        <Hint className="mt-2" label="About these checklists">
+          <p>Item numbers match the official checklist; read its full wording there before you mark an item.</p>
+          {suggested && <p>The suggested checklist comes from the study design in your protocol (&quot;{String(version?.study_design)}&quot;). Choose another if it fits better.</p>}
+        </Hint>
         <nav aria-label="Checklists" className="mt-5 flex flex-wrap gap-2">
           {offered.map((k) => (
             <a key={k.id} href={`/studies/${study.id}/checklists?c=${k.id}`} aria-current={k.id === chosen.id ? "page" : undefined}
@@ -54,7 +56,6 @@ export default async function ChecklistsPage({ params, searchParams }: { params:
             </a>
           ))}
         </nav>
-        {suggested && <p className="mt-2 text-xs text-navy/60">Suggested from the study design in your protocol (&quot;{String(version?.study_design)}&quot;). Choose another if it fits better.</p>}
         {replacement && (
           <p className="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-navy">
             {chosen.name} has been replaced by {replacement.fullName}. Your marks here are kept, and the item numbers are those of the
