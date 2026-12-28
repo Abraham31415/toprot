@@ -22,6 +22,7 @@ import { FileImport } from "./file-import";
 import { TrialRegisterSearch } from "./trial-register";
 import { setCollectionOtherMethods, setReportLink } from "./study-actions";
 import { SCREEN_DETAIL_MAX, type ScreenDetail, type ScreenRef } from "@/lib/review/screen-ref";
+import { More } from "@/components/ds/more";
 
 export type { ScreenRef };
 export type LoggedSearch = { id: string; source: string; kind: "database" | "register" | "other"; query: string; filters: string; searchedOn: string; resultsCount: number | null; recordsIdentified: number | null; note: string };
@@ -142,16 +143,18 @@ export function ScreeningWorkspace({ studyId, studyTitle, canWrite, references, 
             {canWrite && <button type="submit" disabled={pending} className="mt-3 rounded-md bg-cobalt px-4 py-1.5 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-50">Save</button>}
           </form>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className={btn} onClick={() => download(`${fileSafe(studyTitle)}_PRISMA_flow.svg`, new Blob([prismaSvg(counts)], { type: "image/svg+xml" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> SVG</button>
-            <button type="button" className={btn} onClick={() => void pngFromSvg(prismaSvg(counts)).then((b) => b && download(`${fileSafe(studyTitle)}_PRISMA_flow.png`, b))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> PNG (for Word)</button>
-            <button type="button" className={btn} disabled={pending} onClick={() => start(async () => {
-              const r = await getReviewTable(studyId, "excluded");
-              if (!r.table) { setMessage({ ok: false, text: r.error ?? "Could not build the list." }); return; }
-              download(`${fileSafe(studyTitle)}_excluded_full_text.csv`, new Blob([toCsv(r.table.columns, r.table.rows.map((x) => x.map((c) => (c === null ? "" : String(c)))))], { type: "text/csv;charset=utf-8" }));
-            })}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Excluded at full text, with reasons (CSV)</button>
+            <More label="Download" buttonClassName={btn} className="gap-2">
+              <button type="button" className={btn} onClick={() => download(`${fileSafe(studyTitle)}_PRISMA_flow.svg`, new Blob([prismaSvg(counts)], { type: "image/svg+xml" }))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> SVG</button>
+              <button type="button" className={btn} onClick={() => void pngFromSvg(prismaSvg(counts)).then((b) => b && download(`${fileSafe(studyTitle)}_PRISMA_flow.png`, b))}><Download className="h-3.5 w-3.5" aria-hidden="true" /> PNG (for Word)</button>
+              <button type="button" className={btn} disabled={pending} onClick={() => start(async () => {
+                const r = await getReviewTable(studyId, "excluded");
+                if (!r.table) { setMessage({ ok: false, text: r.error ?? "Could not build the list." }); return; }
+                download(`${fileSafe(studyTitle)}_excluded_full_text.csv`, new Blob([toCsv(r.table.columns, r.table.rows.map((x) => x.map((c) => (c === null ? "" : String(c)))))], { type: "text/csv;charset=utf-8" }));
+              })}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Excluded at full text, with reasons (CSV)</button>
+            </More>
           </div>
           <div className="mt-3 overflow-x-auto rounded-md border border-line bg-white p-3" dangerouslySetInnerHTML={{ __html: prismaSvg(counts) }} />
-          <p className="mt-2 text-xs text-navy/60">Layout after the PRISMA 2020 flow diagram for new systematic reviews (Page MJ et al. BMJ 2021;372:n71). Records marked Maybe are not counted until you decide them.</p>
+          <Hint className="mt-2" label="About this diagram"><p>Layout after the PRISMA 2020 flow diagram for new systematic reviews (Page MJ et al. BMJ 2021;372:n71). Records marked Maybe are not counted until you decide them.</p></Hint>
         </section>
       )}
     </div>

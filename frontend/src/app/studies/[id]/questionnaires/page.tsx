@@ -17,6 +17,7 @@ import { listWritableStudies } from "@/lib/collab/access";
 import { defaultConsent } from "@/lib/data-collection/public-link";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
+import { More } from "@/components/ds/more";
 
 // Research execution's first tab (reorganisation plan, PR 17): the project's questionnaires, each tied to the protocol in force.
 export default async function QuestionnairesPage({ params }: { params: Promise<{ id: string }> }) {
@@ -115,20 +116,26 @@ export default async function QuestionnairesPage({ params }: { params: Promise<{
                   <Link href={`${builder}&questionnaire=${q.id}`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                     {canWrite ? "Open and edit" : "Open"}
                   </Link>
-                  {q.form && (responseCounts.get(q.form.id) ?? 0) > 0 && (
-                    <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/responses`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">Responses</Link>
-                  )}
-                  {canWrite && q.form && (responseCounts.get(q.form.id) ?? 0) > 0 && (
-                    <ToDatasetButton studyId={studyId} formId={q.form.id} datasetId={(q.form as { dataset_id?: string | null }).dataset_id ?? null} />
-                  )}
-                  {canWrite && q.form && (
-                    <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/collectors`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">Collectors{usage?.team_tools ? "" : " (Advanced)"}</Link>
-                  )}
                   {canWrite && q.form?.status === "open" && (
                     <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/enter`} className="rounded-md bg-cobalt px-3 py-1.5 text-xs font-medium text-white">Enter data</Link>
                   )}
                   {canWrite && allowance && (
                     <FormControls studyId={studyId} questionnaireId={q.id} formId={q.form?.id ?? null} status={q.form?.status ?? null} newer={q.state.newer} full={!!allowance.full} />
+                  )}
+                  {q.form && (canWrite || (responseCounts.get(q.form.id) ?? 0) > 0) && (
+                    <span className="flex flex-wrap items-center justify-end gap-2 text-xs">
+                      <More label="More" className="justify-end">
+                        {q.form && (responseCounts.get(q.form.id) ?? 0) > 0 && (
+                          <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/responses`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">Responses</Link>
+                        )}
+                        {canWrite && q.form && (responseCounts.get(q.form.id) ?? 0) > 0 && (
+                          <ToDatasetButton studyId={studyId} formId={q.form.id} datasetId={(q.form as { dataset_id?: string | null }).dataset_id ?? null} />
+                        )}
+                        {canWrite && q.form && (
+                          <Link href={`/studies/${studyId}/questionnaires/${q.form.id}/collectors`} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">Collectors{usage?.team_tools ? "" : " (Advanced)"}</Link>
+                        )}
+                      </More>
+                    </span>
                   )}
                 </span>
                 {moveTargets.length > 0 && <MoveQuestionnaire studyId={studyId} questionnaireId={q.id} targets={moveTargets} />}

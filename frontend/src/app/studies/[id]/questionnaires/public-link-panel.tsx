@@ -29,7 +29,7 @@ export function PublicLinkPanel({ studyId, formId, token, on, consent, maxRespon
     try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ }
   };
   return (
-    <details className="w-full rounded-md border border-line bg-surface-soft/50 p-2 text-xs text-navy" open={on}>
+    <details className="w-full rounded-md border border-line bg-surface-soft/50 p-2 text-xs text-navy">
       <summary className="flex cursor-pointer list-none items-center gap-1 font-medium"><Link2 className="h-3.5 w-3.5" aria-hidden="true" />Public link {on ? "(on)" : "(off)"}</summary>
       <div className="mt-2 flex flex-col gap-2">
         <p className="text-navy/65">Anyone with the link can answer without an account, after agreeing on a consent screen. Use it for self-completed surveys.</p>

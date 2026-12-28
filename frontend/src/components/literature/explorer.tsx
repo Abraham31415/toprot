@@ -717,9 +717,9 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {w.landingUrl && <a href={w.landingUrl} target="_blank" rel="noopener noreferrer" className={btn}><ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open original</a>}
-                    {w.openAccess?.isOa && w.openAccess.url && <a href={w.openAccess.url} target="_blank" rel="noopener noreferrer" className={`${btn} border-teal text-teal-ink`}><LockOpen className="h-3.5 w-3.5" aria-hidden="true" /> Free version (reported by {SOURCE_INFO[w.source].name})</a>}
-                    {hasMore && <button type="button" className={`${btn} sm:hidden`} aria-expanded={moreFor === w.id} onClick={() => setMoreFor((m) => (m === w.id ? null : w.id))}><MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" /> More</button>}
-                    <span className={moreFor === w.id ? "contents" : "hidden sm:contents"}>
+                    {w.openAccess?.isOa && w.openAccess.url && <a href={w.openAccess.url} target="_blank" rel="noopener noreferrer" title={`Reported by ${SOURCE_INFO[w.source].name}`} className={`${btn} border-teal text-teal-ink`}><LockOpen className="h-3.5 w-3.5" aria-hidden="true" /> Free version</a>}
+                    {hasMore && <button type="button" className={btn} aria-expanded={moreFor === w.id} onClick={() => setMoreFor((m) => (m === w.id ? null : w.id))}><MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" /> More</button>}
+                    <span className={moreFor === w.id ? "contents" : "hidden"}>
                       {w.openalexId && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "citing")}>Papers citing this{w.citedBy ? ` (${w.citedBy.toLocaleString("en-GB")})` : ""}</button>}
                       {w.openalexId && w.referencesCount !== 0 && <button type="button" className={btn} disabled={loading} onClick={() => startChase(w, "referencedBy")}>Its references{w.referencesCount ? ` (${w.referencesCount.toLocaleString("en-GB")})` : ""}</button>}
                       {canShowAbstract && <button type="button" className={btn} onClick={() => showAbstract(w)} disabled={abstracts[w.id] === "loading"}>{abstracts[w.id] === "loading" ? "Loading..." : "Show abstract"}</button>}

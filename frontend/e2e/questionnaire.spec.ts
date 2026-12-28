@@ -53,10 +53,13 @@ test("questionnaire to responses to Data Studio", async ({ page, browser }, info
   // Both are counted (a retry adds more), listed on the responses page, and become a dataset.
   await page.goto(`/studies/${seed.studyId}/questionnaires`);
   await expect(card).toContainText(/· ([2-9]|\d{2,}) responses/);
+  // Responses and Send to Data Studio sit under More.
+  await card.getByRole("button", { name: "More" }).click();
   await card.getByRole("link", { name: "Responses" }).click();
   await expectHealthyPage(page, errors);
 
   await page.goto(`/studies/${seed.studyId}/questionnaires`);
+  await card.getByRole("button", { name: "More" }).click();
   await card.getByRole("button", { name: /Send to Data Studio|Update dataset/ }).click();
   await expect(card.getByRole("link", { name: "Open the dataset" })).toBeVisible({ timeout: 30_000 });
   await card.getByRole("link", { name: "Open the dataset" }).click();
