@@ -708,7 +708,6 @@ export function AiPanel({ studyId, manuscriptId, editor, readOnly, canComment, d
                 <button type="button" onMouseDown={(e) => e.preventDefault()} disabled={!draftToNodes(draft.out.draft).length} onClick={() => void insertDraft()} className={primary}>Insert at the cursor</button>
                 <button type="button" onClick={() => setDraft(null)} className={btn}>Discard</button>
               </div>
-              <p className="text-xs text-navy/55">A version of your manuscript is saved in History first, so you can go back.</p>
             </div>
           )}
         </section>

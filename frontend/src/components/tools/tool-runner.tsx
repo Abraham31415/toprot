@@ -412,7 +412,9 @@ export function ToolRunner({ slug }: { slug: string }) {
                       ))}
                     </div>
                   )}
-                  <p className="mt-2 text-xs text-navy/60">Inserting adds to the Statistics section of the draft protocol and never overwrites your text. It is recalculated on the server from your inputs.</p>
+                  <Hint className="mt-2" label="What inserting does">
+                    <p>Inserting adds to the Statistics section of the draft protocol and never overwrites your text. It is recalculated on the server from your inputs.</p>
+                  </Hint>
                   {status && <p role="status" className={`mt-2 text-sm ${status.ok ? "text-teal-ink" : "text-red-700"}`}>{status.text}</p>}
                 </>
               )}

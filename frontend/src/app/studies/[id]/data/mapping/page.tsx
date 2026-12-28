@@ -5,6 +5,7 @@ import { requireProject } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
 import type { MapDataset, MapVar } from "@/lib/datastudio/mapping";
 import { MappingEditor } from "./mapping-editor";
+import { Hint } from "@/components/ds/hint";
 
 export const metadata = { title: "Protocol to Data Studio mapping" };
 
@@ -34,9 +35,9 @@ export default async function MappingPage({ params }: { params: Promise<{ id: st
         <p className="mb-3 text-sm"><Link href={`/studies/${id}/data`} className="text-primary hover:underline">Data Studio</Link> / <span className="text-ink">Protocol mapping</span></p>
         <h1 className="text-xl font-semibold text-navy">Protocol to Data Studio mapping</h1>
         <p className="mt-1 text-sm text-navy/65">{study.title}{pv ? `, protocol version ${pv.version_number}` : ""}</p>
-        <p className="mt-3 max-w-3xl text-sm text-navy/65">
-          Suggestions match names only and are not saved until you confirm them.
-        </p>
+        <Hint className="mt-2" label="How suggestions work">
+          <p>Suggestions match names only and are not saved until you confirm them.</p>
+        </Hint>
         {!protocolVars.length ? <p className="mt-6 text-sm text-navy/65">The protocol has no variables yet.</p>
           : !datasets.length ? <p className="mt-6 text-sm text-navy/65">Import a dataset first.</p>
           : <MappingEditor studyId={id} vars={protocolVars} datasets={datasets} saved={(maps ?? []).map((m) => ({ slug: m.variable_slug as string, datasetId: m.dataset_id as string, column: m.column_name as string }))} canWrite={can(a.role, "write")} />}

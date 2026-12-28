@@ -10,6 +10,7 @@ import { canvasSize } from "@/lib/protocol/framework";
 import { addFrameworkFigure, buildProtocolDocument } from "../document-actions";
 import { DEFAULT_LAYOUT, cleanLayout } from "@/lib/writing/layout";
 import { saveLayout } from "@/components/writing/layout-panel";
+import { Hint } from "@/components/ds/hint";
 
 export type ProtocolDocumentLink = { id: string; title: string; words: number };
 
@@ -65,7 +66,9 @@ export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { st
             <Link href={`/studies/${studyId}/writing/${doc.id}`} className="font-medium text-cobalt underline">Open {doc.title}</Link>
             {doc.words > 0 ? ` (${doc.words.toLocaleString("en-GB")} words)` : ""}
           </p>
-          <p className="text-xs text-navy/65">Rewrite it in your own words there, then download it as Word or PDF from its Export menu. Update from protocol brings in later changes and asks before replacing text you edited.</p>
+          <Hint label="What to do next">
+            <p>Rewrite it in your own words there, then download it there as Word or PDF. Update from protocol brings in later changes and asks before replacing text you edited.</p>
+          </Hint>
           {!readOnly && (confirmNew ? (
             <div className="flex flex-wrap items-center gap-2 text-xs text-navy/75">
               <span>A new copy has every heading above; the current one stays in Writing.</span>
@@ -83,7 +86,9 @@ export function ProtocolDocumentCard({ studyId, versionId, readOnly, doc }: { st
         <p className="text-navy/65">This version has no protocol document.</p>
       ) : (
         <>
-          <p className="text-xs text-navy/70">Builds the full protocol in Writing from every section: the title page and front matter above, the introduction, your literature review, the methods, references and appendices. You then edit it and download it as Word or PDF.</p>
+          <Hint label="What this builds">
+            <p>The full protocol in Writing, from every section: the title page and front matter above, the introduction, your literature review, the methods, references and appendices. You then edit it and download it as Word or PDF.</p>
+          </Hint>
           {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
           <button type="button" onClick={() => void build()} disabled={busy} className="self-start rounded-lg bg-cobalt px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
             {busy ? "Building..." : "Build my protocol document"}

@@ -6,6 +6,7 @@ import { isReportTemplate, TEMPLATES, templateForStudy, type TemplateId } from "
 import { HEADING_BLOCKS, TENSE_NOTE, reportsResults, type FillPlanItem } from "@/lib/writing/protocol-template";
 import { createManuscript } from "./actions";
 import { WordImport } from "./word-import";
+import { Hint } from "@/components/ds/hint";
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
@@ -89,7 +90,9 @@ export function NewManuscriptForm({
               : `Written from the protocol draft (version ${reportBasis.version}): no version is locked or marked REC-approved yet.`}
         </p>
       )}
-      <p className="mt-2 text-xs text-navy/65">{chosen.description}{chosen.guideline ? ` ${chosen.guideline}` : ""} Templates add headings only, never sample text.</p>
+      <Hint className="mt-2" label="About this template">
+        <p>{chosen.description}{chosen.guideline ? ` ${chosen.guideline}` : ""} Templates add headings only, never sample text.</p>
+      </Hint>
       {protocolFill && (
         <div className="mt-3 rounded-md border border-line bg-soft/30 p-3">
           <label className="flex items-start gap-2 text-sm text-navy">
