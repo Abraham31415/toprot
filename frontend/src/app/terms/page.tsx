@@ -47,6 +47,7 @@ export default function TermsPage() {
           <li>Nothing changes in your project until you choose to use a suggestion, and you can edit it after.</li>
           <li>AI findings, reviewer questions and checks are prompts for your own judgement, not a verdict. ToProt does not approve or grade your work.</li>
           <li>Where AI quotes your text, a PDF or a paper, the quote is only shown when the words are found there. A point whose words cannot be found is left out and counted.</li>
+          <li>ToProt never generates or guesses a citation: every reference comes from a database, a file you import or what you type.</li>
           <li>Facts, numbers and citations are never added by a rewrite or a tidy-up. When AI tidies your own words, it is told not to add any fact.</li>
           <li>Plain checks that say &ldquo;no AI&rdquo; use fixed rules and no credits. Data Studio analyses, charts and the analysis text are generated from your settings, not by AI.</li>
         </ul>
