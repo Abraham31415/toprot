@@ -54,6 +54,8 @@ test("edit the protocol, build the document and export it to Word", async ({ pag
 
   // The citation style loads after the editor opens; until it has, Word export asks you to wait. So try again until the file comes.
   let fileName = "";
+  // Word and PDF sit under Export.
+  await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(async () => {
     const download = page.waitForEvent("download", { timeout: 5_000 });
     await page.getByRole("button", { name: "Word (.docx)" }).click();

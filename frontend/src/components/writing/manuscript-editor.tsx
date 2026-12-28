@@ -47,6 +47,7 @@ import { LayoutPanel, loadLayout, saveLayout } from "./layout-panel";
 import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
 import { ChangesPanel } from "./changes-panel";
 import { SKIP_TRACKING } from "./track-changes";
+import { More } from "@/components/ds/more";
 
 // Panels that open on demand load their code when first shown, so the editor itself opens sooner on a slow connection.
 const panelLoading = () => <p className="p-3 text-xs text-navy/60">Loading...</p>;
@@ -582,25 +583,28 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/gif" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadFigure(f); }} />
           <Btn label="Insert citation (type @ or press Ctrl+Shift+C)" onClick={() => setCiteDialog({ pos: null, items: [] })}><BookMarked className="h-4 w-4" /></Btn>
           <Sep />
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setProtocolDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Insert from protocol</button>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
-            if (editor) setMessage(await updateProtocolBlocks(studyId, editor, (n) => window.confirm(`${n} protocol block${n === 1 ? " has" : "s have"} been edited in this manuscript. Replace ${n === 1 ? "it" : "them"} with the current protocol text too? Choose Cancel to keep your edits.`), { userId, manuscriptId: id }));
-          }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update from protocol</button>
-          <Sep />
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setTableDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio table</button>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setFigureDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio chart</button>
-          {review && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setReviewDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">From the review</button>}
-          {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setResultsDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Results by objective</button>}
-          {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => { if (editor) setMessage(await placeAmendments(studyId, editor)); }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Amendments and deviations</button>}
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
-            if (!editor) return;
-            setMessage("Updating linked tables and figures...");
-            const tables = await updateLinkedTables(studyId, editor);
-            const figures = await updateLinkedFigures(studyId, editor, userId, id);
-            const fromReview = await updateReviewItems(studyId, editor, userId, id);
-            const base = figures.found ? `${tables.startsWith("This manuscript has no") ? "" : `${tables} `}Figures: ${figures.text}` : tables;
-            setMessage(fromReview.found ? `${base.startsWith("This manuscript has no") && !figures.found ? "" : `${base} `}From the review: ${fromReview.text}` : base);
-          }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update linked tables and figures</button>
+          <More keepFocus closeOnPick label="Insert" buttonClassName="inline-flex items-center gap-0.5 rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt" className="py-1">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setProtocolDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Insert from protocol</button>
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setTableDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio table</button>
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setFigureDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio chart</button>
+            {review && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setReviewDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">From the review</button>}
+            {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setResultsDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Results by objective</button>}
+            {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => { if (editor) setMessage(await placeAmendments(studyId, editor)); }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Amendments and deviations</button>}
+          </More>
+          <More keepFocus closeOnPick label="Update" buttonClassName="ml-0.5 inline-flex items-center gap-0.5 rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt" className="py-1">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
+              if (editor) setMessage(await updateProtocolBlocks(studyId, editor, (n) => window.confirm(`${n} protocol block${n === 1 ? " has" : "s have"} been edited in this manuscript. Replace ${n === 1 ? "it" : "them"} with the current protocol text too? Choose Cancel to keep your edits.`), { userId, manuscriptId: id }));
+            }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update from protocol</button>
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => {
+              if (!editor) return;
+              setMessage("Updating linked tables and figures...");
+              const tables = await updateLinkedTables(studyId, editor);
+              const figures = await updateLinkedFigures(studyId, editor, userId, id);
+              const fromReview = await updateReviewItems(studyId, editor, userId, id);
+              const base = figures.found ? `${tables.startsWith("This manuscript has no") ? "" : `${tables} `}Figures: ${figures.text}` : tables;
+              setMessage(fromReview.found ? `${base.startsWith("This manuscript has no") && !figures.found ? "" : `${base} `}From the review: ${fromReview.text}` : base);
+            }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update linked tables and figures</button>
+          </More>
           {tb?.table && (
             <span className="ml-1 flex flex-wrap items-center gap-1 border-l border-line pl-2 text-xs" role="group" aria-label="Table">
               {([["Row above", () => editor?.chain().focus().addRowBefore().run()], ["Row below", () => editor?.chain().focus().addRowAfter().run()], ["Delete row", () => editor?.chain().focus().deleteRow().run()],
@@ -614,24 +618,24 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {!readOnly && (
-          <>
-            <button type="button" onClick={() => void doSave()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><Save className="h-3.5 w-3.5" aria-hidden="true" /> Save now</button>
-            {labelOpen ? (
+        {!readOnly && <button type="button" onClick={() => void doSave()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><Save className="h-3.5 w-3.5" aria-hidden="true" /> Save now</button>}
+        {canComment && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => startComment()} title="Comment on the selected words" className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" /> Comment</button>}
+        <More label="Versions" buttonClassName="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">
+          {!readOnly && (labelOpen ? (
               <span className="flex items-center gap-1">
                 <label className="sr-only" htmlFor="ms-label">Version name</label>
                 <input id="ms-label" value={saveLabel} maxLength={120} onChange={(e) => setSaveLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void saveVersion()} placeholder="Name this version" className="w-44 rounded border border-navy/25 px-2 py-1 text-xs" autoFocus />
                 <button type="button" onClick={() => void saveVersion()} className="rounded-md bg-cobalt px-2.5 py-1 text-xs font-medium text-white hover:bg-cobalt-dark">Save version</button>
                 <button type="button" onClick={() => setLabelOpen(false)} className="rounded-md border border-navy/25 px-2.5 py-1 text-xs text-navy">Cancel</button>
               </span>
-            ) : <button type="button" onClick={() => setLabelOpen(true)} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Save a named version</button>}
-          </>
-        )}
-        {canComment && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => startComment()} title="Comment on the selected words" className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" /> Comment</button>}
-        <button type="button" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><History className="h-3.5 w-3.5" aria-hidden="true" /> History</button>
-        <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
-        <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
-        <SaveToCloud convert="document" make={makeDocx} onLink={async (f) => { const r = await linkCloudCopy(studyId, id, f.provider, f.id); setCloudKey((k) => k + 1); return r.error ?? null; }} />
+            ) : <button type="button" onClick={() => setLabelOpen(true)} className="rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Save a named version</button>)}
+          <button type="button" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><History className="h-3.5 w-3.5" aria-hidden="true" /> History</button>
+        </More>
+        <More label="Export" buttonClassName="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">
+          <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
+          <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
+          <SaveToCloud convert="document" make={makeDocx} onLink={async (f) => { const r = await linkCloudCopy(studyId, id, f.provider, f.id); setCloudKey((k) => k + 1); return r.error ?? null; }} />
+        </More>
         <button type="button" onClick={() => setShowLayout((v) => !v)} aria-expanded={showLayout} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">Page layout</button>
         <button type="button" onClick={openAiTools} className="inline-flex items-center gap-1.5 rounded-md border border-cobalt px-3 py-1.5 text-xs font-medium text-cobalt-dark hover:bg-soft lg:hidden"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI tools</button>
         <button type="button" onClick={() => setFocus((f) => !f)} aria-pressed={focus} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">{focus ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />} {focus ? "Exit focus (Esc)" : "Focus mode"}</button>

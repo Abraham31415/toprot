@@ -20,6 +20,8 @@ import { IdentifierPanel } from "./identifier-panel";
 import { ZoteroSyncPanel } from "./zotero-sync-panel";
 import type { ZoteroStatus } from "./zotero-actions";
 import { FullText } from "@/components/literature/full-text";
+import Link from "next/link";
+import { More } from "@/components/ds/more";
 
 export type StudyRefRow = RefRow & { id: string; display_order: number; created_at?: string };
 type Collection = { id: string; name: string };
@@ -259,16 +261,17 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
                     {r.source && <span className="rounded-full bg-paper px-2 py-0.5 text-navy/60">{SOURCE_LABEL[r.source] ?? r.source}</span>}
                     {collName(r.collection_id) && <span className="rounded-full bg-soft px-2 py-0.5 text-cobalt-dark">{collName(r.collection_id)}</span>}
                     {(r.tags ?? []).map((t) => <button key={t} type="button" onClick={() => setTagFilter(t)} className="rounded-full border border-navy/20 px-2 py-0.5 text-navy/70 hover:border-cobalt">{t}</button>)}
-                    {r.doi && <a href={`https://doi.org/${r.doi}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-navy/60 underline">DOI <ExternalLink className="h-3 w-3" aria-hidden="true" /></a>}
-                    {r.pmid && <a href={`https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`} target="_blank" rel="noopener noreferrer" className="text-navy/60 underline">PubMed</a>}
-                    {r.is_open_access && r.open_access_url && <a href={r.open_access_url} target="_blank" rel="noopener noreferrer" className="text-teal-ink underline">Free version</a>}
+                    {pdfIds[r.id] && <Link href={`/library/${pdfIds[r.id]}`} className="rounded-full bg-teal/10 px-2 py-0.5 font-medium text-teal-ink hover:underline">PDF in library</Link>}
+                    {(r.doi || r.pmid || (r.is_open_access && r.open_access_url)) && (
+                      <More label="Full text" className="mt-1 gap-2">
+                        {r.doi && <a href={`https://doi.org/${r.doi}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-navy/60 underline">DOI <ExternalLink className="h-3 w-3" aria-hidden="true" /></a>}
+                        {r.pmid && <a href={`https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`} target="_blank" rel="noopener noreferrer" className="text-navy/60 underline">PubMed</a>}
+                        {r.is_open_access && r.open_access_url && <a href={r.open_access_url} target="_blank" rel="noopener noreferrer" className="text-teal-ink underline">Free version</a>}
+                        {/* Only the project's owner can link a PDF to its references; anyone can save a copy to their own library. */}
+                        {r.doi && <FullText doi={r.doi} hasFreeCopy={!!(r.is_open_access && r.open_access_url)} proxyPrefix={proxyPrefix} canSave studyId={readOnly ? null : studyId} referenceId={readOnly ? null : r.id} savedPdfId={pdfIds[r.id] ?? null} compact />}
+                      </More>
+                    )}
                   </div>
-                  {r.doi && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      {/* Only the project's owner can link a PDF to its references; anyone can save a copy to their own library. */}
-                      <FullText doi={r.doi} hasFreeCopy={!!(r.is_open_access && r.open_access_url)} proxyPrefix={proxyPrefix} canSave studyId={readOnly ? null : studyId} referenceId={readOnly ? null : r.id} savedPdfId={pdfIds[r.id] ?? null} compact />
-                    </div>
-                  )}
                   {r.notes && <p className="mt-1.5 rounded bg-paper p-2 text-xs text-navy/75">{r.notes}</p>}
                 </div>
                 {!readOnly && <div className="flex shrink-0 gap-1"><button type="button" aria-label={`Edit ${r.title}`} className="rounded-md p-1.5 text-navy/55 hover:bg-navy/5 hover:text-cobalt" onClick={() => setEditing(r.id)}><Pencil className="h-4 w-4" /></button><button type="button" aria-label={`Delete ${r.title}`} disabled={pending} className="rounded-md p-1.5 text-navy/55 hover:bg-navy/5 hover:text-red-700 disabled:opacity-50" onClick={() => { if (window.confirm("Delete this reference?")) run(() => deleteReferences(studyId, [r.id]), "Deleted."); }}><X className="h-4 w-4" /></button></div>}
