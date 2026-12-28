@@ -17,6 +17,7 @@ import { applyAll, appendDatasets, roundSuffix, mergeDatasets, OperationSchema, 
 import { admin, audit, getVersion, loadVersionData, projectLimits, storageUsage, storageVerdict, usage, writeVersion, type Limits, type VersionRow } from "@/lib/datastudio/server";
 import { ENGINE_VERSION, DataError, type Dataset } from "@/lib/datastudio/types";
 import { recordExport } from "@/lib/analytics/export-event";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 // Every action: (1) authenticates from the session cookie, (2) checks the project role on the server (lib/collab/access.ts, backed by the
 // same database function as row level security), (3) validates input, (4) recomputes anything it stores. Errors come back as plain text.
@@ -93,6 +94,7 @@ export async function importDataset(studyId: string, input: { path: string; file
     }
     const fmt = formatOf(input.filename);
     const { data: ds, error: dsErr } = await db.from("ds_datasets").insert({ study_id: studyId, name, description: (input.description ?? "").slice(0, 2000), source_filename: input.filename.slice(0, 255), source_format: fmt, created_by: a.userId }).select("id").single();
+    if (dsErr) await noteLimitHit(dsErr.message);
     if (dsErr || !ds) throw new DataError(dsErr?.message.includes("ds_dataset_limit") ? `This project has reached its plan's limit of ${limits.max_datasets_per_project} datasets. Delete one or upgrade.` : "The dataset could not be created.");
     try {
       await writeVersion({ studyId, datasetId: ds.id, userId: a.userId, data: parsed.dataset, parent: null, operations: [], description: `Imported from ${input.filename}`, importReport: { ...parsed.report, warnings: parsed.warnings }, limits });
@@ -121,6 +123,7 @@ export async function createBlankDataset(studyId: string, name: string, columns:
     const d: Dataset = { variables: columns.map((c) => ({ name: c.name, type: c.type, measure: c.type === "string" ? "nominal" : "scale", role: "none" })), columns: columns.map(() => Array(10).fill(null)) };
     const db = admin();
     const { data: ds, error } = await db.from("ds_datasets").insert({ study_id: studyId, name: nm, source_format: "manual", created_by: a.userId }).select("id").single();
+    if (error) await noteLimitHit(error.message);
     if (error || !ds) throw new DataError(error?.message.includes("ds_dataset_limit") ? `This project has reached its plan's limit of ${limits.max_datasets_per_project} datasets.` : "The dataset could not be created.");
     try { await writeVersion({ studyId, datasetId: ds.id, userId: a.userId, data: d, parent: null, operations: [], description: "Created empty dataset", limits }); }
     catch (e) { await db.from("ds_datasets").delete().eq("id", ds.id); throw e; }

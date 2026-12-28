@@ -18,6 +18,7 @@ import { saveWorksToStudy } from "@/app/literature/actions";
 import { parseLimits, refusalMessage, uploadVerdict } from "@/lib/pdf/limits";
 import { embeddingsEnabled } from "@/lib/pdf/embed";
 import { embedPending } from "@/lib/pdf/embed-store";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 // The PDF library is private to its owner, unless the owner shares a PDF with the team of the project it is linked to (read only). Files live in the research-pdfs bucket under "<user id>/<document id>.pdf";
 // every table is protected by row-level security. Text is extracted here on the server from the stored file, never
@@ -108,6 +109,7 @@ export async function registerPdf(id: string, filename: string, studyId?: string
   });
   if (insError) {
     await discard();
+    await noteLimitHit(insError.message);
     const refused = refusalMessage(limits, insError.message, bytes.length);
     if (refused) return { ok: false, error: refused, ...(/pdf_library_full|pdf_quota_exceeded/.test(insError.message) ? { limit: true as const } : {}) };
     if (insError.message.includes("owner_hash")) return { ok: false, error: "You already have this file in your library." };

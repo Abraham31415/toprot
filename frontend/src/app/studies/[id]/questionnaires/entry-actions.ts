@@ -5,6 +5,7 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import type { Answers } from "@/lib/builders/questionnaire-preview";
 import { entryProblem, questionsOf, toRecord } from "@/lib/data-collection/entry";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 const ERRORS: Record<string, string> = {
   form_closed: "This form is closed, so it takes no new responses.",
@@ -39,7 +40,7 @@ export async function submitResponse(studyId: string, formId: string, answers: A
   const problem = entryProblem(qs, clean, cleanOthers);
   if (problem) return { error: `${problem.n ? `Question ${problem.n}: ` : ""}${problem.message}` };
   const { data, error } = await supabase.rpc("dc_submit_response", { p_form: formId, p_answers: toRecord(qs, clean, cleanOthers) });
-  if (error) return { error: ERRORS[error.message] ?? "The response could not be saved. Try again." };
+  if (error) { await noteLimitHit(error.message); return { error: ERRORS[error.message] ?? "The response could not be saved. Try again." }; }
   revalidatePath(`/studies/${studyId}/questionnaires`);
   return { recordNumber: (data as { record_number: number }).record_number };
 }

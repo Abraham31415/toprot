@@ -37,8 +37,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
   let head: string[] = []; let rows: unknown[][] = [];
   if (kind === "users") {
     const data = await allPages<Record<string, any>>((o) => adminRpc(s, "admin_users_page", { p_search: sp.q || null, p_filter: sp.filter || "all", p_limit: 100, p_offset: o }), 100);
-    head = ["id", "name", "email", "role", "registered_at", "suspended", "plan", "last_activity", "projects", "ai_credits_available", "verified_payments"];
-    rows = data.map((u) => [u.id, u.name, u.email, u.role, u.registered_at, u.suspended, u.plan, u.last_activity, u.projects, u.credits_available, (u.verified_payments ?? []).map((p: any) => `${p.amount} ${p.currency}`).join("; ")]);
+    head = ["id", "name", "email", "role", "registered_at", "suspended", "plan", "last_activity", "projects", "furthest_stage", "ai_credits_available", "verified_payments"];
+    rows = data.map((u) => [u.id, u.name, u.email, u.role, u.registered_at, u.suspended, u.plan, u.last_activity, u.projects, u.stage ?? "", u.credits_available, (u.verified_payments ?? []).map((p: any) => `${p.amount} ${p.currency}`).join("; ")]);
   } else if (kind === "subscriptions") {
     const range = parseRange({});
     const data = await allPages<Record<string, any>>((o) => adminRpc(s, "admin_subscriptions", { p_from: iso(range.from), p_to: iso(range.to), p_filter: sp.state || "all", p_limit: 100, p_offset: o }), 100);
