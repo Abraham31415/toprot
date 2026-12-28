@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronDown, Sparkles } from "lucide-react";
 import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
 import type { AiMode } from "@/lib/ai/modes";
 import { FIELD_SCOPE, type BackgroundKey, type PaperScope } from "@/lib/protocol/background";
@@ -19,38 +19,55 @@ const control = "w-full min-w-0 rounded-lg border border-line bg-white px-2 py-1
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const credits = (n: number) => (n ? ` ${n} credit${n === 1 ? "" : "s"} used.` : "");
 
-type Panel = "find" | "library" | "draft" | null;
+type Panel = "refs" | "draft" | null;
 
 /**
- * Under one Background field: find papers, file papers from the library, upload or import, and draft the field from the papers filed
- * to the project (reorganisation plan, PR 11). Draft stays off until a paper is filed, so it never writes from memory.
+ * Under one Background field, on one line: what `lead` holds (the AI draft tag and Accept, when the part is an unaccepted draft),
+ * Add references (find papers online, or file papers from the library, upload or import) and Draft, which drafts the field from the
+ * papers filed to the project (reorganisation plan, PR 11). Draft stays off until a paper is filed, so it never writes from memory.
  */
-export function FieldTools({ studyId, field, title, place, papers, readOnly, onCite, onUseDraft }: {
+export function FieldTools({ studyId, field, title, place, papers, readOnly, lead, onCite, onUseDraft }: {
   studyId: string; field: BackgroundKey; title: string; place: Place;
   /** Papers in the project's References. */
   papers: number;
   readOnly: boolean;
+  /** Shown first on the line, also when read-only. */
+  lead?: ReactNode;
   onCite: (referenceId: string) => void;
   onUseDraft: (draft: FieldDraft) => void;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
+  const [source, setSource] = useState<"find" | "library">("find");
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
-  if (readOnly) return null;
+  if (readOnly) return lead ? <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">{lead}</div> : null;
   return (
     <div className="mt-1 text-xs">
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        <button type="button" className={btn} aria-expanded={panel === "find"} onClick={() => toggle("find")}>Find papers</button>
-        <button type="button" className={btn} aria-expanded={panel === "library"} onClick={() => toggle("library")}>Pick from my library</button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {lead}
+        <button type="button" className={btn} aria-expanded={panel === "refs"} onClick={() => toggle("refs")}>
+          <span className="inline-flex items-center gap-0.5">Add references<ChevronDown className={`h-3.5 w-3.5 transition-transform ${panel === "refs" ? "rotate-180" : ""}`} aria-hidden="true" /></span>
+        </button>
         <button type="button" className={btn} aria-expanded={panel === "draft"} onClick={() => toggle("draft")} disabled={papers === 0}
           title={papers === 0 ? "File a paper to this project first" : undefined}>
           <span className="inline-flex items-center gap-1"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" />Draft</span>
         </button>
       </div>
       {papers === 0 && panel === null && (
-        <p className="mt-1 text-navy/60">Draft is off until a paper is filed to this project, so it never writes from memory.</p>
+        <p className="mt-1 text-navy/60">Draft is off until a paper is filed to this project.</p>
       )}
-      {panel === "find" && <FindPanel studyId={studyId} field={field} title={title} place={place} onCite={onCite} />}
-      {panel === "library" && <LibraryPanel studyId={studyId} />}
+      {panel === "refs" && (
+        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line p-2">
+          <div role="group" aria-label="Where to add references from" className="flex w-fit rounded-lg border border-line p-0.5">
+            {([["find", "Find papers"], ["library", "My library"]] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={source === id} onClick={() => setSource(id)}
+                className={`rounded-md px-2.5 py-1 font-medium ${source === id ? "bg-cobalt text-white" : "text-navy/70 hover:text-cobalt"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {source === "find" ? <FindPanel studyId={studyId} field={field} title={title} place={place} onCite={onCite} /> : <LibraryPanel studyId={studyId} />}
+        </div>
+      )}
       {panel === "draft" && <DraftPanel studyId={studyId} field={field} place={place} onUse={(d) => { onUseDraft(d); setPanel(null); }} />}
     </div>
   );
@@ -104,7 +121,7 @@ function FindPanel({ studyId, field, title, place, onCite }: { studyId: string; 
   ];
 
   return (
-    <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line p-2">
+    <div className="flex flex-col gap-2">
       {fixed && scopes.length > 1 && (
         <select value={scope} aria-label="Where the papers are about" className={control}
           onChange={(e) => { const s = e.target.value as PaperScope; setScope(s); setQuery(findQuery(title, field, s, place)); }}>
@@ -165,7 +182,7 @@ function LibraryPanel({ studyId }: { studyId: string }) {
     if (!r.error) router.refresh();
   };
   return (
-    <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line p-2">
+    <div className="flex flex-col gap-2">
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {loading && <p className="text-navy/60">Loading your library...</p>}
       {papers && papers.length === 0 && <p className="text-navy/70">Every paper in your library is already filed here.</p>}

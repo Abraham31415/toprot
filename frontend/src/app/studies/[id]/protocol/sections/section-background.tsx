@@ -76,7 +76,7 @@ export function SectionBackground({
         <h2 className="text-lg font-semibold text-navy">Background and scope</h2>
         <Hint className="mt-1" label="How this section works">
           <p>Write each part in a few sentences. The full protocol download joins them into three sections: Background (the burden and what is known), Problem statement (the problem and the gap) and Justification.</p>
-          <p>Cite papers from the project&apos;s References under each part. Find papers searches Europe PMC, OpenAlex and Semantic Scholar, worldwide, in your region or in your country, and saves what you pick to References. Draft writes a part only from the papers filed to this project, and leaves out any figure it cannot find in the paper it cites.</p>
+          <p>Cite papers from the project&apos;s References under each part. Add references finds papers in Europe PMC, OpenAlex and Semantic Scholar, worldwide, in your region or in your country, and saves what you pick to References. Draft writes a part only from the papers filed to this project, never from memory, and leaves out any figure it cannot find in the paper it cites.</p>
           <p>Each citation goes inside the sentence it supports, before the full stop. Under each cited paper, choose that sentence; a drafted part has them chosen already.</p>
           <p>The burden of the problem and the scope are optional.</p>
         </Hint>
@@ -91,13 +91,6 @@ export function SectionBackground({
             placeholder={f.hint}
             disabled={readOnly}
           />
-          {isAiDraft(bg, f.key) && (
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-navy/70">
-              <AiLabel note="Drafted by AI from the papers filed to this project. Check it against those papers, then edit it or accept it." />
-              <span>Edit it or</span>
-              {!readOnly && <button type="button" onClick={() => accept(f.key)} className="font-medium text-cobalt hover:underline">accept it</button>}
-            </p>
-          )}
           <FieldTools
             studyId={studyId}
             field={f.key}
@@ -105,6 +98,14 @@ export function SectionBackground({
             place={place}
             papers={references.length}
             readOnly={readOnly}
+            lead={isAiDraft(bg, f.key) && (
+              <>
+                <AiLabel note="Drafted by AI from the papers filed to this project. Check it against those papers, then edit it, or accept it as it is." />
+                {!readOnly && (
+                  <button type="button" onClick={() => accept(f.key)} aria-label="Accept the AI draft" className="font-medium text-cobalt hover:underline">Accept</button>
+                )}
+              </>
+            )}
             onCite={cite(f.key)}
             onUseDraft={applyDraft(f.key)}
           />
@@ -154,7 +155,7 @@ function CitePicker({ references, selected, text, cites, onToggle, onPlace, disa
         {count ? `${count} reference${count === 1 ? "" : "s"} cited` : "Cite references"}
       </summary>
       {references.length === 0 ? (
-        <p className="mt-1">No papers in this project yet. Use Find papers or Pick from my library above.</p>
+        <p className="mt-1">No papers in this project yet. Use Add references above.</p>
       ) : (
         <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto rounded-control border border-line p-2">
           {references.map((r) => (
