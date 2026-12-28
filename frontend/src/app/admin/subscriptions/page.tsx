@@ -39,7 +39,7 @@ export default async function SubscriptionsPage({ searchParams }: { searchParams
           <>
             <Section title="Right now">
               <KpiGrid>
-                <Kpi label="Active free accounts" value={num(free)} note="Registered accounts without an active paid period" />
+                <Kpi label="Active free accounts" value={num(free)} note="Registered accounts without an active paid period, not counting suspended ones" />
                 <Kpi label="Active Pro subscriptions" value={num(m.active_by_plan.pro ?? 0)} />
                 <Kpi label="Active Team subscriptions" value={m.active_by_plan.team !== undefined ? num(m.active_by_plan.team) : "Not offered"} note={m.active_by_plan.team !== undefined ? undefined : "There is no Team plan"} />
                 <Kpi label="Scheduled to end" value={num(m.scheduled_to_end)} note="Cancellation requested, access continues to period end" />

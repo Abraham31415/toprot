@@ -24,7 +24,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageTitle title="Users" lead="Everyone who has registered. Open an account to see its subscription, payments, credits and AI usage. Project titles and research content are never shown here."
+      <PageTitle title="Users" lead="Everyone who has registered. Suspended accounts are listed under Suspended, or when you search for them. Open an account to see its subscription, payments, credits and AI usage. Project titles and research content are never shown here."
         actions={<span className="flex flex-wrap gap-2">{s.role !== "viewer" && <Link href={`/admin/email/new${["free", "pro", "team"].includes(filter) ? `?plan=${filter}` : ""}`} className="inline-flex h-9 items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3 text-sm font-medium hover:border-primary"><Megaphone className="h-4 w-4" aria-hidden="true" />{["free", "pro", "team"].includes(filter) ? `Email everyone on ${filter}` : "Group email"}</Link>}<Link href={`/admin/export/users?${new URLSearchParams({ ...(q ? { q } : {}), filter }).toString()}`} className="inline-flex h-9 items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3 text-sm font-medium hover:border-primary"><Download className="h-4 w-4" aria-hidden="true" />Export CSV</Link></span>} />
       <form action="/admin/users" method="get" role="search" className="mt-4 flex flex-wrap items-center gap-2">
         <label htmlFor="user-q" className="sr-only">Search by name or email</label>

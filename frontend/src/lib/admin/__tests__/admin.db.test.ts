@@ -242,11 +242,13 @@ describe("users", () => {
 
   it("matches the database: the total, the plan filters and pagination", async () => {
     const all = await db.rpc("admin_users_page", { p_actor: owner, p_limit: 1000 });
-    expect(all.total).toBe(Number((await db.pool.query("select count(*) from auth.users")).rows[0].count));
+    // Suspended accounts are left out of the list and its total (they have their own filter).
+    expect(all.total).toBe(Number((await db.pool.query("select count(*) from auth.users u where not exists (select 1 from public.account_suspensions x where x.user_id = u.id)")).rows[0].count));
+    expect(all.rows.map((r: { id: string }) => r.id)).not.toContain(c);
     const pro = await db.rpc("admin_users_page", { p_actor: owner, p_filter: "pro", p_limit: 1000 });
     expect(pro.rows.map((r: { email: string }) => r.email)).toContain("alice.search@example.org");
     expect(pro.rows.every((r: { plan: string }) => r.plan === "pro")).toBe(true);
-    const proInDb = Number((await db.pool.query("select count(*) from public.ai_subscriptions where status = 'active' and current_period_end > now()")).rows[0].count);
+    const proInDb = Number((await db.pool.query("select count(*) from public.ai_subscriptions s where status = 'active' and current_period_end > now() and not exists (select 1 from public.account_suspensions x where x.user_id = s.user_id)")).rows[0].count);
     expect(pro.total).toBe(proInDb);
     expect((await db.rpc("admin_users_page", { p_actor: owner, p_filter: "free", p_limit: 1000 })).total).toBe(all.total - proInDb);
     const p1 = await db.rpc("admin_users_page", { p_actor: owner, p_limit: 2, p_offset: 0 });
@@ -276,6 +278,34 @@ describe("users", () => {
     expect(row.verified_payments).toEqual([{ currency: "USD", amount: 12.98, payments: 2 }]);
     expect(row.name).toBe("Alice Searchable");
     expect(Number(row.credits_available)).toBeGreaterThan(0);
+  });
+
+  it("leaves suspended accounts out of every people count, and counts them separately", async () => {
+    const d = await db.user("to.suspend@example.org");
+    await subscribe(d);
+    await db.pool.query("insert into public.studies (owner_id, title) values ($1, 'Counted while active')", [d]);
+    const counts = async () => {
+      const o = (await db.rpc("admin_overview", { p_actor: owner, ...range() })).users;
+      const s = (await db.rpc("admin_subscriptions", { p_actor: owner, ...range() })).summary;
+      const f = await db.rpc("admin_funnel", { p_actor: owner, ...range() });
+      const registered = f.stages.find((x: { key: string }) => x.key === "registered").count;
+      const list = (await db.rpc("admin_users_page", { p_actor: owner, p_limit: 1000 })).total;
+      const active = (await db.rpc("admin_users_page", { p_actor: owner, p_filter: "active", p_limit: 1000 })).total;
+      const pro = (await db.rpc("admin_users_page", { p_actor: owner, p_filter: "pro", p_limit: 1000 })).total;
+      return { total: o.total, newMonth: o.new_in_range, active: o.active_30d, paying: o.paying, payingPro: o.paying_by_plan.pro ?? 0, suspended: o.suspended,
+        subsUsers: s.users_total, subsPaid: s.active_paid, subsPro: s.active_by_plan.pro ?? 0, registered, list, listActive: active, listPro: pro };
+    };
+    const before = await counts();
+    await db.rpc("admin_set_suspension", { p_actor: owner, p_user: d, p_suspend: true, p_reason: "Spam account for counting test" });
+    const after = await counts();
+    for (const k of ["total", "newMonth", "active", "paying", "payingPro", "subsUsers", "subsPaid", "subsPro", "registered", "list", "listActive", "listPro"] as const) expect(after[k], k).toBe(before[k] - 1);
+    expect(after.suspended).toBe(before.suspended + 1);
+    // Still found when searched for, and under the Suspended filter.
+    expect((await db.rpc("admin_users_page", { p_actor: owner, p_search: "to.suspend" })).rows.map((r: { id: string; suspended: boolean }) => [r.id, r.suspended])).toEqual([[d, true]]);
+    expect((await db.rpc("admin_users_page", { p_actor: owner, p_filter: "suspended", p_limit: 1000 })).rows.map((r: { id: string }) => r.id)).toContain(d);
+    // Restoring the account counts it again.
+    await db.rpc("admin_set_suspension", { p_actor: owner, p_user: d, p_suspend: false, p_reason: "Restored after the counting test" });
+    expect(await counts()).toEqual(before);
   });
 
   it("shows a user's account without any project titles or research content, and logs the view", async () => {
@@ -478,7 +508,7 @@ describe("research activity, traffic and the funnel", () => {
     expect(o.tz).toBe("Pacific/Kiritimati");
     const u = await db.rpc("admin_overview", { p_actor: owner, ...range(), p_tz: "UTC" });
     expect(u.users.active_30d).toBeGreaterThanOrEqual(u.users.active_today);
-    expect(u.users.total).toBe(Number((await db.pool.query("select count(*) from auth.users")).rows[0].count));
+    expect(u.users.total + u.users.suspended).toBe(Number((await db.pool.query("select count(*) from auth.users")).rows[0].count));
     expect(u.users.new_month).toBeGreaterThan(0);
     expect(u.users.suspended).toBe(Number((await db.pool.query("select count(*) from public.account_suspensions")).rows[0].count));
     expect(u.research.calculator_completions_tracked).toBe(3);
