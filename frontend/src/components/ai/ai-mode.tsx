@@ -16,7 +16,7 @@ export function AiModeSwitch({ value, onChange, disabled = false, className = ""
         {opt("standard", "Standard")}{opt("deep", "Deep")}
       </div>
       {value === "deep" && <span className="text-xs text-navy/60">uses more credits</span>}
-      <Hint label="Standard or Deep?">
+      <Hint label="Standard or Deep?" compact>
         <p>Standard is right for most requests.</p>
         <p>Deep uses a stronger model that reads and checks more carefully. It takes longer and uses more credits, and it is part of the paid plans.</p>
       </Hint>
