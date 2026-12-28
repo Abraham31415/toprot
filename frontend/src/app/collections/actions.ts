@@ -6,6 +6,7 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 /**
  * Starts a data collection project (PR 25): questionnaires and datasets without a research protocol. It does not count toward the
@@ -18,6 +19,7 @@ export async function createCollectionProject(formData: FormData): Promise<void>
   const start = formData.get("start") === "data" ? "data" : "questionnaires";
   const supabase = await createClient();
   const { data, error } = await supabase.from("studies").insert({ owner_id: profile.id, title, kind: "collection" }).select("id").single();
+  if (error) await noteLimitHit(error.message);
   if (error || !data) redirect(`/data-studio?error=${encodeURIComponent(error?.message.includes("collection_limit") ? "You have 20 data collection projects, the most an account can have. Delete one first." : "The project could not be created. Try again.")}`);
   revalidatePath("/dashboard");
   redirect(`/studies/${data.id}/${start}`);

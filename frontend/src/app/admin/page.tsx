@@ -59,7 +59,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
                 <Kpi icon={WalletCards} label="Advanced subscribers" value={num(o.users.paying_by_plan.advanced ?? 0)} note="Active paid period" />
                 <Kpi icon={WalletCards} label="Team subscribers" value={o.users.paying_by_plan.team !== undefined ? num(o.users.paying_by_plan.team) : "Not offered"} note={o.users.paying_by_plan.team !== undefined ? undefined : "Teams are billed per team; see Teams"} />
               </KpiGrid>
-              <p className="type-caption mt-2">Active means the person did something that was recorded (a project, calculation, reference, manuscript, PDF, assistant message, AI request or document). Sign-ins are not recorded historically. Suspended accounts ({num(o.users.suspended)}) are left out of these counts.</p>
+              <p className="type-caption mt-2">Active means the person did something that was recorded (a project, calculation, reference, manuscript, PDF, assistant message, AI request or document). Sign-ins are not recorded historically. Suspended accounts ({num(o.users.suspended)}) are left out of these counts. <Link href="/admin/engagement" className="text-primary hover:underline">Weekly active people, return after sign-up and where projects stop</Link></p>
             </Section>
 
             <Section title="Financial" lead="Verified payments only: a payment counts once the provider confirmed it. Amounts in different currencies are never added together.">

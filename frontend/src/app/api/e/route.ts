@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { limitRequest, clientKey } from "@/lib/rate-limit";
+import { isArea } from "@/lib/analytics/areas";
+import { countArea } from "@/lib/analytics/usage-count";
 import { EVENTS, deviceFromUserAgent, isBot, normalizePath, optedOut, parseUtm, referrerHost, toolName, visitorCode } from "@/lib/analytics/track";
 
 // Receives the small page-view and calculator events sent by the browser. Public by design, so it is strict: a short JSON body, a
@@ -23,6 +25,12 @@ export async function POST(req: Request) {
     const parsed = Body.safeParse(JSON.parse(raw));
     if (!parsed.success) return OK();
     const { e, p, r, q, t } = parsed.data;
+    // A workspace area opened by a signed-in person: only the area's name is added to that day's total, with nobody attached.
+    if (e === "area_view") {
+      const area = isArea(p) ? p : null;
+      if (area && /(?:^|;\s*)sb-[^=]+-auth-token/.test(req.headers.get("cookie") ?? "")) await countArea(area);
+      return OK();
+    }
     const path = normalizePath(p);
     if (!path) return OK();
 

@@ -23,6 +23,7 @@ export default function PrivacyPage() {
           <li>Your projects: protocols, variables, references, PDFs, documents, manuscripts, milestones and deviation logs, questionnaires, the responses you collect, and Data Studio datasets and results.</li>
           <li>Who you work with: the people you add to a project or team, and the data collectors you invite.</li>
           <li>AI usage records: when you used AI features, which model, and how many credits were used.</li>
+          <li>Usage records: counts and dates of what you do in ToProt (for example how many projects, references or forms you have, and when you last did something), your payments and credits, and how close you are to your plan&apos;s limits.</li>
         </ul>
         <h2>Research data you collect</h2>
         <p>
@@ -63,14 +64,34 @@ export default function PrivacyPage() {
         <ul>
           <li>Survey respondents: people who answer a public link need no account. Their answers are stored in the project. Their network address is kept only as a one-way hash, used to slow down repeated answers.</li>
           <li>Researchers we contact: we may email researchers about ToProt using a work email address published with their papers (from Europe PMC) or from professional contact lists. ZeroBounce checks that an address can receive mail, and Anthropic helps draft the message. Every email has a link to stop further emails.</li>
-          <li>Visitors: we count visits to public pages with our own analytics. No cookie is set for this, nothing is sent to another site, and browsers that ask not to be tracked are not counted.</li>
+          <li>Visitors: we count visits to public pages with our own analytics, with a code that changes every day so it never follows a person. Nothing is sent to another site, and browsers that ask not to be tracked are not counted. No cookie is set for counting. If you arrive from a link with campaign tags or from another website, one small cookie remembers that source for 30 days so a later sign-up can be credited to it. It holds no personal details.</li>
+        </ul>
+        <h2>How we use usage records</h2>
+        <p>
+          We use these records to run ToProt, to help you when you ask, and to improve the service. People at ToProt with administrator access can see
+          your account details, plan, payments, credits, AI usage (feature, model and cost), the counts and dates of what you have done, and how close
+          you are to your plan&apos;s limits. The administrator tools do not show the content of your projects: protocols, questionnaires, answers,
+          datasets, documents, manuscripts and AI conversations stay private. If you ask for help with something specific and agree, we may look at it
+          with you. Each time an administrator opens an account&apos;s page, it is recorded.
+        </p>
+        <p>
+          We also count which parts of the workspace are opened (for example the protocol builder or the library) and how often plan limits are
+          reached. These are daily totals with nobody attached: no account, project or content is kept with them.
+        </p>
+        <h2>How long we keep it</h2>
+        <ul>
+          <li>Your account and projects: until you delete them or ask us to.</li>
+          <li>Page visit counts and daily usage totals: 400 days.</li>
+          <li>Technical error reports, which can include a short error message: 90 days.</li>
+          <li>Payment records: as long as the law requires for accounts and tax.</li>
         </ul>
         <h2>Deleting projects</h2>
         <p>A project you delete goes to Trash and is deleted for good after 30 days, with its files. You can also delete it for good straight away.</p>
         <h2>Your choices</h2>
         <p>
-          You can ask for access to, correction of, or deletion of your data through the{" "}
-          <a href="/contact">contact page</a>.
+          Under Uganda&apos;s Data Protection and Privacy Act, 2019, and similar laws where you live, you can ask to see the personal data we hold
+          about you, to correct it, to delete it, or to stop a use of it. Ask through the{" "}
+          <a href="/contact">contact page</a>. If you are not satisfied with our answer, you can complain to Uganda&apos;s Personal Data Protection Office.
         </p>
       </Prose>
     </PageShell>

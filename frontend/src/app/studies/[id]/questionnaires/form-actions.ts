@@ -5,6 +5,7 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { FORM_ERRORS } from "@/lib/data-collection/forms";
 import { PUBLIC_ERRORS } from "@/lib/data-collection/public-link";
+import { noteLimitHit } from "@/lib/analytics/usage-count";
 
 /** Publishes the questionnaire's latest saved version as an open form, or moves its form to that version (PR 19). */
 export async function publishForm(studyId: string, questionnaireId: string): Promise<{ error?: string }> {
@@ -12,7 +13,7 @@ export async function publishForm(studyId: string, questionnaireId: string): Pro
   const access = await requireProject(studyId, "write");
   if (!access.ok) return { error: access.error };
   const { error } = await access.supabase.rpc("dc_publish_form", { p_study: studyId, p_questionnaire: questionnaireId });
-  if (error) return { error: FORM_ERRORS[error.message] ?? "The form could not be published. Try again." };
+  if (error) { await noteLimitHit(error.message); return { error: FORM_ERRORS[error.message] ?? "The form could not be published. Try again." }; }
   revalidatePath(`/studies/${studyId}/questionnaires`);
   return {};
 }
@@ -23,7 +24,7 @@ export async function setFormStatus(studyId: string, formId: string, status: "op
   const access = await requireProject(studyId, "write");
   if (!access.ok) return { error: access.error };
   const { error } = await access.supabase.rpc("dc_set_form_status", { p_form: formId, p_status: status });
-  if (error) return { error: FORM_ERRORS[error.message] ?? "The form could not be changed. Try again." };
+  if (error) { await noteLimitHit(error.message); return { error: FORM_ERRORS[error.message] ?? "The form could not be changed. Try again." }; }
   revalidatePath(`/studies/${studyId}/questionnaires`);
   return {};
 }

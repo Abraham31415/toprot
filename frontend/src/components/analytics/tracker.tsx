@@ -2,9 +2,12 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
+import { workspaceArea } from "@/lib/analytics/areas";
 
 // Sends one small event per page view to ToProt's own /api/e. No cookie is set here and nothing is sent to another site. Pages that are
-// private (the workspace, admin, account pages) are not sent, and a browser that asks not to be tracked is respected.
+// private (the workspace, admin, account pages) are not sent as page views; for workspace pages only the name of the area (for example
+// "protocol" or "library") is sent, and the server adds it to a daily total with nobody attached. A browser that asks not to be tracked
+// is respected.
 
 const SKIP = /^\/(?:admin|api|auth|login|register|forgot-password|reset-password|onboarding|suspended|logout)(?:\/|$)/;
 
@@ -23,7 +26,10 @@ export const trackCalculator = (tool: string) => send({ e: "calculator_completed
 export function Tracker() {
   const pathname = usePathname();
   useEffect(() => {
-    if (!pathname || SKIP.test(pathname) || /^\/studies\/|^\/dashboard|^\/billing|^\/assistant|^\/library|^\/writing|^\/supervisor/.test(pathname)) return;
+    if (!pathname) return;
+    const area = workspaceArea(pathname);
+    if (area) send({ e: "area_view", p: area });
+    if (SKIP.test(pathname) || /^\/studies\/|^\/dashboard|^\/billing|^\/assistant|^\/library|^\/writing|^\/supervisor/.test(pathname)) return;
     send({ e: "page_view", p: pathname, r: document.referrer || undefined, q: window.location.search || undefined });
   }, [pathname]);
   return null;
