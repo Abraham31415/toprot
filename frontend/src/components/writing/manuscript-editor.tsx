@@ -48,6 +48,7 @@ import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model
 import { ChangesPanel } from "./changes-panel";
 import { SKIP_TRACKING } from "./track-changes";
 import { More } from "@/components/ds/more";
+import { Hint } from "@/components/ds/hint";
 
 // Panels that open on demand load their code when first shown, so the editor itself opens sooner on a slow connection.
 const panelLoading = () => <p className="p-3 text-xs text-navy/60">Loading...</p>;
@@ -682,8 +683,10 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                         const w = sections[i]?.words ?? 0;
                         return (
                           <li key={i} style={{ paddingLeft: `${(h.level - 1) * 12}px` }}>
-                            <button type="button" onClick={() => goToHeading(i)} className="block w-full text-left text-navy hover:text-cobalt"><span className="font-medium">{h.text || "(empty heading)"}</span> <span className="text-xs text-navy/55">{w.toLocaleString()} words</span></button>
-                            {hint && <span className="block text-xs text-navy/60">{hint}</span>}
+                            <div className="flex flex-wrap items-start gap-x-1">
+                            <button type="button" onClick={() => goToHeading(i)} className="block min-w-0 flex-1 text-left text-navy hover:text-cobalt"><span className="font-medium">{h.text || "(empty heading)"}</span> <span className="text-xs text-navy/55">{w.toLocaleString()} words</span></button>
+                            {hint && <Hint label={`What goes under ${h.text}`} compact className="pt-0.5 [&[open]]:basis-full"><p>{hint}</p></Hint>}
+                            </div>
                           </li>
                         );
                       })}

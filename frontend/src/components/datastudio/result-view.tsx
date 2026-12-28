@@ -6,6 +6,7 @@ import type { AnalysisResult, ResultTable, TableCell } from "@/lib/datastudio/en
 import { resultToCsv, tableToCsv } from "@/lib/datastudio/export";
 import { stackRows, tableText } from "@/lib/datastudio/phone";
 import { Chart, download, pngBlob, svgString } from "./chart";
+import { More } from "@/components/ds/more";
 
 export type ReportStyle = { decimals: number; pStyle: "apa" | "exact" | "stars"; leadingZero: boolean };
 export const DEFAULT_REPORT: ReportStyle = { decimals: 2, pStyle: "apa", leadingZero: true };
@@ -151,8 +152,10 @@ export function ChartCard({ chart, canExport, onSave }: { chart: AnalysisResult[
         {onSave && (saved === "saved" ? <span className="text-ink-soft" role="status">Saved for Writing</span>
           : <button type="button" disabled={saved === "saving"} className="text-primary hover:underline disabled:opacity-50" onClick={async () => { setSaved("saving"); const err = await onSave(); setSaved(err ?? "saved"); }}>Save for Writing</button>)}
         {onSave && saved !== "idle" && saved !== "saving" && saved !== "saved" && <span role="alert" className="text-danger-ink">{saved}</span>}
-        <button type="button" className="text-primary hover:underline" onClick={async () => { if (ref.current && (await canExport("svg"))) download(`${chart.title}.svg`, svgString(ref.current, 640, 420), "image/svg+xml"); }}>SVG</button>
-        <button type="button" className="text-primary hover:underline" onClick={async () => { if (ref.current && (await canExport("png"))) download(`${chart.title}.png`, await pngBlob(ref.current, 640, 420, 3.125)); }}>PNG (300 dpi)</button>
+        <More label="Download" closeOnPick buttonClassName="inline-flex items-center gap-0.5 text-primary hover:underline" className="justify-end gap-3">
+          <button type="button" className="text-primary hover:underline" onClick={async () => { if (ref.current && (await canExport("svg"))) download(`${chart.title}.svg`, svgString(ref.current, 640, 420), "image/svg+xml"); }}>SVG</button>
+          <button type="button" className="text-primary hover:underline" onClick={async () => { if (ref.current && (await canExport("png"))) download(`${chart.title}.png`, await pngBlob(ref.current, 640, 420, 3.125)); }}>PNG (300 dpi)</button>
+        </More>
       </figcaption>
     </figure>
   );

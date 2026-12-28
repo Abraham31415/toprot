@@ -345,7 +345,6 @@ function Results(p: {
             <label className="flex items-center gap-1">Decimals<select value={p.report.decimals} onChange={(e) => p.setReport({ ...p.report, decimals: Number(e.target.value) })} className="rounded border border-line-strong px-1 py-0.5">{[1, 2, 3, 4].map((d) => <option key={d}>{d}</option>)}</select></label>
             <label className="flex items-center gap-1">P-values<select value={p.report.pStyle} onChange={(e) => p.setReport({ ...p.report, pStyle: e.target.value as ReportStyle["pStyle"] })} className="rounded border border-line-strong px-1 py-0.5"><option value="apa">p &lt; 0.001 style</option><option value="exact">Exact</option><option value="stars">With stars</option></select></label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={!p.report.leadingZero} onChange={(e) => p.setReport({ ...p.report, leadingZero: !e.target.checked })} />No leading zero (APA)</label>
-            <span className="type-caption hidden sm:inline">Formatting never changes the stored result.</span>
             <div className="ml-auto flex gap-3">
               {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onPin(cur)}>{cur.pinned ? "Unpin" : "Pin"}</button>}
               {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onRerun(cur)} title="Run the same settings on the current version">Re-run on current version</button>}

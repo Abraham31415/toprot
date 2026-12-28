@@ -16,6 +16,7 @@ import { getCalculator } from "@/lib/tools/registry";
 import { returnWithDesign, safeReturnPath } from "@/lib/tools/design-handoff";
 import { numberInputAttrs, parseNumbers } from "@/lib/tools/helpers";
 import type { Calculator, Field, ToolResult } from "@/lib/tools/types";
+import { More } from "@/components/ds/more";
 
 const visible = (f: Field, v: Record<string, string>) => !f.showIf || v[f.showIf.id] === f.showIf.equals;
 
@@ -353,33 +354,35 @@ export function ToolRunner({ slug }: { slug: string }) {
               <button type="button" onClick={() => copy("result", resultText)} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
                 {copied === "result" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} {copied === "result" ? "Copied" : "Copy results"}
               </button>
-              <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                <Printer className="h-3.5 w-3.5" /> Print or save as PDF
-              </button>
-              {result.docx ? (
-                <button type="button" onClick={downloadDocx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                  <Download className="h-3.5 w-3.5" /> {result.docx.label}
+              <More label="Download" buttonClassName="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt" className="gap-2">
+                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                  <Printer className="h-3.5 w-3.5" /> Print or save as PDF
                 </button>
-              ) : (
-                <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                  <Download className="h-3.5 w-3.5" /> Download Word (.doc)
-                </button>
-              )}
-              {result.xlsx && (
-                <button type="button" onClick={downloadXlsx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                  <Download className="h-3.5 w-3.5" /> {result.xlsx.label}
-                </button>
-              )}
-              {result.csv && (
-                <button type="button" onClick={() => downloadCsv()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                  <Download className="h-3.5 w-3.5" /> Download CSV
-                </button>
-              )}
-              {result.extraCsv?.map((f) => (
-                <button key={f.filename} type="button" onClick={() => downloadCsv(f)} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                  <Download className="h-3.5 w-3.5" /> {f.label}
-                </button>
-              ))}
+                {result.docx ? (
+                  <button type="button" onClick={downloadDocx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                    <Download className="h-3.5 w-3.5" /> {result.docx.label}
+                  </button>
+                ) : (
+                  <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                    <Download className="h-3.5 w-3.5" /> Download Word (.doc)
+                  </button>
+                )}
+                {result.xlsx && (
+                  <button type="button" onClick={downloadXlsx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                    <Download className="h-3.5 w-3.5" /> {result.xlsx.label}
+                  </button>
+                )}
+                {result.csv && (
+                  <button type="button" onClick={() => downloadCsv()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                    <Download className="h-3.5 w-3.5" /> Download CSV
+                  </button>
+                )}
+                {result.extraCsv?.map((f) => (
+                  <button key={f.filename} type="button" onClick={() => downloadCsv(f)} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
+                    <Download className="h-3.5 w-3.5" /> {f.label}
+                  </button>
+                ))}
+              </More>
             </div>
             <div className="mt-5 rounded-lg border border-line p-4 print:hidden">
               <h3 className="text-sm font-semibold text-navy">Use in a research project</h3>
