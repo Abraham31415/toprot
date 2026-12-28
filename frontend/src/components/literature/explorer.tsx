@@ -16,6 +16,8 @@ import { EMPTY, apiQuery, chaseForm, chosenDbs, limitsText, typedText, externalS
 import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeForSend, saveInBatches, sendCollectionName, sendSummary, type SendTally } from "@/lib/literature/send-search";
 import { Hint } from "@/components/ds/hint";
 import { FullText } from "@/components/literature/full-text";
+import { QuestionSearch, type QuestionRun } from "@/components/literature/question-search";
+import { MAX_KEYWORDS } from "@/lib/literature/question-query";
 import { getLibraryAccess, pdfsInLibraryForDois, savePdfFromDoi } from "@/app/library/actions";
 import { createPdfQueue, pdfSummaryText, type PdfCandidate, type PdfQueueState } from "@/lib/literature/save-pdfs";
 import { LogoLoader } from "@/components/brand/logo-loader";
@@ -105,6 +107,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const restored = useRef(false);
   /** The search last run, which is the one on screen. */
   const lastSnap = useRef<Snapshot>({ source: "all", form: EMPTY, chase: null });
+  /** The queries "Start from a question" drafted this visit, so the log can say whether the researcher changed one before running it. */
+  const drafts = useRef(new Set<string>());
   const info = infoFor(source);
 
   /** Runs a search and, unless told not to, records it in the address bar (a new entry for a new search, the same entry for paging). */
@@ -215,6 +219,21 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     try { if (selected.size) localStorage.setItem(SELECTION_KEY, JSON.stringify([...selected.values()].slice(0, 200))); else localStorage.removeItem(SELECTION_KEY); } catch { /* storage full or unavailable */ }
   }, [selected]);
 
+  /** The question a search was built from, for its log note. Whether it was edited is unknown after a reload (the drafts are gone). */
+  const originOf = (snap: Snapshot) => snap.form.question.trim()
+    ? { question: snap.form.question.trim(), edited: drafts.current.size ? !drafts.current.has(typedText(snap)) : null }
+    : undefined;
+
+  /** Runs a query built from a plain question: PubMed's advanced query with MeSH, or the free-text version on all databases. */
+  const runQuestion = (r: QuestionRun) => {
+    drafts.current.add(r.drafted);
+    const base: Form = { ...form, question: r.question, title: "", author: "", journal: "", doi: "", articleType: "", studyType: "", country: "", excludeRetracted: false };
+    const f: Form = r.target === "pubmed" ? { ...base, advanced: true, query: r.text, keywords: "" } : { ...base, advanced: false, query: "", keywords: r.text };
+    const src: SearchSource = r.target === "pubmed" ? "pubmed" : "all";
+    setSource(src); setForm(f); setChase(null);
+    void runSnap({ source: src, form: f, chase: null }, 1, "push");
+  };
+
   /** Records this search in a project's search log: the query as the source ran it, the limits, today's date and the hit count. */
   async function logThis() {
     if (!result || !studyId) return;
@@ -222,7 +241,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     const typed = typedText(lastSnap.current);
     const chase = lastSnap.current.chase;
     setLogMsg(null);
-    const entries = logEntries(result, typed, !!chase);
+    const entries = logEntries(result, typed, !!chase, undefined, originOf(lastSnap.current));
     let logged = 0, failure = "";
     for (const e of entries) {
       const r = await logSearch(studyId, { source: e.name, kind: e.kind, query: e.query, filters: limits, resultsCount: e.total, recordsIdentified: e.identified, note: e.note });
@@ -272,7 +291,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
       ? { source, total: 0, perSource: got.firsts.map((r, i) => ({ source: sources[i], total: r.total, sentQuery: r.sentQuery, notes: [] })) }
       : { source, total: got.firsts[0].total, sentQuery: got.firsts[0].sentQuery };
     const limits = limitsText(snap);
-    const entries = logEntries(fresh, typed, !!chase, { counts: identified, collection: name });
+    const entries = logEntries(fresh, typed, !!chase, { counts: identified, collection: name }, originOf(snap));
     setSend({ busy: true, ok: true, text: "Logging the search..." });
     let start;
     try {
@@ -459,6 +478,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
         ))}
       </div>
       <p className="mt-2 text-sm text-navy/70">{info.blurb}</p>
+      {(source === "all" || source === "pubmed") && <QuestionSearch signedIn={signedIn} loginHref={`/login?next=${encodeURIComponent("/literature")}`} onRun={runQuestion} />}
 
       <form onSubmit={(e) => { e.preventDefault(); setFiltersOpen(false); void run(1); }} className="mt-4 rounded-xl border border-line bg-white p-4" aria-label="Search">
         {source === "pubmed" && (
@@ -480,7 +500,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
           ) : (
             <div className="min-w-0 flex-1">
               <label htmlFor="lit-keywords" className="block text-xs font-medium text-navy/70">Keywords</label>
-              <input id="lit-keywords" type="search" enterKeyHint="search" className={input} value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={200} />
+              <input id="lit-keywords" type="search" enterKeyHint="search" className={input} value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={MAX_KEYWORDS} />
             </div>
           )}
           <button type="submit" disabled={loading} aria-busy={loading} className={`inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark sm:w-40 ${loading ? "" : "disabled:opacity-60"}`}>{loading ? <ButtonLogo variant="dark" /> : <Search className="h-4 w-4" aria-hidden="true" />}{loading ? "Searching..." : "Search"}</button>
@@ -540,6 +560,12 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
           </div>
         </div>
       </form>
+      {form.question.trim() && !chase && (
+        <p className="mt-2 flex items-start gap-1 text-xs text-navy/70">
+          <span className="min-w-0 flex-1">From your question: <span className="text-navy">{form.question}</span></span>
+          <button type="button" onClick={() => set("question", "")} aria-label="Remove the question from this search" className="-m-1 rounded p-1 text-navy/50 hover:text-navy"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>
+        </p>
+      )}
       {chase && source === "openalex" && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-cobalt/40 bg-soft/50 p-3 text-sm text-navy">
           <span className="min-w-0 flex-1">{chase.mode === "citing" ? "Papers that cite" : "Papers cited by"}: <span className="font-medium">{chase.title}</span>. Other fields above narrow this list.</span>

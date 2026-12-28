@@ -23,7 +23,7 @@ describe("search in the address bar", () => {
     expect(u.snap.form).toMatchObject({ yearFrom: "2015", sort: "relevance", advanced: false });
     expect(u.snap.chase).toBeNull();
     expect(u).toMatchObject({ page: 1, hasSearch: false });
-    expect(searchFromUrl(`keywords=${"a".repeat(500)}`).snap.form.keywords).toHaveLength(200);
+    expect(searchFromUrl(`keywords=${"a".repeat(1500)}`).snap.form.keywords).toHaveLength(1000);
     expect(searchFromUrl("source=pubmed&citing=W1").snap.chase).toBeNull();
   });
 });

@@ -76,7 +76,8 @@ export default function TermsPage() {
           <li>Text read from a scanned page by OCR can misread letters and numbers. Check it against the original page before you quote it.</li>
           <li>Matching by meaning compares passages using embeddings from Voyage AI.</li>
           <li>The AI research assistant can read your project but never changes it. Citations to references that are not in your saved references are removed, and so are sources it named but never read.</li>
-          <li>The Literature Explorer searches the databases directly. It uses no AI, so it never invents a citation.</li>
+          <li>The Literature Explorer searches the databases directly, so every result is a real record from that database and no citation is invented.</li>
+          <li>&ldquo;Start from a question&rdquo; in the Literature Explorer uses AI only to suggest the question&apos;s concepts, MeSH headings and search words. Each MeSH heading is checked against the MeSH vocabulary of the US National Library of Medicine; a heading that is not found there, or that could not be checked, is left out of the query. The search words are not checked, so read the query and edit it before you search. When you log the search or send it to Screening, the question is saved with it, and the log says whether you edited the drafted query.</li>
         </ul>
 
         <h3 id="ai-reviews" className="mt-4 font-semibold text-ink">Systematic reviews</h3>
