@@ -45,6 +45,19 @@ describe("daily automatic email job", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ ok: true, claimed: 0 });
     expect(w.rpc.find((c) => c.fn === "lifecycle_claim")?.args).toEqual({ p_limit: 100, p_user: null });
+    expect(w.rpc.find((c) => c.fn === "job_run_finish")?.args).toMatchObject({ p_ok: true, p_error: null });
+  });
+
+  it("records the run as failed, with what to set, when no sender is set up", async () => {
+    vi.stubEnv("SUPPORT_FROM_EMAIL", "");
+    vi.stubEnv("BROADCAST_FROM_EMAIL", "");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await cron(new Request("https://x", { headers: { authorization: `Bearer ${"c".repeat(32)}` } }));
+    expect(await res.json()).toMatchObject({ ok: false, notConfigured: true });
+    expect(w.rpc.find((c) => c.fn === "lifecycle_claim")).toBeUndefined();
+    expect(w.rpc.find((c) => c.fn === "job_run_finish")?.args).toMatchObject({ p_ok: false, p_error: expect.stringMatching(/SUPPORT_FROM_EMAIL or BROADCAST_FROM_EMAIL/) });
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
   });
 });
 

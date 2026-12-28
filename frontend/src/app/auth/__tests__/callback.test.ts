@@ -2,14 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 // The sign-in callback sends people back only to our own known paths, and sends a new account to choose its type first.
-const state = { exchangeError: null as null | { message: string }, role: "student" as string | null };
+const state = { exchangeError: null as null | { message: string }, role: "student" as string | null, createdAt: "2020-01-01T00:00:00Z", kicked: [] as string[] };
 
 vi.mock("@/lib/analytics/attribution", () => ({ recordSignupAttribution: vi.fn(async () => undefined) }));
+vi.mock("@/lib/lifecycle/kick", () => ({ sendDueEmailsSoon: (id: string) => { state.kicked.push(id); } }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {
       exchangeCodeForSession: async () => ({ error: state.exchangeError }),
-      getUser: async () => ({ data: { user: { id: "u1", created_at: "2020-01-01T00:00:00Z" } } }),
+      getUser: async () => ({ data: { user: { id: "u1", created_at: state.createdAt } } }),
     },
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { role: state.role } }) }) }) }),
   }),
@@ -23,7 +24,7 @@ const call = async (query: string, cookie?: string) => (await send(query, cookie
 const lit = "/literature?keywords=cataract&save=1";
 
 describe("GET /auth/callback", () => {
-  beforeEach(() => { state.exchangeError = null; state.role = "student"; });
+  beforeEach(() => { state.exchangeError = null; state.role = "student"; state.createdAt = "2020-01-01T00:00:00Z"; state.kicked = []; });
 
   it("returns to the Literature Explorer after signing in", async () => {
     expect(await call(`code=c&next=${encodeURIComponent(lit)}`)).toBe(`https://www.toprot.org${lit}`);
@@ -56,5 +57,23 @@ describe("GET /auth/callback", () => {
   it("reports a failed sign-in", async () => {
     state.exchangeError = { message: "bad code" };
     expect(await call(`code=c&next=${encodeURIComponent(lit)}`)).toBe("https://www.toprot.org/login?error=confirmation_failed");
+  });
+
+  it("sends the welcome when someone who signed up with email confirms it", async () => {
+    state.createdAt = new Date(Date.now() - 60 * 60_000).toISOString();
+    // No return path: the plain email sign-up.
+    expect(await call("code=c")).toBe("https://www.toprot.org/");
+    expect(state.kicked).toEqual(["u1"]);
+  });
+
+  it("leaves the welcome to onboarding, old accounts and password resets alone", async () => {
+    state.createdAt = new Date(Date.now() - 60 * 60_000).toISOString();
+    state.role = null;
+    await call(`code=c&next=${encodeURIComponent(lit)}`);
+    state.role = "student";
+    await call("code=c&next=/reset-password");
+    state.createdAt = new Date(Date.now() - 4 * 24 * 60 * 60_000).toISOString();
+    await call("code=c");
+    expect(state.kicked).toEqual([]);
   });
 });
