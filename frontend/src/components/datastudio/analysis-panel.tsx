@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Lock, Play, RotateCcw, Sparkles, Wand2, X } from "lucide-react";
+import { Lock, Play, RotateCcw, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ds";
 import Link from "next/link";
 import { CATEGORIES, METHODS, METHOD_BY_ID, type Field, type MethodDef } from "@/lib/datastudio/engine/registry";
@@ -11,6 +11,7 @@ import { suggest, type WizardAnswers } from "@/lib/datastudio/wizard";
 import type { Dataset } from "@/lib/datastudio/types";
 import { COMMON_METHODS } from "@/lib/datastudio/phone";
 import type { RunLink } from "@/app/studies/[id]/data/actions";
+import { Hint } from "@/components/ds/hint";
 
 export type RecentAnalysis = { id: string; title: string; method: string; config: Record<string, unknown> };
 
@@ -255,7 +256,7 @@ function Wizard({ onClose, onPick }: { onClose: () => void; onPick: (m: string) 
           </li>
         ))}
       </ul>
-      <p className="type-caption mt-3 inline-flex items-center gap-1"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" />You can override any suggestion; the analysis form lists the assumptions to check.</p>
+      <Hint className="mt-3" label="About these suggestions"><p>You can override any suggestion; the analysis form lists the assumptions to check.</p></Hint>
     </div>
   );
 }

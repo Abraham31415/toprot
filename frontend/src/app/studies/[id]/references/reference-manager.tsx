@@ -22,6 +22,7 @@ import type { ZoteroStatus } from "./zotero-actions";
 import { FullText } from "@/components/literature/full-text";
 import Link from "next/link";
 import { More } from "@/components/ds/more";
+import { Hint } from "@/components/ds/hint";
 
 export type StudyRefRow = RefRow & { id: string; display_order: number; created_at?: string };
 type Collection = { id: string; name: string };
@@ -183,18 +184,29 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
         <p className="text-sm text-navy/70">{visible.length} of {references.length} reference{references.length === 1 ? "" : "s"}{selected.size > 0 && ` · ${selected.size} selected`}</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btn} onClick={() => setSelected(selected.size === visible.length ? new Set() : new Set(visible.map((r) => r.id)))}>{selected.size === visible.length && visible.length ? "Clear selection" : "Select all shown"}</button>
-          <button type="button" className={btn} onClick={() => setShowDups((v) => !v)}>Check for duplicates</button>
-          <button type="button" className={btn} disabled={retraction === "checking"} onClick={async () => {
-            setRetraction("checking");
-            const r = await checkRetractions(studyId);
-            if (r.error) { setRetraction(null); setMsg({ ok: false, text: r.error }); return; }
-            setRetraction(new Set(r.retracted));
-            setMsg({ ok: !r.retracted?.length, text: r.retracted?.length
-              ? `${r.retracted.length} reference${r.retracted.length === 1 ? " is" : "s are"} recorded as retracted (marked below). Read the retraction notice before citing ${r.retracted.length === 1 ? "it" : "them"}.`
-              : `No retractions found among ${r.checked} references with a DOI or PubMed ID.${r.withoutIds ? ` ${r.withoutIds} without either could not be checked.` : ""}` });
-          }}>{retraction === "checking" ? "Checking..." : "Check for retractions"}</button>
-          <button type="button" className={btn} onClick={() => setShowIds((v) => !v)}>Find missing DOIs and PMIDs</button>
-          <button type="button" className={btn} onClick={() => setShowBib((v) => !v)}>Formatted bibliography</button>
+          <More label="Tools" buttonClassName={btn} className="justify-end gap-2">
+            <button type="button" className={btn} onClick={() => setShowDups((v) => !v)}>Check for duplicates</button>
+            <button type="button" className={btn} disabled={retraction === "checking"} onClick={async () => {
+              setRetraction("checking");
+              const r = await checkRetractions(studyId);
+              if (r.error) { setRetraction(null); setMsg({ ok: false, text: r.error }); return; }
+              setRetraction(new Set(r.retracted));
+              setMsg({ ok: !r.retracted?.length, text: r.retracted?.length
+                ? `${r.retracted.length} reference${r.retracted.length === 1 ? " is" : "s are"} recorded as retracted (marked below). Read the retraction notice before citing ${r.retracted.length === 1 ? "it" : "them"}.`
+                : `No retractions found among ${r.checked} references with a DOI or PubMed ID.${r.withoutIds ? ` ${r.withoutIds} without either could not be checked.` : ""}` });
+            }}>{retraction === "checking" ? "Checking..." : "Check for retractions"}</button>
+            <button type="button" className={btn} onClick={() => setShowIds((v) => !v)}>Find missing DOIs and PMIDs</button>
+            <button type="button" className={btn} onClick={() => setShowBib((v) => !v)}>Formatted bibliography</button>
+          </More>
+          {references.length > 0 && (
+            <More label={`Export ${selected.size ? `${selected.size} selected` : `${visible.length} shown`}`} buttonClassName={btn} className="justify-end gap-2">
+              <button type="button" className={btn} onClick={() => exportAs("ris")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> RIS</button>
+              <button type="button" className={btn} onClick={() => exportAs("bib")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> BibTeX</button>
+              <button type="button" className={btn} onClick={() => exportAs("xml")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> EndNote XML</button>
+              <button type="button" className={btn} onClick={() => exportAs("csv")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
+              <Hint label="Using them in Word" compact><p>To use your references in Word or a citation formatter, open the <a className="underline" href="/citations">Citation Formatter</a>.</p></Hint>
+            </More>
+          )}
         </div>
       </div>
 
@@ -281,18 +293,6 @@ export function ReferenceManager({ studyId, references, collections, readOnly, p
         ))}
       </ul>
 
-      {references.length > 0 && (
-        <section className="rounded-xl border border-line bg-white p-4" aria-label="Export">
-          <p className="text-sm font-medium text-navy">Export {selected.size ? `${selected.size} selected` : `${visible.length} shown`}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className={btn} onClick={() => exportAs("ris")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> RIS</button>
-            <button type="button" className={btn} onClick={() => exportAs("bib")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> BibTeX</button>
-            <button type="button" className={btn} onClick={() => exportAs("xml")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> EndNote XML</button>
-            <button type="button" className={btn} onClick={() => exportAs("csv")}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
-          </div>
-          <p className="mt-2 text-xs text-navy/55">To use your references in Word or a citation formatter, open the <a className="underline" href="/citations">Citation Formatter</a>.</p>
-        </section>
-      )}
     </div>
   );
 }

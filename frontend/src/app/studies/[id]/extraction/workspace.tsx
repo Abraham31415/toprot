@@ -91,7 +91,7 @@ export function ExtractionWorkspace({ studyId, studyTitle, canWrite, userId, ini
                   Two people extract each study
                 </label>
               )}
-              <Hint label="Using the data for a meta-analysis">
+              <Hint label="Using the data for a meta-analysis" compact>
                 <p>Send to Data Studio makes a dataset with one row per included study (per study and outcome when the form lists outcomes), or a new version of it each time. Then choose Meta-analysis there; with several outcomes, analyse one outcome at a time.</p>
                 <p>With the two-group templates the columns are already named e1, n1, e2, n2 (counts) or m1, sd1, n1, m2, sd2, n2 (means). With the effect template, yi and se_yi are worked out from each estimate and its 95% CI: choose effect estimates with standard errors, and tick log scale for ratios. With the prevalence template, choose cases out of a total.</p>
               </Hint>

@@ -9,6 +9,7 @@ import { parseLimits } from "@/lib/pdf/limits";
 import { embeddingsEnabled } from "@/lib/pdf/embed";
 import Link from "next/link";
 import { visibleFilings, type Filing } from "@/lib/pdf/filing";
+import { Hint } from "@/components/ds/hint";
 
 export const metadata = { title: "PDF library" };
 // Text extraction runs on the server when a PDF is added; give large files time.
@@ -59,7 +60,7 @@ export default async function LibraryPage({ searchParams }: { searchParams?: Pro
     <div className="min-h-screen bg-paper">
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <h1 className="text-xl font-semibold text-navy">PDF library</h1>
-        <p className="mt-1 text-sm text-navy/65">Private unless you share a PDF with the team of a project it is filed under.</p>
+        <Hint className="mt-1" label="Who can see these"><p>Your PDFs are private unless you share one with the team of a project it is filed under.</p></Hint>
         <div className="mt-6">
           <LibraryView docs={docs} userId={profile.id} limits={limits} meaningSearch={embeddingsEnabled()} studies={(ownStudies ?? []) as { id: string; title: string }[]} initialFileUnder={fileUnder} />
         </div>
