@@ -1,17 +1,21 @@
 import { normTitle } from "../refs/dedupe";
 import { normalizeDoi } from "../refs/model";
+import { MAX_ADVANCED_QUERY } from "./pubmed";
+import { MAX_KEYWORDS, QUESTION_MAX, questionNote } from "./question-query";
 import { ARTICLE_TYPES, COUNTRY_FILTERS, DEFAULT_ALL, PUBMED_STUDY_TYPES, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "./types";
 
 // The Literature Explorer's search state, kept in the address bar so a reload, Back, or a phone reopening a discarded tab
 // brings the same search back, and the rules for recognising one paper across sources.
 
 export type Chase = { mode: "citing" | "referencedBy"; id: string; title: string };
-export type Form = { country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string; /** Databases ticked for a combined search, comma separated; empty means the default set. */ dbs: string };
-export const EMPTY: Form = { country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance", dbs: "" };
+export type Form = { /** The plain-language question a "Start from a question" query was built from, saved with the search in the log. */ question: string; country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string; /** Databases ticked for a combined search, comma separated; empty means the default set. */ dbs: string };
+export const EMPTY: Form = { question: "", country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance", dbs: "" };
 
 /** Everything that defines a search, so it can be written to the address bar and read back after a reload or Back. */
 export type Snapshot = { source: SearchSource; form: Form; chase: Chase | null };
-const TEXT_KEYS = ["keywords", "title", "author", "journal", "doi", "query", "yearFrom", "yearTo", "articleType", "studyType", "country", "dbs"] as const;
+const TEXT_KEYS = ["keywords", "title", "author", "journal", "doi", "query", "question", "yearFrom", "yearTo", "articleType", "studyType", "country", "dbs"] as const;
+/** The longest value kept from the address for each field. */
+const URL_MAX: Partial<Record<(typeof TEXT_KEYS)[number], number>> = { query: MAX_ADVANCED_QUERY, keywords: MAX_KEYWORDS, question: QUESTION_MAX };
 
 /** The databases a combined search covers: the ticked ones, or the default set. */
 export function chosenDbs(dbs: string, defaults: LitSource[] = DEFAULT_ALL): LitSource[] {
@@ -39,7 +43,7 @@ export function searchFromUrl(search: string): { snap: Snapshot; page: number; s
   const source: SearchSource = src in SOURCE_INFO ? (src as LitSource) : "all";
   const form: Form = { ...EMPTY };
   for (const k of TEXT_KEYS) {
-    const v = (q.get(k) ?? "").slice(0, k === "query" ? 4000 : 200);
+    const v = (q.get(k) ?? "").slice(0, URL_MAX[k] ?? 200);
     form[k] = k === "yearFrom" || k === "yearTo" ? v.replace(/\D/g, "").slice(0, 4) : k === "dbs" ? (v ? chosenDbs(v).join(",") : "") : v;
   }
   form.advanced = source === "pubmed" && q.get("advanced") === "1";
@@ -95,7 +99,7 @@ export function pageCount(r: { source: SearchSource; total: number; pageSize: nu
  * with AND, so plain words are joined with AND to match the other searches.
  */
 export function externalSearches(form: Form): { name: string; url: string }[] {
-  const q = (form.keywords.trim() || form.title.trim()).slice(0, 200);
+  const q = (form.keywords.trim() || form.title.trim()).slice(0, MAX_KEYWORDS);
   if (!q) return [];
   const gim = (db?: string) => `https://pesquisa.bvsalud.org/gim/?${new URLSearchParams({ lang: "en", q, index: "tw", ...(db ? { "filter[db][]": db } : {}) }).toString()}`;
   const ajolQuery = /\b(AND|OR|NOT)\b|["()+-]/.test(q) ? q : q.split(/\s+/).join(" AND ");
@@ -149,9 +153,18 @@ export function chaseForm(f: Form): Form {
 /** Citation searching is an "other method" in PRISMA 2020, so a citation search is logged as one, not as a database search. */
 export const searchKind = (citation: boolean): "database" | "other" => (citation ? "other" : "database");
 
+/** A log note with the question the query was built from added at the end, when there was one. */
+function withOrigin(note: string, origin?: { question: string; edited: boolean | null }): string {
+  const extra = origin?.question ? questionNote(origin.question, origin.edited === true) : "";
+  if (!extra) return note;
+  return note ? `${/[.!?]$/.test(note) ? note : `${note}.`} ${extra}` : extra;
+}
+
 export function logEntries(
   result: Pick<SearchResult, "source" | "total" | "sentQuery" | "perSource">, typed: string, citation: boolean,
   send?: { counts: Partial<Record<LitSource, number>>; collection: string },
+  /** The question the query was built from, and whether the researcher changed the drafted query before running it. */
+  origin?: { question: string; edited: boolean | null },
 ): { source: LitSource; name: string; kind: "database" | "other"; query: string; total: number | null; identified: number | null; note: string }[] {
   const outcomes = result.perSource
     ? result.perSource.filter((o) => !o.error).map((o) => ({ source: o.source, total: o.total, sentQuery: o.sentQuery }))
@@ -162,7 +175,7 @@ export function logEntries(
     return {
       source: o.source, name: SOURCE_INFO[o.source].name, kind: searchKind(citation), query: o.sentQuery || typed, total: ranked ? null : o.total,
       identified: sent ?? (ranked ? null : o.total),
-      note: [citation ? "Citation searching" : "", send ? sentNote({ ranked, sent: sent ?? 0, total: o.total }, send.collection) : ranked ? RANKED_NOTE : ""].filter(Boolean).join(". "),
+      note: withOrigin([citation ? "Citation searching" : "", send ? sentNote({ ranked, sent: sent ?? 0, total: o.total }, send.collection) : ranked ? RANKED_NOTE : ""].filter(Boolean).join(". "), origin),
     };
   });
 }

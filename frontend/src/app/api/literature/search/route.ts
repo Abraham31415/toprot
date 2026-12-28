@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { LiteratureError, defaultDbs, SOURCE_INFO, type LitSource, type SearchParams, type SortKey } from "@/lib/literature/types";
 import { searchAll, searchLiterature } from "@/lib/literature/search";
 import { MAX_ADVANCED_QUERY } from "@/lib/literature/pubmed";
+import { MAX_KEYWORDS } from "@/lib/literature/question-query";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
   const dbs = (s.get("dbs") ?? "").split(",").map((d) => d.trim()).filter((d): d is LitSource => d in SOURCE_INFO).slice(0, 5);
   const sort = s.get("sort");
   const params: SearchParams = {
-    source, query: source === "pubmed" ? text(s.get("query"), MAX_ADVANCED_QUERY) : undefined, keywords: text(s.get("keywords")), title: text(s.get("title")), author: text(s.get("author")), journal: text(s.get("journal")), doi: text(s.get("doi")),
+    source, query: source === "pubmed" ? text(s.get("query"), MAX_ADVANCED_QUERY) : undefined, keywords: text(s.get("keywords"), MAX_KEYWORDS), title: text(s.get("title")), author: text(s.get("author")), journal: text(s.get("journal")), doi: text(s.get("doi")),
     yearFrom: num(s.get("yearFrom")), yearTo: num(s.get("yearTo")), openAccess: s.get("openAccess") === "1", articleType: text(s.get("articleType"), 40), studyType: text(s.get("studyType"), 60),
     sort: sort === "cited" || sort === "newest" ? (sort as SortKey) : "relevance", page: num(s.get("page")), pageSize: num(s.get("pageSize")),
     citing: text(s.get("citing"), 20), referencedBy: text(s.get("referencedBy"), 20),
