@@ -20,7 +20,8 @@ import { objectiveLabels } from "@/lib/protocol/options";
 import { amendmentsAndDeviations as buildAmendments } from "@/lib/writing/report-sections";
 import type { DocNode } from "@/lib/writing/doc";
 import { normalizeDoi } from "@/lib/refs/model";
-import { newestOfEach, sameAnalysis } from "@/lib/datastudio/planned";
+import { newestOfEach, sameAnalysis, stableJson } from "@/lib/datastudio/planned";
+import { textHash } from "@/lib/writing/protocol-blocks";
 
 // Every write goes through row-level security (owners and editors can write) and the Postgres functions
 // save_manuscript / restore_manuscript_version, which refuse a stale revision. Content is validated here first,
@@ -455,9 +456,13 @@ export async function fillMissingAbstracts(studyId: string, skipIds: string[] = 
 export type ObjectiveResults = {
   objectives: ObjectiveOption[];
   basis: { version: number; basis: "approved" | "registered" | "draft" } | null;
-  analyses: { id: string; title: string; objectiveRef: string | null; tables: string[] }[];
+  /** key: the analysis's re-run series (same dataset, method and settings); runIds: every run of it, newest included. */
+  analyses: { id: string; title: string; objectiveRef: string | null; tables: string[]; key: string; runIds: string[] }[];
   charts: { id: string; title: string; objectiveRef: string | null }[];
 };
+
+/** A short, stable name for an analysis's series of re-runs: the same dataset, method and settings. */
+const seriesKey = (r: { dataset_id: string; method: string; config: unknown }) => textHash(`${r.dataset_id}|${r.method}|${stableJson(r.config)}`);
 
 /** The protocol's objectives and the saved results linked to each, for placing results by objective (plan PR 43). */
 export async function resultsByObjective(studyId: string): Promise<ObjectiveResults | { error: string }> {
@@ -470,13 +475,17 @@ export async function resultsByObjective(studyId: string): Promise<ObjectiveResu
     listLinkableCharts(studyId),
   ]);
   const objectives = report ? objectiveOptions((report.snapshot.objectives ?? []) as unknown as LinkableObjective[], objectiveLabels(report.snapshot.study_design ?? "")) : [];
+  const rows = (analyses.data ?? []) as (Record<string, unknown> & { id: string; dataset_id: string; method: string; config: unknown; created_at: string })[];
+  const runs = new Map<string, string[]>();
+  for (const r of rows) { const k = seriesKey(r); runs.set(k, [...(runs.get(k) ?? []), r.id]); }
   return {
     objectives,
     basis: report ? { version: report.snapshot.version, basis: report.basis } : null,
     // A result re-run on newer data replaces the older run here, so each objective lists each analysis once.
-    analyses: newestOfEach((analyses.data ?? []) as (Record<string, unknown> & { id: string; dataset_id: string; method: string; config: unknown; created_at: string })[]).map((r) => ({
+    analyses: newestOfEach(rows).map((r) => ({
       id: r.id as string, title: r.title as string, objectiveRef: (r as { objective_ref?: string | null }).objective_ref ?? null,
       tables: (((r.result as { tables?: { title: string }[] } | null)?.tables) ?? []).map((t) => t.title),
+      key: seriesKey(r), runIds: runs.get(seriesKey(r)) ?? [r.id as string],
     })).filter((x) => x.tables.length),
     charts: (charts.charts ?? []).map((c) => ({ id: c.id, title: c.title, objectiveRef: c.objectiveRef })),
   };

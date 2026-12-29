@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { X } from "lucide-react";
 import { DEFAULT_REPORT, formatCell } from "@/components/datastudio/result-view";
-import { linkedTableNode } from "@/lib/writing/linked-table";
+import { linkedTableNode, tableHash, tableUpdate } from "@/lib/writing/linked-table";
+import type { DocNode } from "@/lib/writing/doc";
+import { SKIP_TRACKING } from "./track-changes";
 import { getLinkedTable, listLinkableTables, type LinkableAnalysis } from "@/app/studies/[id]/writing/actions";
 
 const fmt = (v: string | number | null, kind: string | undefined) => formatCell(v, kind, DEFAULT_REPORT);
@@ -65,8 +67,13 @@ export function LinkedTableDialog({ studyId, editor, onClose, onMessage }: { stu
   );
 }
 
-/** Replaces every linked table in the document with the current contents of its saved analysis. Returns a summary for the user. */
-export async function updateLinkedTables(studyId: string, editor: Editor): Promise<string> {
+export type TableUpdateCounts = { found: number; updated: number; same: number; missing: number; moved: number; stale: number; shifted: number; kept: number; keptChanged: number };
+
+/**
+ * Brings every linked table in the document up to date with its saved analysis. A table edited in the manuscript is never replaced:
+ * it is kept, and marked when the result changed in Data Studio since. Returns the counts, and a summary for the person.
+ */
+export async function updateLinkedTableCounts(studyId: string, editor: Editor): Promise<TableUpdateCounts> {
   const found: { pos: number; analysisId: string; tableIndex: number }[] = [];
   editor.state.doc.descendants((node, pos) => {
     if (node.type.name === "table" && typeof node.attrs.linkedAnalysis === "string") {
@@ -75,24 +82,54 @@ export async function updateLinkedTables(studyId: string, editor: Editor): Promi
     }
     return true;
   });
-  if (!found.length) return "This manuscript has no linked tables.";
+  const c: TableUpdateCounts = { found: found.length, updated: 0, same: 0, missing: 0, moved: 0, stale: 0, shifted: 0, kept: 0, keptChanged: 0 };
+  if (!found.length) return c;
   const fresh = await Promise.all(found.map((f) => getLinkedTable(studyId, f.analysisId, f.tableIndex)));
-  let tr = editor.state.tr, updated = 0, missing = 0, moved = 0, stale = 0, shifted = 0;
+  let tr = editor.state.tr, changed = false;
   // Replace from the end so earlier positions stay valid.
   for (let k = found.length - 1; k >= 0; k--) {
     const t = fresh[k].table;
-    if (!t) { missing++; continue; }
-    // The manuscript may have changed while the tables loaded: only replace the table if it is still where it was.
+    if (!t) { c.missing++; continue; }
+    // The manuscript may have changed while the tables loaded: only touch the table if it is still where it was.
     const now = tr.doc.nodeAt(found[k].pos);
-    if (!now || now.type.name !== "table" || now.attrs.linkedAnalysis !== found[k].analysisId) { shifted++; continue; }
+    if (!now || now.type.name !== "table" || now.attrs.linkedAnalysis !== found[k].analysisId) { c.shifted++; continue; }
     // A table whose analysis was re-run on newer data now points to the newest run.
     const link = { analysisId: t.analysisId ?? found[k].analysisId, tableIndex: t.tableIndex ?? found[k].tableIndex };
-    if (link.analysisId !== found[k].analysisId) moved++;
-    if (t.stale) stale++;
     const json = linkedTableNode(t, link, fmt);
+    const what = tableUpdate(now.toJSON() as DocNode, json);
+    if (what === "kept" || what === "kept_changed") {
+      c.kept++;
+      if (what === "kept_changed") {
+        c.keptChanged++;
+        if (!now.attrs.linkChanged) { tr = tr.setNodeMarkup(found[k].pos, undefined, { ...now.attrs, linkChanged: true }); changed = true; }
+      }
+      continue;
+    }
+    if (what === "same" && link.analysisId === found[k].analysisId) { c.same++; continue; }
+    if (link.analysisId !== found[k].analysisId) c.moved++;
+    if (t.stale) c.stale++;
     tr = tr.replaceWith(found[k].pos, found[k].pos + now.nodeSize, editor.schema.nodeFromJSON(json));
-    updated++;
+    changed = true;
+    // A table placed before edits were tracked, with the same text: it only gains its hash.
+    if (link.analysisId === found[k].analysisId && tableHash(now.toJSON() as DocNode) === json.attrs?.linkedHash) c.same++;
+    else c.updated++;
   }
-  if (updated) editor.view.dispatch(tr);
-  return `${updated} linked table${updated === 1 ? "" : "s"} updated${moved ? ` (${moved} now from a newer run on newer data)` : ""}${missing ? `; ${missing} could not be found in Data Studio any more (left unchanged)` : ""}${shifted ? `; ${shifted} left unchanged because the manuscript changed while updating (update again)` : ""}.${stale ? ` ${stale} ${stale === 1 ? "comes" : "come"} from results on earlier data: re-run ${stale === 1 ? "it" : "them"} in Data Studio, then update again.` : ""}`;
+  if (changed) editor.view.dispatch(tr.setMeta(SKIP_TRACKING, true));
+  return c;
+}
+
+export function tableSummary(c: TableUpdateCounts): string {
+  if (!c.found) return "This manuscript has no linked tables.";
+  const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+  return [
+    `${n(c.updated, "linked table")} updated${c.moved ? ` (${c.moved} now from a newer run on newer data)` : ""}${c.same ? `, ${c.same} already up to date` : ""}`,
+    c.kept && `${n(c.kept, "table")} you edited kept as you left ${c.kept === 1 ? "it" : "them"}${c.keptChanged ? ` (${c.keptChanged} changed in Data Studio since, marked)` : ""}`,
+    c.missing && `${c.missing} could not be found in Data Studio any more (left unchanged)`,
+    c.shifted && `${c.shifted} left unchanged because the manuscript changed while updating (update again)`,
+  ].filter(Boolean).join("; ") + "." + (c.stale ? ` ${c.stale} ${c.stale === 1 ? "comes" : "come"} from results on earlier data: re-run ${c.stale === 1 ? "it" : "them"} in Data Studio, then update again.` : "");
+}
+
+/** Updates every linked table (see updateLinkedTableCounts). Returns a summary for the person. */
+export async function updateLinkedTables(studyId: string, editor: Editor): Promise<string> {
+  return tableSummary(await updateLinkedTableCounts(studyId, editor));
 }

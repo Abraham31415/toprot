@@ -22,6 +22,7 @@ GitHub runs them on every pull request (`.github/workflows/e2e.yml`), so a broke
 | `framework.spec.ts` | Give variables a group, draft the conceptual framework (one box per group, confounders marked) and open it full screen with zoom. |
 | `questionnaire.spec.ts` | Publish a questionnaire, enter a response, answer by public link, send to Data Studio. |
 | `review.spec.ts` | Import a RIS file, screen two studies in, extract their counts with the prevalence form, send them to Data Studio, pool them (meta-analysis of prevalence), see them on risk of bias. |
+| `dissertation-results.spec.ts` | A dissertation places a Data Studio result linked to an objective under that objective in the Findings chapter when it opens, once; an AI draft of the results text shows a number not found in the result, and Accept makes it ordinary text. |
 | `pages.spec.ts` | Every main signed-in page opens without an error and fits the screen. |
 
 Every page check also fails on uncaught browser errors and on anything that makes the page wider than the screen.

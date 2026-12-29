@@ -13,6 +13,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import type { CitationRef } from "@/lib/writing/doc";
 import { blockLabel, contentText, textHash, type ProtocolBlockId } from "@/lib/writing/protocol-blocks";
 import type { DocNode } from "@/lib/writing/doc";
+import { AiLabel } from "@/components/ai/ai-label";
 import { signedFigureUrl } from "./figure-url";
 import { CommentHighlights } from "./comment-highlights";
 import { GhostText } from "./ghost-text";
@@ -189,6 +190,69 @@ export const ProtocolBlock = Node.create({
   addNodeView() { return ReactNodeViewRenderer(ProtocolBlockView); },
 });
 
+// What an AI draft block needs from the editor around it: who may accept it, and how to fix its numbers.
+export type AiDraftContext = { onFixNumbers?: (pos: number) => void; fixing?: number | null };
+export const AiDraftCtx = createContext<AiDraftContext>({});
+
+function AiDraftView(props: ReactNodeViewProps) {
+  const ctx = useContext(AiDraftCtx);
+  const { untraced, outdated } = props.node.attrs as { untraced: string[]; outdated?: boolean };
+  const editable = props.editor.isEditable;
+  const at = () => props.getPos();
+  // Accept: the text becomes ordinary text, yours, which nothing updates. Remove: the draft goes.
+  const accept = () => {
+    const pos = at();
+    if (pos === undefined) return;
+    props.editor.chain().focus().command(({ tr }) => { const n = tr.doc.nodeAt(pos); if (!n) return false; tr.replaceWith(pos, pos + n.nodeSize, n.content); return true; }).run();
+  };
+  const remove = () => {
+    const pos = at();
+    if (pos === undefined) return;
+    props.editor.chain().focus().command(({ tr }) => { const n = tr.doc.nodeAt(pos); if (!n) return false; tr.delete(pos, pos + n.nodeSize); return true; }).run();
+  };
+  const pos = at();
+  return (
+    <NodeViewWrapper className={`my-3 rounded-md border-2 border-dashed border-cobalt/30 px-3 py-1.5 ${props.selected ? "ring-1 ring-cobalt/40" : ""}`} data-ai-draft="">
+      <div contentEditable={false} className="flex flex-wrap items-center gap-2 font-sans text-xs text-navy/70 select-none">
+        <AiLabel />
+        {editable && (
+          <span className="ml-auto flex gap-1.5">
+            <button type="button" onClick={accept} className="rounded border border-cobalt bg-white px-2 py-0.5 font-medium text-cobalt-dark hover:bg-soft">Accept</button>
+            <button type="button" onClick={remove} className="rounded border border-navy/20 bg-white px-2 py-0.5 text-navy hover:border-cobalt">Remove</button>
+          </span>
+        )}
+        {untraced?.length > 0 && (
+          <p className="basis-full text-amber-800">
+            Not found in the results: {untraced.join(", ")}.
+            {editable && ctx.onFixNumbers && pos !== undefined && <> <button type="button" disabled={ctx.fixing === pos} onClick={() => ctx.onFixNumbers!(pos)} className="underline disabled:opacity-60">{ctx.fixing === pos ? "Fixing..." : "Fix the numbers"}</button></>}
+          </p>
+        )}
+        {outdated && <p className="basis-full text-amber-800">The results changed in Data Studio after this was drafted.</p>}
+      </div>
+      <NodeViewContent />
+    </NodeViewWrapper>
+  );
+}
+
+export const AiDraft = Node.create({
+  name: "aiDraft",
+  group: "block",
+  content: "paragraph+",
+  defining: true,
+  isolating: true,
+  addAttributes() {
+    return {
+      objective: { default: null, rendered: false },
+      analyses: { default: [] as string[], rendered: false },
+      untraced: { default: [] as string[], rendered: false },
+      outdated: { default: false, rendered: false },
+    };
+  },
+  parseHTML() { return [{ tag: "div[data-ai-draft-node]" }]; },
+  renderHTML({ HTMLAttributes }) { return ["div", mergeAttributes({ "data-ai-draft-node": "" }, HTMLAttributes), 0]; },
+  addNodeView() { return ReactNodeViewRenderer(AiDraftView); },
+});
+
 /**
  * Opens the citation dialog at the cursor:
  * - "@" typed at the start of a paragraph or after a space or "(": the "@" is typed as usual and `at` is its position, so the chosen
@@ -218,6 +282,14 @@ export function insertCitationAt(editor: Editor, items: CitationRef[], at?: numb
   else editor.chain().focus().insertContent(node).run();
 }
 
+/** The document's own attributes: which Data Studio results were already placed once (lib/writing/results-fill.ts). */
+export const DocResults = Extension.create({
+  name: "docResults",
+  addGlobalAttributes() {
+    return [{ types: ["doc"], attributes: { resultsPlaced: { default: [] as string[], rendered: false } } }];
+  },
+});
+
 export function buildExtensions(placeholder: string, opts: { onSelectThread?: (threadId: string) => void; onCite?: (at?: number) => void; onSuggest?: () => void } = {}) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: false, HTMLAttributes: { rel: "noopener noreferrer nofollow" } } }),
@@ -230,6 +302,9 @@ export function buildExtensions(placeholder: string, opts: { onSelectThread?: (t
           ...this.parent?.(),
           linkedAnalysis: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-linked-analysis"), renderHTML: (a: { linkedAnalysis?: string | null }) => (a.linkedAnalysis ? { "data-linked-analysis": a.linkedAnalysis } : {}) },
           linkedTable: { default: null, parseHTML: (el: HTMLElement) => { const v = el.getAttribute("data-linked-table"); return v == null ? null : Number(v); }, renderHTML: (a: { linkedTable?: number | null }) => (a.linkedTable == null ? {} : { "data-linked-table": String(a.linkedTable) }) },
+          // The table's text as placed or last updated (an edit here is kept), and whether the result changed after such an edit.
+          linkedHash: { default: null, rendered: false },
+          linkChanged: { default: false, parseHTML: (el: HTMLElement) => el.hasAttribute("data-link-changed"), renderHTML: (a: { linkChanged?: boolean }) => (a.linkChanged ? { "data-link-changed": "", title: "Changed in Data Studio after you edited this table. Your edits are kept." } : {}) },
           // A review report table (included studies, excluded reports, Summary of findings), refreshed from the review.
           linkedReview: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-linked-review"), renderHTML: (a: { linkedReview?: string | null }) => (a.linkedReview ? { "data-linked-review": a.linkedReview } : {}) },
         };
@@ -242,6 +317,8 @@ export function buildExtensions(placeholder: string, opts: { onSelectThread?: (t
     Citation,
     Figure,
     ProtocolBlock,
+    AiDraft,
+    DocResults,
     CommentHighlights.configure({ onSelect: (id: string) => opts.onSelectThread?.(id) }),
     CitationTrigger.configure({ onCite: (at?: number) => opts.onCite?.(at) }),
     GhostText.configure({ onRequest: () => opts.onSuggest?.() }),
