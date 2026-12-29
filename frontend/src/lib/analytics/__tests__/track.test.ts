@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceFromUserAgent, isBot, normalizePath, optedOut, parseUtm, referrerHost, toolName, visitorCode } from "../track";
+import { deviceFromUserAgent, hasCampaignTags, isBot, normalizePath, optedOut, parseUtm, referrerHost, toolName, visitorCode } from "../track";
 
 describe("page tracking helpers", () => {
   it("counts a page once whatever its ids, and drops queries and fragments", () => {
@@ -21,6 +21,14 @@ describe("page tracking helpers", () => {
     expect(parseUtm("?utm_source=Newsletter&utm_medium=email&utm_campaign=Launch-2026&q=secret")).toEqual({ source: "newsletter", medium: "email", campaign: "launch-2026" });
     expect(parseUtm("?utm_source=<script>alert(1)</script>&utm_campaign=" + "x".repeat(200))).toEqual({ source: null, medium: null, campaign: null });
     expect(parseUtm(undefined)).toEqual({ source: null, medium: null, campaign: null });
+  });
+  it("counts a Google Ads click tag as a Google ad without keeping the tag, and lets utm tags win", () => {
+    expect(parseUtm("?gclid=abc123")).toEqual({ source: "google", medium: "cpc", campaign: null });
+    expect(parseUtm("?gbraid=x&utm_campaign=ea-test")).toEqual({ source: "google", medium: "cpc", campaign: "ea-test" });
+    expect(parseUtm("?gclid=abc&utm_source=bing&utm_medium=paid")).toEqual({ source: "bing", medium: "paid", campaign: null });
+    expect(hasCampaignTags("?wbraid=1")).toBe(true);
+    expect(hasCampaignTags("?utm_medium=cpc")).toBe(false);
+    expect(hasCampaignTags("?q=x")).toBe(false);
   });
   it("classifies devices and recognises bots", () => {
     expect(deviceFromUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148")).toBe("mobile");

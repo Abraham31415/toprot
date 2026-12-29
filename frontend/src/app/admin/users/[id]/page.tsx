@@ -34,6 +34,10 @@ type Usage = {
   limits: LimitRow[];
 };
 
+type Source = { source: string | null; medium: string | null; campaign: string | null; referrer: string | null; at: string };
+/** Where the account came from, as credited at sign-up: "google / east-africa-test", "linkedin.com", or "No source recorded". */
+const sourceText = (x: Source | null | undefined) => !x ? "No source recorded" : [x.source ?? x.referrer, x.campaign].filter(Boolean).join(" / ") || "No source recorded";
+
 export default async function UserDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await requireAdmin();
   const { id } = await params;
@@ -43,9 +47,10 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
   if (r.error) return <><PageTitle title="User" /><Notice tone="danger">{r.error}</Notice></>;
   if (!r.data) notFound();
   const d = r.data;
-  const [support, usage] = await Promise.all([
+  const [support, usage, source] = await Promise.all([
     loadReport<ThreadList>(s, "admin_support_threads", { p_status: "all", p_user: id, p_limit: 20 }),
     loadReport<Usage | null>(s, "admin_user_usage", { p_user: id }),
+    loadReport<Source | null>(s, "admin_user_source", { p_user: id }),
   ]);
   const u = usage.data;
   const readOnly = s.role === "viewer";
@@ -68,6 +73,7 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
           <Kpi label="Saved calculations" value={num(d.counts.saved_calculations)} note={`${num(d.counts.references)} references, ${num(d.counts.manuscripts)} manuscripts, ${num(d.counts.pdfs)} PDFs`} />
           {u && <Kpi label="Days active, last 30" value={num(u.days_active_30)} note="Days with a recorded action" />}
           {u && <Kpi label="Furthest stage" value={stageLabel(u.stage)} note="Across their current projects" />}
+          {!source.error && <Kpi label="Came from" value={sourceText(source.data)} note={source.data?.medium ? `Medium: ${source.data.medium}` : "Campaign or website at sign-up"} />}
         </KpiGrid>
       </Section>
 
