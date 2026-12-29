@@ -13,7 +13,7 @@ export const STAGES: Stage[] = [
   { n: 2, title: "Full protocol builder", icon: ClipboardList, clip: WIDE_CLIPS.protocol, does: "Develop a complete protocol, ready for your ethics submission.",
     points: ["Objectives, variables, sample size for each objective and methods", "Checks point out gaps as you write", "Edit the document in your own words, then export to Word"], passes: "each questionnaire is tied to the protocol, and its questions link to your protocol's variables." },
   { n: 3, title: "Research execution", icon: BarChart3, clip: WIDE_CLIPS.datastudio, does: "Move from questionnaire to a structured, analysable dataset, then analyse it without switching tools.",
-    points: ["Responses arrive as a dataset, its columns linked to your protocol variables", "Each analysis states its assumptions", "Tables and 300 dpi charts for your report"], passes: "your analysed results go into the results chapter, objective by objective." },
+    points: ["Responses arrive as a dataset, its columns linked to your protocol variables", "Each analysis states its assumptions", "Tables and 300 dpi charts for your report"], passes: "analysed results populate dissertation sections." },
   { n: 4, title: "Dissertation builder", icon: GraduationCap, clip: WIDE_CLIPS.dissertation, does: "Build your dissertation around your approved protocol and your actual results.",
     points: ["Starts from the protocol version you marked as approved, with its text in place", "Linked tables and figures update when your data change"], passes: "its chapters fill the matching headings of the manuscript." },
   { n: 5, title: "Manuscript builder", icon: Newspaper, clip: WIDE_CLIPS.manuscript, does: "Turn your completed research into a journal manuscript draft.",
