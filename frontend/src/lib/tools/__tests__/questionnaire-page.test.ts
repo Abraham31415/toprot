@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildQuestionnaire, type QRow } from "@/lib/builders/questionnaire";
+import { QTYPES, buildQuestionnaire, type QRow, type QType } from "@/lib/builders/questionnaire";
 import { importXlsform } from "@/lib/builders/questionnaire-import";
 import { redcapDictionary } from "@/lib/builders/redcap";
 import { STAGE_LABEL, STAGE_ORDER } from "@/lib/protocol/pathways";
@@ -29,6 +31,23 @@ describe("what the Questionnaire Builder's page says matches the app", () => {
     expect(works(/^KoBoToolbox and ODK/)).toContain("XLSForm");
     expect(built.csv!.content.split("\n")[0]).toMatch(/^variable,.*question,type,values/);
     expect(works(/^Codebook/)).toContain("every variable with its question, type and answer codes");
+  });
+
+  it("names every answer type the editor offers", () => {
+    const words: Record<Exclude<QType, "note">, string> = {
+      single: "choose one", multi: "choose all that apply", yesno: "yes or no", integer: "a number", number: "a number", scale: "a rating scale",
+      date: "a date", time: "a time", text: "free text", gps: "a GPS location",
+    };
+    for (const { value, label } of QTYPES) if (value !== "note") expect(page.steps[1], label).toContain(words[value]);
+  });
+
+  it("explains answer options and skip logic in the words the editor uses", () => {
+    const editor = readFileSync(path.resolve(__dirname, "../../../components/tools/questionnaire-editor.tsx"), "utf8");
+    const steps = page.steps.join(" ");
+    expect(editor).toContain("Answer options (one per line)");
+    expect(steps).toContain("write the answer options one per line");
+    expect(editor).toContain('"Ask this question"');
+    expect(steps).toContain("set 'Ask this question' to question 3 and choose Yes");
   });
 
   it("offers the REDCap data dictionary, in the main language only", () => {

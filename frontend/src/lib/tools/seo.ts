@@ -516,8 +516,8 @@ export const SEO_PAGES: SeoPage[] = [
     ],
     steps: [
       "Add your questions, one per row, with a section name for each.",
-      "Choose an answer type: choose one, choose all that apply, yes or no, a number, a 1 to 5 agreement scale, a date or free text. For choice questions, list the options separated by semicolons.",
-      "Add skip logic where it is needed. To ask a question only when question 3 was answered Yes, write 3 = Yes.",
+      "Choose an answer type: choose one, choose all that apply, yes or no, a number, a rating scale, a date, a time, a GPS location or free text. For choice questions, write the answer options one per line.",
+      "Add skip logic where it is needed. To ask a question only when question 3 was answered Yes, open it, set 'Ask this question' to question 3 and choose Yes.",
       "Read the wording checks and revise the questions that are flagged.",
       "Download the printable questionnaire, the codebook (CSV) and the XLSForm, and pilot the form with a few respondents before you use it.",
     ],
