@@ -99,6 +99,10 @@ test("homepage clips", async ({ browser }, info) => {
   const seed = readSeed(info.project.name);
   let studyId = seed.studyId;
   const TITLE = "Myopia among school children in Kampala";
+  try {
+    const c = await signedInClient(seed.email);
+    await c.from("profiles").update({ full_name: "Demo Researcher" }).eq("id", seed.userId);
+  } catch (e) { console.log(`CLIPERR rename ${(e as Error).message.slice(0, 200)}`); }
 
   await record(browser, info, "project", async (page) => {
     await page.goto("/dashboard");
@@ -235,7 +239,8 @@ test("homepage clips", async ({ browser }, info) => {
     await chart.getByRole("combobox", { name: "Variable" }).selectOption("screen_hours");
     await chart.getByRole("combobox", { name: "Group by" }).selectOption("myopia");
     await say(page, "Charts at 300 dpi for your dissertation");
-    await page.mouse.wheel(0, phone ? 700 : 200);
+    if (phone) await page.locator("svg").filter({ hasText: /screen_hours/ }).first().scrollIntoViewIfNeeded().catch(() => page.mouse.wheel(0, 900));
+    else await page.mouse.wheel(0, 200);
     await page.waitForTimeout(2500);
   });
 
