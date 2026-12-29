@@ -41,9 +41,12 @@ export function exportDataset(format: DatasetFormat, d: Dataset, base: string): 
     case "dta": { const r = writeDta(d, { label: base }); return { bytes: r.bytes, mime: "application/x-stata-dta", filename: `${name}.dta`, notes: r.notes }; }
     case "sav": { const r = writeSav(d, { label: base }); return { bytes: r.bytes, mime: "application/x-spss-sav", filename: `${name}.sav`, notes: r.notes }; }
     case "redcap": {
-      const r = redcapFiles(d, name, base);
+      // A dataset's name can have 120 characters. The browser cuts file names there, which would take ".zip" away, and Windows cannot unzip
+      // very long paths, so these names are shorter. The text file has the full name.
+      const short = name.slice(0, 60).trim();
+      const r = redcapFiles(d, short, base);
       const bytes = zipSync(Object.fromEntries(Object.entries(r.files).map(([file, text]) => [file, strToU8(text)])), { level: 6 });
-      return { bytes, mime: "application/zip", filename: `${name} REDCap.zip`, notes: r.notes };
+      return { bytes, mime: "application/zip", filename: `${short} REDCap.zip`, notes: r.notes };
     }
     case "r": case "do": {
       const csv = `${name}.csv`;

@@ -340,6 +340,14 @@ describe("REDCap export", () => {
     expect(redcap({ variables: [{ name: "t", type: "string", measure: "nominal" }], columns: [Array(9).fill("x".repeat(100_000))] }).steps).toContain("File 2 is large (about 0.9 MB).");
   });
 
+  it("keeps file names short when the dataset's name is long", () => {
+    const name = `${"Baseline and follow-up of children with myopia ".repeat(3).slice(0, 118)}: v12`, r = redcap(awkward, name);
+    expect(r.problems).toEqual([]);
+    expect(r.file.filename).toBe("Baseline and follow-up of children with myopia Baseline and REDCap.zip");
+    expect(Math.max(...Object.keys(unzipSync(r.file.bytes)).map((n) => n.length))).toBeLessThan(90);
+    expect(r.steps).toContain(name);
+  });
+
   it("shows only the first few changes on screen; the text file has them all", () => {
     const d: Dataset = { variables: Array.from({ length: 6 }, (_, i): Variable => ({ name: `visit_${i + 1}`, type: "date", measure: "scale", missingCodes: ["NA"] })), columns: Array.from({ length: 6 }, () => ["NA"]) };
     const r = redcap(d);
