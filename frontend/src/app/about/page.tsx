@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageHeading, PageShell, Prose } from "@/components/marketing/ui";
 
 export const metadata: Metadata = {
@@ -36,7 +37,7 @@ export default function AboutPage() {
         <h2>Where it stands</h2>
         <p>
           Features and prices may change as we learn what researchers need. See the{" "}
-          <a href="/features">features page</a> for the current list.
+          <Link href="/features">features page</Link> for the current list.
         </p>
       </Prose>
     </PageShell>

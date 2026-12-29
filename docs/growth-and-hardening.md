@@ -30,6 +30,16 @@ Search positions for competitive terms ("chi square calculator", position 75 to 
 - Answers on ResearchGate Q&A and similar forums where a calculator or guide answers the question asked. One relevant link, not promotion.
 - Published guides that others can cite: each new guide is a page other sites can link to.
 
+## Feature pages (search)
+
+- Four main features have a public page of their own, built the same way as the calculator pages: `/features/protocol-builder`, `/features/data-studio`, `/features/dissertation-builder` and `/features/manuscript-builder`. Questionnaire Builder (`/tools/questionnaire-builder`) and Literature Explorer (`/literature`) already had public pages, so they are linked to and not repeated.
+- The text is in `src/lib/features/pages.ts`. The route (`app/features/[slug]`) builds the pages statically and gives each one a search title, meta description, canonical URL, Open Graph tags, its own share image, and `WebApplication`, `BreadcrumbList` and `FAQPage` structured data. Any other address under `/features/` is a 404.
+- Search titles stay within 60 characters including the " | ToProt" the site adds, and descriptions within 160. To add a page, add an entry there: the sitemap, the link from its section on `/features` and the tests pick it up. Add its address to `PAGES` in `e2e/public.spec.ts` as well.
+- `/features` keeps every section and its anchor (`/features#data-studio`), because other pages link to them. Each of these sections links to its own page; the writing section links to both the Dissertation Builder and the Manuscript Builder.
+- No feature stands alone, so every page has a "Where this fits in your study" part: the five stages of a project with the page's own stage marked, what reaches the feature, what it passes on, and the software and file formats it works with. The stages are in `src/lib/features/stages.ts` and follow `lib/protocol/pathways.ts`. The sign-up buttons say "Start a free project", because each feature works inside one.
+- Zotero sync, Google Drive and OneDrive are named only while their server settings exist (`src/lib/features/connections.ts`, also used by `/features`). The pages are built with the site, so switching one on shows after the next deploy.
+- Everything on these pages must be true of the app today. `src/lib/features/__tests__/pages.test.ts` compares the names and numbers in the text (statistical methods and the plan each needs, protocol sections, sample size formulas, journals, checklists, chapters) with the lists the app uses, so a change to the app that makes the text wrong fails a test. Limits that live in the database, such as rows or analyses a day, are left to `/pricing`.
+
 ## Research guides (resource center)
 
 - Guides live in `src/lib/resources/articles.ts`. All nine are written as **drafts with status `in_review`**. Nothing is published automatically.
