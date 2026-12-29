@@ -1,0 +1,124 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import FeaturesPage from "../page";
+import * as route from "../[slug]/page";
+import { FEATURE_PAGES, featureHref, relatedFeatures } from "@/lib/features/pages";
+import { PROJECT_STAGES } from "@/lib/features/stages";
+import { FEATURES, SITE_URL } from "@/lib/site";
+
+const params = (slug: string) => ({ params: Promise.resolve({ slug }) });
+const render = async (slug: string) => renderToStaticMarkup(await route.default(params(slug)));
+/** Text as it stands in the markup. */
+const inHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+/** Switches on Zotero sync, Google Drive and OneDrive, as their server settings would. */
+const switchOn = () => {
+  vi.stubEnv("SECRETS_KEY", Buffer.alloc(32, 7).toString("base64"));
+  for (const k of ["GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET", "GOOGLE_PICKER_API_KEY", "GOOGLE_CLOUD_PROJECT_NUMBER", "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"]) vi.stubEnv(k, "x");
+};
+afterEach(() => vi.unstubAllEnvs());
+const jsonLd = (html: string) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]) as Record<string, unknown>);
+
+describe("the feature page route", () => {
+  it("builds the four pages with the site and refuses any other address", async () => {
+    expect(route.dynamicParams).toBe(false);
+    expect(route.generateStaticParams()).toEqual(FEATURE_PAGES.map((p) => ({ slug: p.slug })));
+    await expect(route.default(params("nope"))).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
+    expect(await route.generateMetadata(params("nope"))).toEqual({});
+  });
+
+  it("gives each page its own title, description, canonical address and share details", async () => {
+    for (const p of FEATURE_PAGES) {
+      const meta = await route.generateMetadata(params(p.slug));
+      expect(meta.title).toBe(p.title);
+      expect(meta.description).toBe(p.description);
+      expect(meta.alternates?.canonical).toBe(featureHref(p.slug));
+      expect(meta.openGraph).toMatchObject({ url: featureHref(p.slug), title: `${p.title} | ToProt`, description: p.description });
+      expect(meta.twitter).toMatchObject({ card: "summary_large_image" });
+    }
+  });
+
+  it("shows the recording, the questions, a sign-up button and the related links", async () => {
+    for (const p of FEATURE_PAGES) {
+      const html = await render(p.slug);
+      expect(html.match(/<h1/g), p.slug).toHaveLength(1);
+      expect(html).toContain(p.clip.src);
+      expect(html.match(/href="\/register"/g)!.length, `${p.slug} sign-up`).toBeGreaterThanOrEqual(2);
+      for (const f of relatedFeatures(p)) expect(html, `${p.slug} -> ${f.href}`).toContain(`href="${f.href}"`);
+      const tools = html.slice(html.indexOf("Free calculators and tools"), html.indexOf(p.closing));
+      expect([...tools.matchAll(/href="\/tools\/([^"]+)"/g)].map((m) => m[1]), p.slug).toEqual(p.calculators);
+      expect(html.match(/<details/g), p.slug).toHaveLength(p.faqs.length);
+    }
+  });
+
+  it("shows the feature as one stage of a project, with the other stages a link away", async () => {
+    for (const p of FEATURE_PAGES) {
+      const html = await render(p.slug);
+      const fits = html.slice(html.indexOf('id="fits"'), html.indexOf("When to use it"));
+      expect(html, p.slug).toContain('href="#fits"');
+      const places = PROJECT_STAGES.map((s) => fits.indexOf(`>${s.name}<`));
+      expect(Math.min(...places), `${p.slug}: a stage is missing`).toBeGreaterThan(0);
+      expect(places, `${p.slug}: stages out of order`).toEqual([...places].sort((a, b) => a - b));
+
+      const marked = fits.split("<li").filter((li) => li.includes('aria-current="step"'));
+      expect(marked, p.slug).toHaveLength(1);
+      expect(marked[0]).toContain(`>${PROJECT_STAGES.find((s) => s.id === p.stage)!.name}<`);
+      expect(marked[0]).toContain("You are here");
+      for (const s of PROJECT_STAGES.filter((x) => x.slug)) {
+        if (s.id === p.stage) expect(fits, `${p.slug} links to itself`).not.toContain(`href="${featureHref(s.slug!)}"`);
+        else expect(fits, `${p.slug} -> ${s.slug}`).toContain(`href="${featureHref(s.slug!)}"`);
+      }
+      for (const t of [p.fits, ...p.comesIn, ...p.goesOn]) expect(fits, p.slug).toContain(inHtml(t));
+    }
+  });
+
+  it("starts a project from every one of its own sign-up buttons", async () => {
+    for (const p of FEATURE_PAGES) {
+      const buttons = [...(await render(p.slug)).matchAll(/<a[^>]*href="\/register"[^>]*>([^<]*)/g)].map((m) => m[1]).filter((t) => t !== "Get started");
+      expect(buttons, p.slug).toEqual(["Start a free project", "Start a free project", "Start a free project"]);
+    }
+  });
+
+  it("names Zotero sync and the cloud drives only while they are switched on", async () => {
+    vi.stubEnv("SECRETS_KEY", "");
+    for (const p of FEATURE_PAGES) expect(await render(p.slug), p.slug).not.toMatch(/Zotero sync|Google Drive|OneDrive|\{drives\}/);
+    switchOn();
+    for (const p of FEATURE_PAGES) expect(await render(p.slug), p.slug).toContain("Google Drive and OneDrive");
+  });
+
+  it("describes the page in structured data, with the same questions as on screen", async () => {
+    for (const p of FEATURE_PAGES) {
+      const [app, crumbs, faq] = jsonLd(await render(p.slug));
+      expect(app).toMatchObject({ "@type": "WebApplication", url: `${SITE_URL}${featureHref(p.slug)}`, description: p.description, isPartOf: { name: "ToProt", url: SITE_URL } });
+      expect(crumbs).toMatchObject({ "@type": "BreadcrumbList" });
+      expect((crumbs.itemListElement as { item: string }[]).map((i) => i.item)).toEqual([`${SITE_URL}/features`, `${SITE_URL}${featureHref(p.slug)}`]);
+      expect(faq["@type"]).toBe("FAQPage");
+      expect((faq.mainEntity as { name: string }[]).map((q) => q.name)).toEqual(p.faqs.map((f) => f.q));
+    }
+  });
+});
+
+describe("/features", () => {
+  const html = renderToStaticMarkup(FeaturesPage());
+  /** The markup of one section, from its anchor to the next one. */
+  const section = (slug: string) => { const at = html.indexOf(`id="${slug}"`); return html.slice(at, html.indexOf(` id="`, at + 10)); };
+
+  it("keeps an anchor for every feature, because other pages link to them", () => {
+    for (const f of FEATURES) expect(html.split(`id="${f.slug}"`).length - 1, f.slug).toBe(1);
+  });
+
+  it("links each section to its feature's own page", () => {
+    for (const p of FEATURE_PAGES) expect(section(p.section), p.slug).toContain(`href="${featureHref(p.slug)}"`);
+  });
+
+  it("names Zotero sync and the cloud drives only while they are switched on", () => {
+    const sync = "Connect a project to your Zotero library", drives = "You can also save documents to Google Drive or OneDrive.";
+    vi.stubEnv("SECRETS_KEY", "");
+    const off = renderToStaticMarkup(FeaturesPage());
+    expect(off).not.toContain(sync);
+    expect(off).not.toContain("You can also save documents to");
+    switchOn();
+    const on = renderToStaticMarkup(FeaturesPage());
+    expect(on).toContain(sync);
+    expect(on).toContain(drives);
+  });
+});

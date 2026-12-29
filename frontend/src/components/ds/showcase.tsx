@@ -30,10 +30,13 @@ export function ProductScreenshot({ src, alt, width, height, caption, address, k
   );
 }
 
-/** One important feature: a short explanation on one side and the product on the other. Alternate `reverse` down a page. */
+type ShowcaseLink = { label: string; href: string };
+
+/** One important feature: a short explanation on one side and the product on the other. Alternate `reverse` down a page. `cta` is one link or several. */
 export function FeatureShowcase({ icon, tone = "cobalt", eyebrow, title, description, benefits, cta, media, reverse = false, id }: {
-  icon: LucideIcon; tone?: Tone; eyebrow: string; title: string; description: string; benefits?: string[]; cta?: { label: string; href: string }; media: ReactNode; reverse?: boolean; id?: string;
+  icon: LucideIcon; tone?: Tone; eyebrow: string; title: string; description: string; benefits?: string[]; cta?: ShowcaseLink | ShowcaseLink[]; media: ReactNode; reverse?: boolean; id?: string;
 }) {
+  const links = cta ? [cta].flat() : [];
   return (
     <div id={id} className="grid items-center gap-8 lg:grid-cols-2 lg:gap-14">
       <div className={reverse ? "lg:order-2" : ""}>
@@ -50,7 +53,11 @@ export function FeatureShowcase({ icon, tone = "cobalt", eyebrow, title, descrip
             ))}
           </ul>
         )}
-        {cta && <Link href={cta.href} className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">{cta.label}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>}
+        {links.length > 0 && (
+          <p className="mt-6 flex flex-wrap gap-x-6 gap-y-3">
+            {links.map((l) => <Link key={l.href} href={l.href} className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">{l.label}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>)}
+          </p>
+        )}
       </div>
       <div className={`min-w-0 ${reverse ? "lg:order-1" : ""}`}>{media}</div>
     </div>

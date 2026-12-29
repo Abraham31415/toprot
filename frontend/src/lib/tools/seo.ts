@@ -1,3 +1,7 @@
+import type { ClipSource } from "@/components/marketing/home/clip";
+import type { NumberedStep } from "@/components/marketing/numbered-steps";
+import { CLIPS } from "@/lib/clips";
+import type { StudyPlace } from "@/lib/features/pages";
 import { CALCULATORS } from "./registry";
 import { internalSlugFor, publicSlugFor } from "./aliases";
 
@@ -29,6 +33,21 @@ export type WorkedExample = {
   check: string[];
 };
 
+/** For a tool whose work goes on inside a ToProt project: what to do once it is finished, and where it fits in a study. */
+export type ToolInStudy = {
+  /** One line right under the tool, with a link down to what comes after it. */
+  pointer: string;
+  after: {
+    title: string;
+    lead: string;
+    steps: NumberedStep[];
+    /** Which plans allow it. The limits themselves are on the pricing page, because they can change. */
+    plans: string;
+    clip: ClipSource;
+  };
+  place: StudyPlace;
+};
+
 export type SeoPage = {
   /** Public address: /tools/<slug>. */
   slug: string;
@@ -51,6 +70,10 @@ export type SeoPage = {
   /** Heading for the formula box, worded the way people search for it ("Relative risk formula"). Defaults to "Formula". */
   formulaName?: string;
   example?: WorkedExample;
+  /** What the shared headings call the tool ("When to use this builder"). Defaults to "calculator". */
+  noun?: "builder";
+  /** Only the Questionnaire Builder has this: what it makes can be published in a project, and the responses analysed there. */
+  study?: ToolInStudy;
 };
 
 export const SEO_PAGES: SeoPage[] = [
@@ -506,13 +529,53 @@ export const SEO_PAGES: SeoPage[] = [
     ],
     alsoTools: ["data-dictionary-builder", "variables-and-definitions-builder", "consent-ethics-template-builder", "research-question-builder"],
     faqs: [
-      { q: "Is the questionnaire builder free?", a: "Yes. It runs in your browser and needs no account. A free account is needed only to save the questions into a study protocol." },
+      { q: "Is the questionnaire builder free?", a: "Yes. You can write the questions, set skip logic and preview the form without an account. The Build button checks the wording and makes the codebook and the files to download. Building needs a free account, and so does saving the questionnaire to a project. Your questions stay in your browser while you sign in." },
       { q: "Can I use the questionnaire in KoBoToolbox or ODK?", a: "Yes. Download the XLSForm and import it into KoBoToolbox or ODK. Preview the form there and test the skip logic before collecting data." },
+      { q: "Can I use the questionnaire in REDCap?", a: "Yes. Build the questionnaire and download the REDCap data dictionary (.csv). In REDCap, upload it under Project Setup, Data Dictionary, then check the form before collecting data. The dictionary holds the main language only." },
+      { q: "Can people answer the questionnaire online?", a: "Yes. Save it to a ToProt project, publish it as a web form and turn on its public link. Respondents agree to your consent text, then answer on a phone or a computer. Every plan includes this. Plans differ in how many forms can be open and how many responses they take each month." },
       { q: "What is a double-barrelled question?", a: "A question that asks about two things at once, such as 'Was the clinic clean and were the staff friendly?'. A respondent who agrees with one part and not the other cannot answer it. Split it into two questions." },
       { q: "What is a codebook?", a: "A list of every variable with its name, question text, type and answer codes. It keeps data entry, cleaning and analysis consistent, and it belongs with the protocol." },
       { q: "Does the builder check that my questionnaire is valid?", a: "No. It checks wording patterns only. A questionnaire still needs review by someone who knows the topic and a pilot test, and you should use a validated scale where one exists." },
     ],
     guides: ["how-to-write-a-research-protocol"],
+    noun: "builder",
+    study: {
+      pointer: "Ready to collect answers? Publish the questionnaire as a web form or a public link, and get the responses as a labelled dataset.",
+      after: {
+        title: "After the questions are written",
+        lead: "Save the questionnaire to a ToProt project, and you can collect and analyse the answers in the same place.",
+        steps: [
+          { title: "Publish it as a web form", text: "You and your project's editors enter responses on a phone or a computer, one question at a time, with the skip logic and allowed ranges you set." },
+          { title: "Or share a public link", text: "Anyone with the link can answer after agreeing to your consent text. You can limit the number of responses, set a closing date and turn the link off." },
+          { title: "Turn the responses into a dataset", text: "Send them to Data Studio in one step. The columns arrive with your question labels, answer codes, allowed ranges and missing-value codes. When more responses come in, update the dataset and your cleaning is applied again." },
+          { title: "Analyse them in Data Studio", text: "Clean the data, run the tests and make charts. A result you link to an objective appears in the results chapter of your ToProt dissertation.", link: { label: "See what Data Studio does", href: "/features/data-studio" } },
+        ],
+        plans: "Every plan, including the free one, can publish a form, share its public link and send the responses to Data Studio. Plans differ in how many forms can be open and how many responses they take each month. On paid plans, editors can enter responses too. Advanced and Teams add data collectors and double entry.",
+        clip: CLIPS.questionnaire,
+      },
+      place: {
+        stage: "execution",
+        fits: "Questionnaires belong to the third stage of a ToProt project, Research execution, together with Data Studio. The protocol says what to measure, the questionnaire collects it and Data Studio analyses it.",
+        comesIn: [
+          "The KoBo form your protocol makes from its variables. Import it here, and each variable becomes a question to reword.",
+          "The protocol version in force. Every version of the questionnaire records the one it was saved under.",
+        ],
+        goesTo: "Data Studio and your documents",
+        goesOn: [
+          "The responses, as a dataset with its labels, answer codes and allowed ranges in place.",
+          "Questions you add to the protocol's variables when you save. Their columns in the dataset are linked to those variables.",
+          "The latest version, for the appendix of your protocol, the ethics package and the publication package.",
+        ],
+        worksWith: [
+          { name: "KoBoToolbox and ODK", text: "Download the questionnaire as an XLSForm, or import one you already have and edit it here." },
+          { name: "REDCap", text: "Download a data dictionary (.csv) and upload it in REDCap under Project Setup, Data Dictionary." },
+          { name: "Data collected in KoBoToolbox or REDCap", text: "Import the file they export into Data Studio. Columns named as in the questionnaire can take its labels in one step." },
+          { name: "Word and PDF", text: "Download a printable form in Word, or save it as a PDF through your browser's print dialog." },
+          { name: "Codebook (CSV)", text: "Download a list of every variable with its question, type and answer codes." },
+        ],
+        paths: "No stage is locked, so you can start with the questionnaire. For a survey that is not part of a research study, a data collection project holds questionnaires and datasets without a protocol, and a questionnaire can move into a research project later.",
+      },
+    },
   },
   // Added December 2026: pages that Search Console showed close to the first page of results (positions 11 to 18).
   {

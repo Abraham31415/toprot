@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { ButtonLink, Container, JsonLd, PageShell } from "@/components/marketing/ui";
+import { ToolInStudy } from "@/components/marketing/tool-in-study";
 import { ToolRunner } from "@/components/tools/tool-runner";
 import { CALCULATORS, getCalculator } from "@/lib/tools/registry";
 import { SLUG_ALIASES, publicSlugFor } from "@/lib/tools/aliases";
@@ -60,6 +61,23 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
     .slice(0, 4);
   const guides = [...new Map([...publishedGuidesForTool(slug), ...publishedGuidesForTool(tool.slug)].map((g) => [g.slug, g])).values()];
   const heading = seo?.h1 ?? TOOL_TITLES[slug]?.h1 ?? tool.name;
+  const noun = seo?.noun ?? "calculator";
+  // The Questionnaire Builder's work goes on inside a project, so its page also shows what comes next, between the help text and the questions.
+  const study = seo?.study;
+  const runner = <ToolRunner slug={tool.slug} />;
+  const faqs = seo && (
+    <section>
+      <h2 className="text-xl font-semibold text-navy">Frequently asked questions</h2>
+      <dl className="mt-3 space-y-5">
+        {seo.faqs.map((f) => (
+          <div key={f.q}>
+            <dt className="font-semibold text-navy">{f.q}</dt>
+            <dd className="mt-1 text-navy/85">{f.a}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 
   return (
     <SignedInFrame>
@@ -114,7 +132,14 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
         <p className="mt-3 max-w-2xl text-lg text-navy/75">{seo?.lead ?? tool.description}</p>
 
         <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <ToolRunner slug={tool.slug} />
+          {study ? (
+            <div className="min-w-0">
+              {runner}
+              <p className="text-sm text-navy/75 print:hidden">
+                {study.pointer} <a href="#after" className="font-medium text-cobalt underline underline-offset-2">See how it works</a>
+              </p>
+            </div>
+          ) : runner}
 
           <aside className="space-y-6 text-sm text-navy/85">
             <section>
@@ -167,7 +192,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
               </section>
             )}
             <section>
-              <h2 className="text-xl font-semibold text-navy">When to use this calculator</h2>
+              <h2 className="text-xl font-semibold text-navy">{`When to use this ${noun}`}</h2>
               <ul className="mt-3 list-disc space-y-2 pl-5 text-navy/85">
                 {seo.whenToUse.map((x) => <li key={x}>{x}</li>)}
               </ul>
@@ -184,18 +209,15 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
                 {seo.interpret.map((x) => <p key={x}>{x}</p>)}
               </div>
             </section>
-            <section>
-              <h2 className="text-xl font-semibold text-navy">Frequently asked questions</h2>
-              <dl className="mt-3 space-y-5">
-                {seo.faqs.map((f) => (
-                  <div key={f.q}>
-                    <dt className="font-semibold text-navy">{f.q}</dt>
-                    <dd className="mt-1 text-navy/85">{f.a}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
+            {!study && faqs}
           </div>
+        )}
+
+        {study && (
+          <>
+            <ToolInStudy study={study} />
+            <div className="mt-14 max-w-3xl">{faqs}</div>
+          </>
         )}
 
         {guides.length > 0 && (
@@ -216,7 +238,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
 
         {(alsoLinks.length > 0 || related.length > 0) && (
           <section className="mt-12 print:hidden">
-            <h2 className="text-lg font-semibold text-navy">{alsoLinks.length > 0 ? "Related calculators" : "Related tools"}</h2>
+            <h2 className="text-lg font-semibold text-navy">{alsoLinks.length > 0 ? `Related ${noun}s` : "Related tools"}</h2>
             <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {[...alsoLinks, ...related].map((r) => (
                 <li key={r.href}>
@@ -229,7 +251,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
           </section>
         )}
 
-        <CiteTool name={heading} url={url} />
+        <CiteTool name={heading} url={url} noun={noun} />
 
         <section className="mt-12 rounded-xl border border-line bg-white p-5 print:hidden">
           <h2 className="text-lg font-semibold text-navy">Use this in a full research protocol</h2>

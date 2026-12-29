@@ -12,7 +12,7 @@ const noSubscribe = () => () => {};
 const todayKey = () => new Date().toDateString();
 const noDateOnServer = () => null;
 
-/** APA 7 and Vancouver references for a calculator page, so students and authors can cite the tool they used. */
+/** APA 7 and Vancouver references for a tool's page, so students and authors can cite the tool they used. */
 export function citations(name: string, url: string, today: Date | null): { style: string; text: string }[] {
   const apaDate = today ? `${MONTHS_LONG[today.getMonth()]} ${today.getDate()}, ${today.getFullYear()}` : "[date]";
   const vanDate = today ? `${today.getFullYear()} ${MONTHS[today.getMonth()]} ${today.getDate()}` : "[date]";
@@ -22,7 +22,7 @@ export function citations(name: string, url: string, today: Date | null): { styl
   ];
 }
 
-export function CiteTool({ name, url }: { name: string; url: string }) {
+export function CiteTool({ name, url, noun = "calculator" }: { name: string; url: string; noun?: "calculator" | "builder" }) {
   const key = useSyncExternalStore(noSubscribe, todayKey, noDateOnServer);
   const [copied, setCopied] = useState<string | null>(null);
   const items = citations(name, url, key ? new Date(key) : null);
@@ -37,8 +37,8 @@ export function CiteTool({ name, url }: { name: string; url: string }) {
   };
   return (
     <section className="mt-12 print:hidden" aria-labelledby="cite-heading">
-      <h2 id="cite-heading" className="text-lg font-semibold text-navy">Cite this calculator</h2>
-      <p className="mt-1 max-w-2xl text-sm text-navy/75">If you used this calculator in a protocol, thesis or paper, you can cite it as follows.</p>
+      <h2 id="cite-heading" className="text-lg font-semibold text-navy">{`Cite this ${noun}`}</h2>
+      <p className="mt-1 max-w-2xl text-sm text-navy/75">{`If you used this ${noun} in a protocol, thesis or paper, you can cite it as follows.`}</p>
       <ul className="mt-3 grid grid-cols-1 gap-3">
         {items.map((c) => (
           <li key={c.style} className="flex items-start gap-3 rounded-lg border border-line bg-white p-3">
