@@ -53,7 +53,7 @@ function PlanColumn({ c }: { c: PlanCard }) {
   const free = c.monthlyUsd === 0;
   const recommended = c.key === RECOMMENDED_PLAN;
   return (
-    <li className={`flex flex-col rounded-card border bg-surface p-6 ${recommended ? "border-primary shadow-raised" : "border-line shadow-card"}`}>
+    <li className={`flex flex-col rounded-card border bg-surface p-6 sm:w-[calc(50%-0.5rem)] lg:w-[calc(25%-0.75rem)] ${recommended ? "border-primary shadow-raised" : "border-line shadow-card"}`}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-ink">{c.name}</h3>
         {recommended && <PlanBadge>Recommended</PlanBadge>}
@@ -206,9 +206,9 @@ export default async function Home() {
 
       <Section labelledBy="plans-h">
         <Container>
-          <SectionHeader id="plans-h" align="center" title="Free to start. Upgrade when your study grows." lead="Free covers the calculators and the whole workspace for your first project. Paid plans add more projects, regression and meta-analysis in Data Studio, the full AI research assistant and AI credits every month." />
+          <SectionHeader id="plans-h" align="center" title="Free to start. Upgrade when your study grows." lead="Free covers the calculators and the whole workspace. Paid plans add more projects, regression and meta-analysis in Data Studio, the full AI research assistant and AI credits every month." />
           {plans.length > 0 ? (
-            <ul className="mx-auto mt-10 grid max-w-md gap-4 sm:max-w-none sm:grid-cols-2 lg:grid-cols-4">
+            <ul className="mx-auto mt-10 flex max-w-md flex-col gap-4 sm:max-w-none sm:flex-row sm:flex-wrap sm:justify-center">
               {plans.map((c) => <PlanColumn key={c.key} c={c} />)}
             </ul>
           ) : null}
