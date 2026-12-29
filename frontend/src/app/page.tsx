@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight, BookOpenCheck, Calculator, Database, Globe2, Link2, Lock,
-  MonitorPlay, ShieldCheck, Sparkles, type LucideIcon,
+  MonitorPlay, Search, ShieldCheck, Sparkles, type LucideIcon,
 } from "lucide-react";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
 import { ResearchStack } from "@/components/marketing/research-stack";
@@ -27,6 +27,15 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
 };
+
+// Example questions under the hero. Each opens a plain PubMed keyword search in the Literature Explorer: public, free and without AI,
+// so a visitor can try it without an account and without spending AI credits.
+const TRY_SEARCHES = [
+  { q: "How common is myopia in school children?", keywords: "myopia prevalence school children" },
+  { q: "What improves blood pressure control in primary care?", keywords: "blood pressure control primary care intervention" },
+  { q: "Does preventive treatment reduce malaria in pregnancy?", keywords: "intermittent preventive treatment malaria pregnancy" },
+  { q: "What predicts loss to follow-up in HIV care?", keywords: "loss to follow-up HIV care predictors" },
+];
 
 // Plans and prices are read from the database (as on the pricing page), so the page is rebuilt every 5 minutes.
 export const revalidate = 300;
@@ -125,6 +134,19 @@ export default async function Home() {
             <div className="mt-8 flex flex-wrap gap-3">
               <ButtonLink href="/register" size="lg">Start researching free</ButtonLink>
               <ButtonLink href="/tools" variant="secondary" size="lg">Explore research tools</ButtonLink>
+            </div>
+            <div className="mt-8">
+              <p className="text-sm font-medium text-ink-muted">Try a literature search, no account needed:</p>
+              <ul className="mt-2.5 flex flex-wrap gap-2">
+                {TRY_SEARCHES.map((t) => (
+                  <li key={t.q}>
+                    <Link href={`/literature?${new URLSearchParams({ source: "pubmed", keywords: t.keywords })}`}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-sm text-ink transition-colors hover:border-primary hover:text-primary">
+                      <Search className="h-3.5 w-3.5 flex-none text-ink-muted" aria-hidden="true" />{t.q}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
           <ResearchStack className="w-full max-w-[560px] lg:justify-self-end" />
