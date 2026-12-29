@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import {
-  ArrowRight, BookOpenCheck, Calculator, Database, Globe2, Link2, Lock,
+  ArrowRight, BookOpenCheck, Calculator, Check, Database, Globe2, Link2, Lock,
   MonitorPlay, ShieldCheck, Sparkles, type LucideIcon,
 } from "lucide-react";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
@@ -10,7 +11,7 @@ import { ButtonLink } from "@/components/ds/button";
 import { CTASection } from "@/components/ds/card";
 import { IconWrapper, type Tone } from "@/components/ds/icons";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
-import { PlanBadge } from "@/components/ds/pricing";
+import { Accordion, PlanBadge } from "@/components/ds/pricing";
 import { CapabilityTabs } from "@/components/marketing/home/capability-tabs";
 import { ScreenClip, WalkthroughVideo } from "@/components/marketing/home/clip";
 import { Lifecycle } from "@/components/marketing/home/lifecycle";
@@ -34,10 +35,32 @@ export const revalidate = 300;
 // What sets ToProt apart. Each line states something the product does today.
 const DIFFERENT: { title: string; line: string; icon: LucideIcon; tone: Tone }[] = [
   { title: "One connected workflow", line: "Enter your study once. Each stage builds on the last, from the first idea to the article.", icon: Link2, tone: "cobalt" },
-  { title: "Data and documents together", line: "Datasets, forms, references, PDFs and drafts live in the same project, with files from your device, Google Drive or OneDrive.", icon: Database, tone: "teal" },
-  { title: "AI made for research", line: "Drafts use only the papers you filed, AI text is labelled, and values taken from a PDF come with a quote checked word for word.", icon: Sparkles, tone: "violet" },
-  { title: "Research from Africa, not left out", line: "Filter searches by authors' country and repeat them on African Index Medicus, Global Index Medicus and AJOL.", icon: Globe2, tone: "terracotta" },
+  { title: "Data and documents together", line: "Keep your datasets, questionnaires, references, PDFs and research documents together. Access your work across every stage of your project.", icon: Database, tone: "teal" },
+  { title: "AI you can verify", line: "Generate research drafts grounded in your own literature. AI-generated content is clearly labelled, and extracted information comes with source quotations for verification.", icon: Sparkles, tone: "violet" },
+  { title: "Search beyond the usual databases", line: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once, filter by where the authors work, and repeat the search on regional indexes most tools miss, such as Global Index Medicus and AJOL.", icon: Globe2, tone: "terracotta" },
 ];
+
+/** Databases ToProt searches itself: the Literature Explorer's sources and the review's trial registry search. */
+const SEARCHED = ["PubMed", "Europe PMC", "OpenAlex", "Semantic Scholar", "Crossref", "ClinicalTrials.gov"];
+
+/** What ToProt checks about a reference, each something it does today, shown on a clearly made-up sample reference. */
+const REFERENCE_CHECKS = [
+  "Details taken from its DOI or PubMed record",
+  "Retraction status checked with the source",
+  "Not a duplicate of a reference you already have",
+  "Free full text found where one exists",
+];
+
+const FAQ = [
+  { q: "Do I need an account?", a: "The research calculators work without one. Projects, the protocol builder, questionnaires, Data Studio and the writing tools need a free account, and no payment details." },
+  { q: "Is my research private?", a: "Your projects are private to you and the people you add. We do not sell your data or use your projects for advertising, and our administrator tools do not show the content of your projects." },
+  { q: "How does ToProt use AI?", a: "AI is optional and uses credits. Drafts use only the papers you filed, AI text is labelled, and values taken from a PDF come with a quote checked against it. Statistics in Data Studio never use AI or credits." },
+  { q: "Can I take my work elsewhere?", a: "Yes. Export documents to Word, references to RIS, BibTeX or EndNote, and datasets to CSV, Stata, SPSS or REDCap." },
+  { q: "Does it work on a phone?", a: "Yes. Every screen is tested at phone and laptop width, so you can work between clinics, lectures and data collection." },
+];
+
+/** The connected workflow as a short sequence, shown under "One connected workflow". */
+const FLOW = ["Study idea", "Protocol", "Data collection", "Analysis", "Dissertation", "Manuscript"];
 
 const TRUST: { title: string; line: string; icon: LucideIcon }[] = [
   { title: "Methods you can check", line: "Every calculator shows its formula, steps, assumptions and references. Every Data Studio analysis states its assumptions.", icon: BookOpenCheck },
@@ -131,12 +154,25 @@ export default async function Home() {
         </Container>
       </section>
 
+      <div className="border-b border-line bg-surface">
+        <Container className="flex flex-col gap-2 py-5 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6">
+          <span className="font-medium text-ink-muted">Searches</span>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1.5 font-semibold text-ink">
+            {SEARCHED.map((d) => <li key={d}>{d}</li>)}
+          </ul>
+          <span className="text-ink-muted">and links to Global Index Medicus, African Index Medicus and AJOL</span>
+        </Container>
+      </div>
+
       <Section id="demo" tone="white" labelledBy="demo-h">
         <Container>
           <SectionHeader id="demo-h" align="center" eyebrow="See it at work" title="Follow one study from idea to article" lead="Create the project, write the protocol, build the questionnaire, import the data, run the analysis, then start the dissertation and the paper." />
           <div className="mx-auto mt-10 max-w-4xl">
             <WalkthroughVideo clip={WALKTHROUGH} duration={WALKTHROUGH.duration} />
-            <p className="type-support mt-4 text-center">See how one research project moves through all five stages in ToProt.</p>
+            <p className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal/10 px-2.5 py-0.5 text-xs font-semibold text-teal-ink"><span className="h-1.5 w-1.5 rounded-full bg-teal" aria-hidden="true" />Real run, recorded · shown 1.6× faster</span>
+              <span className="type-support">See how one research project moves through all five stages in ToProt.</span>
+            </p>
             <div className="mt-6 flex justify-center"><ButtonLink href="/register" size="lg">Start your research project</ButtonLink></div>
           </div>
         </Container>
@@ -193,6 +229,14 @@ export default async function Home() {
       <Section tone="white" labelledBy="different-h">
         <Container>
           <SectionHeader id="different-h" title="Why ToProt is different" />
+          <ol aria-label="The connected workflow" className="mt-8 flex flex-wrap items-center gap-x-1.5 gap-y-2">
+            {FLOW.map((f, i) => (
+              <li key={f} className="flex items-center gap-1.5">
+                <span className={`rounded-full border px-3 py-1 text-sm font-medium ${i === 0 ? "border-primary bg-primary text-white" : "border-line bg-surface text-ink"}`}>{f}</span>
+                {i < FLOW.length - 1 && <ArrowRight className="h-3.5 w-3.5 text-primary" aria-hidden="true" />}
+              </li>
+            ))}
+          </ol>
           <ul className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
             {DIFFERENT.map((d) => (
               <li key={d.title}>
@@ -202,6 +246,28 @@ export default async function Home() {
               </li>
             ))}
           </ul>
+          <div className="mt-12 grid gap-6 lg:grid-cols-2">
+            <figure className="min-w-0 overflow-hidden rounded-frame border border-line bg-surface shadow-card">
+              <Image src="/screenshots/home-stages.webp" width={1110} height={190} sizes="(min-width: 1024px) 560px, 100vw" loading="lazy" className="block h-auto w-full"
+                alt="A project page showing its five stages in a row: Research project, Full protocol builder (current), Research execution, Dissertation builder and Manuscript builder, with the protocol tabs below." />
+              <figcaption className="type-caption border-t border-line bg-canvas px-4 py-2">Every project shows the stages it goes through and where it stands.</figcaption>
+            </figure>
+            <figure className="min-w-0 overflow-hidden rounded-frame border border-line bg-surface shadow-card">
+              <Image src="/screenshots/home-literature.webp" width={1110} height={360} sizes="(min-width: 1024px) 560px, 100vw" loading="lazy" className="block h-auto w-full"
+                alt="Literature Explorer results filtered to East African authors: links to repeat the search on Global Index Medicus, African Index Medicus and AJOL, and a paper with its journal, DOI, a link to the original and a free version." />
+              <figcaption className="type-caption border-t border-line bg-canvas px-4 py-2">A search filtered by authors&apos; country, with each paper&apos;s DOI and a link to the original.</figcaption>
+            </figure>
+          </div>
+          <figure className="mx-auto mt-6 max-w-2xl rounded-frame border border-line bg-surface p-5 shadow-card sm:p-6">
+            <p className="type-eyebrow !text-[0.7rem]">Sample reference</p>
+            <p className="mt-2 text-sm leading-6 text-ink">Example A, Sample B. Myopia among school children: a sample reference. <i>Sample Journal of Demonstrations</i>. 2024;12(3):45-67.</p>
+            <ul className="mt-4 grid gap-2 border-t border-line pt-4 sm:grid-cols-2">
+              {REFERENCE_CHECKS.map((c) => (
+                <li key={c} className="flex items-start gap-2 text-sm text-ink-soft"><Check className="mt-0.5 h-4 w-4 flex-none text-teal-ink" aria-hidden="true" />{c}</li>
+              ))}
+            </ul>
+            <figcaption className="type-caption mt-4">What ToProt checks as you find and add references, shown on a made-up example.</figcaption>
+          </figure>
         </Container>
       </Section>
 
@@ -235,6 +301,15 @@ export default async function Home() {
           <p className="type-support mt-10 border-t border-line pt-6">
             Read our <Link href="/privacy" className="font-medium text-primary hover:underline">privacy policy</Link> and <Link href="/terms#ai" className="font-medium text-primary hover:underline">how AI works in ToProt</Link>.
           </p>
+        </Container>
+      </Section>
+
+      <Section tone="white" labelledBy="faq-h">
+        <Container>
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-16">
+            <h2 id="faq-h" className="type-section">Questions researchers ask</h2>
+            <Accordion items={FAQ} />
+          </div>
         </Container>
       </Section>
 

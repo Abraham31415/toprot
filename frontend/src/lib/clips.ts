@@ -6,7 +6,7 @@
 import type { ClipSource } from "@/components/marketing/home/clip";
 
 /** Each recording, with the side menu cropped away. */
-const app = (name: string, label: string): ClipSource => ({ src: `/video/${name}-wide.mp4`, poster: `/video/${name}-wide.webp`, width: 1110, height: 768, label });
+const app = (name: string, label: string): ClipSource => ({ src: `/video/${name}-wide.mp4`, poster: `/video/${name}-wide.webp`, width: 960, height: 664, label });
 
 export const CLIPS = {
   project: app("project", "Creating a research project and choosing its study design."),
@@ -20,6 +20,6 @@ export const CLIPS = {
 } satisfies Record<string, ClipSource>;
 
 export const WALKTHROUGH: ClipSource & { duration: string } = {
-  src: "/video/walkthrough.mp4", poster: "/video/walkthrough.webp", width: 1280, height: 720, duration: "1 min 29 s",
+  src: "/video/walkthrough.mp4", poster: "/video/walkthrough.webp", width: 1280, height: 720, duration: "1 min 47 s",
   label: "A walkthrough of one study in ToProt: creating the project, writing the protocol, building and filling a questionnaire, importing a dataset, running an analysis, and starting the dissertation and the journal article.",
 };
