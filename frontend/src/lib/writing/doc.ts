@@ -13,7 +13,9 @@ export type DocNode = {
   marks?: Mark[];
   text?: string;
 };
-export type Doc = { type: "doc"; content: DocNode[] };
+/** resultsPlaced: the Data Studio results already placed in this document once (lib/writing/results-fill.ts), so one the writer removed is not placed again. */
+export type DocAttrs = { resultsPlaced?: string[] };
+export type Doc = { type: "doc"; content: DocNode[]; attrs?: DocAttrs };
 
 export const EMPTY_DOC: Doc = { type: "doc", content: [] };
 
@@ -24,13 +26,17 @@ const MAX_NODES = 150_000;
 const MAX_DEPTH = 24;
 const MAX_TEXT = 200_000;
 
-const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock", "horizontalRule", "table", "tableRow", "tableCell", "tableHeader", "figure", "protocolBlock"]);
+const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock", "horizontalRule", "table", "tableRow", "tableCell", "tableHeader", "figure", "protocolBlock", "aiDraft"]);
 const INLINES = new Set(["text", "hardBreak", "citation"]);
 // insertion and deletion are suggested edits (track changes, lib/writing/track-changes.ts): who made each and when.
 const MARKS = new Set(["bold", "italic", "underline", "strike", "code", "superscript", "subscript", "link", "insertion", "deletion"]);
 
 export const FIGURE_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpe?g|gif)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const HASH = /^[0-9a-f]{8}$/;
+/** A placed result: a table of an analysis (by its re-run series and table number) or a saved chart. */
+export const RESULT_KEY = /^(t:[0-9a-f]{8}:\d{1,2}|c:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const MAX_PLACED = 600;
 
 export class DocError extends Error {
   name = "DocError";
@@ -69,12 +75,25 @@ function cleanAttrs(node: DocNode, manuscriptId: string | null): Record<string, 
       // A table copied from a saved Data Studio analysis remembers its source, so it can be updated later (lib/writing/linked-table.ts).
       if (a.linkedAnalysis == null) return undefined;
       if (typeof a.linkedAnalysis !== "string" || !UUID.test(a.linkedAnalysis)) throw new DocError("A linked table points to an unknown analysis.");
-      return { linkedAnalysis: a.linkedAnalysis, linkedTable: int(a.linkedTable, 0, 50, 0) };
+      const out: Record<string, unknown> = { linkedAnalysis: a.linkedAnalysis, linkedTable: int(a.linkedTable, 0, 50, 0) };
+      // linkedHash: the table's text as placed or last updated, so an edit made here is noticed and kept; linkChanged: the result
+      // changed in Data Studio after such an edit, and the table was left as the writer made it.
+      if (typeof a.linkedHash === "string" && HASH.test(a.linkedHash)) out.linkedHash = a.linkedHash;
+      if (a.linkChanged === true) out.linkChanged = true;
+      return out;
     }
     case "protocolBlock": {
       // Text placed from the protocol, which remembers which part and version it came from (lib/writing/protocol-blocks.ts).
       if (!isProtocolBlockId(a.field)) throw new DocError("A protocol block points to an unknown part of the protocol.");
       return { field: a.field, version: int(a.version, 1, 100000, 1), hash: typeof a.hash === "string" && /^[0-9a-f]{8}$/.test(a.hash) ? a.hash : "00000000" };
+    }
+    case "aiDraft": {
+      // Results text drafted by AI from saved Data Studio results (lib/writing/results-fill.ts), kept apart until the writer accepts it.
+      const analyses = Array.isArray(a.analyses) ? a.analyses.filter((x): x is string => typeof x === "string" && UUID.test(x)).slice(0, 6) : [];
+      const untraced = Array.isArray(a.untraced) ? a.untraced.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 40).slice(0, 20) : [];
+      const out: Record<string, unknown> = { objective: typeof a.objective === "string" && UUID.test(a.objective) ? a.objective : null, analyses, untraced };
+      if (a.outdated === true) out.outdated = true;
+      return out;
     }
     case "figure": {
       const path = typeof a.path === "string" ? a.path : "";
@@ -156,6 +175,9 @@ function cleanNode(n: unknown, depth: number, budget: Budget, manuscriptId: stri
   if (type === "protocolBlock" && (!out.content?.length || out.content.some((c) => !PROTOCOL_BLOCK_CHILDREN.has(c.type)))) {
     throw new DocError("A protocol block can only hold paragraphs, lists and tables.");
   }
+  if (type === "aiDraft" && (!out.content?.length || out.content.some((c) => c.type !== "paragraph"))) {
+    throw new DocError("An AI draft can only hold paragraphs.");
+  }
   return out;
 }
 
@@ -167,7 +189,16 @@ export function validateDoc(input: unknown, manuscriptId: string | null = null):
   const content = (input as DocNode).content ?? [];
   if (!Array.isArray(content)) throw new DocError("Invalid content.");
   const budget: Budget = { nodes: 0 };
-  return { type: "doc", content: content.map((c) => cleanNode(c, 1, budget, manuscriptId)) };
+  const out: Doc = { type: "doc", content: content.map((c) => cleanNode(c, 1, budget, manuscriptId)) };
+  const placed = cleanPlaced((input as { attrs?: DocAttrs }).attrs?.resultsPlaced);
+  if (placed.length) out.attrs = { resultsPlaced: placed };
+  return out;
+}
+
+/** The valid, distinct result keys of a resultsPlaced list. */
+export function cleanPlaced(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((k): k is string => typeof k === "string" && RESULT_KEY.test(k)))].slice(-MAX_PLACED);
 }
 
 // ---- Reading a document ----
@@ -251,7 +282,7 @@ export function dropMissingCitations(doc: Doc, known: Set<string>): { doc: Doc; 
     }
     return [n.content ? { ...n, content: walk(n.content) } : n];
   });
-  return { doc: { type: "doc", content: walk(doc.content) }, removed };
+  return { doc: { ...doc, type: "doc", content: walk(doc.content) }, removed };
 }
 
 /**
@@ -273,7 +304,7 @@ export function repointCitations(doc: Doc, from: Set<string>, to: string): { doc
     }
     return n.content ? { ...n, content: walk(n.content) } : n;
   });
-  const next = { type: "doc" as const, content: walk(doc.content) };
+  const next: Doc = { ...doc, type: "doc", content: walk(doc.content) };
   return { doc: changed ? next : doc, changed };
 }
 

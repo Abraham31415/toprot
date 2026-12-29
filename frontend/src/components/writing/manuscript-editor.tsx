@@ -23,7 +23,9 @@ import { addReferenceForCitation, getLinkedTable, loadLatest, overwriteManuscrip
 import { takeQueued, textParagraphs } from "@/lib/writing/send-to-writing";
 import { linkedTableNode } from "@/lib/writing/linked-table";
 import { DEFAULT_REPORT, formatCell } from "@/components/datastudio/result-view";
-import { buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
+import { AiDraftCtx, buildExtensions, CitationCtx, insertCitationAt } from "./extensions";
+import { fillResults } from "./results-fill";
+import { countAiDrafts } from "@/lib/writing/results-fill";
 import type { PickRef } from "./citation-dialog";
 import { LinkedTableDialog, updateLinkedTables } from "./linked-table-dialog";
 import { LinkedFigureDialog, updateLinkedFigures } from "./linked-figure";
@@ -57,6 +59,7 @@ const HistoryPanel = dynamic(() => import("./history-panel").then((m) => m.Histo
 const CommentsPanel = dynamic(() => import("./comments-panel").then((m) => m.CommentsPanel), { loading: panelLoading });
 const JournalPanel = dynamic(() => import("./journal-panel").then((m) => m.JournalPanel), { loading: panelLoading });
 const CitationDialog = dynamic(() => import("./citation-dialog").then((m) => m.CitationDialog));
+const DraftResultsDialog = dynamic(() => import("./draft-results-dialog").then((m) => m.DraftResultsDialog));
 
 type Manuscript = { id: string; studyId: string; studyTitle: string; title: string; template: TemplateId; styleId: string; targetJournal: string | null; customJournal?: CustomJournal | null; journalReview?: JournalReview | null; revision: number; content: Doc };
 type SavedRef = RefRow & { id: string };
@@ -139,6 +142,9 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
   const [figureDialog, setFigureDialog] = useState(false);
   const [reviewDialog, setReviewDialog] = useState(false);
   const [resultsDialog, setResultsDialog] = useState(false);
+  const [draftDialog, setDraftDialog] = useState(false);
+  const [fixing, setFixing] = useState<number | null>(null);
+  const [filling, setFilling] = useState(false);
   const [protocolDialog, setProtocolDialog] = useState(false);
   const [exporting, setExporting] = useState<null | "docx" | "pdf">(null);
   const [cloudKey, setCloudKey] = useState(0);
@@ -262,6 +268,30 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       setMessage(`Added the Data Studio text${tables ? ` and ${tables} linked table${tables === 1 ? "" : "s"}` : ""} at the end. A version was saved first, in History.`);
     })();
   }, [editor, readOnly, id, studyId, doSave]);
+
+  // A dissertation or report fills in its own results: on opening, results linked to an objective in Data Studio are placed in the
+  // Results chapter and those already placed are brought up to date (components/writing/results-fill.ts). Edits made here are kept.
+  const filledOnOpen = useRef(false);
+  useEffect(() => {
+    if (!editor || readOnly || filledOnOpen.current || !isReportTemplate(manuscript.template)) return;
+    filledOnOpen.current = true;
+    void fillResults(studyId, editor, userId, id).then((r) => { if (r.text && !editor.isDestroyed) setMessage(r.text); }).catch(() => undefined);
+  }, [editor, readOnly, studyId, userId, id, manuscript.template]);
+  const updateResults = async () => {
+    if (!editor || filling) return;
+    setFilling(true); setMessage("Updating results from Data Studio...");
+    try { const r = await fillResults(studyId, editor, userId, id); setMessage(r.text || (r.hasResults ? "Results are up to date with Data Studio." : "No saved results are linked to an objective yet. In Data Studio, choose which objective each result answers.")); }
+    catch { setMessage("The results could not be updated. Try again."); }
+    finally { setFilling(false); }
+  };
+  const draftCtx = useMemo(() => ({
+    fixing,
+    onFixNumbers: readOnly ? undefined : (pos: number) => {
+      if (!editor) return;
+      setFixing(pos);
+      void import("./draft-results-dialog").then((m) => m.fixDraftNumbers(studyId, editor, pos)).then(setMessage).catch(() => setMessage("The numbers could not be fixed. Try again.")).finally(() => setFixing(null));
+    },
+  }), [fixing, readOnly, editor, studyId]);
 
   const tb = useEditorState({
     editor,
@@ -456,13 +486,15 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       else { const r = await printAsPdf(json, fmt, title, manuscript.studyTitle, layout); if (r.error) { setMessage(r.error); return; } }
       // A reminder, not a block: what is worth checking before the file is submitted.
       const c = citationCheck(json, checkRefs);
-      if (citationIssueCount(c)) {
+      const drafts = countAiDrafts(json);
+      if (citationIssueCount(c) || drafts) {
         const parts = [
+          drafts && `${drafts} AI draft${drafts === 1 ? "" : "s"} not accepted yet`,
           c.statistics.length && `${c.statistics.length} figure${c.statistics.length === 1 ? "" : "s"} with no citation`,
           c.missing.length && `${c.missing.length} citation${c.missing.length === 1 ? "" : "s"} to a reference no longer in the project`,
           c.unverifiable.length && `${c.unverifiable.length} cited reference${c.unverifiable.length === 1 ? "" : "s"} with no abstract or PDF`,
         ].filter(Boolean);
-        setMessage(`Exported. Before you submit, check: ${parts.join("; ")}. See AI, then Check citations.`);
+        setMessage(`Exported. Before you submit, check: ${parts.join("; ")}.${citationIssueCount(c) ? " See AI, then Check citations." : ""}`);
       }
     } catch { setMessage("The export failed. Try again, or use the other export format."); }
     finally { setExporting(null); }
@@ -590,6 +622,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
             <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setFigureDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Data Studio chart</button>
             {review && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setReviewDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">From the review</button>}
             {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setResultsDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Results by objective</button>}
+            {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setDraftDialog(true)} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Draft results text</button>}
             {isReportTemplate(manuscript.template) && <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={async () => { if (editor) setMessage(await placeAmendments(studyId, editor)); }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Amendments and deviations</button>}
           </More>
           <More keepFocus closeOnPick label="Update" buttonClassName="ml-0.5 inline-flex items-center gap-0.5 rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt" className="py-1">
@@ -605,6 +638,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
               const base = figures.found ? `${tables.startsWith("This manuscript has no") ? "" : `${tables} `}Figures: ${figures.text}` : tables;
               setMessage(fromReview.found ? `${base.startsWith("This manuscript has no") && !figures.found ? "" : `${base} `}From the review: ${fromReview.text}` : base);
             }} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt">Update linked tables and figures</button>
+            {isReportTemplate(manuscript.template) && <button type="button" disabled={filling} onMouseDown={(e) => e.preventDefault()} onClick={() => void updateResults()} className="rounded border border-navy/25 px-2 py-1 text-xs text-navy hover:border-cobalt disabled:opacity-50">Results from Data Studio</button>}
           </More>
           {tb?.table && (
             <span className="ml-1 flex flex-wrap items-center gap-1 border-l border-line pl-2 text-xs" role="group" aria-label="Table">
@@ -653,6 +687,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       <div className={`mt-3 grid gap-4 ${focus ? "" : "lg:grid-cols-[minmax(0,1fr)_20rem]"}`}>
         <div className={`min-w-0 ${focus ? "mx-auto w-full max-w-3xl" : ""}`}>
           <CitationCtx.Provider value={ctx}>
+            <AiDraftCtx.Provider value={draftCtx}>
             <article className="rounded-md border border-line bg-white px-5 py-6 shadow-sm sm:px-10">
               <EditorContent editor={editor} />
               {formatted && formatted.bibliographyHtml.length > 0 && (
@@ -663,6 +698,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                 </section>
               )}
             </article>
+            </AiDraftCtx.Provider>
           </CitationCtx.Provider>
         </div>
 
@@ -788,6 +824,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
       </div>
 
       {protocolDialog && editor && <ProtocolBlockDialog studyId={studyId} editor={editor} onClose={() => setProtocolDialog(false)} onMessage={setMessage} />}
+      {draftDialog && editor && <DraftResultsDialog studyId={studyId} editor={editor} onClose={() => setDraftDialog(false)} onMessage={setMessage} />}
       {resultsDialog && editor && <ResultsByObjectiveDialog studyId={studyId} userId={userId} manuscriptId={id} editor={editor} onClose={() => setResultsDialog(false)} onMessage={setMessage} />}
       {figureDialog && editor && <LinkedFigureDialog studyId={studyId} userId={userId} manuscriptId={id} editor={editor} onClose={() => setFigureDialog(false)} onMessage={setMessage} />}
       {reviewDialog && editor && <ReviewInsertDialog studyId={studyId} userId={userId} manuscriptId={id} editor={editor} onClose={() => setReviewDialog(false)} onMessage={setMessage} />}

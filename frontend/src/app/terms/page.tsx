@@ -64,6 +64,7 @@ export default function TermsPage() {
         <ul>
           <li>Drafts and suggestions are checked against your own text, references and PDFs. You decide what goes into your manuscript, and a version is saved in History before anything is inserted.</li>
           <li>Protocol blocks are worded only from what your protocol says. Parts you have not filled in are left out.</li>
+          <li>In a dissertation or report, results linked to an objective in Data Studio are placed and updated as linked tables and figures, copied from the saved results and never typed in by AI. A table you edit is never replaced: if its result changes later, it is marked instead. Drafted results text is written only from the saved results linked to that objective, and every number in it is checked against them; a number that is not found is shown on the draft. The text stays marked as an AI draft until you accept it, and once accepted it is yours and nothing updates it.</li>
           <li>The AI fit review is an AI reading to help you revise, not the journal&apos;s decision. It never predicts acceptance or suggests references.</li>
           <li>Journals change their rules, and article types differ. Check the journal&apos;s instructions for authors before you submit. Many journals also ask for line numbers, which you add in Word.</li>
           <li>Reporting guideline items are numbered as in the official checklist. Read its full wording there before you submit.</li>

@@ -10,7 +10,7 @@ const fmt = (v: string | number | null, k?: string) => (v === null ? "-" : typeo
 describe("linked tables", () => {
   it("copy a Data Studio table into a manuscript table with its source, formatted by the given style", () => {
     const node = linkedTableNode(source, { analysisId: A, tableIndex: 1 }, fmt);
-    expect(node.attrs).toEqual({ linkedAnalysis: A, linkedTable: 1 });
+    expect(node.attrs).toEqual({ linkedAnalysis: A, linkedTable: 1, linkedHash: expect.stringMatching(/^[0-9a-f]{8}$/) });
     const texts = node.content!.map((r) => r.content!.map((c) => c.content![0].content?.[0]?.text ?? ""));
     expect(texts).toEqual([["Group", "n", "Mean", "p"], ["A", "12", "3.14", "<0.001"], ["B", "10", "-", "0.200"]]);
     expect(node.content![0].content![0].type).toBe("tableHeader");
@@ -18,7 +18,7 @@ describe("linked tables", () => {
   it("survive validation, and a forged source is refused", () => {
     const doc = { type: "doc", content: [linkedTableNode(source, { analysisId: A, tableIndex: 1 }, fmt)] };
     const clean = validateDoc(doc);
-    expect(clean.content[0].attrs).toEqual({ linkedAnalysis: A, linkedTable: 1 });
+    expect(clean.content[0].attrs).toEqual({ linkedAnalysis: A, linkedTable: 1, linkedHash: expect.stringMatching(/^[0-9a-f]{8}$/) });
     expect(findLinkedTables(clean)).toEqual([{ index: 0, link: { analysisId: A, tableIndex: 1 } }]);
     expect(linkedAnalysisIds(clean)).toEqual([A]);
     const bad = structuredClone(doc); (bad.content[0].attrs as Record<string, unknown>).linkedAnalysis = "drop table";
