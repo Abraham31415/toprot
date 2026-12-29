@@ -268,7 +268,7 @@ export default async function Home() {
           <SectionHeader id="different-h" title={<>Why ToProt is <A>different</A></>} />
           <ul className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {DIFFERENT.map((d) => (
-              <li key={d.title} className="flex flex-col rounded-frame border border-line bg-surface p-4 shadow-card">
+              <li key={d.title} className="flex min-w-0 flex-col rounded-frame border border-line bg-surface p-4 shadow-card">
                 <d.mini />
                 <h3 className="mt-5 font-semibold text-ink">{d.title}</h3>
                 <p className="type-support mt-1.5">{d.line}</p>
@@ -276,7 +276,7 @@ export default async function Home() {
             ))}
           </ul>
           <p className="type-caption mt-4">The small screens above use made-up data.</p>
-          <div className="mt-12 grid gap-6 lg:grid-cols-2">
+          <div className="mt-12 grid items-start gap-6 lg:grid-cols-2">
             <figure className="min-w-0 overflow-hidden rounded-frame border border-line bg-surface shadow-card">
               <Image src="/screenshots/home-stages.webp" width={1110} height={190} sizes="(min-width: 1024px) 560px, 100vw" loading="lazy" className="block h-auto w-full"
                 alt="A project page showing its five stages in a row: Research project, Full protocol builder (current), Research execution, Dissertation builder and Manuscript builder, with the protocol tabs below." />

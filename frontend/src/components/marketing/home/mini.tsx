@@ -6,7 +6,7 @@ import { BookOpen, Check, ClipboardList, ExternalLink, FileSpreadsheet, FileText
 
 function Frame({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div aria-hidden="true" className="rounded-card border border-line bg-canvas p-3.5 text-xs text-ink">
+    <div aria-hidden="true" className="min-w-0 rounded-card border border-line bg-canvas p-3.5 text-xs text-ink">
       <p className="mb-2.5 text-[0.65rem] font-semibold uppercase tracking-[0.08em] text-ink-muted">{label}</p>
       {children}
     </div>
@@ -37,7 +37,7 @@ export function WorkflowMini() {
 }
 
 const FILES = [
-  { name: "school_screening.csv", kind: "Dataset", icon: FileSpreadsheet },
+  { name: "screening.csv", kind: "Dataset", icon: FileSpreadsheet },
   { name: "Screening questionnaire", kind: "Questionnaire", icon: ClipboardList },
   { name: "Study protocol", kind: "Document", icon: FileText },
   { name: "Filed papers", kind: "Library", icon: BookOpen },
@@ -49,7 +49,7 @@ export function FilesMini() {
     <Frame label="Myopia study · files">
       <ul className="grid gap-1.5">
         {FILES.map((f) => (
-          <li key={f.name} className="flex items-center gap-2 rounded-control border border-line bg-surface px-2 py-1.5">
+          <li key={f.name} className="flex min-w-0 items-center gap-2 rounded-control border border-line bg-surface px-2 py-1.5">
             <f.icon className="h-3.5 w-3.5 flex-none text-ink-muted" />
             <span className="min-w-0 truncate font-medium">{f.name}</span>
             <span className="ml-auto flex-none text-[0.65rem] text-ink-muted">{f.kind}</span>
