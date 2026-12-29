@@ -47,14 +47,16 @@ export function LoopClip({ clip, className = "" }: { clip: ClipSource; className
   );
 }
 
-/** A clip recorded at phone width, in a plain phone outline. */
-export function PhoneClip({ clip, className = "" }: { clip: ClipSource; className?: string }) {
+/** A looping screen recording in a plain browser frame. On a phone it runs edge to edge, so the recording is as large as it can be. */
+export function ScreenClip({ clip, className = "" }: { clip: ClipSource; className?: string }) {
   return (
-    <div className={`mx-auto w-full max-w-[280px] ${className}`}>
-      <div className="overflow-hidden rounded-[2.2rem] border-[8px] border-navy bg-navy shadow-raised">
-        <LoopClip clip={clip} className="overflow-hidden rounded-[1.6rem]" />
+    <figure className={`-mx-4 min-w-0 overflow-hidden border-y border-line bg-surface shadow-raised sm:mx-0 sm:rounded-frame sm:border ${className}`}>
+      <div className="flex items-center gap-2 border-b border-line bg-canvas px-3 py-2" aria-hidden="true">
+        <span className="flex gap-1"><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /></span>
+        <span className="type-caption mx-auto truncate rounded-control bg-surface px-3 py-0.5">toprot.org</span>
       </div>
-    </div>
+      <LoopClip clip={clip} />
+    </figure>
   );
 }
 
@@ -78,13 +80,16 @@ export function WalkthroughVideo({ clip, duration }: { clip: ClipSource; duratio
         {!started && (
           <button
             type="button" onClick={() => { setStarted(true); void ref.current?.play(); }}
-            className="group absolute inset-0 flex items-center justify-center bg-navy/15 transition-colors hover:bg-navy/25"
+            className="group absolute inset-0 flex cursor-pointer flex-col items-center justify-center gap-3 bg-gradient-to-t from-navy/35 via-transparent to-transparent focus-visible:outline-none"
             aria-label={`Play the walkthrough (${duration})`}
           >
-            <span className="flex items-center gap-3 rounded-full bg-white/95 py-2.5 pl-2.5 pr-5 text-sm font-semibold text-navy shadow-raised transition-transform group-hover:scale-[1.03]">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-white"><Play className="ml-0.5 h-4 w-4" aria-hidden="true" /></span>
-              Watch the walkthrough · {duration}
+            <span className="relative flex h-16 w-16 items-center justify-center sm:h-20 sm:w-20">
+              <span aria-hidden="true" className="absolute inset-0 rounded-full bg-primary/40 motion-safe:animate-[ping_2.4s_cubic-bezier(0,0,0.2,1)_infinite]" />
+              <span className="relative flex h-16 w-16 items-center justify-center rounded-full bg-primary text-white shadow-raised ring-4 ring-white/90 transition-transform group-hover:scale-110 group-focus-visible:scale-110 group-focus-visible:ring-primary/50 sm:h-20 sm:w-20">
+                <Play className="ml-1 h-7 w-7 fill-current sm:h-8 sm:w-8" aria-hidden="true" />
+              </span>
             </span>
+            <span className="rounded-full bg-white/95 px-4 py-1.5 text-sm font-semibold text-navy shadow-raised">Watch the walkthrough · {duration}</span>
           </button>
         )}
       </div>
