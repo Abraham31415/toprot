@@ -67,7 +67,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run the tests
-        run: npx playwright test zz-clips
+        run: npx playwright test zz-clips --project=laptop
 
       # The report cannot always be downloaded, so the page each failed test ended on goes into the log as well.
       - name: Show the pages where tests failed
