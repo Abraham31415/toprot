@@ -12,7 +12,7 @@ import { IconWrapper, type Tone } from "@/components/ds/icons";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
 import { PlanBadge } from "@/components/ds/pricing";
 import { CapabilityTabs } from "@/components/marketing/home/capability-tabs";
-import { PhoneClip, WalkthroughVideo } from "@/components/marketing/home/clip";
+import { ScreenClip, WalkthroughVideo } from "@/components/marketing/home/clip";
 import { Lifecycle } from "@/components/marketing/home/lifecycle";
 import { TOOL_ICONS } from "@/components/tools/tool-icons";
 import { CLIPS, WALKTHROUGH } from "@/lib/clips";
@@ -136,6 +136,8 @@ export default async function Home() {
           <SectionHeader id="demo-h" align="center" eyebrow="See it at work" title="Follow one study from idea to article" lead="Create the project, write the protocol, build the questionnaire, import the data, run the analysis, then start the dissertation and the paper." />
           <div className="mx-auto mt-10 max-w-4xl">
             <WalkthroughVideo clip={WALKTHROUGH} duration={WALKTHROUGH.duration} />
+            <p className="type-support mt-4 text-center">See how one research project moves through all five stages in ToProt.</p>
+            <div className="mt-6 flex justify-center"><ButtonLink href="/register" size="lg">Start your research project</ButtonLink></div>
           </div>
         </Container>
       </Section>
@@ -157,8 +159,8 @@ export default async function Home() {
 
       <Section labelledBy="tools-h">
         <Container>
-          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] lg:gap-16">
-            <PhoneClip clip={CLIPS.calculator} className="lg:order-2" />
+          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14">
+            <ScreenClip clip={CLIPS.calculator} className="lg:order-2" />
             <div className="min-w-0">
               <p className="type-eyebrow mb-3">Free, no account needed</p>
               <h2 id="tools-h" className="type-section">Research calculators you can cite</h2>
