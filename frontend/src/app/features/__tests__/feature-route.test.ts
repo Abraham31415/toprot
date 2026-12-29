@@ -5,6 +5,7 @@ import * as route from "../[slug]/page";
 import { FEATURE_PAGES, featureHref, relatedFeatures } from "@/lib/features/pages";
 import { PROJECT_STAGES } from "@/lib/features/stages";
 import { FEATURES, SITE_URL } from "@/lib/site";
+import { ALL_TOOLS } from "@/lib/tools/registry";
 
 const params = (slug: string) => ({ params: Promise.resolve({ slug }) });
 const render = async (slug: string) => renderToStaticMarkup(await route.default(params(slug)));
@@ -104,6 +105,17 @@ describe("/features", () => {
 
   it("keeps an anchor for every feature, because other pages link to them", () => {
     for (const f of FEATURES) expect(html.split(`id="${f.slug}"`).length - 1, f.slug).toBe(1);
+  });
+
+  it("has every page and section that the tool directory links to, and the page where a feature has one", () => {
+    const links = ALL_TOOLS.flatMap((t) => (t.href?.startsWith("/features") ? [{ tool: t.slug, href: t.href }] : []));
+    expect(links.length).toBeGreaterThan(5);
+    for (const { tool, href } of links) {
+      const anchor = href.split("#")[1];
+      if (!anchor) { expect(FEATURE_PAGES.map((p) => featureHref(p.slug)), tool).toContain(href); continue; }
+      expect(html.includes(`id="${anchor}"`), `${tool} links to ${href}, which is not there`).toBe(true);
+      expect(FEATURE_PAGES.some((p) => p.section === anchor), `${tool} links to ${href}, but that feature has its own page`).toBe(false);
+    }
   });
 
   it("links each section to its feature's own page", () => {

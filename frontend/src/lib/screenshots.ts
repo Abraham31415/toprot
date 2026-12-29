@@ -1,6 +1,7 @@
 // Real screenshots of the running product, captured at 2x from a demo account with fictional data (the signed-in screens) or from
-// the public pages (the calculator and the literature search). The name shown in the app was replaced before capture. Sizes are the
-// pixel sizes of the files in /public/screenshots, so the images reserve their space and do not shift the page while loading.
+// the public pages (the calculator and the literature search). The name shown in the app was replaced before capture. The protocol
+// builder comes from the same app run on our own computer, with a made-up study and person. Sizes are the pixel sizes of the files in
+// /public/screenshots, so the images reserve their space and do not shift the page while loading.
 
 export type Shot = { src: string; width: number; height: number; alt: string; address: string; caption: string };
 
@@ -10,8 +11,8 @@ export const SHOTS = {
     alt: "The ToProt dashboard: a study title box, summary counts for projects, protocol completion, saved references and generated documents, and a recent project card with protocol progress.",
   },
   protocol: {
-    src: "/screenshots/protocol-hd.webp", width: 1600, height: 1454, address: "toprot.org/studies/.../protocol", caption: "The protocol builder.",
-    alt: "The protocol builder: eight protocol sections with completion counts, the study identity form and a protocol quality panel listing which sections still need work.",
+    src: "/screenshots/protocol-hd.webp", width: 1600, height: 1468, address: "toprot.org/studies/.../protocol", caption: "The protocol builder.",
+    alt: "The protocol builder: the protocol's sections, each with a tick or a count of what is filled in, the study identity form, and a live preview of the protocol document that marks the parts still to fill.",
   },
   checks: {
     src: "/screenshots/checks-hd.webp", width: 1400, height: 1055, address: "toprot.org/studies/.../protocol", caption: "The protocol quality checks.",

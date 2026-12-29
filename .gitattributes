@@ -1,0 +1,3 @@
+# Migrations hold text that ends up in the database, such as email templates. Without this, Git on Windows checks them out with
+# Windows line endings, and that text then contains a carriage return at the end of each line.
+*.sql text eol=lf
