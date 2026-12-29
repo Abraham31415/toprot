@@ -1,8 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { needsTestDatabase } from "./helpers/env";
-import { readSeed, type Seed } from "./helpers/seed";
+import { readSeed, saveQuestionnaire, signedInClient, type Seed } from "./helpers/seed";
 
 // Temporary: screen recordings of the real app with fictional demo data, for the homepage. Never fails; problems are logged.
 needsTestDatabase();
@@ -62,6 +62,11 @@ function demoCsv(): string {
   return rows.join("\n") + "\n";
 }
 
+function dump(tag: string, name: string, buf: Buffer) {
+  const b64 = buf.toString("base64");
+  for (let i = 0; i < b64.length; i += 4000) console.log(`${tag} ${name} ${i / 4000} ${b64.slice(i, i + 4000)}`);
+}
+
 async function record(browser: Browser, info: TestInfo, name: string, f: (page: Page, seed: Seed) => Promise<void>) {
   const v = info.project.name;
   const use = info.project.use;
@@ -72,17 +77,52 @@ async function record(browser: Browser, info: TestInfo, name: string, f: (page: 
   });
   const page = await context.newPage();
   const t0 = Date.now();
-  try { await f(page, readSeed(v)); } catch (e) { console.log(`CLIPERR ${v} ${name} ${(e as Error).message.slice(0, 400)}`); }
+  try { await f(page, readSeed(v)); } catch (e) {
+    console.log(`CLIPERR ${v} ${name} ${(e as Error).message.slice(0, 400)}`);
+    try { dump("SHOT", `err-${name}-${v}.jpg`, await page.screenshot({ type: "jpeg", quality: 70, fullPage: true })); } catch { /* ignore */ }
+  }
   await page.waitForTimeout(1200);
   const video = page.video();
   await context.close();
-  if (video) { await video.saveAs(path.join(OUT, `${name}-${v}.webm`)); console.log(`CLIP ${name}-${v} ${((Date.now() - t0) / 1000).toFixed(1)}s`); }
+  if (video) {
+    const file = path.join(OUT, `${name}-${v}.webm`);
+    await video.saveAs(file);
+    console.log(`CLIP ${name}-${v} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    dump("VID", `${name}-${v}.webm`, readFileSync(file));
+  }
 }
 
 test("homepage clips", async ({ browser }, info) => {
   test.setTimeout(900_000);
   mkdirSync(OUT, { recursive: true });
   const phone = info.project.name === "phone";
+  const seed = readSeed(info.project.name);
+  let studyId = seed.studyId;
+  const TITLE = "Myopia among school children in Kampala";
+
+  await record(browser, info, "project", async (page) => {
+    await page.goto("/dashboard");
+    await say(page, "Start a research project");
+    const btn = page.getByRole("button", { name: /New research project|Create first project/ }).first();
+    await mark(btn); await btn.click();
+    await typeIn(page.getByLabel("Project title"), TITLE);
+    await say(page, "Choose the study design. It sets the path");
+    const design = page.getByLabel("Study design");
+    await mark(design);
+    await design.selectOption("Descriptive cross-sectional study");
+    const create = page.getByRole("button", { name: "Create project" });
+    await mark(create); await create.click();
+    await page.waitForURL(/\/studies\/[0-9a-f-]{36}\//, { timeout: 30_000 });
+    studyId = page.url().match(/\/studies\/([0-9a-f-]{36})/)![1];
+    await say(page, "Your project shows each stage it will go through");
+    await page.waitForTimeout(1500);
+    await page.mouse.wheel(0, phone ? 600 : 400);
+    await page.waitForTimeout(1800);
+  });
+  try {
+    const client = await signedInClient(seed.email);
+    await saveQuestionnaire(client, studyId, "School eye survey");
+  } catch (e) { console.log(`CLIPERR ${info.project.name} seed-questionnaire ${(e as Error).message.slice(0, 300)}`); }
 
   await record(browser, info, "calculator", async (page) => {
     await page.goto("/tools/sample-size-calculator");
@@ -120,8 +160,8 @@ test("homepage clips", async ({ browser }, info) => {
     await page.waitForTimeout(1800);
   });
 
-  await record(browser, info, "protocol", async (page, seed) => {
-    await page.goto(`/studies/${seed.studyId}/protocol`);
+  await record(browser, info, "protocol", async (page) => {
+    await page.goto(`/studies/${studyId}/protocol`);
     await say(page, "Build the protocol one section at a time");
     await typeIn(page.getByLabel("Principal investigator", { exact: true }), "Dr. A. Demo");
     const save = page.getByRole("button", { name: /^Save (section|now)$/ }).first();
@@ -143,10 +183,10 @@ test("homepage clips", async ({ browser }, info) => {
     await page.waitForTimeout(2500);
   });
 
-  await record(browser, info, "questionnaire", async (page, seed) => {
-    await page.goto(`/studies/${seed.studyId}/questionnaires`);
+  await record(browser, info, "questionnaire", async (page) => {
+    await page.goto(`/studies/${studyId}/questionnaires`);
     await say(page, "Turn your variables into a questionnaire");
-    const card = page.getByRole("listitem").filter({ hasText: seed.questionnaireTitle });
+    const card = page.getByRole("listitem").filter({ hasText: "School eye survey" });
     const publish = card.getByRole("button", { name: "Publish for entry" });
     if (await publish.count()) { await mark(publish); await publish.click(); }
     const enter = card.getByRole("link", { name: "Enter data" });
@@ -164,10 +204,10 @@ test("homepage clips", async ({ browser }, info) => {
     await page.waitForTimeout(2000);
   });
 
-  await record(browser, info, "datastudio", async (page, seed) => {
+  await record(browser, info, "datastudio", async (page) => {
     const csv = path.join(OUT, "school-eye-survey.csv");
     writeFileSync(csv, demoCsv());
-    await page.goto(`/studies/${seed.studyId}/data`);
+    await page.goto(`/studies/${studyId}/data`);
     await say(page, "Bring in your data, or send it from your forms");
     await page.locator('input[type=file]').first().setInputFiles(csv);
     const imp = page.getByRole("button", { name: "Import dataset" });
@@ -190,24 +230,40 @@ test("homepage clips", async ({ browser }, info) => {
     await page.mouse.wheel(0, phone ? 500 : 300);
     await page.waitForTimeout(2000);
     await page.getByRole("button", { name: "Visualization Studio" }).click();
-    await page.getByLabel(/^Type/).first().selectOption("box");
-    await page.getByLabel(/^Variable/).first().selectOption("screen_hours");
-    await page.getByLabel(/^Group by/).first().selectOption("myopia");
+    const chart = page.locator("fieldset").filter({ has: page.locator("legend", { hasText: "Chart" }) }).first();
+    await chart.getByRole("combobox", { name: "Type" }).selectOption("box");
+    await chart.getByRole("combobox", { name: "Variable" }).selectOption("screen_hours");
+    await chart.getByRole("combobox", { name: "Group by" }).selectOption("myopia");
     await say(page, "Charts at 300 dpi for your dissertation");
     await page.mouse.wheel(0, phone ? 700 : 200);
     await page.waitForTimeout(2500);
   });
 
-  await record(browser, info, "dissertation", async (page, seed) => {
-    await page.goto(`/studies/${seed.studyId}/writing`);
+  await record(browser, info, "dissertation", async (page) => {
+    await page.goto(`/studies/${studyId}/writing`);
     await say(page, "Start your dissertation from the protocol");
     const tpl = page.locator("#ms-template");
     await mark(tpl); await tpl.selectOption("dissertation");
-    await typeIn(page.locator("#ms-title"), "Myopia among school children in Kampala");
+    await typeIn(page.locator("#ms-title"), TITLE);
     const create = page.getByRole("button", { name: "Create and open" });
     await mark(create); await create.click();
     await page.waitForURL(/\/writing\/[0-9a-f-]{36}/, { timeout: 30_000 });
     await say(page, "Chapters are laid out, with your protocol text in place");
+    await page.waitForTimeout(1500);
+    await page.mouse.wheel(0, 600);
+    await page.waitForTimeout(2000);
+  });
+
+  await record(browser, info, "manuscript", async (page) => {
+    await page.goto(`/studies/${studyId}/writing`);
+    await say(page, "When the results are in, write the paper");
+    const tpl = page.locator("#ms-template");
+    await mark(tpl); await tpl.selectOption("observational_article");
+    await typeIn(page.locator("#ms-title"), "Prevalence of myopia among school children in Kampala");
+    const create = page.getByRole("button", { name: "Create and open" });
+    await mark(create); await create.click();
+    await page.waitForURL(/\/writing\/[0-9a-f-]{36}/, { timeout: 30_000 });
+    await say(page, "STROBE headings, ready for your own words");
     await page.waitForTimeout(1500);
     await page.mouse.wheel(0, 600);
     await page.waitForTimeout(2000);
