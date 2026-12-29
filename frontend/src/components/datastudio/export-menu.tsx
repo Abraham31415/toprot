@@ -7,8 +7,9 @@ import type { Dataset } from "@/lib/datastudio/types";
 import { download } from "./chart";
 
 /**
- * Exports the dataset in a chosen format: CSV or Excel (codes or value labels), Stata, SPSS, or a CSV with an R script or Stata do-file
- * that applies the labels and missing codes. The file is made in the browser; the plan check and the record of the export are on the server.
+ * Exports the dataset in a chosen format: CSV or Excel (codes or value labels), Stata, SPSS, REDCap (a data dictionary with the data), or
+ * a CSV with an R script or Stata do-file that applies the labels and missing codes. The file is made in the browser; the plan check and
+ * the record of the export are on the server.
  */
 export function ExportMenu({ dataset, baseName, canExport, onDone }: {
   dataset: Dataset; baseName: string;

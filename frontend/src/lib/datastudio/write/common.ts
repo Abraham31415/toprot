@@ -28,25 +28,36 @@ export function integerLabels(v: Variable): [number, string][] {
   return Object.entries(v.valueLabels).filter(([k]) => /^-?\d+$/.test(k.trim()) && Math.abs(Number(k)) <= 2147483620).map(([k, l]) => [Number(k), l] as [number, string]).sort((a, b) => a[0] - b[0]);
 }
 
+export type NameRules = {
+  max: number; dots: boolean; firstUnderscore: boolean; upper?: boolean;
+  /** Lower-case letters only, never two underscores together and none at the end. */
+  lower?: boolean;
+  /** Names the program refuses or keeps for itself. They get "v_" in front. */
+  refused?: (name: string) => boolean;
+};
+
 /**
  * Names another program accepts: allowed characters only, a valid first character, no longer than `max` bytes, and unique without
  * regard to case. Returns the new names and a note listing any that changed.
  */
-export function safeNames(vars: Variable[], opts: { max: number; dots: boolean; firstUnderscore: boolean; upper?: boolean }, program: string): { names: string[]; note: string | null } {
+export function safeNames(vars: Variable[], opts: NameRules, program: string): { names: string[]; note: string | null } {
   const seen = new Set<string>();
   const changed: string[] = [];
+  const tidy = (n: string) => (opts.lower ? n.replace(/_+/g, "_").replace(/_$/, "") : n);
   const names = vars.map((v) => {
-    let n = v.name.replace(opts.dots ? /[^A-Za-z0-9_.]/g : /[^A-Za-z0-9_]/g, "_");
+    let n = (opts.lower ? v.name.toLowerCase() : v.name).replace(opts.dots ? /[^A-Za-z0-9_.]/g : /[^A-Za-z0-9_]/g, "_");
     if (!opts.dots) n = n.replace(/\./g, "_");
     if (opts.dots) n = n.replace(/\.+$/, "");
+    n = tidy(n);
     if (!/^[A-Za-z]/.test(n) && !(opts.firstUnderscore && n.startsWith("_"))) n = `v${n}`;
+    if (opts.refused?.(n)) n = `v_${n}`;
     // A trailing _<digits> (a "choose all that apply" option code, a wave number) is kept when the name is cut or made unique: the
     // middle is shortened instead, so q4_long_question_text_2 still ends in _2 and a clash counter goes before it.
     const tail = /_\d+$/.exec(n)?.[0] ?? "";
     const fit = (extra: string) => {
       const t = tail.length + extra.length < opts.max - 1 ? tail : "";
       const head = t ? n.slice(0, n.length - t.length) : n;
-      return head.slice(0, opts.max - extra.length - t.length) + extra + t;
+      return tidy(head.slice(0, opts.max - extra.length - t.length) + extra + t);
     };
     let out = fit(""), k = 1;
     while (seen.has(out.toLowerCase())) out = fit(`_${k++}`);

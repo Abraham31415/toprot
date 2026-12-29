@@ -12,9 +12,15 @@ export const REDCAP_HEAD = [
   "Matrix Group Name", "Matrix Ranking?", "Field Annotation",
 ];
 
-/** One line, no pipes (REDCap separates choices with them). */
-const clean = (s: string) => s.replace(/\s*[\t\r\n]+\s*/g, " ").replace(/\|/g, "/").replace(/[\u0000-\u001f\u007f]/g, "").trim();
-const choices = (q: Question) => q.choices.map(([c, l]) => `${c}, ${clean(l)}`).join(" | ");
+/** Text for a label: one line, no pipes (REDCap separates choices with them). */
+export const redcapText = (s: string) => s.replace(/\s*[\t\r\n]+\s*/g, " ").replace(/\|/g, "/").replace(/[\u0000-\u001f\u007f]/g, "").trim();
+/** The answers of a choice field as REDCap writes them: "1, Yes | 2, No". Only the first comma ends the code, so a label may hold commas. */
+export const redcapChoices = (options: [string, string][]) => options.map(([c, l]) => `${c}, ${redcapText(l)}`).join(" | ");
+
+export type RedcapField = { name: string; section?: string; type: string; label: string; choices?: string; note?: string; validation?: string; min?: string; max?: string; branching?: string; required?: boolean; annotation?: string };
+/** One line of the dictionary, in the order of REDCAP_HEAD. */
+export const redcapRow = (form: string, o: RedcapField): string[] =>
+  [o.name, form, o.section ?? "", o.type, o.label, o.choices ?? "", o.note ?? "", o.validation ?? "", o.min ?? "", o.max ?? "", "", o.branching ?? "", o.required ? "y" : "", "", "", "", "", o.annotation ?? ""];
 
 /** The REDCap branching logic for a question's skip logic, on the stored code. */
 function branching(q: Question, byId: Map<string, Question>): string {
@@ -31,15 +37,14 @@ const VALIDATION: Partial<Record<Question["type"], string>> = { integer: "intege
 export function redcapRows(qs: Question[], title = "Questionnaire"): string[][] {
   const form = formId(title.trim() || "Questionnaire");
   const byId = new Map(qs.map((q) => [q.id, q]));
-  const row = (o: { name: string; section?: string; type: string; label: string; choices?: string; note?: string; validation?: string; min?: string; max?: string; branching?: string; required?: boolean }) =>
-    [o.name, form, o.section ?? "", o.type, o.label, o.choices ?? "", o.note ?? "", o.validation ?? "", o.min ?? "", o.max ?? "", "", o.branching ?? "", o.required ? "y" : "", "", "", "", "", ""];
+  const row = (o: RedcapField) => redcapRow(form, o);
   const rows: string[][] = [row({ name: "record_id", type: "text", label: "Record ID" })];
   let section = "";
   for (const q of qs) {
-    const header = q.section && q.section !== section ? clean(q.section) : "";
+    const header = q.section && q.section !== section ? redcapText(q.section) : "";
     if (q.section !== section) section = q.section;
     const logic = branching(q, byId);
-    const label = clean(q.text);
+    const label = redcapText(q.text);
     if (q.type === "note") { rows.push(row({ name: q.variable, section: header, type: "descriptive", label, branching: logic })); continue; }
     if (q.type === "gps") {
       ["latitude", "longitude", "altitude", "precision"].forEach((part, i) =>
@@ -49,7 +54,7 @@ export function redcapRows(qs: Question[], title = "Questionnaire"): string[][] 
     const choice = q.type === "multi" ? "checkbox" : q.choices.length ? "radio" : null;
     rows.push(row({
       name: q.variable, section: header, type: choice ?? "text", label,
-      choices: choice ? choices(q) : "", note: q.unit ? clean(q.unit) : "", validation: VALIDATION[q.type] ?? "",
+      choices: choice ? redcapChoices(q.choices) : "", note: q.unit ? redcapText(q.unit) : "", validation: VALIDATION[q.type] ?? "",
       min: isNumeric(q.type) && q.min !== null ? String(q.min) : "", max: isNumeric(q.type) && q.max !== null ? String(q.max) : "",
       branching: logic, required: q.required,
     }));

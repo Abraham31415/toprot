@@ -4,6 +4,9 @@ import type { AnalysisResult, ResultTable } from "./engine/common";
 import type { Operation } from "./transform";
 import { nRows, type Dataset, type Variable } from "./types";
 
+/** The text in quotation marks when it holds a comma, a quotation mark or a line break, as CSV needs. */
+export const csvQuote = (s: string): string => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+
 /**
  * One CSV field. Text that a spreadsheet would treat as a formula (starting with = + - @, tab or carriage return) is prefixed with an
  * apostrophe so it is shown as text and never executed (OWASP CSV injection guidance). Plain numbers are left alone.
@@ -13,11 +16,11 @@ export function csvCell(v: unknown): string {
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   let s = String(v);
   if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return csvQuote(s);
 }
 
-export function toCsv(header: string[], rows: unknown[][]): string {
-  return [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+export function toCsv(header: string[], rows: unknown[][], cell: (v: unknown) => string = csvCell): string {
+  return [header, ...rows].map((r) => r.map((v) => cell(v)).join(",")).join("\r\n") + "\r\n";
 }
 
 export function datasetToCsv(d: Dataset, useLabels = false): string {
