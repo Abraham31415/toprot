@@ -17,6 +17,7 @@ import { returnWithDesign, safeReturnPath } from "@/lib/tools/design-handoff";
 import { numberInputAttrs, parseNumbers } from "@/lib/tools/helpers";
 import type { Calculator, Field, ToolResult } from "@/lib/tools/types";
 import { More } from "@/components/ds/more";
+import { ButtonLogo } from "@/components/brand/button-logo";
 
 const visible = (f: Field, v: Record<string, string>) => !f.showIf || v[f.showIf.id] === f.showIf.equals;
 
@@ -47,6 +48,17 @@ ${r.methods ? `<h2>Methods text</h2><p>${escapeHtml(r.methods)}</p>` : ""}
 <h2>References</h2><ol>${refs}</ol></body></html>`;
 }
 
+/** Whether the visitor is signed in. The sign-in code loads only when this is called, so tools that need no account do without it. */
+async function hasSession(): Promise<boolean> {
+  try {
+    const { createClient } = await import("@/lib/supabase/client");
+    const { data } = await createClient().auth.getSession();
+    return !!data.session;
+  } catch {
+    return false;
+  }
+}
+
 export function ToolRunner({ slug }: { slug: string }) {
   const tool = getCalculator(slug);
   const [values, setValues] = useState<Record<string, string>>(() => defaultValues(tool?.fields ?? []));
@@ -62,6 +74,8 @@ export function ToolRunner({ slug }: { slug: string }) {
   // exporting; the page and its example stay public so search engines and first-time visitors can read them.
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [askSignIn, setAskSignIn] = useState(false);
+  // True while a press of Build waits for that answer, because it came first (a slow connection, a quick visitor).
+  const [checking, setChecking] = useState(false);
   // The design picker this tool was opened from, if any (lib/tools/design-handoff.ts). Read after hydration so the page stays static.
   const [returnTo, setReturnTo] = useState<string | null>(null);
   useEffect(() => {
@@ -73,12 +87,7 @@ export function ToolRunner({ slug }: { slug: string }) {
   // Studies load after render so the page itself stays static and indexable. Empty when signed out.
   useEffect(() => {
     let live = true;
-    if (requiresAccount) {
-      import("@/lib/supabase/client")
-        .then(({ createClient }) => createClient().auth.getSession())
-        .then(({ data }) => { if (live) setSignedIn(!!data.session); })
-        .catch(() => { if (live) setSignedIn(false); });
-    }
+    if (requiresAccount) void hasSession().then((yes) => { if (live) setSignedIn(yes); });
     listMyStudiesForTools()
       .then((s) => { if (live) { setStudies(s); setStudyId(s[0]?.id ?? ""); } })
       .catch(() => {});
@@ -105,11 +114,20 @@ export function ToolRunner({ slug }: { slug: string }) {
   const shown = useMemo(() => (tool ? tool.fields.filter((f) => visible(f, values)) : []), [tool, values]);
   if (!tool) return null;
 
-  const needsSignIn = !!tool?.requiresAccount && signedIn === false;
+  const needsSignIn = requiresAccount && signedIn === false;
 
-  function run() {
+  async function run() {
     if (!tool) return;
-    if (needsSignIn) { setResult(null); setStatus(null); setAskSignIn(true); return; }
+    if (requiresAccount) {
+      let allowed = signedIn;
+      if (allowed === null) {
+        setChecking(true);
+        allowed = await hasSession();
+        setSignedIn(allowed);
+        setChecking(false);
+      }
+      if (!allowed) { setResult(null); setStatus(null); setAskSignIn(true); return; }
+    }
     const parsed = parseNumbers(tool.fields, values);
     if ("error" in parsed) {
       setResult({ error: parsed.error });
@@ -242,7 +260,7 @@ export function ToolRunner({ slug }: { slug: string }) {
   return (
     <div className="min-w-0">
       <form
-        onSubmit={(e) => { e.preventDefault(); run(); }}
+        onSubmit={(e) => { e.preventDefault(); void run(); }}
         className="min-w-0 rounded-xl border border-line bg-white p-5 print:hidden"
         aria-label={`${tool.name} inputs`}
       >
@@ -270,7 +288,8 @@ export function ToolRunner({ slug }: { slug: string }) {
         )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{otherFields.map(renderField)}</div>
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <button type="submit" className="rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">
+          <button type="submit" disabled={checking} aria-busy={checking || undefined} className={`${checking ? "inline-flex items-center gap-2 " : ""}rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt`}>
+            {checking && <ButtonLogo variant="dark" />}
             {tool.formulaLabel === "How it works" ? "Build" : "Calculate"}
           </button>
           {restored && !isDefault(tool.fields, values) && (
