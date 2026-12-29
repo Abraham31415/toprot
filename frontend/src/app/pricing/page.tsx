@@ -5,12 +5,11 @@ import { Card, CTASection, StatusIndicator } from "@/components/ds/card";
 import { ICONS, IconWrapper } from "@/components/ds/icons";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
 import { Accordion, FeatureComparison } from "@/components/ds/pricing";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { formatMoney, loadCatalog, type Catalog } from "@/lib/billing/catalog";
+import { formatMoney } from "@/lib/billing/catalog";
 import {
-  RECOMMENDED_PLAN, annualSaving, comparisonTable, offeredOnPricing, planCards, teamTerms, type LimitsByPlan, type MoreLimits, type PlanCard, type TeamTerms,
+  RECOMMENDED_PLAN, annualSaving, comparisonTable, offeredOnPricing, planCards, type PlanCard,
 } from "@/lib/billing/plan-display";
-import { loadPlanLimits } from "@/lib/billing/plan-limits-load";
+import { loadPricing } from "@/lib/billing/pricing-load";
 import { acceptingRealPayments, providerInfo } from "@/lib/billing/provider";
 import { PlanPicker, type PlanOffer } from "./plan-picker";
 
@@ -24,28 +23,6 @@ export const metadata: Metadata = {
 // Prices, plans, packs and every plan limit are read from the database, so a change there (or on the admin Plan limits page) shows up
 // here within minutes.
 export const revalidate = 300;
-
-async function load(): Promise<{ catalog: Catalog; team: TeamTerms; limits: LimitsByPlan; more: MoreLimits } | null> {
-  try {
-    const db = createAdminClient();
-    const [catalog, settings, { limits, more }] = await Promise.all([
-      loadCatalog(db, { includeInactive: true }),
-      db.from("billing_settings").select("key, value_num").in("key", ["team_base_paid_seats", "team_seat_monthly_credits"]),
-      loadPlanLimits(db),
-    ]);
-    // A paid plan on offer with no price would show "Price not set": treat that as a failed load, not as something to publish.
-    const unpriced = catalog.plans.filter((p) => p.isPaid && offeredOnPricing(p) && !p.prices.some((x) => x.currency === "USD")).map((p) => p.key);
-    if (unpriced.length) throw new Error(`no active USD price in billing_prices for: ${unpriced.join(", ")}`);
-    // Without a limits table the page still shows plans and prices; it only leaves out the rows and figures that need it.
-    return { catalog, team: teamTerms(settings.data as { key: string; value_num: number }[] | null), limits, more };
-  } catch (e) {
-    console.error("Pricing page: could not load plans and prices", e);
-    // At build time there is no earlier page to keep, so the page says pricing is temporarily unavailable. After that, throwing makes Next.js
-    // keep serving the last good page and try again on the next request, instead of caching a page without prices for 5 minutes.
-    if (process.env.NEXT_PHASE === "phase-production-build") return null;
-    throw e;
-  }
-}
 
 function cta(c: PlanCard, onSale: boolean): PlanOffer["cta"] {
   if (c.key === "free") return { href: "/register", label: "Start for free", primary: false };
@@ -81,7 +58,7 @@ const FAQ = [
 const ANNUAL_FAQ = { q: "How does annual billing work?", a: "You pay for a year up front, which costs less than twelve monthly payments. Your plan's AI credits still arrive every month and reset each month, exactly as on monthly billing." };
 
 export default async function PricingPage() {
-  const loaded = await load();
+  const loaded = await loadPricing();
   // Offer a purchase only when real payments are on. With test keys the checkout works only for test cards, so the page says payments are not open yet.
   const onSale = acceptingRealPayments();
   const provider = providerInfo();
