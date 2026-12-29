@@ -5,10 +5,8 @@
 
 import type { ClipSource } from "@/components/marketing/home/clip";
 
-/** Signed-in screens, with the side menu cropped away. */
+/** Each recording, with the side menu cropped away. */
 const app = (name: string, label: string): ClipSource => ({ src: `/video/${name}-wide.mp4`, poster: `/video/${name}-wide.webp`, width: 1110, height: 768, label });
-/** Public pages, cropped to the page's content column. */
-const page = (name: string, label: string): ClipSource => ({ src: `/video/${name}-wide.mp4`, poster: `/video/${name}-wide.webp`, width: 1126, height: 768, label });
 
 export const CLIPS = {
   project: app("project", "Creating a research project and choosing its study design."),
@@ -17,8 +15,8 @@ export const CLIPS = {
   datastudio: app("datastudio", "Importing a dataset, running a cross-tabulation with chi-square and drawing a box plot."),
   dissertation: app("dissertation", "Starting a dissertation from the protocol, with chapters laid out."),
   manuscript: app("manuscript", "Starting a journal article from a reporting template."),
-  literature: page("literature", "Searching the literature with an author-country filter, then saving papers to a project."),
-  calculator: page("calculator", "Working out a sample size with the free calculator, with its formula and reference."),
+  literature: app("literature", "Searching the literature with an author-country filter, then saving papers to a project."),
+  calculator: app("calculator", "Working out a sample size with the free calculator, with its formula and reference."),
 } satisfies Record<string, ClipSource>;
 
 export const WALKTHROUGH: ClipSource & { duration: string } = {
