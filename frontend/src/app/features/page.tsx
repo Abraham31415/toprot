@@ -6,9 +6,9 @@ import { ButtonLink } from "@/components/ds/button";
 import { CTASection, FeatureCard, ResearchModuleCard } from "@/components/ds/card";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
 import { FeatureShowcase, ProductScreenshot, WorkflowSteps } from "@/components/ds/showcase";
+import { connectionsOn } from "@/lib/features/connections";
+import { featureHref, featurePagesFor } from "@/lib/features/pages";
 import { FEATURES } from "@/lib/site";
-import { PROVIDERS, PROVIDER_NAME, providerConfigured } from "@/lib/cloud/providers";
-import { secretsConfigured } from "@/lib/crypto/secrets";
 import { SHOTS, type Shot } from "@/lib/screenshots";
 
 const shot = (s: Shot) => <ProductScreenshot {...s} sizes="(min-width: 1024px) 560px, 100vw" />;
@@ -22,16 +22,15 @@ export const metadata: Metadata = {
 
 const feature = (slug: string) => FEATURES.find((f) => f.slug === slug)!;
 
-// The details of a showcased feature. Integrations that work only once their server settings exist (docs/LAUNCH_CHECKLIST.md) are named
-// only when they are switched on, so the page never offers one that is not.
+// The details of a showcased feature. Integrations are named only when they are switched on (lib/features/connections.ts), so the page
+// never offers one that is not.
 function benefitsOf(slug: string): string[] {
   const { details } = feature(slug);
-  if (!secretsConfigured()) return details;
-  if (slug === "reference-manager") {
+  const { zoteroSync, drives } = connectionsOn();
+  if (slug === "reference-manager" && zoteroSync) {
     const sync = "Connect a project to your Zotero library to pull changes in and send references back. Mendeley and EndNote are supported through their file exports.";
     return [...details.slice(0, 2), sync, ...details.slice(2)];
   }
-  const drives = PROVIDERS.filter(providerConfigured).map((p) => PROVIDER_NAME[p]);
   if (slug === "academic-editor" && drives.length > 0) return details.map((d, i) => (i === 1 ? `${d} You can also save documents to ${drives.join(" or ")}.` : d));
   return details;
 }
@@ -47,7 +46,10 @@ const SHOWCASES = [
   { slug: "methodology-validation", icon: ShieldCheck, tone: "navy", eyebrow: "Methodology checks", media: shot(SHOTS.checks) },
 ] as const;
 
-const CTA: Record<string, { label: string; href: string }> = { "sample-size": { label: "Open the calculator", href: "/calculator" } };
+const CTA: Record<string, { label: string; href: string }[]> = { "sample-size": [{ label: "Open the calculator", href: "/calculator" }] };
+
+/** The links under a showcase: the feature's own page or pages (lib/features/pages.ts), then any other action. */
+const linksOf = (slug: string) => [...featurePagesFor(slug).map((p) => ({ label: `More about ${p.name}`, href: featureHref(p.slug) })), ...(CTA[slug] ?? [])];
 
 const ALSO = [
   { slug: "meta-analysis", icon: Sigma, tone: "teal" },
@@ -119,7 +121,7 @@ export default function FeaturesPage() {
               <FeatureShowcase
                 key={s.slug} id={s.slug} icon={s.icon} tone={s.tone} eyebrow={s.eyebrow} title={f.name} description={f.summary}
                 benefits={benefitsOf(s.slug)} reverse={i % 2 === 1} media={s.media}
-                cta={CTA[s.slug]}
+                cta={linksOf(s.slug)}
               />
             );
           })}
