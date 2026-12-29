@@ -64,12 +64,12 @@ export default function PrivacyPage() {
         <ul>
           <li>Survey respondents: people who answer a public link need no account. Their answers are stored in the project. Their network address is kept only as a one-way hash, used to slow down repeated answers.</li>
           <li>Researchers we contact: we may email researchers about ToProt using a work email address published with their papers (from Europe PMC) or from professional contact lists. ZeroBounce checks that an address can receive mail, and Anthropic helps draft the message. Every email has a link to stop further emails.</li>
-          <li>Visitors: we count visits to public pages with our own analytics, with a code that changes every day so it never follows a person. Nothing is sent to another site, and browsers that ask not to be tracked are not counted. No cookie is set for counting. If you arrive from a link with campaign tags or from another website, one small cookie remembers that source for 30 days so a later sign-up can be credited to it. It holds no personal details.</li>
+          <li>Visitors: we count visits to public pages with our own analytics, with a code that changes every day so it never follows a person. Nothing is sent to another site, and browsers that ask not to be tracked are not counted. No cookie is set for counting. If you arrive from a link with campaign tags (for example one of our ads) or from another website, one small cookie remembers that source for 30 days so a later sign-up can be credited to it. It holds no personal details. If you then register, that source is kept with your account, and we count sign-ups and payments per campaign to judge which ads are worth paying for. From a Google ad we keep only that the visit came from a Google ad, never Google&apos;s click code. Nothing is sent back to the ad platform.</li>
         </ul>
         <h2>How we use usage records</h2>
         <p>
           We use these records to run ToProt, to help you when you ask, and to improve the service. People at ToProt with administrator access can see
-          your account details, plan, payments, credits, AI usage (feature, model and cost), the counts and dates of what you have done, and how close
+          your account details, the campaign or website you first came from, plan, payments, credits, AI usage (feature, model and cost), the counts and dates of what you have done, and how close
           you are to your plan&apos;s limits. The administrator tools do not show the content of your projects: protocols, questionnaires, answers,
           datasets, documents, manuscripts and AI conversations stay private. If you ask for help with something specific and agree, we may look at it
           with you. Each time an administrator opens an account&apos;s page, it is recorded.

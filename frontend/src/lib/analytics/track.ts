@@ -27,14 +27,7 @@ export function referrerHost(raw: unknown, ownHost: string): string | null {
   } catch { return null; }
 }
 
-export type Utm = { source: string | null; medium: string | null; campaign: string | null };
-const UTM_OK = /^[A-Za-z0-9 _.\-+%]{1,60}$/;
-/** Campaign tags from a query string. Anything that is not a short plain label is dropped. */
-export function parseUtm(search: unknown): Utm {
-  const p = new URLSearchParams(typeof search === "string" ? search.slice(0, 600) : "");
-  const get = (k: string) => { const v = p.get(k)?.trim(); return v && UTM_OK.test(v) ? v.toLowerCase().slice(0, 60) : null; };
-  return { source: get("utm_source"), medium: get("utm_medium"), campaign: get("utm_campaign") };
-}
+export { hasCampaignTags, parseUtm, type Utm } from "./utm";
 
 export type Device = "desktop" | "mobile" | "tablet" | "other";
 export function deviceFromUserAgent(ua: string | null | undefined): Device {

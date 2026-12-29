@@ -49,6 +49,7 @@ vi.mock("@supabase/ssr", () => ({
 
 import { grantAction, revokeAction, suspensionAction } from "@/app/admin/users/[id]/actions";
 import { settingAction } from "@/app/admin/settings/actions";
+import { adSpendAction } from "@/app/admin/ad-campaigns/actions";
 import { GET as exportGet } from "@/app/admin/export/[kind]/route";
 import { POST as eventsPost } from "@/app/api/e/route";
 import { updateSession } from "@/lib/supabase/middleware";
@@ -137,6 +138,24 @@ describe("CSV exports", () => {
   });
 });
 
+describe("ad spend", () => {
+  it("saves a typed spend through the audited database function, and a blank amount clears it", async () => {
+    expect(await adSpendAction(undefined, form({ source: "Google", campaign: "EA-Test", spend: "$49.80" }))).toMatchObject({ ok: true });
+    expect(w.rpc.at(-1)).toEqual({ fn: "admin_set_ad_spend", args: { p_source: "google", p_campaign: "ea-test", p_spend_usd: 49.8, p_ip: "203.0.113.9" } });
+    expect(await adSpendAction(undefined, form({ source: "google", campaign: "ea-test", spend: "" }))).toMatchObject({ ok: true, message: expect.stringMatching(/Cleared/) });
+    expect(w.rpc.at(-1)!.args.p_spend_usd).toBeNull();
+  });
+  it("refuses bad amounts, bad labels and a read-only administrator before any change", async () => {
+    expect(await adSpendAction(undefined, form({ source: "google", campaign: "x", spend: "fifty" }))).toMatchObject({ ok: false });
+    expect(await adSpendAction(undefined, form({ source: "google", campaign: "x", spend: "-5" }))).toMatchObject({ ok: false });
+    expect(await adSpendAction(undefined, form({ source: "<b>", campaign: "x", spend: "5" }))).toMatchObject({ ok: false });
+    expect(await adSpendAction(undefined, form({ source: "(none)", campaign: "x", spend: "5" }))).toMatchObject({ ok: false });
+    w.session = { userId: "v", role: "viewer", db };
+    expect(await adSpendAction(undefined, form({ source: "google", campaign: "x", spend: "5" }))).toMatchObject({ ok: false, error: expect.stringMatching(/read-only/) });
+    expect(w.rpc).toEqual([]);
+  });
+});
+
 describe("page tracking endpoint", () => {
   const post = (body: unknown, headers: Record<string, string> = {}) => eventsPost(new Request("https://toprot.test/api/e", { method: "POST", body: JSON.stringify(body), headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/120", host: "toprot.test", ...headers } }));
   it("stores a page view without an address, a user agent or a query string, and says 204 whatever happens", async () => {
@@ -147,6 +166,20 @@ describe("page tracking endpoint", () => {
     expect(row).toMatchObject({ event: "page_view", path: "/pricing", referrer_host: "google.com", utm_source: "news", utm_campaign: "launch", country: "UG", device: "desktop", authenticated: false });
     expect(JSON.stringify(row)).not.toMatch(/secret|abc|Mozilla|203\./);
     expect(res.headers.get("set-cookie")).toMatch(/tp_attr=.*HttpOnly/i);
+  });
+  it("keeps the first tagged source, lets an ad replace a source that was only a website, and keeps no Google click code", async () => {
+    const cookieOf = (r: Response) => decodeURIComponent(r.headers.get("set-cookie") ?? "");
+    const ad = await post({ e: "page_view", p: "/tools/sample-size-calculator", q: "?gclid=SECRETCLICK123" });
+    expect(cookieOf(ad)).toMatch(/"s":"google","m":"cpc"/);
+    expect(JSON.stringify(w.inserted.at(-1))).not.toMatch(/SECRETCLICK/);
+    const site = encodeURIComponent(JSON.stringify({ s: null, m: null, c: null, r: "linkedin.com" }));
+    const replaced = await post({ e: "page_view", p: "/pricing", q: "?utm_source=google&utm_medium=cpc&utm_campaign=ea-test" }, { cookie: `tp_attr=${site}` });
+    expect(cookieOf(replaced)).toMatch(/"c":"ea-test"/);
+    const tagged = encodeURIComponent(JSON.stringify({ s: "linkedin", m: null, c: "launch", r: null }));
+    const kept = await post({ e: "page_view", p: "/pricing", q: "?utm_source=google&utm_campaign=ea-test" }, { cookie: `tp_attr=${tagged}` });
+    expect(kept.headers.get("set-cookie")).toBeNull();
+    const untagged = await post({ e: "page_view", p: "/pricing", r: "https://x.com/post" }, { cookie: `tp_attr=${site}` });
+    expect(untagged.headers.get("set-cookie")).toBeNull();
   });
   it("ignores bots, opted-out browsers, private pages, unknown events and oversized or broken bodies", async () => {
     await post({ e: "page_view", p: "/pricing" }, { "user-agent": "Googlebot/2.1" });

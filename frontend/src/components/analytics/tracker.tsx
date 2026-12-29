@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { workspaceArea } from "@/lib/analytics/areas";
+import { hasCampaignTags } from "@/lib/analytics/utm";
 
 // Sends one small event per page view to ToProt's own /api/e. No cookie is set here and nothing is sent to another site. Pages that are
 // private (the workspace, admin, account pages) are not sent as page views; for workspace pages only the name of the area (for example
@@ -29,7 +30,8 @@ export function Tracker() {
     if (!pathname) return;
     const area = workspaceArea(pathname);
     if (area) send({ e: "area_view", p: area });
-    if (SKIP.test(pathname) || /^\/studies\/|^\/dashboard|^\/billing|^\/assistant|^\/library|^\/writing|^\/supervisor/.test(pathname)) return;
+    // A sign-up or sign-in page reached straight from a tagged link (an ad, a post) is still sent, so the source can be remembered.
+    if ((SKIP.test(pathname) && !(/^\/(?:register|login)(?:\/|$)/.test(pathname) && hasCampaignTags(window.location.search))) || /^\/studies\/|^\/dashboard|^\/billing|^\/assistant|^\/library|^\/writing|^\/supervisor/.test(pathname)) return;
     send({ e: "page_view", p: pathname, r: document.referrer || undefined, q: window.location.search || undefined });
   }, [pathname]);
   return null;
