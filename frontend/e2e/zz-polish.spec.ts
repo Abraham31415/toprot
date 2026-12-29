@@ -21,6 +21,7 @@ test("homepage mockup pictures", async ({ page }, info) => {
   await step("healthy", async () => { await expectHealthyPage(page, errors); console.log(`HEALTHY ${v} ok`); });
   await view(`hero-${v}.jpg`, page);
   for (let y = 0; y < 16000; y += 800) { await page.mouse.wheel(0, 800); await page.waitForTimeout(120); }
+  await page.addStyleTag({ content: "header { visibility: hidden !important; }" });
   const sec = (id: string) => page.locator(`section[aria-labelledby="${id}"]`);
   for (const [n, id] of [["demo", "demo-h"], ["stages", "stages-h"], ["tools", "tools-h"], ["why", "different-h"], ["plans", "plans-h"], ["trust", "trust-h"], ["faq", "faq-h"]] as const) {
     await step(n, () => part(`${n}-${v}.jpg`, sec(id)));
