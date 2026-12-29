@@ -158,9 +158,9 @@ export default async function Home() {
 
       <Section labelledBy="tools-h">
         <Container>
-          <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] lg:gap-16">
+          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] lg:gap-16">
             <PhoneClip clip={CLIPS.calculator} className="lg:order-2" />
-            <div>
+            <div className="min-w-0">
               <p className="type-eyebrow mb-3">Free, no account needed</p>
               <h2 id="tools-h" className="type-section">Research calculators you can cite</h2>
               <p className="type-body mt-3 max-w-xl !text-base">Every calculator shows its formula, steps, assumptions and references, so you can defend the number in your proposal.</p>

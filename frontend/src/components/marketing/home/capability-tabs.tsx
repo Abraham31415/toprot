@@ -26,8 +26,8 @@ export function CapabilityTabs() {
   };
 
   return (
-    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] lg:gap-14">
-      <div>
+    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] lg:gap-14">
+      <div className="min-w-0">
         <div role="tablist" aria-label="Parts of the workspace" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:gap-1 lg:overflow-visible lg:px-0">
           {items.map((it, i) => {
             const on = i === current;

@@ -29,7 +29,7 @@ export function Lifecycle() {
   };
 
   return (
-    <div>
+    <div className="min-w-0">
       <div role="tablist" aria-label="Stages of a research project" className="relative -mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-5 sm:gap-0 sm:overflow-visible sm:px-0">
         <span aria-hidden="true" className="absolute left-[10%] right-[10%] top-5 hidden h-px bg-line-strong sm:block" />
         {stages.map((s, i) => {
@@ -50,8 +50,8 @@ export function Lifecycle() {
         })}
       </div>
 
-      <div id={`${base}-panel`} role="tabpanel" aria-labelledby={`${base}-tab-${current}`} className="mt-8 grid items-center gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-12">
-        <div key={st.n} className="motion-safe:animate-[home-fade-in_.35s_ease-out]">
+      <div id={`${base}-panel`} role="tabpanel" aria-labelledby={`${base}-tab-${current}`} className="mt-8 grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-12">
+        <div key={st.n} className="min-w-0 motion-safe:animate-[home-fade-in_.35s_ease-out]">
           <p className="type-eyebrow flex items-center gap-2 !text-[0.75rem]"><st.icon className="h-4 w-4" aria-hidden="true" />Stage {st.n} of {stages.length}</p>
           <p className="type-lead mt-3 !text-ink">{st.does}</p>
           <ul className="mt-4 space-y-2.5">
@@ -68,7 +68,7 @@ export function Lifecycle() {
             </div>
           )}
         </div>
-        <figure key={`clip-${st.n}`} className="overflow-hidden rounded-frame border border-line bg-surface shadow-raised motion-safe:animate-[home-fade-in_.35s_ease-out]">
+        <figure key={`clip-${st.n}`} className="min-w-0 overflow-hidden rounded-frame border border-line bg-surface shadow-raised motion-safe:animate-[home-fade-in_.35s_ease-out]">
           <div className="flex items-center gap-2 border-b border-line bg-canvas px-3 py-2" aria-hidden="true">
             <span className="flex gap-1"><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /></span>
             <span className="type-caption mx-auto truncate rounded-control bg-surface px-3 py-0.5">toprot.org</span>
