@@ -231,12 +231,9 @@ export default async function Home() {
               </li>
             ))}
           </ul>
-          <figure className="mt-12 flex flex-col items-start gap-4 border-t border-line pt-10 sm:flex-row sm:items-center sm:gap-6">
-            <span aria-hidden="true" className="flex h-14 w-14 flex-none items-center justify-center rounded-full bg-navy text-base font-semibold text-white">AN</span>
-            <figcaption className="type-support max-w-2xl">
-              <span className="font-semibold text-ink">Built by a researcher who needed it.</span> ToProt is built by Abraham Nduhukire, an MMed Ophthalmology resident at Makerere University in Kampala. Read our <Link href="/privacy" className="font-medium text-primary hover:underline">privacy policy</Link> and <Link href="/terms#ai" className="font-medium text-primary hover:underline">how AI works in ToProt</Link>.
-            </figcaption>
-          </figure>
+          <p className="type-support mt-10 border-t border-line pt-6">
+            Read our <Link href="/privacy" className="font-medium text-primary hover:underline">privacy policy</Link> and <Link href="/terms#ai" className="font-medium text-primary hover:underline">how AI works in ToProt</Link>.
+          </p>
         </Container>
       </Section>
 
