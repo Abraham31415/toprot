@@ -241,3 +241,11 @@ body {
 /* A suggested citation is a button, which does not inherit the line from <ins> or <del>, so it gets its own. */
 .tc-ins [data-citation] { color: inherit; text-decoration: underline; text-decoration-color: #2f9e7a; text-decoration-thickness: 2px; }
 .tc-del [data-citation] { color: inherit; text-decoration: line-through; }
+
+/* Homepage headings: a display serif with one italic word in ToProt teal, and roomier sections. Scoped to the homepage. */
+.home-polish .type-hero, .home-polish .type-section { font-family: var(--font-display), Georgia, serif; font-weight: 500; letter-spacing: -0.012em; }
+.home-polish .type-hero { font-size: clamp(2.5rem, 1.75rem + 3.2vw, 4.25rem); line-height: 1.04; }
+.home-polish .type-section { font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.625rem); line-height: 1.1; }
+.home-polish .section-y { padding-block: clamp(4rem, 2.6rem + 5.5vw, 7.5rem); }
+.home-polish em.accent { font-style: italic; color: var(--color-teal-ink); }
+.home-polish .bg-navy em.accent { color: var(--color-teal); }

@@ -1,20 +1,22 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { Source_Serif_4 } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
 import {
-  ArrowRight, BookOpenCheck, Calculator, Check, Database, Globe2, Link2, Lock,
-  MonitorPlay, Search, ShieldCheck, Sparkles, type LucideIcon,
+  ArrowRight, BookOpenCheck, Calculator, Check, Lock,
+  MonitorPlay, Search, ShieldCheck, type LucideIcon,
 } from "lucide-react";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
 import { ResearchStack } from "@/components/marketing/research-stack";
 import { ButtonLink } from "@/components/ds/button";
 import { CTASection } from "@/components/ds/card";
-import { IconWrapper, type Tone } from "@/components/ds/icons";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
 import { Accordion } from "@/components/ds/pricing";
 import { CapabilityTabs } from "@/components/marketing/home/capability-tabs";
 import { ScreenClip, WalkthroughVideo } from "@/components/marketing/home/clip";
 import { Lifecycle } from "@/components/marketing/home/lifecycle";
+import { FilesMini, QuoteMini, SampleSizeMini, SearchMini, WorkflowMini } from "@/components/marketing/home/mini";
 import { TOOL_ICONS } from "@/components/tools/tool-icons";
 import { CLIPS, WALKTHROUGH } from "@/lib/clips";
 import { RECOMMENDED_PLAN, annualSaving, comparisonTable, offeredOnPricing, planCards, type ComparisonRow, type PlanCard } from "@/lib/billing/plan-display";
@@ -38,15 +40,23 @@ const TRY_SEARCHES = [
   { q: "What predicts loss to follow-up in HIV care?", keywords: "loss to follow-up HIV care predictors" },
 ];
 
+// Display serif for the homepage's headings only; the rest of the site keeps Geist.
+const display = Source_Serif_4({ subsets: ["latin"], weight: ["500", "600"], style: ["normal", "italic"], variable: "--font-display", display: "swap" });
+
+/** The one emphasised word in a heading, set in italic ToProt teal. */
+function A({ children }: { children: ReactNode }) {
+  return <em className="accent">{children}</em>;
+}
+
 // Plans and prices are read from the database (as on the pricing page), so the page is rebuilt every 5 minutes.
 export const revalidate = 300;
 
 // What sets ToProt apart. Each line states something the product does today.
-const DIFFERENT: { title: string; line: string; icon: LucideIcon; tone: Tone }[] = [
-  { title: "One connected workflow", line: "Enter your study once. Each stage builds on the last, from the first idea to the article.", icon: Link2, tone: "cobalt" },
-  { title: "Data and documents together", line: "Keep your datasets, questionnaires, references, PDFs and research documents together. Access your work across every stage of your project.", icon: Database, tone: "teal" },
-  { title: "AI you can verify", line: "Generate research drafts grounded in your own literature. AI-generated content is clearly labelled, and extracted information comes with source quotations for verification.", icon: Sparkles, tone: "violet" },
-  { title: "Search beyond the usual databases", line: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once, filter by where the authors work, and repeat the search on regional indexes most tools miss, such as Global Index Medicus and AJOL.", icon: Globe2, tone: "terracotta" },
+const DIFFERENT: { title: string; line: string; mini: () => ReactNode }[] = [
+  { title: "One connected workflow", line: "Enter your study once. Each stage builds on the last, from the first idea to the article.", mini: WorkflowMini },
+  { title: "Data and documents together", line: "Keep your datasets, questionnaires, references, PDFs and research documents together. Access your work across every stage of your project.", mini: FilesMini },
+  { title: "AI you can verify", line: "Generate research drafts grounded in your own literature. AI-generated content is clearly labelled, and extracted information comes with source quotations for verification.", mini: QuoteMini },
+  { title: "Search beyond the usual databases", line: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once, filter by where the authors work, and repeat the search on regional indexes most tools miss, such as Global Index Medicus and AJOL.", mini: SearchMini },
 ];
 
 /** Databases ToProt searches itself: the Literature Explorer's sources and the review's trial registry search. */
@@ -68,8 +78,6 @@ const FAQ = [
   { q: "Does it work on a phone?", a: "Yes. Every screen is tested at phone and laptop width, so you can work between clinics, lectures and data collection." },
 ];
 
-/** The connected workflow as a short sequence, shown under "One connected workflow". */
-const FLOW = ["Study idea", "Protocol", "Data collection", "Analysis", "Dissertation", "Manuscript"];
 
 const TRUST: { title: string; line: string; icon: LucideIcon }[] = [
   { title: "Methods you can check", line: "Every calculator shows its formula, steps, assumptions and references. Every Data Studio analysis states its assumptions.", icon: BookOpenCheck },
@@ -151,11 +159,12 @@ export default async function Home() {
         }}
       />
 
+      <div className={`home-polish ${display.variable}`}>
       <section className="bg-soft">
         <Container className="grid items-center gap-10 py-14 sm:py-20 lg:grid-cols-2 lg:gap-12">
           <div>
             <p className="type-eyebrow mb-4">Free to start</p>
-            <h1 className="type-hero">Your entire research journey. One connected workspace.</h1>
+            <h1 className="type-hero">Your entire research journey. One <A>connected</A> workspace.</h1>
             <p className="type-lead mt-5 max-w-xl">
               Plan your study, write the protocol, collect and analyse your data, then write your dissertation and your paper. What you enter once carries into every stage.
             </p>
@@ -193,7 +202,7 @@ export default async function Home() {
 
       <Section id="demo" tone="white" labelledBy="demo-h">
         <Container>
-          <SectionHeader id="demo-h" align="center" eyebrow="See it at work" title="Follow one study from idea to article" lead="Create the project, write the protocol, build the questionnaire, import the data, run the analysis, then start the dissertation and the paper." />
+          <SectionHeader id="demo-h" align="center" eyebrow="See it at work" title={<>Follow one study from idea to <A>article</A></>} lead="Create the project, write the protocol, build the questionnaire, import the data, run the analysis, then start the dissertation and the paper." />
           <div className="mx-auto mt-10 max-w-4xl">
             <WalkthroughVideo clip={WALKTHROUGH} duration={WALKTHROUGH.duration} />
             <p className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-center">
@@ -207,7 +216,7 @@ export default async function Home() {
 
       <Section labelledBy="stages-h">
         <Container>
-          <SectionHeader id="stages-h" title="Five stages, each building on the last" lead="Pick a stage to see what you do there and what it carries into the next. No stage is locked." />
+          <SectionHeader id="stages-h" title={<>Five stages, each <A>building</A> on the last</>} lead="Pick a stage to see what you do there and what it carries into the next. No stage is locked." />
           <div className="mt-10"><Lifecycle /></div>
           <p className="type-support mt-6 max-w-3xl">Your study design sets the path: a systematic review writes a review protocol and report, a case report goes straight to the manuscript, and a secondary analysis skips data collection.</p>
         </Container>
@@ -215,7 +224,7 @@ export default async function Home() {
 
       <Section tone="white" labelledBy="features-h">
         <Container>
-          <SectionHeader id="features-h" title="Everything a study needs, in one place" action={<a href="#demo" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">Watch the full walkthrough<ArrowRight className="h-4 w-4" aria-hidden="true" /></a>} />
+          <SectionHeader id="features-h" title={<>Everything a study needs, in <A>one place</A></>} action={<a href="#demo" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">Watch the full walkthrough<ArrowRight className="h-4 w-4" aria-hidden="true" /></a>} />
           <div className="mt-10"><CapabilityTabs /></div>
         </Container>
       </Section>
@@ -226,7 +235,7 @@ export default async function Home() {
             <ScreenClip clip={CLIPS.calculator} className="lg:order-2" />
             <div className="min-w-0">
               <p className="type-eyebrow mb-3">Free, no account needed</p>
-              <h2 id="tools-h" className="type-section">Research calculators you can cite</h2>
+              <h2 id="tools-h" className="type-section">Research calculators you can <A>cite</A></h2>
               <p className="type-body mt-3 max-w-xl !text-base">Every calculator shows its formula, steps, assumptions and references, so you can defend the number in your proposal.</p>
               <ul className="mt-6 grid gap-2 sm:grid-cols-2">
                 {FEATURED.map((f) => {
@@ -243,6 +252,7 @@ export default async function Home() {
               <div className="mt-6 rounded-card border border-line bg-surface p-5">
                 <p className="flex items-center gap-2 font-semibold text-ink"><Calculator className="h-4 w-4 text-primary" aria-hidden="true" />Planning the whole study?</p>
                 <p className="type-support mt-1.5">In a free project, the Protocol Builder works out the sample size for each objective and keeps it with your protocol, ready for the document.</p>
+                <div className="mt-4"><SampleSizeMini /></div>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <ButtonLink href="/register">Start a free project</ButtonLink>
                   <ButtonLink href="/tools" variant="secondary">All research tools</ButtonLink>
@@ -255,24 +265,17 @@ export default async function Home() {
 
       <Section tone="white" labelledBy="different-h">
         <Container>
-          <SectionHeader id="different-h" title="Why ToProt is different" />
-          <ol aria-label="The connected workflow" className="mt-8 flex flex-wrap items-center gap-x-1.5 gap-y-2">
-            {FLOW.map((f, i) => (
-              <li key={f} className="flex items-center gap-1.5">
-                <span className={`rounded-full border px-3 py-1 text-sm font-medium ${i === 0 ? "border-primary bg-primary text-white" : "border-line bg-surface text-ink"}`}>{f}</span>
-                {i < FLOW.length - 1 && <ArrowRight className="h-3.5 w-3.5 text-primary" aria-hidden="true" />}
-              </li>
-            ))}
-          </ol>
-          <ul className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          <SectionHeader id="different-h" title={<>Why ToProt is <A>different</A></>} />
+          <ul className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {DIFFERENT.map((d) => (
-              <li key={d.title}>
-                <IconWrapper icon={d.icon} tone={d.tone} size="sm" />
-                <h3 className="mt-4 font-semibold text-ink">{d.title}</h3>
+              <li key={d.title} className="flex flex-col rounded-frame border border-line bg-surface p-4 shadow-card">
+                <d.mini />
+                <h3 className="mt-5 font-semibold text-ink">{d.title}</h3>
                 <p className="type-support mt-1.5">{d.line}</p>
               </li>
             ))}
           </ul>
+          <p className="type-caption mt-4">The small screens above use made-up data.</p>
           <div className="mt-12 grid gap-6 lg:grid-cols-2">
             <figure className="min-w-0 overflow-hidden rounded-frame border border-line bg-surface shadow-card">
               <Image src="/screenshots/home-stages.webp" width={1110} height={190} sizes="(min-width: 1024px) 560px, 100vw" loading="lazy" className="block h-auto w-full"
@@ -300,7 +303,7 @@ export default async function Home() {
 
       <Section labelledBy="plans-h">
         <Container>
-          <SectionHeader id="plans-h" align="center" title="Free to start. Upgrade when your study grows." lead="Free covers the calculators and the whole workspace. Paid plans add more projects, regression and meta-analysis in Data Studio, the full AI research assistant and AI credits every month." />
+          <SectionHeader id="plans-h" align="center" title={<>Free to start. Upgrade when your study <A>grows</A>.</>} lead="Free covers the calculators and the whole workspace. Paid plans add more projects, regression and meta-analysis in Data Studio, the full AI research assistant and AI credits every month." />
           {table && homePlans.length > 0 ? (
             <div className="mt-10">
               <HomePlans plans={homePlans} saving={savingText(plans)} columns={table.columns} columnNotes={table.columnNotes} rows={stageRows(table.rows)} />
@@ -315,19 +318,19 @@ export default async function Home() {
         </Container>
       </Section>
 
-      <Section tone="soft" labelledBy="trust-h">
+      <Section tone="navy" labelledBy="trust-h">
         <Container>
-          <SectionHeader id="trust-h" title="Built to be trusted with your research" />
+          <SectionHeader id="trust-h" onDark title={<>Built to be <A>trusted</A> with your research</>} />
           <ul className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2">
             {TRUST.map((t) => (
               <li key={t.title} className="flex items-start gap-4">
-                <t.icon className="mt-0.5 h-5 w-5 flex-none text-primary" aria-hidden="true" />
-                <div><h3 className="font-semibold text-ink">{t.title}</h3><p className="type-support mt-1">{t.line}</p></div>
+                <t.icon className="mt-0.5 h-5 w-5 flex-none text-teal" aria-hidden="true" />
+                <div><h3 className="font-semibold text-white">{t.title}</h3><p className="mt-1 text-sm leading-6 text-white/75">{t.line}</p></div>
               </li>
             ))}
           </ul>
-          <p className="type-support mt-10 border-t border-line pt-6">
-            Read our <Link href="/privacy" className="font-medium text-primary hover:underline">privacy policy</Link> and <Link href="/terms#ai" className="font-medium text-primary hover:underline">how AI works in ToProt</Link>.
+          <p className="mt-10 border-t border-white/15 pt-6 text-sm text-white/75">
+            Read our <Link href="/privacy" className="font-medium text-white underline decoration-teal underline-offset-4 hover:text-teal">privacy policy</Link> and <Link href="/terms#ai" className="font-medium text-white underline decoration-teal underline-offset-4 hover:text-teal">how AI works in ToProt</Link>.
           </p>
         </Container>
       </Section>
@@ -335,11 +338,13 @@ export default async function Home() {
       <Section tone="white" labelledBy="faq-h">
         <Container>
           <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-16">
-            <h2 id="faq-h" className="type-section">Questions researchers ask</h2>
+            <h2 id="faq-h" className="type-section">Questions researchers <A>ask</A></h2>
             <Accordion items={FAQ} />
           </div>
         </Container>
       </Section>
+
+      </div>
 
       <CTASection title="Start your research today." description="Create a free account and set up your first project in minutes. No payment details needed." primary={{ label: "Start researching free", href: "/register" }} secondary={{ label: "Explore research tools", href: "/tools" }} />
     </PageShell>
