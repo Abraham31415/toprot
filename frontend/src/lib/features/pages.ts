@@ -23,7 +23,23 @@ export type WorksWith = { name: string; text: string; needs?: keyof Connections 
 /** A link to a feature's public page, as shown on the other pages. */
 export type FeatureLink = { href: string; name: string; line: string; icon: LucideIcon; tone: Tone };
 
-export type FeaturePage = {
+/** Where a feature fits in a project. No feature stands alone, so each page shows what reaches it and what it hands on. */
+export type StudyPlace = {
+  /** The stage of a project this feature belongs to. */
+  stage: StageId;
+  /** Its place in the project, in words. */
+  fits: string;
+  /** What it starts from, and what it passes on. Each line is something the app does today. */
+  comesIn: string[];
+  goesOn: string[];
+  /** Where it passes things on to, when that is not simply the next stage. */
+  goesTo?: string;
+  worksWith: WorksWith[];
+  /** A line about the order of the stages, when STAGE_PATHS does not suit the feature. */
+  paths?: string;
+};
+
+export type FeaturePage = StudyPlace & {
   slug: string;
   /** The feature's name, as the app and the homepage use it. */
   name: string;
@@ -40,14 +56,6 @@ export type FeaturePage = {
   h1: string;
   lead: string;
   does: (FeaturePoint & { icon: LucideIcon })[];
-  /** The stage of a project this feature belongs to. No feature stands alone, so each page shows what reaches it and what it hands on. */
-  stage: StageId;
-  /** Its place in the project, in words. */
-  fits: string;
-  /** What it starts from, and what it passes on. Each line is something the app does today. */
-  comesIn: string[];
-  goesOn: string[];
-  worksWith: WorksWith[];
   whenToUse: string[];
   steps: FeaturePoint[];
   faqs: { q: string; a: string }[];
@@ -325,7 +333,7 @@ export const OTHER_FEATURES: Record<string, FeatureLink> = {
 export const relatedFeatures = (p: FeaturePage): FeatureLink[] => p.related.flatMap((key) => OTHER_FEATURES[key] ?? []);
 
 /** The software and formats to name on a page, given which connections are switched on. */
-export function worksWithNow(p: FeaturePage, on: Connections): { name: string; text: string }[] {
+export function worksWithNow(p: Pick<StudyPlace, "worksWith">, on: Connections): { name: string; text: string }[] {
   return p.worksWith.flatMap(({ needs, name, text }) => {
     if (needs === "zoteroSync" && !on.zoteroSync) return [];
     if (needs === "drives" && !on.drives.length) return [];

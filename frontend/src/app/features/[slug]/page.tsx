@@ -1,20 +1,19 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ArrowRightFromLine, ArrowRightToLine, Cable, Check, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check } from "lucide-react";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
 import { ScreenClip } from "@/components/marketing/home/clip";
-import { ProjectStages } from "@/components/marketing/project-stages";
+import { NumberedSteps } from "@/components/marketing/numbered-steps";
+import { START, StudyFit } from "@/components/marketing/study-fit";
 import { TOOL_ICONS } from "@/components/tools/tool-icons";
 import { Breadcrumbs } from "@/components/ds/breadcrumbs";
 import { ButtonLink } from "@/components/ds/button";
-import { Card, CTASection, ResearchModuleCard, ToolCard } from "@/components/ds/card";
+import { CTASection, ResearchModuleCard, ToolCard } from "@/components/ds/card";
 import { IconWrapper, TONES } from "@/components/ds/icons";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
 import { Accordion } from "@/components/ds/pricing";
-import { connectionsOn } from "@/lib/features/connections";
-import { FEATURE_PAGES, featureHref, getFeaturePage, relatedFeatures, worksWithNow } from "@/lib/features/pages";
-import { PROJECT_STAGES, STAGE_PATHS, stageAround } from "@/lib/features/stages";
+import { FEATURE_PAGES, featureHref, getFeaturePage, relatedFeatures } from "@/lib/features/pages";
+import { PROJECT_STAGES, stageAround } from "@/lib/features/stages";
 import { DIRECTORY, DIR_CATEGORIES } from "@/lib/tools/directory";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
@@ -24,27 +23,8 @@ export const dynamicParams = false;
 
 type Props = { params: Promise<{ slug: string }> };
 
-// A feature works inside a project, so every sign-up button here starts one: a new account opens on the form for its first project.
-const START = { label: "Start a free project", href: "/register" };
-
 /** The tool directory's entry for a public address. A landing page and the calculator it runs share one address, so the landing page's own entry comes first. */
 const toolAt = (slug: string) => DIRECTORY.find((d) => d.slug === slug) ?? DIRECTORY.find((d) => d.href === `/tools/${slug}`);
-
-/** One side of a hand-off, or what the feature works with: a small label, a name and a list. */
-function Handoff({ icon: Icon, label, name, marked = true, children }: { icon: LucideIcon; label: string; name: string; marked?: boolean; children: ReactNode }) {
-  return (
-    <Card>
-      <h3 className="flex items-start gap-3">
-        <Icon className="mt-0.5 h-5 w-5 flex-none text-primary" strokeWidth={1.9} aria-hidden="true" />
-        <span>
-          <span className="type-support block">{label}</span>{" "}
-          <span className="type-card block">{name}</span>
-        </span>
-      </h3>
-      <ul className={`mt-4 space-y-3 sm:pl-8 ${marked ? "list-disc pl-5 marker:text-ink-muted" : ""}`}>{children}</ul>
-    </Card>
-  );
-}
 
 export function generateStaticParams() {
   return FEATURE_PAGES.map((p) => ({ slug: p.slug }));
@@ -69,7 +49,7 @@ export default async function FeaturePage({ params }: Props) {
   if (!p) notFound();
   const url = `${SITE_URL}${featureHref(p.slug)}`;
   const calculators = p.calculators.flatMap((slug) => toolAt(slug) ?? []);
-  const { stage, before, after } = stageAround(p.stage);
+  const { stage } = stageAround(p.stage);
 
   return (
     <PageShell>
@@ -151,28 +131,7 @@ export default async function FeaturePage({ params }: Props) {
       <Section tone="soft" id="fits" labelledBy="fits-title">
         <Container>
           <SectionHeader id="fits-title" title="Where this fits in your study" lead={p.fits} />
-          <ProjectStages current={p.stage} />
-          <div className="mt-10 grid gap-4 lg:grid-cols-2">
-            <div className="grid gap-4">
-              {before && (
-                <Handoff icon={ArrowRightToLine} label="Starts from" name={before.name}>
-                  {p.comesIn.map((t) => <li key={t} className="type-body">{t}</li>)}
-                </Handoff>
-              )}
-              <Handoff icon={ArrowRightFromLine} label={after ? "Passes on to" : "Goes out to"} name={after?.name ?? "Your journal"}>
-                {p.goesOn.map((t) => <li key={t} className="type-body">{t}</li>)}
-              </Handoff>
-            </div>
-            <Handoff icon={Cable} label="Works with" name="Your other software and files" marked={false}>
-              {worksWithNow(p, connectionsOn()).map((w) => (
-                <li key={w.name} className="type-body"><span className="block font-medium text-ink">{w.name}</span>{" "}{w.text}</li>
-              ))}
-            </Handoff>
-          </div>
-          <div className="mt-8 flex flex-col items-start gap-x-6 gap-y-4 sm:flex-row sm:items-center">
-            <ButtonLink href={START.href} className="flex-none">{START.label}</ButtonLink>
-            <p className="type-support max-w-3xl text-pretty">{STAGE_PATHS}</p>
-          </div>
+          <StudyFit place={p} />
         </Container>
       </Section>
 
@@ -191,17 +150,7 @@ export default async function FeaturePage({ params }: Props) {
           </section>
           <section aria-labelledby="how-title">
             <h2 id="how-title" className="type-section">How it works</h2>
-            <ol className="mt-6 space-y-6">
-              {p.steps.map((s, i) => (
-                <li key={s.title} className="flex gap-4">
-                  <span aria-hidden="true" className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-primary text-sm font-semibold text-white">{i + 1}</span>
-                  <div className="min-w-0 pt-0.5">
-                    <h3 className="type-card">{s.title}</h3>
-                    <p className="type-body mt-1">{s.text}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <NumberedSteps steps={p.steps} />
           </section>
         </Container>
       </Section>

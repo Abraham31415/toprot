@@ -14,6 +14,8 @@ import { PATHWAYS, STAGE_LABEL, STAGE_ORDER, designPathway, type StageId } from 
 import { SECTION_KEYS, SECTION_LABELS } from "@/lib/protocol/quality";
 import { FEATURES, SITE_NAME, SITE_URL } from "@/lib/site";
 import { DIRECTORY } from "@/lib/tools/directory";
+import { getCalculator } from "@/lib/tools/registry";
+import { toolForPublicSlug } from "@/lib/tools/seo";
 import { JOURNALS } from "@/lib/writing/journals";
 import { getTemplate } from "@/lib/writing/templates";
 import { connectionsOn, type Connections } from "../connections";
@@ -76,7 +78,11 @@ describe("feature pages", () => {
       // Every page already links the other stages in "Where this fits in your study", so this list never repeats one.
       for (const f of features) expect(FEATURE_PAGES.some((x) => featureHref(x.slug) === f.href), `${p.slug} -> ${f.href}`).toBe(false);
       expect(new Set(p.calculators).size, p.slug).toBe(p.calculators.length);
-      for (const c of p.calculators) expect(DIRECTORY.some((d) => d.href === `/tools/${c}` && !d.account), `${p.slug} -> ${c}`).toBe(true);
+      for (const c of p.calculators) {
+        expect(DIRECTORY.some((d) => d.href === `/tools/${c}` && !d.account), `${p.slug} -> ${c}`).toBe(true);
+        // The page says these work without an account.
+        expect(getCalculator(toolForPublicSlug(c))?.requiresAccount, `${p.slug} -> ${c} needs an account`).toBeFalsy();
+      }
     }
   });
 
