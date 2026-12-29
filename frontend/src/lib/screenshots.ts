@@ -11,7 +11,7 @@ export const SHOTS = {
   },
   protocol: {
     src: "/screenshots/protocol-hd.webp", width: 1600, height: 1454, address: "toprot.org/studies/.../protocol", caption: "The protocol builder.",
-    alt: "The protocol builder: eight protocol sections with completion counts, the study identity form and a protocol quality panel listing which sections still need work.",
+    alt: "The protocol builder: the protocol's sections with completion counts, the study identity form and a protocol quality panel listing which sections still need work.",
   },
   checks: {
     src: "/screenshots/checks-hd.webp", width: 1400, height: 1055, address: "toprot.org/studies/.../protocol", caption: "The protocol quality checks.",
