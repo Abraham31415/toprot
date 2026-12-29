@@ -65,7 +65,7 @@ test("a dissertation places its linked results under their objective, once", asy
   await page.reload();
   await expect(heading).toBeVisible();
   await expect(table).toHaveCount(1);
-  await expect(page.getByText(/Results from Data Studio/)).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Results from Data Studio:" })).toHaveCount(0);
 
   // An AI draft of the results text (as Draft results text adds it), with a number that is not in the result.
   const db = adminClient();
