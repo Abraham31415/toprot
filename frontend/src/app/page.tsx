@@ -11,14 +11,14 @@ import { ButtonLink } from "@/components/ds/button";
 import { CTASection } from "@/components/ds/card";
 import { IconWrapper, type Tone } from "@/components/ds/icons";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
-import { Accordion, PlanBadge } from "@/components/ds/pricing";
+import { Accordion } from "@/components/ds/pricing";
 import { CapabilityTabs } from "@/components/marketing/home/capability-tabs";
 import { ScreenClip, WalkthroughVideo } from "@/components/marketing/home/clip";
 import { Lifecycle } from "@/components/marketing/home/lifecycle";
 import { TOOL_ICONS } from "@/components/tools/tool-icons";
 import { CLIPS, WALKTHROUGH } from "@/lib/clips";
-import { formatMoney } from "@/lib/billing/catalog";
-import { RECOMMENDED_PLAN, offeredOnPricing, planCards, type PlanCard } from "@/lib/billing/plan-display";
+import { RECOMMENDED_PLAN, annualSaving, comparisonTable, offeredOnPricing, planCards, type ComparisonRow, type PlanCard } from "@/lib/billing/plan-display";
+import { HomePlans, type HomePlan } from "@/components/marketing/home/plans";
 import { loadPricing } from "@/lib/billing/pricing-load";
 import { FEATURED } from "@/lib/tools/directory-core";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, SOCIAL_LINKS } from "@/lib/site";
@@ -69,30 +69,27 @@ const TRUST: { title: string; line: string; icon: LucideIcon }[] = [
   { title: "Real screens, nothing staged", line: "Every clip on this page is a recording of the running app, not a mock-up.", icon: MonitorPlay },
 ];
 
-/** "US$7.99" without the "US" or a trailing ".00". */
-const usd = (n: number) => formatMoney(n, "USD").replace(/^US/, "").replace(/\.00$/, "");
+// The plan comparison regrouped by what a researcher does at each stage. Price rows stay on the cards.
+const STAGE_GROUPS: { name: string; from: (r: ComparisonRow) => boolean }[] = [
+  { name: "Literature", from: (r) => r.group === "PDF library" },
+  { name: "Data collection", from: (r) => r.group === "Data collection" },
+  { name: "Analysis", from: (r) => r.group === "Data Studio statistics" || (r.group === "Projects and data" && !STORAGE_ROWS.has(r.label)) },
+  { name: "AI", from: (r) => r.group === "AI" },
+  { name: "Storage", from: (r) => STORAGE_ROWS.has(r.label) },
+  { name: "Working together", from: (r) => r.group === "People per project" || r.label === "Seats" || r.label === "Extra seats" },
+];
+const STORAGE_ROWS = new Set(["Storage", "Storage per project", "Upload size"]);
+/** The rows each card shows: the ones that differ most between plans, under shorter names. */
+const CARD_FACTS: [label: string, short: string][] = [["AI credits", "AI credits"], ["Projects", "Projects"], ["PDFs", "Library papers"], ["Responses a month", "Responses a month"], ["Storage", "Storage"]];
 
-function PlanColumn({ c }: { c: PlanCard }) {
-  const free = c.monthlyUsd === 0;
-  const recommended = c.key === RECOMMENDED_PLAN;
-  return (
-    <li className={`flex flex-col rounded-card border bg-surface p-6 sm:w-[calc(50%-0.5rem)] lg:w-[calc(25%-0.75rem)] ${recommended ? "border-primary shadow-raised" : "border-line shadow-card"}`}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-lg font-semibold text-ink">{c.name}</h3>
-        {recommended && <PlanBadge>Recommended</PlanBadge>}
-      </div>
-      <p className="mt-3 flex items-baseline gap-1.5">
-        <span className="text-3xl font-semibold tracking-tight text-ink tabular-nums">{c.monthlyUsd === null ? "-" : usd(c.monthlyUsd)}</span>
-        <span className="type-support">{free ? "forever" : "a month"}</span>
-      </p>
-      <p className="type-support mt-2">{c.tagline}</p>
-      <ul className="mt-5 flex-1 space-y-2 border-t border-line pt-4">
-        {c.figures.slice(0, 3).map((f) => (
-          <li key={f.label} className="text-sm text-ink-soft"><span className="font-semibold text-ink tabular-nums">{f.value}</span> {f.label}</li>
-        ))}
-      </ul>
-    </li>
-  );
+function stageRows(rows: ComparisonRow[]): ComparisonRow[] {
+  return STAGE_GROUPS.flatMap((g) => rows.filter(g.from).map((r) => ({ ...r, group: g.name })));
+}
+
+/** The annual saving, when every paid plan saves the same; otherwise none is shown. */
+function savingText(cards: PlanCard[]): string | null {
+  const all = cards.filter((c) => c.key !== "free").map((c) => annualSaving(c.monthlyUsd, c.annualUsd)).filter((x): x is string => !!x);
+  return all.length > 0 && new Set(all).size === 1 ? all[0] : null;
 }
 
 // Signed-in visitors are sent to their workspace by the request proxy (lib/supabase/middleware.ts), so this page is the same for
@@ -100,6 +97,14 @@ function PlanColumn({ c }: { c: PlanCard }) {
 export default async function Home() {
   const pricing = await loadPricing();
   const plans = pricing ? planCards(pricing.catalog, pricing.team, { limits: pricing.limits, more: pricing.more, visible: offeredOnPricing }) : [];
+  const table = pricing ? comparisonTable(pricing.catalog, pricing.team, { hideUnavailable: true, limits: pricing.limits, more: pricing.more }) : null;
+  const homePlans: HomePlan[] = plans.map((c, i) => ({
+    key: c.key, name: c.name, tagline: c.tagline, monthlyUsd: c.monthlyUsd, annualUsd: c.annualUsd, team: c.audience === "team", highlighted: c.key === RECOMMENDED_PLAN,
+    facts: CARD_FACTS.flatMap(([label, short]) => {
+      const v = table?.rows.find((r) => r.label === label)?.values[i];
+      return typeof v === "string" ? [{ label: short, value: v }] : [];
+    }),
+  }));
 
   return (
     <PageShell>
@@ -274,16 +279,17 @@ export default async function Home() {
       <Section labelledBy="plans-h">
         <Container>
           <SectionHeader id="plans-h" align="center" title="Free to start. Upgrade when your study grows." lead="Free covers the calculators and the whole workspace. Paid plans add more projects, regression and meta-analysis in Data Studio, the full AI research assistant and AI credits every month." />
-          {plans.length > 0 ? (
-            <ul className="mx-auto mt-10 flex max-w-md flex-col gap-4 sm:max-w-none sm:flex-row sm:flex-wrap sm:justify-center">
-              {plans.map((c) => <PlanColumn key={c.key} c={c} />)}
-            </ul>
-          ) : null}
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <ButtonLink href="/register" size="lg">Start free</ButtonLink>
-            <ButtonLink href="/pricing" variant="secondary" size="lg">Compare every plan</ButtonLink>
-          </div>
-          <p className="type-caption mt-4 text-center">Prices in US dollars. Calculators are always free, and Data Studio statistics never use AI credits.</p>
+          {table && homePlans.length > 0 ? (
+            <div className="mt-10">
+              <HomePlans plans={homePlans} saving={savingText(plans)} columns={table.columns} columnNotes={table.columnNotes} rows={stageRows(table.rows)} />
+            </div>
+          ) : (
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <ButtonLink href="/register" size="lg">Start free</ButtonLink>
+              <ButtonLink href="/pricing" variant="secondary" size="lg">See pricing and plans</ButtonLink>
+            </div>
+          )}
+          <p className="type-caption mt-6 text-center">Prices in US dollars. Calculators are always free, and Data Studio statistics never use AI credits. Buying for a department or university? <Link href="/contact" className="font-medium text-primary hover:underline">Contact us</Link>.</p>
         </Container>
       </Section>
 
