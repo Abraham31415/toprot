@@ -58,7 +58,8 @@ test("a dissertation places its linked results under their objective, once", asy
   await expect(heading).toBeVisible();
   await expect(table).toHaveCount(1);
   await expect(table).toContainText("158");
-  await expect(page.getByText(/^Saved \d|All changes saved/)).toBeVisible();
+  // Saved before the reload (the status reads "All changes saved" only before the first save).
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
 
   // Opening it again places nothing more.
   await page.reload();
