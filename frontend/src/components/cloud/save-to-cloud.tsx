@@ -6,6 +6,7 @@ import { cloudAvailable, googlePickerAccess, oneDriveUploadSession } from "@/lib
 import { GOOGLE_CONVERT, GOOGLE_FOLDER_MIME, GOOGLE_UPLOAD_URL, googleMultipart, MAX_CLOUD_FILE_BYTES, uploadRanges } from "@/lib/cloud/files";
 import { loadPicker } from "./google-picker";
 import { OneDriveDialog } from "./onedrive-dialog";
+import { GoogleDriveIcon, OneDriveIcon } from "./provider-icon";
 
 // "Save to Drive or OneDrive" beside an export (plan PR 39). The file is built in this browser exactly as for a download, then sent
 // straight to the person's own Google Drive or OneDrive folder. Google users can turn Word and Excel files into Google Docs and Sheets.
@@ -105,8 +106,8 @@ export function SaveToCloud({ make, convert, label = "Save to cloud", className 
             <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="rounded p-1 text-navy/60 hover:bg-hover"><X className="h-4 w-4" aria-hidden="true" /></button>
           </div>
           <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Where to save">
-            {avail.google && <button type="button" role="radio" aria-checked={provider === "google"} className={`${btn} ${provider === "google" ? "border-cobalt bg-cobalt/10" : ""}`} onClick={() => setFolder({ provider: "google", id: null, name: "My Drive" })}>Google Drive</button>}
-            {avail.microsoft && <button type="button" role="radio" aria-checked={provider === "microsoft"} className={`${btn} ${provider === "microsoft" ? "border-cobalt bg-cobalt/10" : ""}`} onClick={() => setFolder({ provider: "microsoft", id: null, name: "OneDrive" })}>OneDrive</button>}
+            {avail.google && <button type="button" role="radio" aria-checked={provider === "google"} className={`${btn} ${provider === "google" ? "border-cobalt bg-cobalt/10" : ""}`} onClick={() => setFolder({ provider: "google", id: null, name: "My Drive" })}><GoogleDriveIcon size={14} /> Google Drive</button>}
+            {avail.microsoft && <button type="button" role="radio" aria-checked={provider === "microsoft"} className={`${btn} ${provider === "microsoft" ? "border-cobalt bg-cobalt/10" : ""}`} onClick={() => setFolder({ provider: "microsoft", id: null, name: "OneDrive" })}><OneDriveIcon size={14} /> OneDrive</button>}
           </div>
           <p className="mt-2 text-xs text-navy/70">
             Folder: <span className="font-medium text-navy">{folder?.provider === provider ? folder.name : provider === "google" ? "My Drive" : "OneDrive"}</span>{" "}

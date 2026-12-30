@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Cloud } from "lucide-react";
 import { createManuscriptFromWord } from "@/app/studies/[id]/writing/actions";
 import { bringInCloudVersion, cloudCopies, cloudSource, markCloudSynced, moveCloudLink, replaceTarget, unlinkCloudCopy, type CloudCopy } from "@/app/studies/[id]/writing/cloud-actions";
 import { uploadRanges } from "@/lib/cloud/files";
 import { docxToDoc } from "@/lib/writing/docx-import";
 import { PROVIDER_NAME } from "@/lib/cloud/providers";
+import { ProviderIcon } from "./provider-icon";
 
 // The document's linked cloud copies and where each stands (plan PR 40). When one side changed the person chooses: replace the cloud
 // copy, bring the cloud version in (what ToProt held is kept in History), or keep both (the cloud version becomes a new document).
@@ -99,7 +99,7 @@ export function CloudCopies({ studyId, manuscriptId, title, makeDocx, reload, be
       <ul className="space-y-1.5">
         {copies.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center gap-2">
-            <Cloud className="h-3.5 w-3.5 flex-none text-navy/50" aria-hidden="true" />
+            <ProviderIcon provider={c.provider} size={14} />
             <span className="min-w-0 flex-1 truncate">
               {c.webUrl ? <a href={c.webUrl} target="_blank" rel="noreferrer" className="text-cobalt underline">{c.name || PROVIDER_NAME[c.provider]}</a> : c.name || PROVIDER_NAME[c.provider]}
               <span className={c.state === "same" ? "text-navy/60" : "font-medium text-amber-800"}> · {STATE[c.state]}</span>

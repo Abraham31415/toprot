@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Cloud } from "lucide-react";
 import { cloudAvailable, googlePickerAccess } from "@/lib/cloud/actions";
 import { loadPicker } from "./google-picker";
 import { asFile, OneDriveDialog } from "./onedrive-dialog";
+import { GoogleDriveIcon, OneDriveIcon } from "./provider-icon";
 import { acceptedExtensions, extensionAllowed, googleDownload, MAX_CLOUD_FILE_BYTES } from "@/lib/cloud/files";
 
 // "From Google Drive" and "From OneDrive" buttons (plan PR 37). Picked files come straight from the provider to this browser and are
@@ -63,8 +63,8 @@ export function CloudPickButtons({ accept, multiple = false, onFiles, className 
   return (
     <div className={className}>
       <div className="flex flex-wrap gap-2">
-        {avail.google && <button type="button" className={btn} disabled={busy} onClick={fromGoogle}><Cloud className="h-3.5 w-3.5" aria-hidden="true" /> Google Drive</button>}
-        {avail.microsoft && <button type="button" className={btn} disabled={busy} onClick={() => { setError(null); setBrowsing(true); }}><Cloud className="h-3.5 w-3.5" aria-hidden="true" /> OneDrive</button>}
+        {avail.google && <button type="button" className={btn} disabled={busy} onClick={fromGoogle}><GoogleDriveIcon size={14} /> Google Drive</button>}
+        {avail.microsoft && <button type="button" className={btn} disabled={busy} onClick={() => { setError(null); setBrowsing(true); }}><OneDriveIcon size={14} /> OneDrive</button>}
       </div>
       {busy && <p role="status" className="mt-1 text-xs text-navy/60">Fetching...</p>}
       {error && <p role="alert" className="mt-1 text-xs text-red-700">{error}</p>}
