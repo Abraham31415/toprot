@@ -41,7 +41,7 @@ const TRUST: { title: string; line: string; icon: LucideIcon }[] = [
   { title: "Methods you can check", line: "Every calculator shows its formula, steps, assumptions and references. Every Data Studio analysis states its assumptions.", icon: BookOpenCheck },
   { title: "Statistics tested against reference software", line: "Results are checked in automated tests against values from established statistical packages.", icon: ShieldCheck },
   { title: "Your projects stay private", line: "Only you and the people you add can see a project. We do not sell your data or use your projects for advertising.", icon: Lock },
-  { title: "Real screens, nothing staged", line: "Every clip on this page is a recording of the running app, not a mock-up.", icon: MonitorPlay },
+  { title: "Real screens, not mock-ups", line: "Every clip on this page is a recording of the running app.", icon: MonitorPlay },
 ];
 
 // The plan comparison regrouped by what a researcher does at each stage. Price rows stay on the cards.
@@ -121,9 +121,9 @@ export default async function Home() {
 
       <Section id="demo" tone="white" labelledBy="demo-h">
         <Container>
-          <SectionHeader id="demo-h" align="center" eyebrow="See it at work" title="Follow one study from idea to article" lead="Create the project, write the protocol, collect the data, run the analysis, then start the dissertation and the paper." />
+          <SectionHeader id="demo-h" align="center" eyebrow="See it at work" title="Follow one study from idea to article" lead="Search the literature, write with AI, analyse the data and publish. Then see how a systematic review works." />
           <div className="mx-auto mt-10 max-w-4xl">
-            <WalkthroughVideo clip={WALKTHROUGH} duration={WALKTHROUGH.duration} />
+            <WalkthroughVideo clip={WALKTHROUGH} duration={WALKTHROUGH.duration} subtitles={WALKTHROUGH.subtitles} />
             <div className="mt-8 flex justify-center"><ButtonLink href="/register" size="lg">Start your research project</ButtonLink></div>
           </div>
         </Container>

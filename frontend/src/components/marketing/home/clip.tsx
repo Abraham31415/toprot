@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Play } from "lucide-react";
+import { Play, Volume2 } from "lucide-react";
 import { usePrefersReducedMotion } from "@/components/brand/animated-logo";
 
 // Short screen recordings of the real app (fictional demo data), with captions burned in. A clip loads nothing until it is near the
@@ -65,8 +65,8 @@ export function ScreenClip({ clip, className = "" }: { clip: ClipSource; classNa
   );
 }
 
-/** The longer walkthrough: nothing loads until the visitor presses play, and it has the browser's own controls. */
-export function WalkthroughVideo({ clip, duration }: { clip: ClipSource; duration: string }) {
+/** The longer walkthrough, with a voice: nothing loads until the visitor presses play. It has the browser's own controls, with subtitles to switch on. */
+export function WalkthroughVideo({ clip, duration, subtitles }: { clip: ClipSource; duration: string; subtitles: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [started, setStarted] = useState(false);
   return (
@@ -78,12 +78,13 @@ export function WalkthroughVideo({ clip, duration }: { clip: ClipSource; duratio
           aria-label={clip.label} className="block h-auto w-full bg-canvas" onEnded={() => setStarted(false)}
         >
           <source src={clip.src} type="video/mp4" />
+          <track kind="captions" src={subtitles} srcLang="en" label="English" />
         </video>
         {!started && (
           <button
             type="button" onClick={() => { setStarted(true); void ref.current?.play(); }}
             className="group absolute inset-0 flex cursor-pointer flex-col items-center justify-center gap-3 bg-gradient-to-t from-navy/35 via-transparent to-transparent focus-visible:outline-none"
-            aria-label={`Play the walkthrough (${duration})`}
+            aria-label={`Play the walkthrough with sound (${duration})`}
           >
             <span className="relative flex h-16 w-16 items-center justify-center sm:h-20 sm:w-20">
               <span aria-hidden="true" className="absolute inset-0 rounded-full bg-primary/40 motion-safe:animate-[ping_2.4s_cubic-bezier(0,0,0.2,1)_infinite]" />
@@ -91,7 +92,7 @@ export function WalkthroughVideo({ clip, duration }: { clip: ClipSource; duratio
                 <Play className="ml-1 h-7 w-7 fill-current sm:h-8 sm:w-8" aria-hidden="true" />
               </span>
             </span>
-            <span className="rounded-full bg-white/95 px-4 py-1.5 text-sm font-semibold text-navy shadow-raised">Watch the walkthrough · {duration}</span>
+            <span className="flex items-center gap-2 rounded-full bg-white/95 px-4 py-1.5 text-sm font-semibold text-navy shadow-raised"><Volume2 className="h-4 w-4" aria-hidden="true" />Watch the walkthrough · {duration}</span>
           </button>
         )}
       </div>
