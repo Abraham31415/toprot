@@ -22,7 +22,6 @@ export function ToolInStudy({ study: { does, after, place }, feature }: { study:
         <p className="type-support mt-4 max-w-3xl">{after.plans} <Link href="/pricing" className="rounded-sm font-medium text-primary underline underline-offset-2">Compare plans</Link></p>
         <h3 className="type-section mt-20 text-center">See it in the app</h3>
         <div className="mx-auto mt-8 max-w-[60rem]"><ScreenClip clip={after.clip} /></div>
-        <p className="type-caption mt-3 text-center">Recorded in the app with a made-up study.</p>
       </section>
       <section id="fits" aria-labelledby="fits-title" className="mt-20">
         <h2 id="fits-title" className="type-section">Where this fits in your study</h2>

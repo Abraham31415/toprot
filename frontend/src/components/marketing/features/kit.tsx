@@ -38,7 +38,7 @@ export function DarkBand({ labelledBy, children }: { labelledBy: string; childre
 }
 
 /** The ground of a panel: the tone's icon tile, and for gold a warmer one, which a large panel needs. */
-const GROUND = { ...Object.fromEntries(Object.entries(TONES).map(([k, t]) => [k, t.tile])), gold: "bg-gold/15" } as Record<Tone, string>;
+export const GROUND = { ...Object.fromEntries(Object.entries(TONES).map(([k, t]) => [k, t.tile])), gold: "bg-gold/15" } as Record<Tone, string>;
 
 const SPAN = { 5: "lg:col-span-5", 6: "lg:col-span-6", 7: "lg:col-span-7", 12: "lg:col-span-12" } as const;
 

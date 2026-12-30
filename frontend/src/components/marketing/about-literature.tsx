@@ -35,7 +35,6 @@ export function AboutLiterature() {
             <p className="type-body mt-2 text-pretty">{watch.lead}</p>
           </div>
           <div className="mx-auto mt-8 max-w-[60rem]"><ScreenClip clip={watch.clip} /></div>
-          <p className="type-caption mt-3 text-center">Recorded in the app with a made-up study.</p>
         </Container>
       </Section>
 

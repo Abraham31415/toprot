@@ -64,6 +64,8 @@ export type FeaturePage = StudyPlace & {
   related: string[];
   /** Public calculators and builders to link to, by their address under /tools. */
   calculators: string[];
+  /** The strip above the sign-up button: what a free account gives, and what paid plans add. */
+  plans: { free: string[]; paid: string[] };
   closing: string;
 };
 
@@ -127,6 +129,10 @@ export const FEATURE_PAGES: FeaturePage[] = [
     ],
     related: ["literature", "questionnaire-builder"],
     calculators: ["sample-size-calculator", "study-design-assistant", "research-question-builder", "eligibility-criteria-builder", "sampling-strategy-assistant", "statistical-analysis-plan-generator"],
+    plans: {
+      free: ["All sections and checks", "A sample size for each objective", "Word download"],
+      paid: ["AI drafts of the background, from your own papers", "More projects, storage and AI credits"],
+    },
     closing: "Start your protocol.",
   },
   {
@@ -186,6 +192,10 @@ export const FEATURE_PAGES: FeaturePage[] = [
     ],
     related: ["questionnaire-builder", "literature"],
     calculators: ["chi-square-calculator", "two-sample-t-test", "odds-ratio-calculator", "descriptive-statistics", "simple-logistic-regression", "diagnostic-accuracy-calculator"],
+    plans: {
+      free: ["Common tests, such as t-tests and chi-square", "Table 1 for your report", "CSV export"],
+      paid: ["Regression, ROC curves and meta-analysis", "Excel, SPSS, Stata and REDCap files", "Charts as SVG or high-resolution PNG"],
+    },
     closing: "Bring in your data.",
   },
   {
@@ -240,6 +250,10 @@ export const FEATURE_PAGES: FeaturePage[] = [
     ],
     related: ["literature", "citations"],
     calculators: ["research-timeline-builder", "variables-and-definitions-builder", "data-dictionary-builder", "descriptive-statistics", "missing-data-summary", "effect-size"],
+    plans: {
+      free: ["Chapter outlines and text from your protocol", "Citations and comments", "Word download"],
+      paid: ["AI that drafts, rewrites or reviews a passage", "More projects, storage and AI credits"],
+    },
     closing: "Start your dissertation.",
   },
   {
@@ -294,6 +308,10 @@ export const FEATURE_PAGES: FeaturePage[] = [
     ],
     related: ["literature", "citations"],
     calculators: ["effect-size", "confidence-interval-mean", "confidence-interval-proportion", "odds-ratio-calculator", "relative-risk-calculator", "statistical-power-calculator"],
+    plans: {
+      free: ["Templates and journal limits", "Reporting checklists and citations", "Word download"],
+      paid: ["AI that shortens or rewrites a passage", "AI checks against a reporting guideline"],
+    },
     closing: "Start your article.",
   },
 ];

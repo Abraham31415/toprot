@@ -140,6 +140,16 @@ body {
 }
 /* Homepage: a gentle fade and rise when a tab's content changes (used only under motion-safe). */
 @keyframes home-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Homepage: the first screen's four pages at work (marketing/home/motion.ts, used only under motion-safe). */
+@keyframes home-focus { from, 80% { border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 20%, transparent); } }
+@keyframes home-types { from { color: transparent; background-position: 0 0, 0 0; background-size: 2px 100%, 0 100%; } to { color: transparent; background-position: 100% 0, 0 0; background-size: 2px 100%, 100% 100%; } }
+@keyframes home-writes { from { mask: linear-gradient(black 60%, transparent) no-repeat 0 0 / 100% 0; } to { mask: linear-gradient(black 60%, transparent) no-repeat 0 0 / 100% 170%; } }
+@keyframes home-leaves { from { opacity: 0.6; } 15%, 80% { opacity: 0.3; } to { opacity: 0; visibility: hidden; } }
+@keyframes home-holds { from, to { visibility: visible; } }
+@keyframes home-pops { from { opacity: 0; transform: scale(0.6); } }
+@keyframes home-grows { from { transform: scaleY(0); } }
+@keyframes home-marks { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
+@keyframes home-runs { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 /* Feature pages: a confidence interval grows out of its estimate when the page opens (used only under motion-safe). */
 @keyframes feature-grow { from { transform: scaleX(0); } to { transform: none; } }
 @keyframes toprot-logo-draw { from { stroke-dashoffset: 1.05; } to { stroke-dashoffset: 0; } }

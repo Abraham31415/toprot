@@ -47,14 +47,19 @@ export function LoopClip({ clip, className = "" }: { clip: ClipSource; className
   );
 }
 
+/** The top of a plain browser window, above a recording. */
+export const BrowserBar = () => (
+  <div className="flex items-center gap-2 border-b border-line bg-canvas px-3 py-2" aria-hidden="true">
+    <span className="flex gap-1"><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /></span>
+    <span className="type-caption mx-auto truncate rounded-control bg-surface px-3 py-0.5">toprot.org</span>
+  </div>
+);
+
 /** A looping screen recording in a plain browser frame. On a phone it runs edge to edge, so the recording is as large as it can be. */
 export function ScreenClip({ clip, className = "" }: { clip: ClipSource; className?: string }) {
   return (
     <figure className={`-mx-4 min-w-0 overflow-hidden border-y border-line bg-surface shadow-raised sm:mx-0 sm:rounded-frame sm:border ${className}`}>
-      <div className="flex items-center gap-2 border-b border-line bg-canvas px-3 py-2" aria-hidden="true">
-        <span className="flex gap-1"><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /></span>
-        <span className="type-caption mx-auto truncate rounded-control bg-surface px-3 py-0.5">toprot.org</span>
-      </div>
+      <BrowserBar />
       <LoopClip clip={clip} />
     </figure>
   );
@@ -66,10 +71,7 @@ export function WalkthroughVideo({ clip, duration }: { clip: ClipSource; duratio
   const [started, setStarted] = useState(false);
   return (
     <figure className="overflow-hidden rounded-frame border border-line bg-surface shadow-raised">
-      <div className="flex items-center gap-2 border-b border-line bg-canvas px-3 py-2" aria-hidden="true">
-        <span className="flex gap-1"><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /></span>
-        <span className="type-caption mx-auto truncate rounded-control bg-surface px-3 py-0.5">toprot.org</span>
-      </div>
+      <BrowserBar />
       <div className="relative">
         <video
           ref={ref} controls={started} playsInline preload="none" poster={clip.poster} width={clip.width} height={clip.height}
