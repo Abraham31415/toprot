@@ -5,7 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import {
-  ArrowLeft, Bold, BookMarked, Download, History, ImagePlus, Italic, List, ListOrdered, Maximize2, Minimize2, Minus, Printer, Redo2,
+  ArrowLeft, Bold, BookMarked, History, ImagePlus, Italic, List, ListOrdered, Maximize2, Minimize2, Minus, Printer, Redo2,
   Save, Sparkles, Strikethrough, Subscript, Superscript, Table2, TextQuote, Underline, Undo2, Link2, MessageSquarePlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -51,6 +51,7 @@ import { ChangesPanel } from "./changes-panel";
 import { SKIP_TRACKING } from "./track-changes";
 import { More } from "@/components/ds/more";
 import { Hint } from "@/components/ds/hint";
+import { ServiceIcon } from "@/components/service-icon";
 
 // Panels that open on demand load their code when first shown, so the editor itself opens sooner on a slow connection.
 const panelLoading = () => <p className="p-3 text-xs text-navy/60">Loading...</p>;
@@ -667,7 +668,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
           <button type="button" onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt"><History className="h-3.5 w-3.5" aria-hidden="true" /> History</button>
         </More>
         <More label="Export" buttonClassName="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt">
-          <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Download className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
+          <button type="button" disabled={!!exporting} onClick={() => void exportDoc("docx")} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><ServiceIcon kind="word" /> {exporting === "docx" ? "Preparing..." : "Word (.docx)"}</button>
           <button type="button" disabled={!!exporting} onClick={() => void exportDoc("pdf")} title="Opens the print dialog. Choose Save as PDF as the destination." className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt disabled:opacity-50"><Printer className="h-3.5 w-3.5" aria-hidden="true" /> {exporting === "pdf" ? "Preparing..." : "PDF"}</button>
           <SaveToCloud convert="document" make={makeDocx} onLink={async (f) => { const r = await linkCloudCopy(studyId, id, f.provider, f.id); setCloudKey((k) => k + 1); return r.error ?? null; }} />
         </More>

@@ -6,6 +6,7 @@ import { RefreshCw } from "lucide-react";
 import { Hint } from "@/components/ds";
 import type { PullResult } from "@/lib/refs/zotero-pull";
 import { chooseZoteroVersion, compareZoteroVersions, connectZotero, disconnectZotero, pullZotero, sendToZotero, setZoteroAutoPull, settleZoteroDeletions, type Side, type ZoteroStatus } from "./zotero-actions";
+import { ServiceIcon } from "@/components/service-icon";
 
 const f = "w-full rounded-lg border border-navy/20 bg-white px-2 py-1.5 text-sm text-navy focus:border-cobalt focus:outline-none";
 const btn = "inline-flex items-center gap-1.5 rounded-lg border border-navy/20 bg-white px-3 py-1.5 text-sm text-navy hover:border-cobalt disabled:opacity-50";
@@ -32,7 +33,7 @@ export function ZoteroSyncPanel({ studyId, status, collections, readOnly }: { st
 
   return (
     <details className="rounded-xl border border-navy/15 bg-white p-3" open={!!c}>
-      <summary className="cursor-pointer text-sm font-medium text-navy">Zotero sync{c ? `: ${c.kind === "group" ? "group" : "user"} library ${c.libraryId}${c.collectionKey ? `, collection ${c.collectionKey}` : ""}` : ""}</summary>
+      <summary className="cursor-pointer text-sm font-medium text-navy"><ServiceIcon kind="zotero" className="mr-1 inline h-4 w-4 align-[-2px]" />Zotero sync{c ? `: ${c.kind === "group" ? "group" : "user"} library ${c.libraryId}${c.collectionKey ? `, collection ${c.collectionKey}` : ""}` : ""}</summary>
       {msg && <p role={msg.ok ? "status" : "alert"} className={`mt-2 text-sm ${msg.ok ? "text-navy/70" : "text-red-700"}`}>{msg.text}</p>}
       {!status.configured ? (
         <p className="mt-2 text-sm text-navy/70">Zotero sync is not switched on for ToProt yet. You can still import from Zotero once with Import.</p>
@@ -59,7 +60,7 @@ export function ZoteroSyncPanel({ studyId, status, collections, readOnly }: { st
           <div><label htmlFor="zs-coll" className="block text-xs text-navy/70">Zotero collection key (optional)</label><input id="zs-coll" className={f} maxLength={8} value={form.collectionKey} onChange={(e) => setForm({ ...form, collectionKey: e.target.value })} /></div>
           <div><label htmlFor="zs-target" className="block text-xs text-navy/70">Put new references in</label><select id="zs-target" className={f} value={form.targetCollectionId} onChange={(e) => setForm({ ...form, targetCollectionId: e.target.value })}><option value="">No collection</option>{collections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
           <label className="flex items-center gap-2 text-sm text-navy sm:col-span-2"><input type="checkbox" checked={form.autoPull} onChange={(e) => setForm({ ...form, autoPull: e.target.checked })} /> Pull every day</label>
-          <div className="sm:col-span-2"><button type="submit" className={btn} disabled={busy || !form.libraryId || !form.apiKey}>{busy ? "Connecting..." : "Connect and pull"}</button></div>
+          <div className="sm:col-span-2"><button type="submit" className={btn} disabled={busy || !form.libraryId || !form.apiKey}><ServiceIcon kind="zotero" />{busy ? "Connecting..." : "Connect and pull"}</button></div>
           <Hint label="How to get a key" className="sm:col-span-2">Create a key at zotero.org/settings/keys with &quot;Allow library access&quot; and &quot;Allow write access&quot; (and the group, for a group library). Your user ID is on the same page. ToProt stores the key encrypted and uses it only to sync this project. References that came from an earlier one-off import are matched by DOI.</Hint>
         </form>
       )}
@@ -98,7 +99,7 @@ function SendBack({ studyId, preview, onDone }: { studyId: string; preview: NonN
   return (
     <div className="space-y-2 border-t border-navy/10 pt-2">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={btn} disabled={busy || n === 0} onClick={send}>{busy ? "Working..." : n ? `Send ${n} to Zotero` : "Nothing to send"}</button>
+        <button type="button" className={btn} disabled={busy || n === 0} onClick={send}><ServiceIcon kind="zotero" />{busy ? "Working..." : n ? `Send ${n} to Zotero` : "Nothing to send"}</button>
         {n > 0 && <span className="text-xs text-navy/60">{preview.toCreate} new, {preview.toUpdate} edited here</span>}
       </div>
       {preview.conflicts.length > 0 && (

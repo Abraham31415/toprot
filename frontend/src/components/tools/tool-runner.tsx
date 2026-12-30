@@ -18,6 +18,7 @@ import { numberInputAttrs, parseNumbers } from "@/lib/tools/helpers";
 import type { Calculator, Field, ToolResult } from "@/lib/tools/types";
 import { More } from "@/components/ds/more";
 import { ButtonLogo } from "@/components/brand/button-logo";
+import { ServiceIcon } from "@/components/service-icon";
 
 const visible = (f: Field, v: Record<string, string>) => !f.showIf || v[f.showIf.id] === f.showIf.equals;
 
@@ -379,7 +380,7 @@ export function ToolRunner({ slug }: { slug: string }) {
                 </button>
                 {result.docx ? (
                   <button type="button" onClick={downloadDocx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                    <Download className="h-3.5 w-3.5" /> {result.docx.label}
+                    <ServiceIcon kind="word" /> {result.docx.label}
                   </button>
                 ) : (
                   <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
@@ -388,17 +389,17 @@ export function ToolRunner({ slug }: { slug: string }) {
                 )}
                 {result.xlsx && (
                   <button type="button" onClick={downloadXlsx} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                    <Download className="h-3.5 w-3.5" /> {result.xlsx.label}
+                    <ServiceIcon kind="spreadsheet" /> {result.xlsx.label}
                   </button>
                 )}
                 {result.csv && (
                   <button type="button" onClick={() => downloadCsv()} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                    <Download className="h-3.5 w-3.5" /> Download CSV
+                    <ServiceIcon kind="spreadsheet" /> Download CSV
                   </button>
                 )}
                 {result.extraCsv?.map((f) => (
                   <button key={f.filename} type="button" onClick={() => downloadCsv(f)} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
-                    <Download className="h-3.5 w-3.5" /> {f.label}
+                    <ServiceIcon kind="spreadsheet" /> {f.label}
                   </button>
                 ))}
               </More>
