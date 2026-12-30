@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { OUTPUT_INFO, OUTPUT_LABELS, IMPLEMENTED_OUTPUTS, type OutputType } from "@/lib/protocol/outputs";
 import { generateOutput, getDownloadUrl } from "./actions";
+import { formatKind, ServiceIcon } from "@/components/service-icon";
 
 type ExistingOutput = {
   id: string;
@@ -29,6 +30,7 @@ export function OutputRow({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const kind = formatKind(OUTPUT_INFO[outputType].format);
   const implemented = IMPLEMENTED_OUTPUTS.includes(outputType);
 
   function generate() {
@@ -55,7 +57,8 @@ export function OutputRow({
       <div>
         <p className="font-medium text-navy">
           {OUTPUT_LABELS[outputType]}
-          <span className="ml-2 rounded-full bg-navy/5 px-2 py-0.5 text-xs font-normal text-navy/75">
+          <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-navy/5 px-2 py-0.5 text-xs font-normal text-navy/75">
+            {kind && <ServiceIcon kind={kind} className="h-3 w-3" />}
             {OUTPUT_INFO[outputType].format}
           </span>
         </p>

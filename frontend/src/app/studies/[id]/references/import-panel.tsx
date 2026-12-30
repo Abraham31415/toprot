@@ -10,6 +10,7 @@ import { importReferences } from "./actions";
 import { sendInBatches } from "@/lib/refs/import-batches";
 import { Hint } from "@/components/ds/hint";
 import { CloudPickButtons } from "@/components/cloud/cloud-pick";
+import { ServiceIcon } from "@/components/service-icon";
 
 const f = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
@@ -96,7 +97,7 @@ export function ImportPanel({ studyId, existing, collections, onDone }: { studyI
           <div><label htmlFor="z-key" className="block text-xs font-medium text-navy/70">API key</label><input id="z-key" type="password" autoComplete="off" className={f} value={z.key} onChange={(e) => setZ({ ...z, key: e.target.value })} /></div>
           <div><label htmlFor="z-col" className="block text-xs font-medium text-navy/70">Collection key (optional)</label><input id="z-col" className={f} value={z.collection} onChange={(e) => setZ({ ...z, collection: e.target.value.toUpperCase() })} placeholder="8 letters or digits" /></div>
         </div>
-        <button type="button" disabled={busy || !z.id || !z.key} onClick={readZotero} className={`${btn} mt-2`}>{busy ? "Reading..." : "Read from Zotero"}</button>
+        <button type="button" disabled={busy || !z.id || !z.key} onClick={readZotero} className={`${btn} mt-2`}><ServiceIcon kind="zotero" />{busy ? "Reading..." : "Read from Zotero"}</button>
       </details>
 
       {error && <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-800">{error}</p>}
