@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { LoginForm } from "./login-form";
 import { GoogleSignInButton } from "@/components/google-signin-button";
+import { MicrosoftSignInButton } from "@/components/auth/microsoft-signin-button";
+import { microsoftSignInEnabled } from "@/lib/auth/providers";
 import { AuthLayout } from "@/components/auth/auth-layout";
 import { FormError, OrDivider } from "@/components/auth/fields";
 import { callbackError } from "@/lib/auth-errors";
@@ -15,6 +17,7 @@ export const metadata: Metadata = { title: "Log in", robots: { index: false } };
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string }> }) {
   const { error, next: rawNext } = await searchParams;
   const next = safeNext(rawNext);
+  const microsoft = await microsoftSignInEnabled();
   return (
     <AuthLayout
       title="Log in"
@@ -24,6 +27,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <div className="flex flex-col gap-4">
         <FormError>{callbackError(error)}</FormError>
         <GoogleSignInButton next={next} />
+        {microsoft && <MicrosoftSignInButton next={next} />}
         {orcidConfigured() && !next?.startsWith(COMPLETE_PATH) && (
           <div className="flex flex-col gap-1">
             <OrcidButtonLink href={next ? `/auth/orcid/start?next=${encodeURIComponent(next)}` : "/auth/orcid/start"}>Sign in with ORCID</OrcidButtonLink>

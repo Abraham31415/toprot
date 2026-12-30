@@ -47,6 +47,8 @@ jobs:
           mkdir -p "$SB_DIR"
           (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" init --force)
           node e2e/supabase/copy-migrations.mjs ../supabase/migrations "$SB_DIR/supabase/migrations"
+          # Switch on the Azure (Microsoft) provider with a made-up client, so "Sign in with Microsoft" shows and can be tested.
+          node e2e/supabase/enable-azure.mjs "$SB_DIR/supabase"
           (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,mailpit)
           (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" status -o env) > "$RUNNER_TEMP/sb.env"
           api=$(grep '^API_URL=' "$RUNNER_TEMP/sb.env" | cut -d= -f2- | tr -d '"')

@@ -15,6 +15,7 @@ GitHub runs them on every pull request (`.github/workflows/e2e.yml`), so a broke
 | File | What it does |
 | --- | --- |
 | `global.setup.ts` | Makes one test account per screen size (on a test Pro plan, so the meta-analysis can run; nothing is charged), a study with a questionnaire and a systematic review, and logs in through the login form. |
+| `microsoft-signin.spec.ts` | "Sign in with Microsoft" shows on log-in and sign-up and sends the browser to Microsoft's sign-in (stopped at Supabase's redirect, with the made-up client the CI Supabase is given); a cancelled sign-in says so. |
 | `public.spec.ts` | Public pages load and fit the screen; the dashboard sends a signed-out visitor to log in. |
 | `account.spec.ts` | Sign up, a wrong password, log in, start a cross-sectional study and a systematic review. |
 | `protocol.spec.ts` | Save a protocol section, build the protocol document, download it as Word. |

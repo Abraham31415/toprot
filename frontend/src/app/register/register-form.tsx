@@ -4,13 +4,14 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { registerUser, type RegisterState } from "./actions";
 import { GoogleSignInButton } from "@/components/google-signin-button";
+import { MicrosoftSignInButton } from "@/components/auth/microsoft-signin-button";
 import { FormError, OrDivider, PasswordField, SubmitButton, TextField } from "@/components/auth/fields";
 import { OrcidButtonLink } from "@/components/auth/social-button";
 import { RoleSwitch, ROLE_LABEL, type Role } from "@/components/auth/role-switch";
 
 const initialState: RegisterState = undefined;
 
-export function RegisterForm({ next, orcid = false }: { next?: string | null; orcid?: boolean }) {
+export function RegisterForm({ next, orcid = false, microsoft = false }: { next?: string | null; orcid?: boolean; microsoft?: boolean }) {
   const [state, formAction, pending] = useActionState(registerUser, initialState);
   const [role, setRole] = useState<Role>("student");
   // Controlled so that what a person typed is still there if the server sends back an error.
@@ -25,6 +26,7 @@ export function RegisterForm({ next, orcid = false }: { next?: string | null; or
       {next && <input type="hidden" name="next" value={next} />}
 
       <GoogleSignInButton next={next} />
+      {microsoft && <MicrosoftSignInButton next={next} label="Continue with Microsoft" />}
       {orcid && (
         <OrcidButtonLink href={next ? `/auth/orcid/start?next=${encodeURIComponent(next)}` : "/auth/orcid/start"}>Continue with ORCID</OrcidButtonLink>
       )}
