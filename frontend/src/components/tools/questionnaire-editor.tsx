@@ -84,8 +84,8 @@ export function QuestionnaireEditor({ field, value, onChange, language = "" }: {
               <button type="button" onClick={() => toggle(r.id)} aria-expanded={isOpen} aria-controls={id("body")} className="flex w-full items-start gap-3 p-3 text-left">
                 <span className={`mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold ${type === "note" ? "bg-navy/10 text-navy/70" : "bg-cobalt/10 text-cobalt-dark"}`}>{type === "note" ? "Note" : nums[i] || "–"}</span>
                 <span className="min-w-0 flex-1">
-                  <span className={`block text-sm ${r.text.trim() ? "text-navy" : "italic text-navy/50"}`}>{r.text.trim() ? short(r.text.trim(), 90) : "New question"}</span>
-                  <span className="mt-0.5 block text-xs text-navy/60">{[typeLabel(r.type), r.section.trim(), condText, type !== "note" && r.required === "no" ? "optional" : ""].filter(Boolean).join(" · ")}</span>
+                  <span className={`block text-sm ${r.text.trim() ? "text-navy" : "italic text-ink-muted"}`}>{r.text.trim() ? short(r.text.trim(), 90) : "New question"}</span>
+                  <span className="mt-0.5 block text-xs text-ink-muted">{[typeLabel(r.type), r.section.trim(), condText, type !== "note" && r.required === "no" ? "optional" : ""].filter(Boolean).join(" · ")}</span>
                 </span>
                 <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-navy/50 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" />
               </button>
@@ -130,7 +130,7 @@ export function QuestionnaireEditor({ field, value, onChange, language = "" }: {
                           </select>
                         </div>
                       </div>
-                      <p className="mt-1 text-xs text-navy/60">{choicesFor({ ...r, dk: "", refused: "" }).map(([c, l]) => `${c} ${l}`).join(" · ")}</p>
+                      <p className="mt-1 text-xs text-ink-muted">{choicesFor({ ...r, dk: "", refused: "" }).map(([c, l]) => `${c} ${l}`).join(" · ")}</p>
                     </div>
                   )}
                   {hasChoices(type) && (
@@ -216,11 +216,11 @@ export function QuestionnaireEditor({ field, value, onChange, language = "" }: {
               <li key={b.id}>
                 <button type="button" onClick={(e) => { addBlock(b.id); (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open"); }} className="w-full rounded-md px-2 py-1.5 text-left hover:bg-soft">
                   <span className="block text-sm font-medium text-navy">{b.name}</span>
-                  <span className="block text-xs text-navy/60">{b.summary}</span>
+                  <span className="block text-xs text-ink-muted">{b.summary}</span>
                 </button>
               </li>
             ))}
-            <li className="px-2 pt-1 text-xs text-navy/55">Plain generic questions written for this tool, not validated scales. Adapt them to your setting.</li>
+            <li className="px-2 pt-1 text-xs text-ink-muted">Plain generic questions written for this tool, not validated scales. Adapt them to your setting.</li>
           </ul>
         </details>
       </div>
@@ -309,7 +309,7 @@ function Preview({ rows, language, onClose }: { rows: ERow[]; language: string; 
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div>
           <p id={titleId} className="text-sm font-semibold text-navy">Preview as respondent</p>
-          <p className="text-xs text-navy/60">Answers are not saved.</p>
+          <p className="text-xs text-ink-muted">Answers are not saved.</p>
         </div>
         {language && (
           <div className="ml-auto flex rounded-md border border-navy/20 text-xs" role="group" aria-label="Language">

@@ -9,6 +9,7 @@ import { formatMoney } from "@/lib/billing/catalog";
 import {
   RECOMMENDED_PLAN, annualSaving, comparisonTable, offeredOnPricing, planCards, type PlanCard,
 } from "@/lib/billing/plan-display";
+import { shortPlanName } from "@/lib/billing/plan-name";
 import { loadPricing } from "@/lib/billing/pricing-load";
 import { acceptingRealPayments, providerInfo } from "@/lib/billing/provider";
 import { PlanPicker, type PlanOffer } from "./plan-picker";
@@ -29,7 +30,7 @@ function cta(c: PlanCard, onSale: boolean): PlanOffer["cta"] {
   // While payments are switched off (local development, or before launch) a paid plan cannot be bought, so its button says so plainly.
   if (!onSale) return { href: "/register", label: "Start free, upgrade later", primary: false };
   if (c.audience === "team") return { href: "/teams", label: "Set up a team", primary: true };
-  return { href: "/billing", label: `Choose ${c.name.replace(/^Toprot /, "")}`, primary: c.key === RECOMMENDED_PLAN };
+  return { href: "/billing", label: `Choose ${shortPlanName(c.name)}`, primary: c.key === RECOMMENDED_PLAN };
 }
 
 /** One label for the Annual switch: the shared saving when every plan saves the same, otherwise the largest. */

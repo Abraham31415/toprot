@@ -20,6 +20,19 @@ test("questionnaire to responses to Data Studio", async ({ page, browser }, info
   // One response typed in by the research team.
   await card.getByRole("link", { name: "Enter data" }).click();
   await expectHealthyPage(page, errors);
+  // This page is narrow, so the stage bar has little room on a laptop (a phone has a dropdown instead): no name may run into a number.
+  if (info.project.name === "laptop") {
+    const collisions = await page.getByRole("navigation", { name: "Project stages" }).getByRole("list").evaluate((bar) => {
+      const stages = [...bar.querySelectorAll("a")].map((a) => {
+        const [number, name] = a.children;
+        const words = document.createRange();
+        words.selectNodeContents(name);
+        return { label: `${number.textContent} ${name.textContent}`, number: number.getBoundingClientRect(), words: [...words.getClientRects()] };
+      });
+      return stages.flatMap((a) => stages.filter(({ number: n }) => a.words.some((w) => w.left < n.right && w.right > n.left && w.top < n.bottom && w.bottom > n.top)).map((b) => `${a.label} over ${b.label}`));
+    });
+    expect(collisions).toEqual([]);
+  }
   await page.getByLabel("Age in years").fill("11");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("radio", { name: "Yes" }).check();

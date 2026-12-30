@@ -205,6 +205,11 @@ describe("saved questionnaires in the packages", () => {
     expect(a.items).toContainEqual({ kind: "option", text: "No (0)  → Go to Q4" });
     expect(a.items).toContainEqual({ kind: "note", text: "Thank the respondent." });
   });
+  it("keeps the wording a questionnaire was saved with", () => {
+    const appendix = (definition: unknown) => questionnaireAppendices([{ ...rows[0], definition }])[0].items.map((i) => i.text);
+    expect(appendix(def("Baseline"))).toContain("6. How often do you listen to the radio?");
+    expect(appendix({ ...def("Baseline"), v: 2 })).toContain("6. How often do you listen to the radio");
+  });
 });
 
 describe("the tool with a second language and the Word download", () => {

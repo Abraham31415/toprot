@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
-import { MAX_QUESTION_ROWS, QROW_KEYS, buildQuestionnaire, definitionInputs, languageLabel, normalizeRows, questionVariables, type QRow, type QuestionnaireDefinition } from "@/lib/builders/questionnaire";
+import { DEFINITION_VERSION, MAX_QUESTION_ROWS, QROW_KEYS, buildQuestionnaire, definitionInputs, languageLabel, normalizeRows, questionVariables, type QRow, type QuestionnaireDefinition } from "@/lib/builders/questionnaire";
 import { parseRows } from "@/lib/tools/builders-design";
 import { applyToolAction } from "./actions";
 import { questionnaireTarget, type LinkVersion } from "@/lib/protocol/questionnaire-link";
@@ -72,7 +72,7 @@ export async function saveProjectQuestionnaire(input: { studyId: string; questio
   const rows = normal.rows.filter((r) => r.text.trim()).map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => typeof v === "string" && v !== "")) as QRow);
   const title = (input.title ?? "").trim().slice(0, 200) || "Questionnaire";
   const language = languageLabel(input.lang2);
-  const definition: QuestionnaireDefinition = { v: 1, title, language, rows };
+  const definition: QuestionnaireDefinition = { v: DEFINITION_VERSION, title, language, rows };
   const slugs = built.questions.flatMap(questionVariables).map((v) => v.variable);
 
   const { supabase } = access;

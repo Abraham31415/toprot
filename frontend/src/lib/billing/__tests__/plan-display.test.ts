@@ -13,9 +13,9 @@ const PAID_AI = [...FREE_AI, "assistant_deep", "pdf_qa", "pdf_compare", "data_an
 const catalog: Catalog = {
   plans: [
     plan({ key: "free", name: "Free", isPaid: false, introCredits: 150, maxProjects: 3, aiFeatures: FREE_AI, sort: 0 }),
-    plan({ key: "pro", name: "Toprot Pro", monthlyCredits: 2000, maxProjects: 25, aiFeatures: PAID_AI, prices: [{ currency: "USD", amount: 7.99 }], annualPrices: [{ currency: "USD", amount: 79.9 }], sort: 1 }),
-    plan({ key: "advanced", name: "Toprot Advanced", monthlyCredits: 5000, maxProjects: 50, aiFeatures: PAID_AI, prices: [{ currency: "USD", amount: 15.99 }], active: false, sort: 2 }),
-    plan({ key: "team", name: "Toprot Teams", monthlyCredits: 7500, maxProjects: null, aiFeatures: PAID_AI, prices: [{ currency: "USD", amount: 25 }], active: false, audience: "team", sort: 3 }),
+    plan({ key: "pro", name: "ToProt Pro", monthlyCredits: 2000, maxProjects: 25, aiFeatures: PAID_AI, prices: [{ currency: "USD", amount: 7.99 }], annualPrices: [{ currency: "USD", amount: 79.9 }], sort: 1 }),
+    plan({ key: "advanced", name: "ToProt Advanced", monthlyCredits: 5000, maxProjects: 50, aiFeatures: PAID_AI, prices: [{ currency: "USD", amount: 15.99 }], active: false, sort: 2 }),
+    plan({ key: "team", name: "ToProt Teams", monthlyCredits: 7500, maxProjects: null, aiFeatures: PAID_AI, prices: [{ currency: "USD", amount: 25 }], active: false, audience: "team", sort: 3 }),
   ],
   packs: [
     { key: "credits_2000", name: "2,000", credits: 2000, expiryDays: 365, prices: [{ currency: "USD", amount: 4.99 }] },
@@ -62,7 +62,7 @@ describe("pricing display", () => {
 
   it("builds the comparison table with every plan as a column and short values", () => {
     const t = comparisonTable(catalog, team);
-    expect(t.columns).toEqual(["Free", "Toprot Pro", "Toprot Advanced", "Toprot Teams"]);
+    expect(t.columns).toEqual(["Free", "ToProt Pro", "ToProt Advanced", "ToProt Teams"]);
     expect(t.columnNotes).toEqual(["Free", "US$7.99 a month", "US$15.99 a month", "US$25.00 a month"]);
     const row = (label: string) => t.rows.find((r) => r.label === label)!.values;
     expect(row("Monthly price")).toEqual(["Free", "US$7.99", "US$15.99", "US$25.00 for 3 seats"]);
@@ -115,7 +115,7 @@ describe("pricing display", () => {
       "SVG, PNG and Python exports", "Merge and append datasets", "Uploads up to 25 MB and 5 GB of storage", "Top up with extra AI credit packs",
     ]);
     expect(adv.adds).toEqual(["Survival analysis, Cox regression, Mantel-Haenszel and PCA", "Uploads up to 50 MB and 20 GB of storage"]);
-    expect(tm.buildsOn).toBe("Toprot Advanced");
+    expect(tm.buildsOn).toBe("ToProt Advanced");
     expect(tm.adds).toContain("Team workspaces and role-based permissions");
     expect(tm.adds).toContain("20 GB of shared storage");
     // Teams has the same statistics as Advanced, so it does not repeat them.
@@ -186,7 +186,7 @@ describe("pricing display", () => {
     // With Advanced hidden, Teams would build on Pro and list the advanced statistics itself.
     const withTeam = planCards(catalog, team, { visible: (p) => p.key !== "advanced" });
     const tm = withTeam.find((c) => c.key === "team")!;
-    expect(tm.buildsOn).toBe("Toprot Pro");
+    expect(tm.buildsOn).toBe("ToProt Pro");
     expect(tm.adds).toContain("Survival analysis, Cox regression, Mantel-Haenszel and PCA");
   });
 

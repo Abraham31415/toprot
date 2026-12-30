@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { formatMoney, type Catalog } from "@/lib/billing/catalog";
 import { RECOMMENDED_PLAN, type PlanCard } from "@/lib/billing/plan-display";
+import { shortPlanName as short } from "@/lib/billing/plan-name";
 import { PLAN_KEYS, type PlanKey } from "@/lib/datastudio/entitlements";
 import { Hint } from "@/components/ds/hint";
 import { ButtonLogo } from "@/components/brand/button-logo";
@@ -51,7 +52,6 @@ export function PurchasePanel({ catalog, cards, ready, readyMessage, currentPlan
   const priceIn = (prices: { currency: string; amount: number }[]) => prices.find((p) => p.currency === currency);
   const onPaid = currentPlanKey !== "free";
   const rank = (k: string) => PLAN_KEYS.indexOf(k as PlanKey);
-  const short = (name: string) => name.replace(/^Toprot /, "");
   const per = (i: "month" | "year") => (i === "year" ? "a year" : "a month");
   const reset = () => { setError(null); setNotice(null); };
 

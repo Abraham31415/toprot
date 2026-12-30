@@ -118,7 +118,7 @@ export function QuestionnaireProject({ studies, values, onReplace, ready }: { st
           </>
         )}
       </div>
-      {linked && <p className="mt-2 text-xs text-navy/60">Working on version {linked.version} saved in {studies.find((s) => s.id === linked.studyId)?.title ?? "a project"}.</p>}
+      {linked && <p className="mt-2 text-xs text-ink-muted">Working on version {linked.version} saved in {studies.find((s) => s.id === linked.studyId)?.title ?? "a project"}.</p>}
 
       {pending && (
         <div className="mt-3 rounded-lg border border-cobalt/40 bg-soft p-3 text-sm text-navy">
@@ -136,7 +136,7 @@ export function QuestionnaireProject({ studies, values, onReplace, ready }: { st
             <button type="button" aria-label="Dismiss import report" onClick={() => setReport(null)} className="text-navy/50 hover:text-navy"><X className="h-4 w-4" aria-hidden="true" /></button>
           </div>
           {report.dropped.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4">{report.dropped.map((d, i) => <li key={i}>{d}</li>)}</ul>}
-          {report.notes.length > 0 && <ul className="mt-2 space-y-0.5 text-navy/60">{report.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+          {report.notes.length > 0 && <ul className="mt-2 space-y-0.5 text-ink-muted">{report.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
         </div>
       )}
 
@@ -148,17 +148,17 @@ export function QuestionnaireProject({ studies, values, onReplace, ready }: { st
           </select>
           {panel === "open" ? (
             <div className="mt-3">
-              {list === null ? <p className="text-xs text-navy/60">Loading…</p> : list.length === 0 ? <p className="text-xs text-navy/60">No questionnaires saved in this project yet.</p> : (
+              {list === null ? <p className="text-xs text-ink-muted">Loading…</p> : list.length === 0 ? <p className="text-xs text-ink-muted">No questionnaires saved in this project yet.</p> : (
                 <ul className="space-y-1">
                   {list.map((q) => (
                     <li key={q.id} className="flex items-center justify-between gap-2 rounded-md border border-line bg-white px-2.5 py-2">
-                      <span className="min-w-0 text-sm text-navy"><span className="block truncate">{q.title}</span><span className="text-xs text-navy/60">Version {q.latestVersion} · {new Date(q.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span></span>
+                      <span className="min-w-0 text-sm text-navy"><span className="block truncate">{q.title}</span><span className="text-xs text-ink-muted">Version {q.latestVersion} · {new Date(q.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span></span>
                       <button type="button" disabled={busy} className={btn} onClick={() => open(q.id)}>Open</button>
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="mt-2 text-xs text-navy/60">Opening replaces the questions on screen.</p>
+              <p className="mt-2 text-xs text-ink-muted">Opening replaces the questions on screen.</p>
             </div>
           ) : (
             <div className="mt-3 space-y-3">

@@ -14,7 +14,7 @@ const plan = (key: string, name: string, monthly: number | null, annual: number 
   audience: key === "team" ? "team" : "individual", sort,
 });
 const catalog: Catalog = {
-  plans: [plan("free", "Toprot Free", null, null, 0, 0), plan("pro", "Toprot Pro", 7.99, 79.9, 2000, 1), plan("advanced", "Toprot Advanced", 15.99, 159.9, 5000, 2)],
+  plans: [plan("free", "ToProt Free", null, null, 0, 0), plan("pro", "ToProt Pro", 7.99, 79.9, 2000, 1), plan("advanced", "ToProt Advanced", 15.99, 159.9, 5000, 2)],
   packs: [{ key: "mini_500", name: "Mini", credits: 500, expiryDays: 365, prices: [{ currency: "USD", amount: 2.99 }] }], currencies: ["USD"], seatPrices: [],
 };
 const cards = planCards(catalog, { baseSeats: 3, seatCredits: 2000 });
@@ -33,7 +33,7 @@ describe("billing page plan cards", () => {
     expect(up).not.toBeNull();
     expect(up).not.toContain('disabled=""');
     expect(html).not.toContain("cancel the renewal of your current plan first");
-    expect(card(html, "Toprot Advanced")).not.toMatch(/cancel the renewal/i);
+    expect(card(html, "ToProt Advanced")).not.toMatch(/cancel the renewal/i);
     expect(html).toContain("you pay the difference for the rest of the current period");
   });
   it("offers Cancel renewal on the current plan, with no browser pop-up needed", () => {
@@ -65,7 +65,7 @@ describe("billing page plan cards", () => {
 describe("billing page stays uncluttered", () => {
   it("keeps renewal and credit rules out of the plan cards, behind one hint", () => {
     const html = render();
-    expect(card(html, "Toprot Pro")).not.toContain("Credits reset each month");
+    expect(card(html, "ToProt Pro")).not.toContain("Credits reset each month");
     expect(html).toContain("How plans and credits work");
     expect(html.indexOf("<details")).toBeLessThan(html.indexOf("Credits reset each month"));
   });

@@ -1,4 +1,4 @@
-// Scripts that read the exported CSV into R or Stata with Toprot's metadata: missing-value codes become missing, value labels become
+// Scripts that read the exported CSV into R or Stata with ToProt's metadata: missing-value codes become missing, value labels become
 // factor levels (R) or value labels (Stata), and variable labels and dates are set. The CSV holds the stored codes.
 
 import { isMissing, type Cell, type Dataset, type Variable } from "../types";
@@ -17,7 +17,7 @@ function allLabelled(v: Variable, col: Cell[]): boolean {
 }
 
 export function rScript(d: Dataset, csvName: string, title: string): string {
-  const L = [`# ${title}: read the CSV exported from Toprot Data Studio with its labels and missing-value codes.`, `# Needs only base R. Set the working directory to the folder that holds the CSV first.`, ``,
+  const L = [`# ${title}: read the CSV exported from ToProt Data Studio with its labels and missing-value codes.`, `# Needs only base R. Set the working directory to the folder that holds the CSV first.`, ``,
     `df <- read.csv(${rStr(csvName)}, stringsAsFactors = FALSE, check.names = FALSE, na.strings = "", fileEncoding = "UTF-8")`, ``];
   d.variables.forEach((v, j) => {
     const col = `df[[${rStr(v.name)}]]`;
@@ -44,7 +44,7 @@ export function stataNames(d: Dataset) { return safeNames(d.variables, { max: 32
 
 export function stataDo(d: Dataset, csvName: string, title: string): string {
   const { names, note } = stataNames(d);
-  const L = [`* ${title}: read the CSV exported from Toprot Data Studio with its labels and missing-value codes.`, `* Stata 14 or later. Change to the folder that holds the CSV first (cd "...").`, ...(note ? [`* ${note}`] : []), ``,
+  const L = [`* ${title}: read the CSV exported from ToProt Data Studio with its labels and missing-value codes.`, `* Stata 14 or later. Change to the folder that holds the CSV first (cd "...").`, ...(note ? [`* ${note}`] : []), ``,
     `import delimited using ${sStr(csvName)}, clear varnames(1) case(preserve) encoding(utf8) bindquote(strict) stringcols(_all)`];
   L.push(``);
   d.variables.forEach((v, j) => {

@@ -6,7 +6,7 @@ import { isMissing, type Cell, type Dataset, type Variable } from "../types";
 /** Notes for the person about what a format could not carry exactly. */
 export type WriteNotes = string[];
 
-/** The cell, or null when Toprot treats it as missing (empty, or one of the variable's missing codes). */
+/** The cell, or null when ToProt treats it as missing (empty, or one of the variable's missing codes). */
 export function clean(v: Variable, c: Cell): Cell { return isMissing(v, c) ? null : c; }
 
 /** Days since 1970-01-01 for "YYYY-MM-DD", or milliseconds for "YYYY-MM-DDTHH:MM(:SS)". Null when the text is not a date. */

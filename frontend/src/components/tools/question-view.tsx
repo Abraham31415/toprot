@@ -17,15 +17,15 @@ export function QuestionView({ q, second, answer, other, onAnswer, onOther }: { 
   const box = "w-full rounded-md border border-navy/25 bg-white px-3 py-2.5 text-base text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
   return (
     <div>
-      {q.section && <p className="text-xs font-semibold uppercase tracking-wide text-navy/55">{q.section}</p>}
+      {q.section && <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{q.section}</p>}
       {q.type === "note" ? (
         <p className="mt-2 rounded-lg bg-soft p-4 text-base text-navy">{text}</p>
       ) : (
         <fieldset className="mt-2">
           <legend className="text-lg font-medium text-navy">
-            <span className="text-navy/55">{q.n}. </span>{text}{!q.required && <span className="ml-1 text-sm font-normal text-navy/55">(optional)</span>}
+            <span className="text-ink-muted">{q.n}. </span>{text}{!q.required && <span className="ml-1 text-sm font-normal text-ink-muted">(optional)</span>}
           </legend>
-          {q.type === "multi" && <p className="mt-1 text-sm text-navy/60">Select all that apply</p>}
+          {q.type === "multi" && <p className="mt-1 text-sm text-ink-muted">Select all that apply</p>}
           <div className="mt-4 space-y-2">
             {q.choices.length > 0 ? q.choices.map(([code, label], k) => {
               const checked = q.type === "multi" ? many.includes(code) : one === code;

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { planTitle } from "./plan-name";
 
 // Plans, prices and credit packs are rows in Postgres (tables plans, billing_prices, credit_packs), edited with SQL.
 // Nothing about them is hard-coded in the application: the pricing page, the billing page and checkout all read this.
@@ -62,7 +63,7 @@ export async function loadCatalog(db: SupabaseClient, opts: { includeInactive?: 
   const priceRows = (pricesRes.data ?? []) as Row[];
   return {
     plans: ((plans ?? []) as Row[]).map((p) => ({
-      key: String(p.plan_key), name: String(p.name), tagline: String(p.tagline ?? ""), isPaid: p.is_paid === true,
+      key: String(p.plan_key), name: planTitle(String(p.name)), tagline: String(p.tagline ?? ""), isPaid: p.is_paid === true,
       monthlyCredits: Number(p.monthly_credits), introCredits: Number(p.intro_credits), maxProjects: p.max_projects === null ? null : Number(p.max_projects),
       aiFeatures: (p.ai_features as string[]) ?? [], bullets: (p.bullets as string[]) ?? [], prices: prices(priceRows, "plan", String(p.plan_key)), annualPrices: prices(priceRows, "plan_annual", String(p.plan_key)),
       active: p.active !== false, audience: p.audience === "team" ? "team" : "individual", sort: Number(p.sort ?? 0),

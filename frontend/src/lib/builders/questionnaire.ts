@@ -218,7 +218,26 @@ export function normalizeRows(rows: QRow[]): { ok: true; rows: (QRow & { id: str
   return { ok: true, rows: withIds };
 }
 
-export function buildQuestionnaire(rows: QRow[]): { ok: true; questions: Question[]; warnings: string[] } | { ok: false; error: string } {
+/**
+ * The version of a saved questionnaire's definition, which says how its questions are worded. The questions are built again from the saved
+ * rows each time a form is opened, so a new wording rule takes a new version and forms published before it stay as they were.
+ *   1  every question ends in "?", rating-scale statements too
+ *   2  a rating-scale item has a "?" only when one was typed (since 30 December 2026)
+ */
+export type DefinitionVersion = 1 | 2;
+export const DEFINITION_VERSION: DefinitionVersion = 2;
+
+/** A question's text as it stands on the form. The "?" is added here, except on a rating scale, where the item is often a statement. */
+function wording(raw: string, type: QType, version: DefinitionVersion): string {
+  const typed = raw.trim();
+  if (type === "note") return cap(typed);
+  const bare = typed.replace(/\?*$/, "");
+  if (type === "scale" && version > 1) return cap(bare.trimEnd()) + (typed.endsWith("?") ? "?" : "");
+  return cap(bare) + (/[a-z)]$/i.test(bare) ? "?" : "");
+}
+
+/** Rows as written to numbered questions. For a questionnaire saved to a project, pass definitionVersion() of its definition. */
+export function buildQuestionnaire(rows: QRow[], version: DefinitionVersion = DEFINITION_VERSION): { ok: true; questions: Question[]; warnings: string[] } | { ok: false; error: string } {
   const normal = normalizeRows(rows);
   if (!normal.ok) return normal;
   const used = normal.rows.filter((r) => r.text.trim());
@@ -230,8 +249,7 @@ export function buildQuestionnaire(rows: QRow[]): { ok: true; questions: Questio
   for (const r of used) {
     const type = asType(r.type);
     const isNote = type === "note";
-    const bare = r.text.trim().replace(/\?*$/, "");
-    const text = isNote ? cap(r.text.trim()) : cap(bare) + (/[a-z)]$/i.test(bare) ? "?" : "");
+    const text = wording(r.text, type, version);
     const qn = isNote ? 0 : ++n;
     const label = questionLabel({ n: qn, text });
     const choices = choicesFor(r);
@@ -442,7 +460,12 @@ export function xlsform(qs: Question[], title = "Questionnaire", language = ""):
 }
 
 /** A questionnaire saved to a project: the builder's own inputs. */
-export type QuestionnaireDefinition = { v: 1; title: string; language: string; rows: QRow[] };
+export type QuestionnaireDefinition = { v: DefinitionVersion; title: string; language: string; rows: QRow[] };
+
+/** The version a stored definition was saved with; one that does not say counts as the first. */
+export function definitionVersion(def: unknown): DefinitionVersion {
+  return (def as Partial<QuestionnaireDefinition> | null | undefined)?.v === 2 ? 2 : 1;
+}
 
 /** Reads a stored definition back into the tool's inputs. Unknown shapes give empty inputs rather than an error. */
 export function definitionInputs(def: unknown): { title: string; lang2: string; rows: string } {

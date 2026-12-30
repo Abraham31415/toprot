@@ -37,6 +37,11 @@ describe("automatic email wording", () => {
     expect(unknownPlaceholders("welcome", "{credits_left} and {nope}")).toEqual(["credits_left", "nope"]);
   });
 
+  it("writes the product's name as ToProt in the plan's name from the database", () => {
+    expect(lifecycleValues({ plan_name: "Toprot Pro" }, globals, SITE).plan_name).toBe("ToProt Pro");
+    expect(lifecycleValues({ plan_name: "your plan" }, globals, SITE).plan_name).toBe("your plan");
+  });
+
   it("has made-up facts for previews that fill every placeholder", () => {
     const v = lifecycleValues(sampleVars(SITE), globals, SITE);
     for (const [k, val] of Object.entries(v)) expect(val, k).not.toBe("");

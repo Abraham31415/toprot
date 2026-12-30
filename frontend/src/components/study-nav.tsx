@@ -119,11 +119,13 @@ export function StageNavView({ studyId, active, stage = null, studyDesign, store
             const isCurrent = s === current;
             const later = i > reachedIndex;
             return (
-              <li key={s} className="flex min-w-0 flex-1">
+              // Each stage goes by its own width: the number stands above the name until the longest word fits beside it. Side by side in a
+              // narrow bar (a narrow page, or the side menu open), "Dissertation" ran into the next number.
+              <li key={s} className="@container flex min-w-0 flex-1">
                 <Link
                   href={stageHref(studyId, s, pathwayId)}
                   aria-current={isCurrent ? "step" : undefined}
-                  className={`group flex min-w-0 flex-1 items-start gap-2 rounded-control px-2 py-1.5 hover:bg-surface ${
+                  className={`group flex min-w-0 flex-1 flex-col items-start gap-1 rounded-control px-2 py-1.5 hover:bg-surface @[8.5rem]:flex-row @[8.5rem]:gap-2 ${
                     later ? "text-navy/45" : "text-navy/80"
                   }`}
                 >
