@@ -50,6 +50,14 @@ export function cleanColumn(label: unknown, help: unknown, existing: Column[], s
 
 export const isColumn = (v: unknown): v is EvidenceColumn => typeof v === "string" && IDS.has(v);
 
+/** Labels some sources give almost every paper. They say nothing about the design, so a cell holding only these still counts as empty. */
+const FORMAT_ONLY = new Set(["research-article", "journal article", "journal-article", "article", "other", "preprint", "research article"]);
+/** Whether a cell has nothing of use in it yet. */
+export function isBlank(column: string, text: string | undefined): boolean {
+  const t = text?.trim() ?? "";
+  return !t || (column === "design" && t.split(";").every((x) => FORMAT_ONLY.has(x.trim().toLowerCase())));
+}
+
 /** Keeps fixed and added columns with text values, trimmed to the cell limit. Empty cells are dropped. Matches the database check. */
 export function cleanCells(input: unknown): Cells {
   const out: Cells = {};
@@ -64,7 +72,7 @@ export function cleanCells(input: unknown): Cells {
 
 /** PubMed's own publication types, without the generic ones, as a starting point for the design column. */
 export function designHint(publicationTypes: string[] | undefined): string {
-  return (publicationTypes ?? []).filter((t) => !/^(Journal Article|Research Support|English Abstract)/i.test(t)).join("; ").slice(0, 300);
+  return (publicationTypes ?? []).filter((t) => !/^(Journal Article|Research Support|English Abstract)/i.test(t) && !FORMAT_ONLY.has(t.trim().toLowerCase())).join("; ").slice(0, 300);
 }
 
 export type EvidenceRowData = { id: string; referenceId: string; order: number; cells: Cells; updatedAt: string };
