@@ -5,7 +5,8 @@ import * as pubmed from "./pubmed";
 import * as europepmc from "./europepmc";
 import * as s2 from "./semanticscholar";
 import { sameWork } from "./explorer-state";
-import { LiteratureError, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, clampPage, type LitSource, type SearchParams, type SearchResult, type SourceOutcome, type Work } from "./types";
+import { questionTerms } from "./plain-question";
+import { LiteratureError, OPENALEX_ID, SOURCE_INFO, clampPage, isRanked, type LitSource, type SearchParams, type SearchResult, type SourceOutcome, type Work } from "./types";
 
 export type Env = {
   fetch?: typeof fetch;
@@ -18,6 +19,8 @@ export type Env = {
   timeoutMs?: number;
   /** First wait before asking Semantic Scholar again after it limited a keyed request; each further wait is doubled. */
   retryDelayMs?: number;
+  /** Orders a page of combined results by how closely each paper matches the search (rank-results.ts). Without it, the databases take turns. */
+  rank?: (searched: string, works: Work[]) => Promise<Work[]>;
 };
 
 export const envFromProcess = (): Env => ({
@@ -89,7 +92,30 @@ const hasQuery = (p: SearchParams) =>
   [p.keywords, p.title, p.author, p.journal, p.doi, p.source === "pubmed" ? p.query : undefined].some((v) => v && v.trim())
   || (p.source === "openalex" && !!(p.citing || p.referencedBy));
 
+/** Searches one database. A plain question is searched by its topic words, and by its meaning where the database can. */
 export async function searchLiterature(params: SearchParams, env: Env = envFromProcess()): Promise<SearchResult> {
+  const terms = params.query?.trim() ? null : questionTerms(params.keywords);
+  if (!terms) return searchOne(params, env);
+  if (params.source === "openalex") {
+    const page = clampPage(params.page, 1, 400, 1), pageSize = clampPage(params.pageSize, 1, 25, 20);
+    const question = params.keywords!.trim();
+    const url = openalex.buildSemanticUrl(question, { ...params, page, pageSize }, env.openAlexKey);
+    if (url) {
+      try {
+        // Past the last of its papers there is nothing to ask for.
+        const { total, works } = (page - 1) * pageSize >= openalex.SEMANTIC_MAX ? { total: openalex.SEMANTIC_MAX, works: [] }
+          : openalex.parseWorks((await get(url, "openalex", env)) as Parameters<typeof openalex.parseWorks>[0]);
+        return { source: "openalex", total: Math.min(total, openalex.SEMANTIC_MAX), page, pageSize, works, notes: [], ranked: true, searchedAs: terms, sentQuery: sentParams(url, ["search.semantic", "filter"]) };
+      } catch (e) {
+        // On the first page the topic words are searched instead; a later page must not mix two searches.
+        if (page > 1) throw e;
+      }
+    }
+  }
+  return { ...(await searchOne({ ...params, keywords: terms }, env)), searchedAs: terms };
+}
+
+async function searchOne(params: SearchParams, env: Env): Promise<SearchResult> {
   if (!hasQuery(params)) throw new LiteratureError("Enter a keyword, title, author, journal or DOI to search.", 400);
   const p: SearchParams = { ...params, page: clampPage(params.page, 1, 400, 1), pageSize: clampPage(params.pageSize, 1, 25, 20) };
   if (p.yearFrom && p.yearTo && p.yearFrom > p.yearTo) throw new LiteratureError("The first year must not be after the last year.", 400);
@@ -125,7 +151,7 @@ export async function searchLiterature(params: SearchParams, env: Env = envFromP
       cursor = step.nextCursorMark;
     }
     const { total, works } = europepmc.parseSearch((await get(europepmc.buildSearchUrl(query, { pageSize: p.pageSize!, cursor }), "europepmc", env)) as europepmc.EResponse);
-    return { source: "europepmc", total, page, pageSize: p.pageSize!, works, notes: [...notes, "Europe PMC also searches full texts and adds MeSH synonyms, so it finds more, including papers that only mention a term in passing."], sentQuery: query, webUrl: europepmc.epmcWebUrl(query) };
+    return { source: "europepmc", total, page, pageSize: p.pageSize!, works, notes: p.fullText ? [...notes, "Full texts were searched too, so papers that only mention a term in passing are included."] : notes, sentQuery: query, webUrl: europepmc.epmcWebUrl(query) };
   }
 
   if (p.source === "semanticscholar") {
@@ -175,7 +201,8 @@ export const ALL_PAGE_SIZE = 10;
 
 /**
  * Search several databases at once. Each runs on its own, so one that fails or is busy does not stop the others. The pages
- * are merged by taking each database's results in turn by rank, and a paper found by more than one database is shown once,
+ * are merged by taking each database's results in turn by rank, then ordered by how closely each paper matches the search when the
+ * caller gives a ranker and the sort is by relevance. A paper found by more than one database is shown once,
  * completed with what the others knew about it and marked with every database that found it.
  */
 export async function searchAll(params: Omit<SearchParams, "source">, sources: LitSource[], env: Env = envFromProcess()): Promise<SearchResult> {
@@ -189,7 +216,7 @@ export async function searchAll(params: Omit<SearchParams, "source">, sources: L
   runs.forEach((r, i) => {
     const source = list[i];
     if (r.status === "fulfilled") {
-      perSource.push({ source, total: r.value.total, sentQuery: r.value.sentQuery, webUrl: r.value.webUrl, queryTranslation: r.value.queryTranslation, notes: r.value.notes });
+      perSource.push({ source, total: r.value.total, sentQuery: r.value.sentQuery, webUrl: r.value.webUrl, queryTranslation: r.value.queryTranslation, ...(r.value.ranked ? { ranked: true } : {}), notes: r.value.notes });
       pages.push(r.value.works);
     } else {
       const e = r.reason;
@@ -216,9 +243,15 @@ export async function searchAll(params: Omit<SearchParams, "source">, sources: L
       }
     }
   }
+  const searchedAs = questionTerms(params.keywords) ?? undefined;
+  const about = [searchedAs ?? params.keywords, params.title].filter((x) => x?.trim()).join(" ");
+  let works = merged;
+  if (env.rank && about && (params.sort ?? "relevance") === "relevance") {
+    try { works = await env.rank(searchedAs ? params.keywords! : about, merged); } catch { /* the databases' own order stays */ }
+  }
   const notes = perSource.some((o) => o.source === "semanticscholar" && !o.error) && (p.author?.trim() || p.journal?.trim())
     ? ["Semantic Scholar cannot limit by author or journal, so its results ignore those fields."] : [];
-  return { source: "all", total: perSource.reduce((n, o) => n + (RANKED_ONLY.has(o.source) ? 0 : o.total), 0), page: p.page, pageSize: ALL_PAGE_SIZE, works: merged, notes, perSource };
+  return { source: "all", total: perSource.reduce((n, o) => n + (isRanked(o) ? 0 : o.total), 0), page: p.page, pageSize: ALL_PAGE_SIZE, works, notes, perSource, ...(searchedAs ? { searchedAs } : {}) };
 }
 
 /** The abstract for one PubMed record, fetched on demand. Returns undefined when PubMed has none. */

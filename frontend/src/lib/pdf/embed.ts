@@ -27,25 +27,26 @@ function backoff(attempt: number, res: Response | null): number {
 type Fetch = typeof fetch;
 
 /** Embeds texts in order, a batch per request. "document" for passages, "query" for a search. Throws EmbedError. */
-export async function embedTexts(texts: string[], inputType: "document" | "query", fetchImpl: Fetch = fetch): Promise<number[][]> {
+export async function embedTexts(texts: string[], inputType: "document" | "query", fetchImpl: Fetch = fetch, opts: { attempts?: number; timeoutMs?: number } = {}): Promise<number[][]> {
   const key = process.env.VOYAGE_API_KEY;
   if (!key) throw new EmbedError("Meaning-based search is not configured.");
   const out: number[][] = [];
+  const attempts = opts.attempts ?? ATTEMPTS;
   for (let i = 0; i < texts.length; i += EMBED_BATCH) {
     const input = texts.slice(i, i + EMBED_BATCH).map((t) => t.slice(0, 8000) || " ");
     let res: Response | null = null;
-    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       try {
         res = await fetchImpl(ENDPOINT, {
           method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
           body: JSON.stringify({ input, model: EMBED_MODEL, input_type: inputType, output_dimension: EMBED_DIM }),
-          signal: AbortSignal.timeout(30_000),
+          signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000),
         });
       } catch { res = null; }
       // Retried: a dropped connection, rate limiting and server errors. Not retried: a bad request or key.
       if (res && res.status !== 429 && res.status < 500) break;
-      if (attempt < ATTEMPTS - 1) await new Promise((r) => setTimeout(r, backoff(attempt, res)));
+      if (attempt < attempts - 1) await new Promise((r) => setTimeout(r, backoff(attempt, res)));
     }
     if (!res) throw new EmbedError("Could not reach the embedding service.");
     if (res.status === 429) throw new EmbedError("Meaning search is busy right now (too many requests). Try again in a minute.", true);

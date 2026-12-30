@@ -16,7 +16,8 @@ const q = (url: string) => new URL(url).searchParams;
 describe("Europe PMC", () => {
   it("builds a fielded query with years, open access and sort, keeping the user's Boolean grouping", () => {
     const { query } = europepmc.buildQuery(P({ keywords: 'glaucoma AND (uganda OR kenya)', title: "intraocular: pressure", author: 'Okello "J"', journal: "BMC Ophthalmol", doi: "https://doi.org/10.1000/ABC", yearFrom: 2015, openAccess: true, sort: "cited" }));
-    expect(query).toBe('DOI:"10.1000/abc" AND (glaucoma AND (uganda OR kenya)) AND TITLE:(intraocular pressure) AND AUTH:"Okello J" AND JOURNAL:"BMC Ophthalmol" AND FIRST_PDATE:[2015 TO 3000] AND OPEN_ACCESS:y sort_cited:y');
+    expect(query).toBe('DOI:"10.1000/abc" AND TITLE_ABS:(glaucoma AND (uganda OR kenya)) AND TITLE:(intraocular pressure) AND AUTH:"Okello J" AND JOURNAL:"BMC Ophthalmol" AND FIRST_PDATE:[2015 TO 3000] AND OPEN_ACCESS:y sort_cited:y');
+    expect(europepmc.buildQuery(P({ fullText: true })).query).toBe("(glaucoma uganda)");
     expect(europepmc.buildQuery(P({ sort: "newest" })).query).toMatch(/ sort_date:y$/);
   });
   it("cannot be steered by field tags or unbalanced brackets in the keywords", () => {

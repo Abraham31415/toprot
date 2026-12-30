@@ -6,7 +6,7 @@ import { send as sendEvent } from "@/components/analytics/tracker";
 import { countSendDuplicates, createProjectForSaving, getLiteratureContext, getSaveTargets, saveWorksToStudy, startSearchSend, type LiteratureContext } from "@/app/literature/actions";
 import { literatureReturnPath } from "@/lib/collab/next-path";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
-import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, RANKED_ONLY, defaultDbs, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, defaultDbs, infoFor, isRanked, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
 import { writeRis } from "@/lib/refs/ris";
 import { writeBibtex } from "@/lib/refs/bibtex";
@@ -30,7 +30,7 @@ const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (prevalence[
 const SELECTION_KEY = "toprot.literature.selection.v1";
 
 /** Where to send a search that failed: all databases, and the closest single database. */
-const RANKED_TEXT = "Semantic Scholar and Crossref count every paper that matches any of the words, so their totals are not the number of records the search found. Their results are shown most relevant first, and they are logged to Screening without a count.";
+const RANKED_TEXT = "Semantic Scholar and Crossref count every paper that matches any of the words, so their totals are not the number of records the search found. OpenAlex matches a plain question by meaning and gives its closest papers, up to 50. These results are shown most relevant first, and they are logged to Screening without a count.";
 const NEAREST: Record<LitSource, LitSource> = { pubmed: "europepmc", europepmc: "pubmed", openalex: "pubmed", semanticscholar: "openalex", crossref: "openalex" };
 const alternativesTo = (s: SearchSource): SearchSource[] => (s === "all" ? [] : ["all", NEAREST[s]]);
 /** The most records the server saves in one request. Larger selections are sent in turn. */
@@ -288,8 +288,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     const typed = typedText(snap);
     const name = sendCollectionName(source === "all" ? "All databases" : SOURCE_INFO[source].name, typed || chase?.title || "", new Date().toISOString().slice(0, 10));
     const fresh = source === "all"
-      ? { source, total: 0, perSource: got.firsts.map((r, i) => ({ source: sources[i], total: r.total, sentQuery: r.sentQuery, notes: [] })) }
-      : { source, total: got.firsts[0].total, sentQuery: got.firsts[0].sentQuery };
+      ? { source, total: 0, perSource: got.firsts.map((r, i) => ({ source: sources[i], total: r.total, ranked: r.ranked, sentQuery: r.sentQuery, notes: [] })) }
+      : { source, total: got.firsts[0].total, ranked: got.firsts[0].ranked, sentQuery: got.firsts[0].sentQuery };
     const limits = limitsText(snap);
     const entries = logEntries(fresh, typed, !!chase, { counts: identified, collection: name }, originOf(snap));
     setSend({ busy: true, ok: true, text: "Logging the search..." });
@@ -444,10 +444,11 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const setCell = (i: number, id: string, v: string) => setEvidence((rows) => rows.map((r, j) => (j === i ? { ...r, [id]: v } : r)));
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
   const advanced = source === "pubmed" && form.advanced;
+  const canFullText = source === "europepmc" || (source === "all" && chosenDbs(form.dbs, defaults).includes("europepmc"));
   // Folded fields and filters that are set, counted on the button that opens them on a phone.
   const activeFilters = [
     ...(advanced ? [] : [form.title, form.author, form.journal, form.doi].map((v) => !!v.trim())),
-    !!(form.yearFrom || form.yearTo), form.openAccess && info.filters.openAccess,
+    !!(form.yearFrom || form.yearTo), form.openAccess && info.filters.openAccess, canFullText && form.fullText,
     info.filters.studyType ? !!form.studyType : info.filters.articleType && !!form.articleType,
     source === "all" && !!form.dbs,
     source === "openalex" && !!form.country, source === "openalex" && form.excludeRetracted, form.sort !== "relevance",
@@ -499,7 +500,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <label htmlFor="lit-keywords" className="block text-xs font-medium text-navy/70">Keywords</label>
+              <label htmlFor="lit-keywords" className="block text-xs font-medium text-navy/70">Keywords or a question</label>
               <input id="lit-keywords" type="search" enterKeyHint="search" className={input} value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={MAX_KEYWORDS} />
             </div>
           )}
@@ -556,6 +557,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
             <label className={`flex items-center gap-2 text-sm ${info.filters.openAccess ? "text-navy" : "text-navy/40"}`} title={info.filters.openAccess ? undefined : `${info.name} does not record open access reliably`}>
               <input type="checkbox" disabled={!info.filters.openAccess} checked={form.openAccess && info.filters.openAccess} onChange={(e) => set("openAccess", e.target.checked)} /> Open access only
             </label>
+            {canFullText && <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.fullText} onChange={(e) => set("fullText", e.target.checked)} /> Search full texts in Europe PMC</label>}
             {source === "openalex" && <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.excludeRetracted} onChange={(e) => set("excludeRetracted", e.target.checked)} /> Leave out retracted papers</label>}
           </div>
         </div>
@@ -609,11 +611,11 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                           {o.errorStatus === 429 ? "busy" : "unavailable"} ·{" "}
                           <button type="button" className="text-cobalt underline disabled:opacity-50" disabled={loading} onClick={() => void runSnap({ source, form, chase }, result.page, "none")}>try again</button>
                         </span>
-                      ) : RANKED_ONLY.has(o.source) ? "ranked" : o.total.toLocaleString("en-GB")}
+                      ) : isRanked(o) ? "ranked" : o.total.toLocaleString("en-GB")}
                     </li>
                   ))}
                 </ul>
-                {result.perSource.some((o) => !o.error && RANKED_ONLY.has(o.source)) && <Hint label="Why “ranked”" className="mt-1">{RANKED_TEXT}</Hint>}
+                {result.perSource.some((o) => !o.error && isRanked(o)) && <Hint label="Why “ranked”" className="mt-1">{RANKED_TEXT}</Hint>}
                 {result.perSource.some((o) => o.notes.length) && (
                   <details className="mt-1 text-xs text-navy/60">
                     <summary className="cursor-pointer">Notes from the databases</summary>
@@ -622,7 +624,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                 )}
               </>
             ) : (
-              result.source !== "all" && RANKED_ONLY.has(result.source) ? (
+              result.source !== "all" && isRanked(result) ? (
                 <div className="flex flex-wrap items-center gap-x-3 text-sm text-navy/70">
                   <span>Results from {SOURCE_INFO[result.source].name}, most relevant first. Showing page {result.page} of {pages.toLocaleString("en-GB")}.</span>
                   <Hint label="No match count">{RANKED_TEXT}</Hint>
@@ -634,6 +636,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                 </p>
               )
             )}
+            {result.searchedAs && <p className="mt-1 text-sm text-navy/70">Searched as: <span className="text-navy">{result.searchedAs}</span></p>}
             {result.notes.map((n) => <p key={n} className="mt-1 text-xs text-navy/60">{n}</p>)}
             {result.queryTranslation && (
               <details className="mt-2 text-xs text-navy/70">

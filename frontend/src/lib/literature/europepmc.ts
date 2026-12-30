@@ -27,13 +27,17 @@ export function epmcKeywords(raw: string, notes: string[]): string {
   return s.replace(/\(\s*\)/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Keywords are matched in titles and abstracts. Matched anywhere in the full text, Europe PMC puts recent papers that mention the words
+ * once ahead of the papers about them, so that is a choice (fullText), not the default.
+ */
 export function buildQuery(p: SearchParams): { query: string; notes: string[] } {
   const parts: string[] = [];
   const notes: string[] = [];
   const doi = normalizeDoi(p.doi);
   if (p.doi?.trim() && !doi) notes.push("The DOI was not in a recognised form (10.xxxx/...), so it was ignored.");
   if (doi) parts.push(`DOI:"${doi}"`);
-  if (p.keywords?.trim()) { const k = epmcKeywords(p.keywords, notes); if (k) parts.push(`(${k})`); }
+  if (p.keywords?.trim()) { const k = epmcKeywords(p.keywords, notes); if (k) parts.push(p.fullText ? `(${k})` : `TITLE_ABS:(${k})`); }
   if (p.title?.trim()) { const t = plain(p.title); if (t) parts.push(`TITLE:(${t})`); }
   if (p.author?.trim()) { const a = plain(p.author); if (a) parts.push(`AUTH:"${a}"`); }
   if (p.journal?.trim()) { const j = plain(p.journal); if (j) parts.push(`JOURNAL:"${j}"`); }

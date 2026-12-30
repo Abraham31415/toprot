@@ -61,7 +61,7 @@ export const LITERATURE: {
     { q: "Is it free, and do I need an account?", a: "Searching is free and needs no account. You can also open papers, look for free copies and export what you find. A free account lets you save papers to a project, cite them and log your searches." },
     { q: "Can I use it for a systematic review?", a: "Yes. Log each search, or send all its records to Screening, up to 5,000 at a time. Databases that need a subscription, such as Embase, Scopus and Web of Science, are searched on their own websites. Export the results there and import the file into Screening, where duplicates are found and counted." },
     { q: "Can I read the full text?", a: "When a database reports a free copy, the result links to it. You can also look for a free copy of any other paper that has a DOI. With an account you can save the PDF to your library, or open papers through your university library's link." },
-    { q: "Can it turn my research question into a search?", a: "Yes, with an account. AI suggests words and MeSH headings for each part of your question, every heading is checked against MeSH, and you edit the query before you run it. This uses AI credits. The search itself does not use AI." },
+    { q: "Can it turn my research question into a search?", a: "Yes, with an account. AI suggests words and MeSH headings for each part of your question, every heading is checked against MeSH, and you edit the query before you run it. This uses AI credits. You can also type a question straight into the search box, which is free and needs no account." },
     { q: "Does it show retracted papers?", a: "A paper that its database records as retracted is marked in the results. In OpenAlex you can also leave retracted papers out." },
   ],
   next: [

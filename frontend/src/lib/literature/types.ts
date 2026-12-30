@@ -9,7 +9,7 @@ type SourceInfo = { name: string; blurb: string; url: string; filters: { openAcc
 export const SOURCE_INFO: Record<LitSource, SourceInfo> = {
   openalex: { name: "OpenAlex", blurb: "Open index of scholarly works across all fields.", url: "https://openalex.org", filters: { openAccess: true, articleType: true, studyType: false, journal: true, sort: true, cited: true, newest: true } },
   pubmed: { name: "PubMed", blurb: "Biomedical literature from the US National Library of Medicine.", url: "https://pubmed.ncbi.nlm.nih.gov", filters: { openAccess: true, articleType: false, studyType: true, journal: true, sort: true, cited: false, newest: true } },
-  europepmc: { name: "Europe PMC", blurb: "PubMed, PubMed Central full texts and preprints in one index. Keywords are also searched in full texts, so it finds papers that only mention a term in the methods or results.", url: "https://europepmc.org", filters: { openAccess: true, articleType: false, studyType: false, journal: true, sort: true, cited: true, newest: true } },
+  europepmc: { name: "Europe PMC", blurb: "PubMed, PubMed Central and preprints in one index. Keywords are searched in titles and abstracts, and in full texts if you choose.", url: "https://europepmc.org", filters: { openAccess: true, articleType: false, studyType: false, journal: true, sort: true, cited: true, newest: true } },
   semanticscholar: { name: "Semantic Scholar", blurb: "Open index from the Allen Institute for AI, across all fields, ranked by relevance.", url: "https://www.semanticscholar.org", filters: { openAccess: true, articleType: false, studyType: false, journal: false, sort: false, cited: false, newest: false } },
   crossref: { name: "Crossref", blurb: "DOI registration agency with publisher-deposited metadata. It ranks by bibliographic similarity, so it is best for finding a known paper and weaker for topic searches.", url: "https://www.crossref.org", filters: { openAccess: false, articleType: true, studyType: false, journal: true, sort: true, cited: true, newest: true } },
 };
@@ -22,6 +22,9 @@ export const SOURCE_ORDER: LitSource[] = ["pubmed", "europepmc", "openalex", "se
  * of a combined total and of the search log.
  */
 export const RANKED_ONLY: ReadonlySet<LitSource> = new Set<LitSource>(["semanticscholar", "crossref"]);
+
+/** Whether an outcome is a ranked list rather than a counted search: always for RANKED_ONLY, and for OpenAlex when it matched by meaning. */
+export const isRanked = (o: { source: SearchSource; ranked?: boolean }): boolean => !!o.ranked || (o.source !== "all" && RANKED_ONLY.has(o.source));
 
 export const DEFAULT_ALL: LitSource[] = ["pubmed", "europepmc", "openalex", "semanticscholar"];
 const WITHOUT_S2: LitSource[] = DEFAULT_ALL.filter((s) => s !== "semanticscholar");
@@ -100,6 +103,8 @@ export type SearchParams = {
   yearFrom?: number;
   yearTo?: number;
   openAccess?: boolean;
+  /** Europe PMC only: match keywords anywhere in the full text, not just in titles and abstracts. */
+  fullText?: boolean;
   /** OpenAlex and Crossref work type. */
   articleType?: string;
   /** PubMed publication type filter. */
@@ -118,7 +123,7 @@ export type SearchParams = {
 };
 
 /** How one database did in a combined search. */
-export type SourceOutcome = { source: LitSource; total: number; error?: string; /** The failed request's HTTP status: 429 when the database is limiting requests. */ errorStatus?: number; sentQuery?: string; webUrl?: string; queryTranslation?: string; notes: string[] };
+export type SourceOutcome = { source: LitSource; total: number; error?: string; /** The failed request's HTTP status: 429 when the database is limiting requests. */ errorStatus?: number; sentQuery?: string; webUrl?: string; queryTranslation?: string; /** A list ranked by meaning, with no usable count. */ ranked?: boolean; notes: string[] };
 
 export type SearchResult = {
   source: SearchSource;
@@ -135,6 +140,10 @@ export type SearchResult = {
   /** The query string that was sent, and a link that reruns it on the source's own website, when there is one. */
   sentQuery?: string;
   webUrl?: string;
+  /** The words searched when a plain question was typed. */
+  searchedAs?: string;
+  /** OpenAlex matched the question by meaning: a ranked list with no usable count. */
+  ranked?: boolean;
 };
 
 export class LiteratureError extends Error {

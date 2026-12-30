@@ -48,6 +48,28 @@ export function buildWorksUrl(p: SearchParams, opts: { apiKey?: string; sourceId
   return { url: `${OPENALEX_BASE}/works?${q.toString()}`, notes };
 }
 
+/** The most papers a search by meaning returns, and the longest question it takes. */
+export const SEMANTIC_MAX = 50;
+const SEMANTIC_CHARS = 1500;
+
+/**
+ * A question matched by meaning (search.semantic), or null when the search has a field or filter that kind of search does not accept.
+ * It returns the closest works, at most SEMANTIC_MAX, so its count is not a number of matches.
+ */
+export function buildSemanticUrl(question: string, p: SearchParams, apiKey?: string): string | null {
+  if ([p.title, p.author, p.journal, p.doi, p.citing, p.referencedBy, p.articleType].some((v) => v?.trim()) || p.countries?.length) return null;
+  if (p.sort && p.sort !== "relevance") return null;
+  const filters: string[] = [];
+  if (p.yearFrom) filters.push(`publication_year:>${p.yearFrom - 1}`);
+  if (p.yearTo) filters.push(`publication_year:<${p.yearTo + 1}`);
+  if (p.openAccess) filters.push("is_oa:true");
+  if (p.excludeRetracted) filters.push("is_retracted:false");
+  const q = new URLSearchParams({ "search.semantic": question.slice(0, SEMANTIC_CHARS), select: SELECT, "per-page": String(clampPage(p.pageSize, 1, 25, 20)), page: String(clampPage(p.page, 1, 400, 1)) });
+  if (filters.length) q.set("filter", filters.join(","));
+  if (apiKey) q.set("api_key", apiKey);
+  return `${OPENALEX_BASE}/works?${q.toString()}`;
+}
+
 export const buildSourceLookupUrl = (name: string, apiKey?: string) => {
   const q = new URLSearchParams({ search: name.trim(), "per-page": "1", select: "id,display_name" });
   if (apiKey) q.set("api_key", apiKey);

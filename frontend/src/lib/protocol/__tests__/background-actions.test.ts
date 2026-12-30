@@ -41,6 +41,7 @@ vi.mock("@/lib/ai", () => ({
 }));
 vi.mock("@/lib/ai/structured", () => ({ callStructured: async (_c: unknown, o: { user: string }) => { state.aiUser.push(o.user); return { value: state.aiOut, usage: {} }; } }));
 vi.mock("@/lib/literature/search", () => ({
+  envFromProcess: () => ({}),
   searchAll: async () => ({ works: state.works, perSource: [{ source: "semanticscholar", total: 0, notes: [], error: "busy" }] }),
 }));
 

@@ -1,15 +1,16 @@
 import { normTitle } from "../refs/dedupe";
 import { normalizeDoi } from "../refs/model";
+import { questionTerms } from "./plain-question";
 import { MAX_ADVANCED_QUERY } from "./pubmed";
 import { MAX_KEYWORDS, QUESTION_MAX, questionNote } from "./question-query";
-import { ARTICLE_TYPES, COUNTRY_FILTERS, DEFAULT_ALL, PUBMED_STUDY_TYPES, OPENALEX_ID, RANKED_ONLY, SOURCE_INFO, infoFor, type LitSource, type SearchResult, type SearchSource, type Work } from "./types";
+import { ARTICLE_TYPES, COUNTRY_FILTERS, DEFAULT_ALL, PUBMED_STUDY_TYPES, OPENALEX_ID, SOURCE_INFO, infoFor, isRanked, type LitSource, type SearchResult, type SearchSource, type Work } from "./types";
 
 // The Literature Explorer's search state, kept in the address bar so a reload, Back, or a phone reopening a discarded tab
 // brings the same search back, and the rules for recognising one paper across sources.
 
 export type Chase = { mode: "citing" | "referencedBy"; id: string; title: string };
-export type Form = { /** The plain-language question a "Start from a question" query was built from, saved with the search in the log. */ question: string; country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; articleType: string; studyType: string; sort: string; /** Databases ticked for a combined search, comma separated; empty means the default set. */ dbs: string };
-export const EMPTY: Form = { question: "", country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, articleType: "", studyType: "", sort: "relevance", dbs: "" };
+export type Form = { /** The plain-language question a "Start from a question" query was built from, saved with the search in the log. */ question: string; country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; /** Europe PMC: also match keywords in full texts. */ fullText: boolean; articleType: string; studyType: string; sort: string; /** Databases ticked for a combined search, comma separated; empty means the default set. */ dbs: string };
+export const EMPTY: Form = { question: "", country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, fullText: false, articleType: "", studyType: "", sort: "relevance", dbs: "" };
 
 /** Everything that defines a search, so it can be written to the address bar and read back after a reload or Back. */
 export type Snapshot = { source: SearchSource; form: Form; chase: Chase | null };
@@ -30,6 +31,7 @@ export function searchToUrl(snap: Snapshot, page: number, study: string): string
   for (const k of TEXT_KEYS) if (snap.form[k].trim()) q.set(k, snap.form[k].trim());
   if (snap.form.advanced) q.set("advanced", "1");
   if (snap.form.openAccess) q.set("openAccess", "1");
+  if (snap.form.fullText) q.set("fullText", "1");
   if (snap.form.excludeRetracted) q.set("excludeRetracted", "1");
   if (snap.form.sort !== "relevance") q.set("sort", snap.form.sort);
   if (snap.chase) { q.set(snap.chase.mode, snap.chase.id); q.set("chaseTitle", snap.chase.title.slice(0, 300)); }
@@ -48,6 +50,7 @@ export function searchFromUrl(search: string): { snap: Snapshot; page: number; s
   }
   form.advanced = source === "pubmed" && q.get("advanced") === "1";
   form.openAccess = q.get("openAccess") === "1";
+  form.fullText = q.get("fullText") === "1";
   form.excludeRetracted = q.get("excludeRetracted") === "1";
   const sort = q.get("sort");
   form.sort = sort === "cited" || sort === "newest" ? sort : "relevance";
@@ -99,7 +102,7 @@ export function pageCount(r: { source: SearchSource; total: number; pageSize: nu
  * with AND, so plain words are joined with AND to match the other searches.
  */
 export function externalSearches(form: Form): { name: string; url: string }[] {
-  const q = (form.keywords.trim() || form.title.trim()).slice(0, MAX_KEYWORDS);
+  const q = (questionTerms(form.keywords) ?? (form.keywords.trim() || form.title.trim())).slice(0, MAX_KEYWORDS);
   if (!q) return [];
   const gim = (db?: string) => `https://pesquisa.bvsalud.org/gim/?${new URLSearchParams({ lang: "en", q, index: "tw", ...(db ? { "filter[db][]": db } : {}) }).toString()}`;
   const ajolQuery = /\b(AND|OR|NOT)\b|["()+-]/.test(q) ? q : q.split(/\s+/).join(" AND ");
@@ -137,7 +140,7 @@ export function sentNote(o: { ranked: boolean; sent: number; total: number }, co
 
 /**
  * The searches to write to a project's search log: one per database that answered, as a PRISMA flow diagram reports them.
- * A database in RANKED_ONLY is logged without a count, with a note saying so, rather than with its meaningless total.
+ * A ranked list (isRanked) is logged without a count, with a note saying so, rather than with its meaningless total.
  * When the search is being sent to Screening (`send`), the records identified are the records taken from each database,
  * and the note says which collection they went to.
  */
@@ -161,16 +164,16 @@ function withOrigin(note: string, origin?: { question: string; edited: boolean |
 }
 
 export function logEntries(
-  result: Pick<SearchResult, "source" | "total" | "sentQuery" | "perSource">, typed: string, citation: boolean,
+  result: Pick<SearchResult, "source" | "total" | "sentQuery" | "perSource" | "ranked">, typed: string, citation: boolean,
   send?: { counts: Partial<Record<LitSource, number>>; collection: string },
   /** The question the query was built from, and whether the researcher changed the drafted query before running it. */
   origin?: { question: string; edited: boolean | null },
 ): { source: LitSource; name: string; kind: "database" | "other"; query: string; total: number | null; identified: number | null; note: string }[] {
   const outcomes = result.perSource
-    ? result.perSource.filter((o) => !o.error).map((o) => ({ source: o.source, total: o.total, sentQuery: o.sentQuery }))
-    : result.source === "all" ? [] : [{ source: result.source, total: result.total, sentQuery: result.sentQuery }];
+    ? result.perSource.filter((o) => !o.error).map((o) => ({ source: o.source, total: o.total, sentQuery: o.sentQuery, ranked: o.ranked }))
+    : result.source === "all" ? [] : [{ source: result.source, total: result.total, sentQuery: result.sentQuery, ranked: result.ranked }];
   return outcomes.map((o) => {
-    const ranked = RANKED_ONLY.has(o.source);
+    const ranked = isRanked(o);
     const sent = send ? send.counts[o.source] ?? 0 : null;
     return {
       source: o.source, name: SOURCE_INFO[o.source].name, kind: searchKind(citation), query: o.sentQuery || typed, total: ranked ? null : o.total,
@@ -194,6 +197,7 @@ export function apiQuery(snap: Snapshot, page: number, pageSize: number, default
   else for (const k of ["keywords", "title", "author", "journal", "doi"] as const) if (f[k].trim()) q.set(k, f[k].trim());
   for (const k of ["yearFrom", "yearTo"] as const) if (f[k].trim()) q.set(k, f[k].trim());
   if (f.openAccess && filters.openAccess) q.set("openAccess", "1");
+  if (f.fullText && (src === "all" || src === "europepmc") && (!only || only === "europepmc")) q.set("fullText", "1");
   if (src === "all") return q;
   if (f.articleType && filters.articleType) q.set("articleType", f.articleType);
   if (f.studyType && filters.studyType) q.set("studyType", f.studyType);
