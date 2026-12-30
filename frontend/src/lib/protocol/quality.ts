@@ -164,7 +164,7 @@ const CATEGORICAL_VARIABLE_TYPES: VariableType[] = ["categorical", "binary", "or
 const CONTINUOUS_VARIABLE_TYPES: VariableType[] = ["continuous"];
 
 // Keyword dictionaries used for the free-text cross-checks below. These are heuristic
-// (substring matches on section 5's free text), not NLP -- deliberately conservative
+// (substring matches on the statistical plan's free text), not NLP -- deliberately conservative
 // so they only fire on clear, named mismatches rather than guessing intent.
 const CATEGORICAL_TEST_KEYWORDS = [
   "chi-square",
@@ -201,14 +201,23 @@ function findKeyword(haystack: string, needles: string[]): string | null {
 }
 
 /**
+ * The variables the checks look at. A design without a Variables section keeps the ones entered under an earlier design, but they are
+ * not checked: the message would send people to a section they do not have.
+ */
+const checkedVariables = (s: QualitySnapshot) => (visibleSections(s.study_design).includes("variables") ? s.variables : []);
+
+/**
  * Tier 1: deterministic structural consistency checks. Pure function of the
  * snapshot -- no AI, no network, safe to re-run on every keystroke.
  */
 export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
   const issues: QualityIssue[] = [];
+  // Messages name a section as the side list does. They never give its number, which moves when a design hides sections.
+  const section = (key: SectionKey) => `${sectionLabelFor(key, s.study_design)} section`;
+  const variables = checkedVariables(s);
   const analysisText = `${s.statistical_methods} ${s.primary_analysis}`.trim();
-  const outcomeVars = s.variables.filter((v) => v.role === "outcome");
-  const covariateVars = s.variables.filter((v) => v.role === "covariate" || v.role === "exposure");
+  const outcomeVars = variables.filter((v) => v.role === "outcome");
+  const covariateVars = variables.filter((v) => v.role === "covariate" || v.role === "exposure");
 
   // 1. Sample size calculated but no outcome variable declared to match it against.
   if (s.calculated_sample_size != null && outcomeVars.length === 0) {
@@ -216,7 +225,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
       id: "ss-no-outcome",
       section: "sample_size",
       tier: 1,
-      message: "A sample size has been calculated, but no variable in Section 4 is tagged \"outcome\".",
+      message: `A sample size has been calculated, but no variable in the ${section("variables")} is tagged "outcome".`,
       detail: "Tag the variable your sample size is powered to detect so the two sections stay traceable to each other.",
     });
   }
@@ -232,7 +241,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
           id: `ss-type-${v.id}`,
           section: "sample_size",
           tier: 1,
-          message: `Section 6 is powered to compare means, but outcome variable "${v.variable_name}" is ${v.variable_type}, not continuous.`,
+          message: `The ${section("sample_size")} is powered to compare means, but outcome variable "${v.variable_name}" is ${v.variable_type}, not continuous.`,
         });
       }
       if (wantsCategorical && !CATEGORICAL_VARIABLE_TYPES.includes(v.variable_type)) {
@@ -240,7 +249,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
           id: `ss-type-${v.id}`,
           section: "sample_size",
           tier: 1,
-          message: `Section 6 is powered to compare proportions, but outcome variable "${v.variable_name}" is ${v.variable_type}, not categorical.`,
+          message: `The ${section("sample_size")} is powered to compare proportions, but outcome variable "${v.variable_name}" is ${v.variable_type}, not categorical.`,
         });
       }
     }
@@ -255,7 +264,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
           id: `stat-unmentioned-${v.id}`,
           section: "statistics",
           tier: 1,
-          message: `"${v.variable_name}" is tagged as ${v.role} in Section 4 but isn't mentioned in your statistical plan.`,
+          message: `"${v.variable_name}" is tagged as ${v.role} in the ${section("variables")} but isn't mentioned in your statistical plan.`,
           detail: "Make sure the analysis actually accounts for every exposure/covariate you've declared.",
         });
       }
@@ -271,7 +280,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
         id: "design-vs-analysis-survival",
         section: "statistics",
         tier: 1,
-        message: "Section 1 describes a cross-sectional design, but Section 5 mentions survival/time-to-event analysis, which needs follow-up over time.",
+        message: `The ${section("identity")} describes a cross-sectional design, but the ${section("statistics")} mentions survival/time-to-event analysis, which needs follow-up over time.`,
       });
     }
   }
@@ -286,7 +295,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
           id: `test-mismatch-${v.id}`,
           section: "statistics",
           tier: 1,
-          message: `Section 5 mentions "${categoricalTest}", a test for categorical data, but outcome variable "${v.variable_name}" is continuous.`,
+          message: `The ${section("statistics")} mentions "${categoricalTest}", a test for categorical data, but outcome variable "${v.variable_name}" is continuous.`,
         });
       }
       if (continuousTest && !categoricalTest && CATEGORICAL_VARIABLE_TYPES.includes(v.variable_type)) {
@@ -294,7 +303,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
           id: `test-mismatch-${v.id}`,
           section: "statistics",
           tier: 1,
-          message: `Section 5 mentions "${continuousTest}", a test for continuous data, but outcome variable "${v.variable_name}" is ${v.variable_type}.`,
+          message: `The ${section("statistics")} mentions "${continuousTest}", a test for continuous data, but outcome variable "${v.variable_name}" is ${v.variable_type}.`,
         });
       }
     }
@@ -309,7 +318,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
       id: "objective-no-analysis",
       section: "statistics",
       tier: 1,
-      message: "Section 2 states a primary objective, but the statistical plan does not say yet how it will be analysed.",
+      message: `The ${section("objectives")} states a primary objective, but the ${section("statistics")} does not say yet how it will be analysed.`,
     });
   }
 
@@ -322,7 +331,7 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
         id: "ss-analysis-mismatch",
         section: "sample_size",
         tier: 1,
-        message: `Section 6 is powered for a proportions comparison, but Section 5 describes "${continuousTest}", typically used for continuous outcomes.`,
+        message: `The ${section("sample_size")} is powered for a proportions comparison, but the ${section("statistics")} describes "${continuousTest}", typically used for continuous outcomes.`,
       });
     }
     if (CONTINUOUS_DESIGNS.includes(designType) && categoricalTest && !continuousTest) {
@@ -330,18 +339,18 @@ export function runTier1Checks(s: QualitySnapshot): QualityIssue[] {
         id: "ss-analysis-mismatch",
         section: "sample_size",
         tier: 1,
-        message: `Section 6 is powered for a means comparison, but Section 5 describes "${categoricalTest}", typically used for categorical outcomes.`,
+        message: `The ${section("sample_size")} is powered for a means comparison, but the ${section("statistics")} describes "${categoricalTest}", typically used for categorical outcomes.`,
       });
     }
   }
 
   // 7. Variables declared but no data collection method specified.
-  if (s.variables.length > 0 && !s.data_collection_methods.trim()) {
+  if (variables.length > 0 && !s.data_collection_methods.trim()) {
     issues.push({
       id: "no-data-collection-method",
       section: "data_collection",
       tier: 1,
-      message: `You've declared ${s.variables.length} variable${s.variables.length === 1 ? "" : "s"}, but Section 7 doesn't say how data will be collected.`,
+      message: `You've declared ${variables.length} variable${variables.length === 1 ? "" : "s"}, but the ${section("data_collection")} doesn't say how data will be collected.`,
     });
   }
 
@@ -393,7 +402,7 @@ export function runTier2Checks(s: QualitySnapshot): QualityIssue[] {
   const issues: QualityIssue[] = [];
   const analysisText = `${s.statistical_methods} ${s.primary_analysis}`.trim();
   const lowerAnalysis = analysisText.toLowerCase();
-  const predictorCount = s.variables.filter((v) => v.role === "covariate" || v.role === "exposure").length;
+  const predictorCount = checkedVariables(s).filter((v) => v.role === "covariate" || v.role === "exposure").length;
   const n = s.calculated_sample_size;
   const inputs = s.sample_size_inputs;
 
@@ -475,7 +484,7 @@ export function runTier2Checks(s: QualitySnapshot): QualityIssue[] {
       id: "missing-data-not-addressed",
       section: "statistics",
       tier: 2,
-      message: "Your statistical plan doesn't say how missing data will be handled (e.g. complete-case analysis, multiple imputation).",
+      message: `The ${sectionLabelFor("statistics", s.study_design)} section doesn't say how missing data will be handled (e.g. complete-case analysis, multiple imputation).`,
     });
   }
 

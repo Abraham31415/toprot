@@ -38,7 +38,7 @@ function SaveToStudyPanel({
 }) {
   const [selectedStudy, setSelectedStudy] = useState(studies[0]?.id ?? "");
   const [pending, startTransition] = useTransition();
-  const [saved, setSaved] = useState(false);
+  const [savedTo, setSavedTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!isSignedIn) {
@@ -64,8 +64,8 @@ function SaveToStudyPanel({
     setError(null);
     startTransition(async () => {
       const res = await saveSampleSizeToStudy(selectedStudy, input, result);
-      if (res.error) setError(res.error);
-      else setSaved(true);
+      if ("error" in res) setError(res.error);
+      else setSavedTo(res.section);
     });
   }
 
@@ -93,7 +93,7 @@ function SaveToStudyPanel({
           {pending ? "Saving..." : "Save"}
         </button>
       </div>
-      {saved && <p className="text-sm text-green-600">Saved to Section 6 of that study&apos;s protocol.</p>}
+      {savedTo && <p className="text-sm text-green-600">Saved to the {savedTo} section of that study&apos;s protocol.</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
     </div>
   );

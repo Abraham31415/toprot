@@ -1,7 +1,9 @@
 // Real screenshots of the running product, captured at 2x from a demo account with fictional data (the signed-in screens) or from
 // the public pages (the calculator and the literature search). The name shown in the app was replaced before capture. The protocol
-// builder comes from the same app run on our own computer, with a made-up study and person. Sizes are the pixel sizes of the files in
-// /public/screenshots, so the images reserve their space and do not shift the page while loading.
+// builder, its checks and the reference list come from the same app run on our own computer, with a made-up study, person and
+// references. The reference picture starts below the page's "Zotero sync" bar: the public pages name that only while it is switched on
+// (lib/features/connections.ts). Sizes are the pixel sizes of the files in /public/screenshots, so the images reserve their space and
+// do not shift the page while loading.
 
 export type Shot = { src: string; width: number; height: number; alt: string; address: string; caption: string };
 
@@ -15,12 +17,12 @@ export const SHOTS = {
     alt: "The protocol builder: the protocol's sections, each with a tick or a count of what is filled in, the study identity form, and a live preview of the protocol document that marks the parts still to fill.",
   },
   checks: {
-    src: "/screenshots/checks-hd.webp", width: 1400, height: 1055, address: "toprot.org/studies/.../protocol", caption: "The protocol quality checks.",
-    alt: "The protocol quality panel: each protocol section marked as not yet complete, with plain-language warnings about missing data handling and an untagged outcome variable.",
+    src: "/screenshots/checks-hd.webp", width: 1600, height: 1663, address: "toprot.org/studies/.../protocol", caption: "The protocol quality checks.",
+    alt: "The protocol quality panel: ten protocol sections marked as consistent, not yet complete or with warnings. The warnings say that the statistical plan leaves out an exposure and the handling of missing data, and that no variable is tagged as the outcome. Below them is a button to ask AI for reviewer questions.",
   },
   references: {
-    src: "/screenshots/references-hd.webp", width: 1600, height: 1329, address: "toprot.org/studies/.../references", caption: "The reference manager.",
-    alt: "The reference manager: buttons to look up by DOI or PubMed ID, type one in, import a file or search the literature, a saved reference with its source, and export buttons for RIS, BibTeX, EndNote XML and CSV.",
+    src: "/screenshots/references-hd.webp", width: 1600, height: 1561, address: "toprot.org/studies/.../references", caption: "The reference manager.",
+    alt: "The reference manager: a list of four sample references, each with its authors, journal, source, collection and tag. One has a note and one has its PDF in the library. Above the list are buttons to select all, open the tools and export.",
   },
   editor: {
     src: "/screenshots/editor-hd.webp", width: 1600, height: 1224, address: "toprot.org/studies/.../writing", caption: "The writing editor.",
