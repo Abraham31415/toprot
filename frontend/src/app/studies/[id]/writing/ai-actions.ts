@@ -14,7 +14,7 @@ import { UNTRUSTED_SYSTEM_NOTICE, runAiOperation, wrapUntrusted } from "@/lib/ai
 import { callStructured, type Effort } from "@/lib/ai/structured";
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import type { KnownRef } from "@/lib/assistant/citations";
-import { cleanCells, EVIDENCE_COLUMNS } from "@/lib/evidence/model";
+import { allColumns, cleanCells, customColumns } from "@/lib/evidence/model";
 import { hybridPassages } from "@/lib/pdf/retrieve";
 import { embeddingsEnabled, embedTexts } from "@/lib/pdf/embed";
 import { searchAll } from "@/lib/literature/search";
@@ -290,11 +290,12 @@ async function reviewContext(db: Access["supabase"], studyId: string, heading: s
 async function sectionMaterial(g: Gate, studyId: string, query: string, heading?: string): Promise<Fail | { sources: DraftSource[]; material: DraftMaterial; citable: KnownRef[] }> {
   // In a protocol's literature review, the protocol material is the heading and its objective, not the whole protocol (PR 12).
   const isReview = g.ms.template === "literature_review" && !!heading;
-  const [protocol, refs, pdfs, { data: ev }] = await Promise.all([
+  const [protocol, refs, pdfs, { data: ev }, { data: ownColumns }] = await Promise.all([
     isReview ? reviewContext(g.a.supabase, studyId, heading!, g.ms.content) : supabaseProjectData(g.a.supabase).protocolText(studyId),
     projectReferences(g.a.supabase, studyId),
     projectPdfs(g.a.supabase, studyId),
     g.a.supabase.from("study_evidence").select("reference_id, cells").eq("study_id", studyId),
+    g.a.supabase.from("study_evidence_columns").select("key, label, help").eq("study_id", studyId).order("created_at", { ascending: true }),
   ]);
   const refIds = new Set(refs.map((r) => r.id));
   const passages = await hybridPassages(g.a.supabase, query, pdfs.map((p) => p.id), 10);
@@ -311,9 +312,10 @@ async function sectionMaterial(g: Gate, studyId: string, query: string, heading?
   if (protocol) add({ kind: "protocol", refId: null, label: "Study protocol", text: protocol });
   if (tables) add({ kind: "table", refId: null, label: "Tables in this manuscript", text: tables });
   const notes = (ev ?? []).map((e) => ({ refId: e.reference_id as string, cells: cleanCells(e.cells) })).filter((n) => refIds.has(n.refId));
+  const columns = allColumns(customColumns(ownColumns));
   for (const n of notes.slice(0, 15)) {
     const ref = refs.find((r) => r.id === n.refId)!;
-    const text = EVIDENCE_COLUMNS.filter((c) => n.cells[c.id]).map((c) => `${c.label}: ${n.cells[c.id]}`).join("\n");
+    const text = columns.filter((c) => n.cells[c.id]).map((c) => `${c.label}: ${n.cells[c.id]}`).join("\n");
     add({ kind: "note", refId: n.refId, label: `Your reading notes on ${ref.label}`, text });
   }
   const ranked = await rankRefs(query, refs, { limit: 12, fill: true });

@@ -84,7 +84,8 @@ export default function TermsPage() {
         <h3 id="ai-reviews" className="mt-4 font-semibold text-ink">Systematic reviews</h3>
         <ul>
           <li>Screening suggestions are checked against your protocol&apos;s eligibility criteria and the record&apos;s own words. They never decide: accept each one yourself, or decide differently.</li>
-          <li>Extraction and evidence table suggestions come with the words they were taken from, found in the PDF. Nothing is saved until you choose to use a value.</li>
+          <li>Extraction and evidence table suggestions come with the words they were taken from, found in the PDF or, for the evidence table, in the abstract. In the evidence table, a value whose words or numbers are not in the paper&apos;s text is dropped. No cell changes until you choose to use a value.</li>
+          <li>&ldquo;Abstract only&rdquo; means the value was read from the abstract, not the full paper. &ldquo;Not in the abstract&rdquo; does not mean the paper leaves it out. Credit estimates are approximate; you are charged for what a request really uses.</li>
         </ul>
 
         <h3 id="ai-data-studio" className="mt-4 font-semibold text-ink">Data Studio</h3>

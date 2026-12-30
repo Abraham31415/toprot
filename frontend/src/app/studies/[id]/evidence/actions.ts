@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
-import { MAX_ROWS, cleanCells, type Cells } from "@/lib/evidence/model";
+import { randomBytes } from "node:crypto";
+import { MAX_COLUMNS, MAX_ROWS, allColumns, cleanCells, cleanColumn, customColumns, isColumn, isCustomKey, type Cells, type CustomColumn, type CustomKey } from "@/lib/evidence/model";
 
 // The evidence table. Row level security (owners and editors write; members read) decides what is allowed; these actions check the
 // project role first so the message is clear, and validate everything the browser sends.
@@ -82,5 +83,74 @@ export async function reorderEvidence(studyId: string, rowIds: string[]): Promis
     if (e) return { ok: false, error: "Could not save the new order. Try again." };
   }
   revalidatePath(`/studies/${studyId}/evidence`);
+  return { ok: true };
+}
+
+// ---- The project's own columns ----
+
+type ColumnOut = { ok: true; column: CustomColumn } | { ok: false; error: string; plan?: boolean };
+
+/** Adds a column. The database allows it on the paid plans only (evidence_column_guard), and at most MAX_COLUMNS a project. */
+export async function addEvidenceColumn(studyId: string, label: string, help: string): Promise<ColumnOut> {
+  if (!isUuid(studyId)) return { ok: false, error: "Invalid project." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { ok: false, error: a.error };
+  const { data: rows, error: readError } = await a.supabase.from("study_evidence_columns").select("key, label, help").eq("study_id", studyId);
+  if (readError) return { ok: false, error: "Could not read the columns. Try again." };
+  const c = cleanColumn(label, help, allColumns(customColumns(rows)));
+  if (!c.ok) return c;
+  const key = `c_${randomBytes(4).toString("hex")}` as CustomKey;
+  const { error } = await a.supabase.from("study_evidence_columns").insert({ study_id: studyId, key, label: c.label, help: c.help, created_by: a.userId });
+  if (error) {
+    if (error.message.includes("plan_required")) return { ok: false, error: "Adding your own columns is part of the paid plans.", plan: true };
+    if (error.message.includes("too_many_columns")) return { ok: false, error: `A table can have up to ${MAX_COLUMNS} columns of your own.` };
+    if (error.code === "23505") return { ok: false, error: `The table already has a column called "${c.label}".` };
+    return { ok: false, error: "Could not add the column. Try again." };
+  }
+  revalidatePath(`/studies/${studyId}/evidence`);
+  return { ok: true, column: { id: key, label: c.label, help: c.help } };
+}
+
+export async function updateEvidenceColumn(studyId: string, key: string, label: string, help: string): Promise<ColumnOut> {
+  if (!isUuid(studyId) || !isCustomKey(key)) return { ok: false, error: "Invalid request." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { ok: false, error: a.error };
+  const { data: rows } = await a.supabase.from("study_evidence_columns").select("key, label, help").eq("study_id", studyId);
+  const c = cleanColumn(label, help, allColumns(customColumns(rows)), key);
+  if (!c.ok) return c;
+  const { data, error } = await a.supabase.from("study_evidence_columns").update({ label: c.label, help: c.help }).eq("study_id", studyId).eq("key", key).select("key");
+  if (error || !data?.length) return { ok: false, error: "Could not save the column. Try again." };
+  revalidatePath(`/studies/${studyId}/evidence`);
+  return { ok: true, column: { id: key, label: c.label, help: c.help } };
+}
+
+/** Removes a column and its notes from every row (a database trigger does the second part). */
+export async function removeEvidenceColumn(studyId: string, key: string): Promise<Out> {
+  if (!isUuid(studyId) || !isCustomKey(key)) return { ok: false, error: "Invalid request." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { ok: false, error: a.error };
+  const { error } = await a.supabase.from("study_evidence_columns").delete().eq("study_id", studyId).eq("key", key);
+  if (error) return { ok: false, error: "Could not remove the column. Try again." };
+  revalidatePath(`/studies/${studyId}/evidence`);
+  return { ok: true };
+}
+
+// ---- Suggestions ----
+
+/** Marks suggestions as used (their words stay on file behind the value) or removes the dismissed ones. The cells are saved separately. */
+export async function resolveSuggestions(studyId: string, items: { rowId: string; column: string }[], how: "used" | "dismissed"): Promise<Out> {
+  if (!isUuid(studyId) || !Array.isArray(items) || !items.length || items.length > MAX_ROWS * 20 || (how !== "used" && how !== "dismissed")
+    || !items.every((x) => isUuid(x?.rowId) && (isColumn(x?.column) || isCustomKey(x?.column)))) return { ok: false, error: "Invalid request." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { ok: false, error: a.error };
+  const byColumn = new Map<string, string[]>();
+  for (const x of items) byColumn.set(x.column, [...(byColumn.get(x.column) ?? []), x.rowId]);
+  for (const [column, ids] of byColumn) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const t = a.supabase.from("study_evidence_suggestions");
+      const { error } = await (how === "used" ? t.update({ state: "used" }) : t.delete()).eq("study_id", studyId).eq("column_key", column).in("row_id", ids.slice(i, i + 100));
+      if (error) return { ok: false, error: "Could not update the suggestions. Try again." };
+    }
+  }
   return { ok: true };
 }

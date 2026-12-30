@@ -12,7 +12,7 @@ import { parseJournalReview } from "@/lib/writing/journal-review";
 import { isUuid } from "@/lib/refs/validate";
 import { roleOf } from "@/lib/collab/access";
 import { can } from "@/lib/collab/roles";
-import { cleanCells, type Cells } from "@/lib/evidence/model";
+import { allColumns, cleanCells, customColumns, type Cells } from "@/lib/evidence/model";
 import type { RefPdf } from "@/components/writing/manuscript-editor";
 
 export const metadata = { title: "Manuscript" };
@@ -24,7 +24,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
   const supabase = await createClient();
 
   // Every lookup starts at once; only the highlights wait on the filed PDFs, so the editor costs about three round trips instead of eight.
-  const [profile, { data: study }, { data: ms }, { data: refs }, { data: evidence }, pdfs, role, { data: tj }, { data: linked }, { data: cj }, { data: jr }, screened] = await Promise.all([
+  const [profile, { data: study }, { data: ms }, { data: refs }, { data: evidence }, pdfs, role, { data: tj }, { data: linked }, { data: cj }, { data: jr }, screened, { data: ownColumns }] = await Promise.all([
     getCurrentProfile(),
     supabase.from("studies").select("id, title, owner_id").eq("id", studyId).single(),
     supabase.from("manuscripts").select("id, study_id, title, template, style_id, revision, content").eq("id", mid).eq("study_id", studyId).single(),
@@ -41,6 +41,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
     supabase.from("manuscripts").select("journal_fit_review").eq("id", mid).maybeSingle(),
     // A project that has screened records is a review: Writing then offers its report tables and figures.
     supabase.from("reference_screening").select("reference_id").eq("study_id", studyId).limit(1),
+    supabase.from("study_evidence_columns").select("key, label, help").eq("study_id", studyId).order("created_at", { ascending: true }),
   ]);
   const customJournal = parseCustomJournal(cj?.custom_journal);
   if (!profile) redirect("/login");
@@ -54,7 +55,7 @@ export default async function ManuscriptPage({ params, searchParams }: { params:
       <ManuscriptEditor
         manuscript={{ id: ms.id, studyId, studyTitle: study.title, title: ms.title, template: ms.template as TemplateId, styleId: ms.style_id, targetJournal, customJournal, journalReview: parseJournalReview(jr?.journal_fit_review), revision: ms.revision, content: ms.content as Doc }}
         references={references}
-        notes={notes}
+        notes={notes} noteColumns={allColumns(customColumns(ownColumns))}
         pdfs={pdfs}
         readOnly={!can(role, "write")}
         canComment={can(role, "comment")}

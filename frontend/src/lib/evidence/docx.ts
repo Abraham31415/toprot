@@ -1,5 +1,5 @@
 import { AlignmentType, Document, Packer, PageOrientation, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
-import { EVIDENCE_COLUMNS, type EvidenceRef, type EvidenceRowData } from "./model";
+import { EVIDENCE_COLUMNS, type Column, type EvidenceRef, type EvidenceRowData } from "./model";
 
 // The evidence table as a real Word document: A4 landscape, one row per study, headers repeated on every page.
 
@@ -18,13 +18,13 @@ const cell = (text: string, header = false) => new TableCell({
   margins: { top: 40, bottom: 40, left: 70, right: 70 },
 });
 
-export function buildEvidenceDocx(rows: EvidenceRowData[], refs: Map<string, EvidenceRef>, title: string): Document {
-  const head = ["Study", ...EVIDENCE_COLUMNS.map((c) => c.label)];
+export function buildEvidenceDocx(rows: EvidenceRowData[], refs: Map<string, EvidenceRef>, title: string, columns: Column[] = [...EVIDENCE_COLUMNS]): Document {
+  const head = ["Study", ...columns.map((c) => c.label)];
   const header = new TableRow({ tableHeader: true, children: head.map((h) => cell(h, true)) });
   const body = rows.map((r) => {
     const ref = refs.get(r.referenceId);
     const study = ref ? `${ref.label}\n${ref.title}${ref.journal ? `\n${ref.journal}${ref.year ? ` ${ref.year}` : ""}` : ""}` : "Reference removed";
-    return new TableRow({ children: [cell(study), ...EVIDENCE_COLUMNS.map((c) => cell(r.cells[c.id] ?? ""))] });
+    return new TableRow({ children: [cell(study), ...columns.map((c) => cell(r.cells[c.id] ?? ""))] });
   });
   return new Document({
     creator: "ToProt",
@@ -39,6 +39,6 @@ export function buildEvidenceDocx(rows: EvidenceRowData[], refs: Map<string, Evi
   });
 }
 
-export async function evidenceDocxBlob(rows: EvidenceRowData[], refs: Map<string, EvidenceRef>, title: string): Promise<Blob> {
-  return Packer.toBlob(buildEvidenceDocx(rows, refs, title));
+export async function evidenceDocxBlob(rows: EvidenceRowData[], refs: Map<string, EvidenceRef>, title: string, columns: Column[] = [...EVIDENCE_COLUMNS]): Promise<Blob> {
+  return Packer.toBlob(buildEvidenceDocx(rows, refs, title, columns));
 }

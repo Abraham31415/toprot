@@ -2,19 +2,20 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
-import { EVIDENCE_COLUMNS, MAX_CELL, evidenceTableCsv, type Cells, type EvidenceColumn, type EvidenceRef, type EvidenceRowData } from "@/lib/evidence/model";
-import type { CellProposal } from "@/lib/evidence/fill";
-import { addToEvidence, removeEvidenceRow, reorderEvidence, saveEvidenceCells } from "./actions";
-import { proposeEvidenceRow, type FillResponse } from "./ai-actions";
+import { ArrowDown, ArrowUp, ChevronDown, Columns3, Download, Plus, Trash2 } from "lucide-react";
+import { MAX_CELL, allColumns, evidenceTableCsv, type Cells, type ColumnId, type CustomColumn, type EvidenceRef, type EvidenceRowData } from "@/lib/evidence/model";
+import { fillColumns, mergeSuggestions, type CellSuggestion } from "@/lib/evidence/fill";
+import { addToEvidence, removeEvidenceRow, reorderEvidence, resolveSuggestions, saveEvidenceCells } from "./actions";
+import { fillRowFromPdf, fillRowsFromAbstracts } from "./ai-actions";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
-import { LogoLoader } from "@/components/brand/logo-loader";
-import { closeRowFill, finishRowFill, markRowFillUsed, startRowFill, type RowFill, type RowFills } from "@/lib/evidence/fill-state";
+import { ColumnsPanel } from "./columns-panel";
+import { FillAll } from "./fill-all";
+import { SuggestedValue, UsedSource } from "./suggested-value";
 import { Hint } from "@/components/ds/hint";
 
 type Status = "saved" | "dirty" | "saving" | "error";
-type FillResult = Extract<FillResponse, { ok: true }>["result"];
-type Fill = RowFill<FillResult>;
+/** yes: the paid tools are on. upgrade: this plan does not have them. not_ready: the database update has not been run yet. */
+export type ToolAccess = "yes" | "upgrade" | "not_ready";
 const SAVE_DELAY = 1200;
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 
@@ -27,8 +28,11 @@ function download(name: string, blob: Blob) {
 }
 const fileSafe = (t: string) => t.replace(/[^\p{L}\p{N}\s._-]/gu, "").trim().replace(/\s+/g, "_").slice(0, 60) || "evidence";
 
-export function EvidenceTable({ studyId, studyTitle, references, initialRows, canWrite }: {
+export function EvidenceTable({ studyId, studyTitle, references, initialRows, canWrite, initialColumns, initialSuggestions, access, abstracts, pdfs }: {
   studyId: string; studyTitle: string; references: EvidenceRef[]; initialRows: EvidenceRowData[]; canWrite: boolean;
+  initialColumns: CustomColumn[]; initialSuggestions: CellSuggestion[]; access: ToolAccess;
+  /** References with a saved abstract, and with a PDF filed against them. */
+  abstracts: string[]; pdfs: string[];
 }) {
   const [rows, setRows] = useState(initialRows);
   const [status, setStatus] = useState<Record<string, Status>>({});
@@ -38,8 +42,29 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  // One entry per row being filled: Fill on one row never shows the other rows as reading or replaces their suggestions.
-  const [fills, setFills] = useState<RowFills<FillResult>>({});
+  const [custom, setCustom] = useState(initialColumns);
+  const [suggestions, setSuggestions] = useState(initialSuggestions);
+  const [panel, setPanel] = useState<"fill" | "columns" | "upgrade" | null>(null);
+  // Rows being read one at a time, and why one could not be: Fill on one row never blocks the others.
+  const [reading, setReading] = useState<Set<string>>(new Set());
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [useColumn, setUseColumn] = useState("");
+  // Studies ticked for Fill all. None ticked means every study.
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  // On a phone each study is a card, closed until tapped.
+  const [open, setOpen] = useState<Set<string>>(new Set());
+
+  const columns = useMemo(() => allColumns(custom), [custom]);
+  const canFill = useMemo(() => fillColumns(custom), [custom]);
+  const hasAbstract = useMemo(() => new Set(abstracts), [abstracts]);
+  const hasPdf = useMemo(() => new Set(pdfs), [pdfs]);
+  const byCell = useMemo(() => new Map(suggestions.map((s) => [`${s.rowId}|${s.column}`, s])), [suggestions]);
+  /** Suggestions waiting on an empty cell. A cell with the researcher's own text never shows one. */
+  const pending = useMemo(() => {
+    const cells = new Map(rows.map((r) => [r.id, r.cells]));
+    return suggestions.filter((s) => s.state === "suggested" && s.value && cells.has(s.rowId) && !cells.get(s.rowId)![s.column]?.trim() && columns.some((c) => c.id === s.column));
+  }, [suggestions, rows, columns]);
+  const waitingColumns = columns.map((c) => ({ ...c, n: pending.filter((s) => s.column === c.id).length })).filter((c) => c.n);
 
   const refs = useMemo(() => new Map(references.map((r) => [r.id, r])), [references]);
   const inTable = useMemo(() => new Set(rows.map((r) => r.referenceId)), [rows]);
@@ -78,6 +103,8 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
         setRows((all) => all.map((x) => (x.id === id ? { ...x, cells: c.cells, updatedAt: c.updatedAt } : x)));
         rowsRef.current = rowsRef.current.map((x) => (x.id === id ? { ...x, cells: c.cells, updatedAt: c.updatedAt } : x));
         dirty.current.delete(id);
+        // A suggestion whose value did not reach the saved row waits to be checked again.
+        setSuggestions((all) => all.map((s) => (s.rowId === id && s.state === "used" && !c.cells[s.column]?.trim() ? { ...s, state: "suggested" as const } : s)));
         setRowStatus(id, "error");
         setMessage({ ok: false, text: r.error });
       } else {
@@ -98,7 +125,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
     timers.current.set(id, setTimeout(() => { void flush(id); }, SAVE_DELAY));
   }
 
-  function edit(id: string, col: EvidenceColumn, value: string) {
+  function edit(id: string, col: ColumnId, value: string) {
     const v = value.slice(0, MAX_CELL);
     setRows((all) => all.map((r) => (r.id === id ? { ...r, cells: { ...r.cells, [col]: v } as Cells } : r)));
     rowsRef.current = rowsRef.current.map((r) => (r.id === id ? { ...r, cells: { ...r.cells, [col]: v } as Cells } : r));
@@ -150,22 +177,41 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
     if (!r.ok) { setMessage({ ok: false, text: r.error }); setRows(rows); }
   }
 
-  // ---- Suggestions from the reference's PDF: shown for review; a cell changes only when the researcher chooses "Use". ----
-  async function fillFromPdf(id: string) {
-    setFills((m) => startRowFill(m, id));
-    const r = await proposeEvidenceRow(studyId, id, crypto.randomUUID());
-    setFills((m) => finishRowFill(m, id, r));
+  // ---- Suggestions: shown on empty cells for review. A cell changes only when the researcher chooses Use. ----
+  const addSuggestions = (fresh: CellSuggestion[]) => setSuggestions((all) => mergeSuggestions(all, fresh));
+
+  async function fillRow(row: EvidenceRowData) {
+    if (access === "upgrade") { setPanel("upgrade"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    setReading((s) => new Set(s).add(row.id));
+    setRowErrors((m) => { const n = { ...m }; delete n[row.id]; return n; });
+    await flush(row.id);
+    const key = crypto.randomUUID();
+    const r = hasPdf.has(row.referenceId) ? await fillRowFromPdf(studyId, row.id, key, true) : await fillRowsFromAbstracts(studyId, [row.id], key, true);
+    setReading((s) => { const n = new Set(s); n.delete(row.id); return n; });
+    if (r.ok) { addSuggestions(r.suggestions); setOpen((s) => new Set(s).add(row.id)); } else setRowErrors((m) => ({ ...m, [row.id]: r.error }));
   }
-  function acceptProposal(id: string, p: CellProposal) {
-    edit(id, p.column, p.value);
-    setFills((m) => markRowFillUsed(m, id, p.column));
+
+  function resolve(list: CellSuggestion[], how: "used" | "dismissed") {
+    if (!list.length) return;
+    const keys = new Set(list.map((s) => `${s.rowId}|${s.column}`));
+    if (how === "used") for (const s of list) edit(s.rowId, s.column, s.value!);
+    setSuggestions((all) => (how === "used" ? all.map((s) => (keys.has(`${s.rowId}|${s.column}`) ? { ...s, state: "used" as const } : s)) : all.filter((s) => !keys.has(`${s.rowId}|${s.column}`))));
+    void resolveSuggestions(studyId, list.map((s) => ({ rowId: s.rowId, column: s.column })), how);
+  }
+
+  function columnRemoved(id: ColumnId) {
+    setCustom((all) => all.filter((c) => c.id !== id));
+    setSuggestions((all) => all.filter((s) => s.column !== id));
+    const drop = (r: EvidenceRowData) => { const cells: Cells = { ...r.cells }; delete cells[id]; return { ...r, cells }; };
+    setRows((all) => all.map(drop));
+    rowsRef.current = rowsRef.current.map(drop);
   }
 
   async function exportWord() {
     const { evidenceDocxBlob } = await import("@/lib/evidence/docx");
-    download(`${fileSafe(studyTitle)}_evidence_table.docx`, await evidenceDocxBlob(rows, refs, `Evidence table: ${studyTitle}`));
+    download(`${fileSafe(studyTitle)}_evidence_table.docx`, await evidenceDocxBlob(rows, refs, `Evidence table: ${studyTitle}`, columns));
   }
-  const exportCsv = () => download(`${fileSafe(studyTitle)}_evidence_table.csv`, new Blob([evidenceTableCsv(rows, refs)], { type: "text/csv;charset=utf-8" }));
+  const exportCsv = () => download(`${fileSafe(studyTitle)}_evidence_table.csv`, new Blob([evidenceTableCsv(rows, refs, columns)], { type: "text/csv;charset=utf-8" }));
 
   const savingNow = Object.values(status).some((s) => s === "saving" || s === "dirty");
   const errorNow = Object.values(status).some((s) => s === "error");
@@ -174,6 +220,13 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
     <section className="mt-6">
       <div className="flex flex-wrap items-center gap-2">
         {canWrite && <button type="button" className={btn} onClick={() => setAdding((v) => !v)} aria-expanded={adding}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add studies from your references</button>}
+        {canWrite && access !== "not_ready" && (
+          <>
+            <AiButton label="Fill all" size="sm" disabled={!rows.length} aria-expanded={panel === "fill"} onClick={() => setPanel((p) => (access === "upgrade" ? "upgrade" : p === "fill" ? null : "fill"))} />
+            <button type="button" className={btn} aria-expanded={panel === "columns"} onClick={() => setPanel((p) => (p === "columns" ? null : "columns"))}><Columns3 className="h-3.5 w-3.5" aria-hidden="true" /> Your columns</button>
+            {access === "upgrade" && <span className="rounded-full bg-cobalt/10 px-2 py-0.5 text-xs font-medium text-cobalt-dark">Pro</span>}
+          </>
+        )}
         <button type="button" className={btn} onClick={() => void exportWord()} disabled={!rows.length}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Word (.docx)</button>
         <button type="button" className={btn} onClick={exportCsv} disabled={!rows.length}><Download className="h-3.5 w-3.5" aria-hidden="true" /> CSV</button>
         <span role="status" aria-live="polite" className={`ml-auto text-xs ${errorNow ? "text-red-700" : "text-navy/60"}`}>
@@ -181,6 +234,39 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
         </span>
       </div>
       {message && <p role={message.ok ? "status" : "alert"} className={`mt-3 rounded-md px-3 py-2 text-sm ${message.ok ? "bg-soft text-navy" : "border border-red-200 bg-red-50 text-red-800"}`}>{message.text}</p>}
+
+      {panel === "upgrade" && canWrite && (
+        <div className="mt-3 rounded-md border border-line bg-white p-4 text-sm text-navy">
+          <p className="font-medium">Fill the whole table at once</p>
+          <p className="mt-1 text-navy/75">On the paid plans, AI reads the abstract or PDF of every study and proposes values for your columns, each with the words it came from. You can also add your own columns, such as diagnostic criteria or response rate.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link href="/pricing" className="rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt-dark">See plans</Link>
+            <button type="button" className={btn} onClick={() => setPanel(null)}>Close</button>
+          </div>
+        </div>
+      )}
+      {panel === "columns" && canWrite && (
+        <ColumnsPanel studyId={studyId} custom={custom} canAdd={access === "yes"} onAdded={(c) => setCustom((all) => [...all, c])}
+          onChanged={(c) => setCustom((all) => all.map((x) => (x.id === c.id ? c : x)))} onRemoved={columnRemoved} />
+      )}
+      {access === "yes" && canWrite && (
+        <FillAll shown={panel === "fill"} studyId={studyId} rows={rows} ticked={ticked} columns={canFill} suggestions={suggestions} hasAbstract={hasAbstract} hasPdf={hasPdf}
+          beforeRun={async () => { for (const id of [...dirty.current]) await flush(id); }} onSuggestions={addSuggestions} />
+      )}
+      {canWrite && pending.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-cobalt/30 bg-soft/50 px-3 py-2 text-sm text-navy">
+          <span role="status">{pending.length} {pending.length === 1 ? "suggestion" : "suggestions"} to check</span>
+          <AiLabel note="Suggested by AI. Tap a suggestion to see the words it was taken from." />
+          <span className="flex flex-wrap items-center gap-2 md:ml-auto">
+            <label htmlFor="ev-use" className="sr-only">Column to use all suggestions from</label>
+            <select id="ev-use" value={waitingColumns.some((c) => c.id === useColumn) ? useColumn : ""} onChange={(e) => setUseColumn(e.target.value)} className="rounded-md border border-navy/25 bg-white px-2 py-1.5 text-xs text-navy">
+              <option value="">Choose a column</option>
+              {waitingColumns.map((c) => <option key={c.id} value={c.id}>{c.label} ({c.n})</option>)}
+            </select>
+            <button type="button" className={btn} disabled={!waitingColumns.some((c) => c.id === useColumn)} onClick={() => resolve(pending.filter((s) => s.column === useColumn), "used")}>Use all in column</button>
+          </span>
+        </div>
+      )}
 
       {adding && canWrite && (
         <div className="mt-3 rounded-md border border-line bg-white p-4">
@@ -220,42 +306,64 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
           </p>
         </div>
       ) : (
-        <div className="mt-4 overflow-x-auto rounded-md border border-line bg-white">
-          <table className="w-full min-w-[1200px] text-sm">
-            <thead>
+        <div className="relative mt-4 md:overflow-x-auto md:rounded-md md:border md:border-line md:bg-white">
+          {/* One set of cells for every screen: a table on wide screens, a card per study on a phone. */}
+          <table className="w-full text-sm max-md:block md:min-w-[var(--ev-width)]" style={{ "--ev-width": `${240 + columns.length * 150}px` } as React.CSSProperties}>
+            <thead className="max-md:hidden">
               <tr className="bg-paper text-left text-xs text-navy/70">
                 <th scope="col" className="w-56 px-2 py-2">Study</th>
-                {EVIDENCE_COLUMNS.map((c) => <th key={c.id} scope="col" className="px-2 py-2">{c.label}</th>)}
+                {columns.map((c) => <th key={c.id} scope="col" className="px-2 py-2">{c.label}</th>)}
                 {canWrite && <th scope="col" className="w-20 px-2 py-2"><span className="sr-only">Actions</span></th>}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block max-md:space-y-3">
               {rows.map((r, i) => {
                 const ref = refs.get(r.referenceId);
                 const st = status[r.id];
-                const fill = fills[r.id];
+                const waiting = pending.filter((x) => x.rowId === r.id);
+                const isOpen = open.has(r.id);
+                const filled = columns.filter((c) => r.cells[c.id]?.trim()).length;
                 return (
                   <Fragment key={r.id}>
-                  <tr className="border-t border-line align-top">
-                    <th scope="row" className="px-2 py-2 text-left font-normal">
-                      <span className="block font-medium text-navy">{ref?.label ?? "Reference removed"}</span>
+                  <tr className="border-line align-top max-md:block max-md:rounded-md max-md:border max-md:bg-white max-md:p-3 md:border-t">
+                    <th scope="row" className="text-left font-normal max-md:block md:px-2 md:py-2">
+                      {panel === "fill" && access === "yes" && canWrite ? (
+                        <label className="flex cursor-pointer items-start gap-2 font-medium text-navy">
+                          <input type="checkbox" className="mt-1" checked={ticked.has(r.id)} onChange={() => setTicked((s) => { const n = new Set(s); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} />
+                          {ref?.label ?? "Reference removed"}
+                        </label>
+                      ) : <span className="block font-medium text-navy">{ref?.label ?? "Reference removed"}</span>}
                       {ref && (ref.link ? <a href={ref.link} target="_blank" rel="noopener noreferrer" className="block text-xs text-navy/70 hover:text-cobalt">{ref.title}</a> : <span className="block text-xs text-navy/70">{ref.title}</span>)}
                       {ref?.journal && <span className="block text-xs text-navy/55">{ref.journal}{ref.year ? ` ${ref.year}` : ""}</span>}
                       {st === "error" && <span className="mt-1 block text-xs text-red-700">Not saved</span>}
+                      {waiting.length > 0 && canWrite && <button type="button" onClick={() => resolve(waiting, "used")} className="mt-1.5 rounded-md border border-cobalt px-2 py-1 text-xs font-medium text-cobalt hover:bg-cobalt hover:text-white">Use all {waiting.length}</button>}
+                      <button type="button" aria-expanded={isOpen} onClick={() => setOpen((s) => { const n = new Set(s); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })}
+                        className="mt-2 flex min-h-9 w-full items-center gap-1 text-xs font-medium text-cobalt md:hidden">
+                        <ChevronDown className={`h-4 w-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" /> {isOpen ? "Hide notes" : `Notes: ${filled} of ${columns.length}${waiting.length ? `, ${waiting.length} to check` : ""}`}
+                      </button>
                     </th>
-                    {EVIDENCE_COLUMNS.map((c) => (
-                      <td key={c.id} className="px-1 py-1">
-                        {canWrite ? (
-                          <textarea aria-label={`${c.label} for ${ref?.label ?? "this study"}`} rows={4} maxLength={MAX_CELL} value={r.cells[c.id] ?? ""}
-                            onChange={(e) => edit(r.id, c.id, e.target.value)} onBlur={() => { if (dirty.current.has(r.id)) void flush(r.id); }}
-                            className="w-full min-w-[9rem] rounded border border-navy/20 bg-white p-1.5 text-xs text-navy focus:border-cobalt focus:outline-none" />
-                        ) : <p className="whitespace-pre-line p-1.5 text-xs text-navy">{r.cells[c.id] ?? ""}</p>}
-                      </td>
-                    ))}
+                    {columns.map((c) => {
+                      const text = r.cells[c.id] ?? "";
+                      const sug = byCell.get(`${r.id}|${c.id}`);
+                      const name = `${c.label} for ${ref?.label ?? "this study"}`;
+                      return (
+                        <td key={c.id} className={`md:px-1 md:py-1 ${isOpen ? "max-md:block max-md:pt-2" : "max-md:hidden"}`}>
+                          <span className="mb-0.5 block text-xs font-medium text-navy/70 md:hidden" aria-hidden="true">{c.label}</span>
+                          {canWrite && !text.trim() && sug?.state === "suggested" && <SuggestedValue s={sug} name={name} onUse={() => resolve([sug], "used")} onDismiss={() => resolve([sug], "dismissed")} />}
+                          {canWrite ? (
+                            <textarea aria-label={name} rows={2} maxLength={MAX_CELL} value={text}
+                              onChange={(e) => edit(r.id, c.id, e.target.value)} onBlur={() => { if (dirty.current.has(r.id)) void flush(r.id); }}
+                              placeholder={sug?.state === "not_stated" ? (sug.source === "pdf" ? "Not stated in the PDF" : "Not in the abstract") : sug?.state === "unchecked" ? "No value could be confirmed" : undefined}
+                              className={`w-full rounded border border-navy/20 bg-white p-1.5 text-navy [field-sizing:content] placeholder:text-navy/45 focus:border-cobalt focus:outline-none max-md:text-sm md:min-w-[9rem] md:text-xs ${sug?.state === "suggested" && !text.trim() ? "" : "md:min-h-20"}`} />
+                          ) : <p className="whitespace-pre-line p-1.5 text-xs text-navy">{text}</p>}
+                          {sug?.state === "used" && text.trim() === sug.value && <UsedSource s={sug} />}
+                        </td>
+                      );
+                    })}
                     {canWrite && (
-                      <td className="px-1 py-2">
-                        <div className="flex flex-col items-center gap-1">
-                          <AiButton label="Fill" busyLabel="Reading" busy={!!fill?.busy} aria-label={`Fill ${ref?.label ?? "this study"} from its PDF with AI`} title="Fill this row from the PDF" onClick={() => void fillFromPdf(r.id)} />
+                      <td className="max-md:block max-md:pt-2 md:px-1 md:py-2">
+                        <div className="flex items-center gap-1 md:flex-col">
+                          <AiButton label="Fill" busyLabel="Reading" busy={reading.has(r.id)} aria-label={`Fill the empty cells for ${ref?.label ?? "this study"} with AI`} title={`Fill the empty cells from the ${hasPdf.has(r.referenceId) ? "PDF" : "abstract"}`} onClick={() => void fillRow(r)} />
                           <button type="button" aria-label={`Move ${ref?.label ?? "row"} up`} disabled={i === 0} onClick={() => void move(i, -1)} className="rounded p-1 text-navy/60 hover:text-cobalt disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
                           <button type="button" aria-label={`Move ${ref?.label ?? "row"} down`} disabled={i === rows.length - 1} onClick={() => void move(i, 1)} className="rounded p-1 text-navy/60 hover:text-cobalt disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
                           {confirmRemove === r.id ? (
@@ -270,10 +378,13 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
                       </td>
                     )}
                   </tr>
-                  {fill && (
-                    <tr className="bg-soft/30">
-                      <td colSpan={1 + EVIDENCE_COLUMNS.length + (canWrite ? 1 : 0)} className="px-3 py-3">
-                        <FillPanel fill={fill} cells={r.cells} label={ref?.label ?? "this study"} onUse={(p) => acceptProposal(r.id, p)} onClose={() => setFills((m) => closeRowFill(m, r.id))} />
+                  {rowErrors[r.id] && (
+                    <tr className="bg-soft/30 max-md:block">
+                      <td colSpan={2 + columns.length} className="px-3 py-2 max-md:block">
+                        <div className="flex flex-wrap items-start gap-3">
+                          <AiError message={rowErrors[r.id]} className="min-w-0 flex-1" />
+                          <button type="button" onClick={() => setRowErrors((m) => { const n = { ...m }; delete n[r.id]; return n; })} className="text-xs text-navy/60 underline">Close</button>
+                        </div>
                       </td>
                     </tr>
                   )}
@@ -288,53 +399,5 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
         <p>Removing a study here keeps it in your references. Deleting a reference removes its row and notes.</p>
       </Hint>
     </section>
-  );
-}
-
-function FillPanel({ fill, cells, label, onUse, onClose }: { fill: Fill; cells: Cells; label: string; onUse: (p: CellProposal) => void; onClose: () => void }) {
-  if (fill.busy) return <div className="flex items-center gap-2 text-sm text-navy/70"><LogoLoader size={22} label={`Reading the PDF for ${label}`} /><span aria-hidden="true">Reading the PDF for {label}... this can take up to a minute.</span></div>;
-  if (fill.error || !fill.result) {
-    return (
-      <div className="flex flex-wrap items-start gap-3">
-        <AiError message={fill.error ?? "No suggestions."} className="min-w-0 flex-1" />
-        <button type="button" onClick={onClose} className="text-xs text-navy/60 underline">Close</button>
-      </div>
-    );
-  }
-  const { proposals, dropped, pdfTitle, credits } = fill.result;
-  return (
-    <div aria-label={`Suggestions for ${label}`}>
-      <AiLabel className="mb-1.5" note="Suggested by AI from this PDF. Each value comes with the words it was taken from, found in the PDF, but check it before you use it." />
-      <div className="flex flex-wrap items-start gap-3">
-        <p className="text-sm text-navy">
-          Suggestions from <span className="font-medium">{pdfTitle}</span>.
-        </p>
-        <button type="button" onClick={onClose} className="ml-auto text-xs text-navy/60 underline">Close</button>
-      </div>
-      {proposals.length === 0 ? (
-        <p className="mt-2 text-sm text-navy/70">The PDF did not clearly state any of the columns, so there is nothing to suggest.</p>
-      ) : (
-        <ul className="mt-2 grid gap-2 md:grid-cols-2">
-          {proposals.map((p) => {
-            const used = fill.used.has(p.column);
-            const current = cells[p.column]?.trim();
-            return (
-              <li key={p.column} className="rounded-md border border-line bg-white p-3 text-sm">
-                <div className="flex items-start gap-2">
-                  <span className="text-xs font-medium text-navy/70">{p.label}</span>
-                  <button type="button" disabled={used} onClick={() => onUse(p)} aria-label={`Use the suggested ${p.label.toLowerCase()}`}
-                    className="ml-auto rounded-md border border-cobalt px-2 py-0.5 text-xs font-medium text-cobalt hover:bg-cobalt hover:text-white disabled:border-teal disabled:bg-teal disabled:text-white">{used ? "Used" : current ? "Use (replaces)" : "Use"}</button>
-                </div>
-                <p className="mt-1 text-navy">{p.value}</p>
-                <blockquote className="mt-1.5 border-l-2 border-line pl-2 text-xs text-navy/75">&ldquo;{p.quote}&rdquo; <span className="text-navy/55">PDF page {p.page}</span></blockquote>
-                {current && !used && <p className="mt-1.5 text-xs text-navy/55">Now in the table: {current.length > 140 ? `${current.slice(0, 140)}...` : current}</p>}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {dropped > 0 && <p className="mt-2 text-xs text-navy/55">{dropped} {dropped === 1 ? "suggestion was" : "suggestions were"} left out because the quoted words could not be found in the PDF.</p>}
-      <p className="mt-1 text-xs text-navy/55">{credits > 0 ? `${credits.toLocaleString("en-GB", { maximumFractionDigits: 2 })} AI credits used.` : ""}</p>
-    </div>
   );
 }

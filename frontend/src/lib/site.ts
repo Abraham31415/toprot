@@ -225,7 +225,7 @@ export const FEATURES: Feature[] = [
     summary: "Record include and exclude decisions, and get a PRISMA 2020 flow diagram and an evidence table.",
     details: [
       "Nothing is screened automatically. On paid plans, AI can suggest a decision for you to accept or change.",
-      "On paid plans, AI can propose an evidence table row from a paper's PDF, with a quote checked word for word for each value.",
+      "On paid plans, add your own columns, and let AI propose values for every row from the abstracts or PDFs, with a quote checked word for word for each value.",
     ],
   },
   {
