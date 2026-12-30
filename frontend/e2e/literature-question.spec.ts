@@ -23,3 +23,10 @@ test("a plain question opens the question search with its cost", async ({ page }
   await expect(page.getByRole("button", { name: "Start from a question" })).toHaveCount(0);
   await expect(page.getByLabel("Your research question")).toHaveCount(0);
 });
+
+// What the search does and where it fits in a study is for visitors.
+test("someone signed in gets the search alone", async ({ page }) => {
+  await page.goto("/literature");
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Where this fits in your study" })).toHaveCount(0);
+});
