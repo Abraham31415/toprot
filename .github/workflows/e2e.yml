@@ -48,11 +48,7 @@ jobs:
           (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" init --force)
           node e2e/supabase/copy-migrations.mjs ../supabase/migrations "$SB_DIR/supabase/migrations"
           # Switch on the Azure (Microsoft) provider with a made-up client, so "Sign in with Microsoft" shows and can be tested.
-          # Microsoft is never contacted: microsoft-signin.spec.ts answers the request itself.
-          if grep -q '^\[auth.external.azure\]' "$SB_DIR/supabase/config.toml"; then
-            echo "config.toml already has an Azure section; update this step" >&2; exit 1
-          fi
-          printf '\n[auth.external.azure]\nenabled = true\nclient_id = "e2e-test-client"\nsecret = "e2e-test-secret"\nurl = "https://login.microsoftonline.com/common"\n' >> "$SB_DIR/supabase/config.toml"
+          node e2e/supabase/enable-azure.mjs "$SB_DIR/supabase"
           (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,mailpit)
           (cd "$SB_DIR" && npx --yes "$SUPABASE_CLI" status -o env) > "$RUNNER_TEMP/sb.env"
           api=$(grep '^API_URL=' "$RUNNER_TEMP/sb.env" | cut -d= -f2- | tr -d '"')
