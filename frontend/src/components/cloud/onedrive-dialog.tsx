@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight, FileText, Folder, Search, X } from "lucide-react";
 import { oneDriveBrowse, oneDriveFileLink } from "@/lib/cloud/actions";
 import { extensionAllowed, MAX_CLOUD_FILE_BYTES, type DriveEntry } from "@/lib/cloud/files";
+import { OneDriveIcon } from "./provider-icon";
 
 // The OneDrive browser (plan PRs 37 and 39): choose files to bring in, or a folder to save into.
 
@@ -59,7 +60,7 @@ export function OneDriveDialog({ mode, exts = null, multiple = false, onClose, o
     <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="onedrive-title" className="w-[min(36rem,calc(100vw-1rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
       <div className="flex max-h-[80vh] flex-col">
         <div className="flex items-center justify-between gap-2 border-b border-line p-3">
-          <h2 id="onedrive-title" className="text-base font-semibold text-navy">{mode === "folder" ? "Choose a OneDrive folder" : "Choose from OneDrive"}</h2>
+          <h2 id="onedrive-title" className="flex items-center gap-2 text-base font-semibold text-navy"><OneDriveIcon size={18} />{mode === "folder" ? "Choose a OneDrive folder" : "Choose from OneDrive"}</h2>
           <button type="button" onClick={onClose} className="rounded p-1 text-navy/60 hover:bg-hover" aria-label="Close"><X className="h-4 w-4" aria-hidden="true" /></button>
         </div>
         {mode === "files" && <form className="flex gap-2 border-b border-line p-3" onSubmit={(e) => { e.preventDefault(); if (query.trim()) void load(null, query); }}>

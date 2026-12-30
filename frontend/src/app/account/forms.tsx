@@ -6,6 +6,7 @@ import { buttonClass, Hint } from "@/components/ds";
 import { orcidUrl } from "@/lib/orcid/orcid";
 import { OrcidButtonLink, OrcidIcon } from "@/components/auth/social-button";
 import { PROVIDER_NAME, type Provider } from "@/lib/cloud/providers";
+import { ProviderIcon } from "@/components/cloud/provider-icon";
 import type { CloudStatus } from "@/lib/cloud/tokens";
 import { changeEmail, changePassword, deleteAccount, disconnectCloud, saveProfile, unlinkOrcid, type FormState } from "./actions";
 
@@ -100,7 +101,7 @@ export function CloudSection({ connections, configured, status, statusProvider }
             return (
               <li key={p} className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ink">{PROVIDER_NAME[p]}</p>
+                  <p className="flex items-center gap-2 text-sm font-medium text-ink"><ProviderIcon provider={p} size={18} />{PROVIDER_NAME[p]}</p>
                   <p className="truncate text-xs text-ink-soft">
                     {c ? (c.status === "reconnect" ? "Access has ended. Connect again." : `Connected${c.email ? ` as ${c.email}` : ""}`) : configured[p] ? "Not connected" : "Not switched on yet"}
                   </p>

@@ -18,6 +18,8 @@ async function press(page: Page, title: string, name: string) {
   // Matched by the title itself: once both are included, each record's Study choice names the other one.
   const button = page.getByRole("listitem").filter({ has: page.getByText(title, { exact: true }) }).getByRole("button", { name, exact: true });
   if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  // The button shows pressed at once and stays disabled until the decision is saved; leaving the page before then can drop the save.
+  await expect(button).toBeEnabled();
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
