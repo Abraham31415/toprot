@@ -69,7 +69,7 @@ export type FeaturePage = StudyPlace & {
 
 // Said the same way on every page they apply to. "{drives}" becomes the names of the drives that are switched on.
 const REFERENCES: WorksWith = { name: "Zotero, EndNote and Mendeley", text: "Import from your Zotero library, or from the RIS, BibTeX or EndNote files the others export." };
-const ZOTERO_SYNC: WorksWith = { needs: "zoteroSync", name: "Zotero sync", text: "Connect the project to a Zotero library to pull changes in and send references back." };
+export const ZOTERO_SYNC: WorksWith = { needs: "zoteroSync", name: "Zotero sync", text: "Connect the project to a Zotero library to pull changes in and send references back." };
 const SAVE_DOCUMENT: WorksWith = { needs: "drives", name: "{drives}", text: "Connect your account to save the document there." };
 
 export const FEATURE_PAGES: FeaturePage[] = [
@@ -306,7 +306,7 @@ export const featurePagesFor = (section: string): FeaturePage[] => FEATURE_PAGES
 /** Features whose public page is elsewhere on the site. */
 export const OTHER_FEATURES: Record<string, FeatureLink> = {
   "questionnaire-builder": { href: "/tools/questionnaire-builder", name: "Questionnaire Builder", line: "Write the questions and export them to KoBo or REDCap.", icon: ListChecks, tone: "gold" },
-  literature: { href: "/literature", name: "Literature Explorer", line: "Search PubMed, Europe PMC, OpenAlex and more at once.", icon: ICONS.literature, tone: "violet" },
+  literature: { href: "/literature", name: "Literature Explorer", line: "Search PubMed, Europe PMC, OpenAlex and more at once.", icon: ICONS.literature, tone: "ocean" },
   citations: { href: "/citations", name: "Citation Formatter", line: "Format citations in APA, Vancouver, Harvard and more.", icon: ICONS.references, tone: "ocean" },
 };
 
