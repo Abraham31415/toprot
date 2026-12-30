@@ -27,4 +27,9 @@ describe("callbackError", () => {
     expect(callbackError("other")).toBeNull();
     expect(callbackError(undefined)).toBeNull();
   });
+  it("explains a Google or Microsoft sign-in that did not finish", () => {
+    expect(callbackError("oauth_cancelled")).toMatch(/cancelled/);
+    expect(callbackError("oauth_email_unverified")).toMatch(/confirmation link/);
+    expect(callbackError("oauth_failed")).toMatch(/did not finish/);
+  });
 });
