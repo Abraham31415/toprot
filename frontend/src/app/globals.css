@@ -140,6 +140,8 @@ body {
 }
 /* Homepage: a gentle fade and rise when a tab's content changes (used only under motion-safe). */
 @keyframes home-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Feature pages: a confidence interval grows out of its estimate when the page opens (used only under motion-safe). */
+@keyframes feature-grow { from { transform: scaleX(0); } to { transform: none; } }
 @keyframes toprot-logo-draw { from { stroke-dashoffset: 1.05; } to { stroke-dashoffset: 0; } }
 /* Loop (3.6 s): draw 0-54% (same order and proportions as above), hold to 80%, fade out by 95%, reset while invisible.
    Every cycle starts and ends empty, so the repeat has no visible jump. */

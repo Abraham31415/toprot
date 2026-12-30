@@ -1,7 +1,6 @@
-"use client";
-
 // Publication-style SVG charts rendered from engine output (ChartData). Every mark is drawn from computed numbers; the SVG can be
-// exported as vector (SVG) or rasterised (PNG) at any resolution.
+// exported as vector (SVG) or rasterised (PNG) at any resolution. The chart has no state, so the public feature pages draw it on the
+// server; the functions that save a chart need the browser.
 
 import { forwardRef, type ReactNode } from "react";
 import type { ChartData } from "@/lib/datastudio/engine/common";
@@ -325,9 +324,10 @@ function spacedTicks(xs: Scale, ref: number): number[] {
   return kept.sort((a, b) => a - b);
 }
 
-/** The chart as an <svg>. Forwarded ref gives the export functions the element. */
-export const Chart = forwardRef<SVGSVGElement, { chart: ChartData; style?: Partial<ChartStyle>; responsive?: boolean }>(function Chart({ chart, style, responsive = true }, ref) {
+/** The chart as an <svg>. Forwarded ref gives the export functions the element. `untitled` leaves the title out of the drawing, for a place that already says it. */
+export const Chart = forwardRef<SVGSVGElement, { chart: ChartData; style?: Partial<ChartStyle>; responsive?: boolean; untitled?: boolean }>(function Chart({ chart, style, responsive = true, untitled = false }, ref) {
   const s: ChartStyle = { ...DEFAULT_STYLE, title: chart.title, ...(chart.kind === "scatter" ? { xLabel: chart.xLabel, yLabel: chart.yLabel } : {}), ...(chart.kind === "step" ? { xLabel: chart.xLabel, yLabel: chart.yLabel } : {}), ...(chart.kind === "forest" ? { xLabel: chart.xLabel } : {}), ...(chart.kind === "funnel" ? { xLabel: chart.xLabel, yLabel: "Standard error" } : {}), ...((chart.kind === "box" || chart.kind === "bar" || chart.kind === "means") ? { yLabel: chart.yLabel } : {}), ...(chart.kind === "histogram" ? { xLabel: chart.variable, yLabel: "Count" } : {}), ...stripUndefined(style ?? {}) };
+  if (untitled) s.title = undefined;
   // A meta-analysis forest plot grows with its rows, so the whole table fits however many studies there are.
   if (chart.kind === "forest" && richForest(chart)) s.height = Math.max(s.height, forestHeight(chart, s));
   return (

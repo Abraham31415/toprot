@@ -1,7 +1,6 @@
 import type { ClipSource } from "@/components/marketing/home/clip";
-import type { NumberedStep } from "@/components/marketing/numbered-steps";
 import { CLIPS } from "@/lib/clips";
-import type { StudyPlace } from "@/lib/features/pages";
+import type { FeaturePoint, StudyPlace } from "@/lib/features/pages";
 import { CALCULATORS } from "./registry";
 import { internalSlugFor, publicSlugFor } from "./aliases";
 
@@ -37,10 +36,12 @@ export type WorkedExample = {
 export type ToolInStudy = {
   /** One line right under the tool, with a link down to what comes after it. */
   pointer: string;
+  /** What the tool does. Each point is a drawing with one sentence, drawn by `id` (components/marketing/features/questionnaire-builder). */
+  does: (FeaturePoint & { id: string })[];
   after: {
     title: string;
     lead: string;
-    steps: NumberedStep[];
+    steps: (FeaturePoint & { link?: { label: string; href: string } })[];
     /** Which plans allow it. The limits themselves are on the pricing page, because they can change. */
     plans: string;
     clip: ClipSource;
@@ -508,7 +509,7 @@ export const SEO_PAGES: SeoPage[] = [
     title: "Free Questionnaire Builder for Research Surveys",
     description: "Build a research questionnaire online with answer types, skip logic and wording checks. Export a printable form, a codebook and an XLSForm for KoBo or ODK.",
     h1: "Questionnaire Builder for Research",
-    lead: "Write the questions for a survey or data collection form, choose how each one is answered and group them into sections. The builder numbers the questions, gives each a variable name and answer codes, flags common wording problems and exports a printable questionnaire, a codebook and an XLSForm.",
+    lead: "Write the questions for a survey or data collection form and choose how each one is answered. Download a printable questionnaire, a codebook and an XLSForm.",
     whenToUse: [
       "You are drafting a data collection instrument for a survey, a cross-sectional study or a clinical audit.",
       "You plan to collect data on phones or tablets with KoBoToolbox or ODK and want a starting XLSForm.",
@@ -540,15 +541,21 @@ export const SEO_PAGES: SeoPage[] = [
     guides: ["how-to-write-a-research-protocol"],
     noun: "builder",
     study: {
-      pointer: "Ready to collect answers? Publish the questionnaire as a web form or a public link, and get the responses as a labelled dataset.",
+      pointer: "Ready to collect answers? Publish the questionnaire as a web form or a public link.",
+      does: [
+        { id: "types", title: "Ten answer types", text: "From a single choice to a GPS location. Rating scales come with their answer labels." },
+        { id: "skip", title: "Skip logic", text: "Ask a question only when an earlier answer calls for it." },
+        { id: "checks", title: "Wording checks", text: "Build points out questions that lead people, ask two things at once or leave out a unit." },
+        { id: "files", title: "Files for KoBo, ODK and REDCap", text: "Answer codes, allowed ranges and skip logic are already filled in." },
+      ],
       after: {
         title: "After the questions are written",
-        lead: "Save the questionnaire to a ToProt project, and you can collect and analyse the answers in the same place.",
+        lead: "Save the questionnaire to a ToProt project to collect and analyse the answers in the same place.",
         steps: [
-          { title: "Publish it as a web form", text: "You and your project's editors enter responses on a phone or a computer, one question at a time, with the skip logic and allowed ranges you set." },
-          { title: "Or share a public link", text: "Anyone with the link can answer after agreeing to your consent text. You can limit the number of responses, set a closing date and turn the link off." },
-          { title: "Turn the responses into a dataset", text: "Send them to Data Studio in one step. The columns arrive with your question labels, answer codes, allowed ranges and missing-value codes. When more responses come in, update the dataset and your cleaning is applied again." },
-          { title: "Analyse them in Data Studio", text: "Clean the data, run the tests and make charts. A result you link to an objective appears in the results chapter of your ToProt dissertation.", link: { label: "See what Data Studio does", href: "/features/data-studio" } },
+          { title: "Publish it as a web form", text: "Enter responses on a phone or a computer, one question at a time." },
+          { title: "Or share a public link", text: "Anyone with the link can answer after agreeing to your consent text." },
+          { title: "Turn the responses into a dataset", text: "Your questions become the column labels, and codes read as answers. When more responses come in, your cleaning is applied again." },
+          { title: "Analyse them in Data Studio", text: "Clean the data, run the tests and make charts. Results you link to an objective appear in your dissertation.", link: { label: "See what Data Studio does", href: "/features/data-studio" } },
         ],
         plans: "Every plan, including the free one, can publish a form, share its public link and send the responses to Data Studio. Plans differ in how many forms can be open and how many responses they take each month. On paid plans, editors can enter responses too. Advanced and Teams add data collectors and double entry.",
         clip: CLIPS.questionnaire,

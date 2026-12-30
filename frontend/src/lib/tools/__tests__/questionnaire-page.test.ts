@@ -39,6 +39,8 @@ describe("what the Questionnaire Builder's page says matches the app", () => {
       date: "a date", time: "a time", text: "free text", gps: "a GPS location",
     };
     for (const { value, label } of QTYPES) if (value !== "note") expect(page.steps[1], label).toContain(words[value]);
+    expect(page.study!.does.find((d) => d.id === "types")!.title).toBe("Ten answer types");
+    expect(QTYPES.filter((t) => t.value !== "note")).toHaveLength(10);
   });
 
   it("explains answer options and skip logic in the words the editor uses", () => {
@@ -48,6 +50,14 @@ describe("what the Questionnaire Builder's page says matches the app", () => {
     expect(steps).toContain("write the answer options one per line");
     expect(editor).toContain('"Ask this question"');
     expect(steps).toContain("set 'Ask this question' to question 3 and choose Yes");
+  });
+
+  it("points out the wording problems it names", () => {
+    const says = (text: string, type: QType = "yesno") => { const r = buildQuestionnaire([{ id: "a", section: "", text, type, options: "", required: "yes", unit: "" } as QRow]); return r.ok ? r.warnings[0] : r.error; };
+    expect(page.study!.does.find((d) => d.id === "checks")!.text).toBe("Build points out questions that lead people, ask two things at once or leave out a unit.");
+    expect(says("Don't you think the clinic was clean")).toContain("leading question");
+    expect(says("Was the clinic clean and were the staff friendly")).toContain("two things at once");
+    expect(says("How long did you wait", "integer")).toContain("without a unit");
   });
 
   it("offers the REDCap data dictionary, in the main language only", () => {
@@ -88,7 +98,7 @@ describe("what the Questionnaire Builder's page says matches the app", () => {
   });
 
   it("gives data collectors and double entry to the same plans as /features does", () => {
-    const text = FEATURES.find((f) => f.slug === "data-collection")!.details.join(" ");
+    const text = FEATURES.find((f) => f.slug === "data-collection")!.details!.join(" ");
     expect(text).toMatch(/Advanced and Teams add data collectors.*double entry/);
     expect(after.plans).toContain("Advanced and Teams add data collectors and double entry");
   });
