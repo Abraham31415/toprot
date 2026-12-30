@@ -63,7 +63,7 @@ export function CloudPickButtons({ accept, multiple = false, onFiles, className 
   return (
     <div className={className}>
       <div className="flex flex-wrap gap-2">
-        {avail.google && <button type="button" className={btn} disabled={busy} onClick={fromGoogle}><GoogleDriveIcon size={14} /> Google Drive</button>}
+        {avail.google && <button type="button" className={btn} disabled={busy} onClick={fromGoogle} title="Choose from Google Drive"><GoogleDriveIcon size={14} /> Google Drive</button>}
         {avail.microsoft && <button type="button" className={btn} disabled={busy} onClick={() => { setError(null); setBrowsing(true); }}><OneDriveIcon size={14} /> OneDrive</button>}
       </div>
       {busy && <p role="status" className="mt-1 text-xs text-navy/60">Fetching...</p>}

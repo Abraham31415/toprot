@@ -106,7 +106,7 @@ export function SaveToCloud({ make, convert, label = "Save to cloud", className 
             <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="rounded p-1 text-navy/60 hover:bg-hover"><X className="h-4 w-4" aria-hidden="true" /></button>
           </div>
           <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Where to save">
-            {avail.google && <button type="button" role="radio" aria-checked={provider === "google"} className={`${btn} ${provider === "google" ? "border-cobalt bg-cobalt/10" : ""}`} onClick={() => setFolder({ provider: "google", id: null, name: "My Drive" })}><GoogleDriveIcon size={14} /> Google Drive</button>}
+            {avail.google && <button type="button" role="radio" aria-checked={provider === "google"} title="Save to Google Drive" className={`${btn} ${provider === "google" ? "border-cobalt bg-cobalt/10" : ""}`} onClick={() => setFolder({ provider: "google", id: null, name: "My Drive" })}><GoogleDriveIcon size={14} /> Google Drive</button>}
             {avail.microsoft && <button type="button" role="radio" aria-checked={provider === "microsoft"} className={`${btn} ${provider === "microsoft" ? "border-cobalt bg-cobalt/10" : ""}`} onClick={() => setFolder({ provider: "microsoft", id: null, name: "OneDrive" })}><OneDriveIcon size={14} /> OneDrive</button>}
           </div>
           <p className="mt-2 text-xs text-navy/70">
