@@ -19,7 +19,9 @@ function variableDescription(v: QVariable): string {
   if (v.askedIf) return `${q.text} The answer written in when Other (${OTHER[0]}) is chosen.`;
   if (q.type === "gps") return `${v.label}, in ${v.unit} (KoBoToolbox column ${v.exportColumn}).`;
   if (q.type === "time") return `${q.text} Time of day (HH:MM).`;
-  return `${q.text}${q.options.length ? ` Options: ${q.choices.map(([c, l]) => `${c} ${l}`).join("; ")}.` : ""}${v.range ? ` Allowed range: ${v.range}${v.unit ? ` ${v.unit}` : ""}.` : ""}`;
+  // A rating-scale statement has no ending of its own, so it gets a full stop before the options that follow it.
+  const text = q.type === "scale" && /[^.?!]$/.test(q.text) ? `${q.text}.` : q.text;
+  return `${text}${q.options.length ? ` Options: ${q.choices.map(([c, l]) => `${c} ${l}`).join("; ")}.` : ""}${v.range ? ` Allowed range: ${v.range}${v.unit ? ` ${v.unit}` : ""}.` : ""}`;
 }
 
 const txt = (id: string, label: string, def: string, help?: string, showIf?: Field["showIf"]): Field => ({ id, label, kind: "textarea", default: def, help, rows: 2, showIf });

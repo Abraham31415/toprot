@@ -147,6 +147,13 @@ describe("the Questionnaire Builder tool", () => {
     expect(vars[3]).toMatchObject({ variable_type: "binary", value_labels: { "1": "Yes", "0": "No" } });
     expect(vars[3].description).toBe("Which symptoms did you have? Option: Fever (1 if chosen, 0 if not; KoBoToolbox column q4_which_symptoms_did_you_have/1).");
   });
+  it("keeps the example's rating-scale statement a statement, on the form and in the protocol variable", () => {
+    const out = tool.run({}, Object.fromEntries(tool.fields.map((f) => [f.id, f.default]))) as unknown as Out;
+    const row = out.xlsx.sheets[0].rows.find((r) => /clinic_staff/.test(r[1]))!;
+    expect(row[2]).toBe("The clinic staff explained my treatment clearly");
+    const v = out.apply.find((a) => a.kind === "variables")!.items!.find((x) => /clinic_staff/.test(x.variable_name))!;
+    expect(v.description).toBe("The clinic staff explained my treatment clearly. Options: 1 Strongly disagree; 2 Disagree; 3 Neither agree nor disagree; 4 Agree; 5 Strongly agree.");
+  });
   it("uses a whole number with a sensible range for age in the example", () => {
     const rows = JSON.parse(tool.fields.find((f) => f.id === "rows")!.default) as QRow[];
     expect(rows[0]).toMatchObject({ text: "What is your age", type: "integer", min: "0", max: "120" });

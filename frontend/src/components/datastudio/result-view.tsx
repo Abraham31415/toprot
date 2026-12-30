@@ -28,7 +28,7 @@ export function formatCell(c: TableCell, kind: string | undefined, st: ReportSty
   return lz(c.toFixed(st.decimals));
 }
 
-/** HTML for pasting into Word or the Toprot manuscript editor (both accept HTML tables from the clipboard). */
+/** HTML for pasting into Word or the ToProt manuscript editor (both accept HTML tables from the clipboard). */
 export function tableHtml(t: ResultTable, st: ReportStyle): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return `<table><caption>${esc(t.title)}</caption><thead><tr>${t.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c, k) => `<td>${esc(formatCell(c, t.kinds?.[k], st))}</td>`).join("")}</tr>`).join("")}</tbody></table>${(t.notes ?? []).map((n) => `<p><small>${esc(n)}</small></p>`).join("")}`;

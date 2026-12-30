@@ -1,4 +1,4 @@
-import { OTHER, buildQuestionnaire, type QRow, type Question } from "@/lib/builders/questionnaire";
+import { OTHER, buildQuestionnaire, definitionVersion, type QRow, type Question } from "@/lib/builders/questionnaire";
 import { answerProblem, isAsked, type Answers } from "@/lib/builders/questionnaire-preview";
 
 // Web data entry (reorganisation plan, PR 20). Answers are kept by question id while entering, exactly like the builder's preview, and
@@ -10,7 +10,7 @@ import { answerProblem, isAsked, type Answers } from "@/lib/builders/questionnai
 export function questionsOf(definition: unknown): Question[] | null {
   const rows = (definition && typeof definition === "object" ? (definition as { rows?: unknown }).rows : null);
   if (!Array.isArray(rows)) return null;
-  const built = buildQuestionnaire(rows as QRow[]);
+  const built = buildQuestionnaire(rows as QRow[], definitionVersion(definition));
   return built.ok ? built.questions : null;
 }
 

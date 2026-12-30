@@ -179,7 +179,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const firstName = profile.full_name.split(" ")[0];
   const isFree = headroom?.planKey === "free";
-  const paidName = ({ pro: "Toprot Pro", advanced: "Toprot Advanced" }[headroom?.planKey ?? ""] ?? "Paid plan");
+  const paidName = ({ pro: "ToProt Pro", advanced: "ToProt Advanced" }[headroom?.planKey ?? ""] ?? "Paid plan");
   const latestStudy = cards[0]?.study;
   const hasProjects = cards.length > 0;
 

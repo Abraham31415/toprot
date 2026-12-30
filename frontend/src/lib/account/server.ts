@@ -78,7 +78,7 @@ export async function exportFor(user: { id: string; email?: string | null; creat
   for (const p of PERSONAL_TABLES) personal[p.table] = await allRows(db, p.table, p.column, [user.id]);
   return {
     exported_at: new Date().toISOString(),
-    about: "Your Toprot data. Projects you own are included in full; projects other people own and share with you are not.",
+    about: "Your ToProt data. Projects you own are included in full; projects other people own and share with you are not.",
     account: { id: user.id, email: user.email ?? null, created_at: user.created_at ?? null, last_sign_in_at: user.last_sign_in_at ?? null },
     profile: profile ?? null,
     projects: studies ?? [],

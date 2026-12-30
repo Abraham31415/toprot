@@ -70,7 +70,7 @@ beforeEach(() => {
   }));
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); delete process.env.DODO_PAYMENTS_API_KEY; delete process.env.DODO_PAYMENTS_WEBHOOK_SECRET; });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); delete process.env.DODO_PAYMENTS_API_KEY; delete process.env.DODO_PAYMENTS_WEBHOOK_SECRET; });
 
 const actions = () => import("../actions");
 
@@ -140,13 +140,31 @@ describe("resumeRenewal", () => {
   });
 });
 
+describe("startCheckout at Flutterwave", () => {
+  it("writes the product's name as ToProt on the payment page, though the plan's row says Toprot", async () => {
+    delete process.env.DODO_PAYMENTS_API_KEY;
+    vi.stubEnv("FLW_SECRET_KEY", "FLWSECK_TEST-abc");
+    vi.stubEnv("FLW_WEBHOOK_HASH", "hash");
+    rpcData.billing_create_payment = { ok: true, amount: 15.99 };
+    const url = "https://checkout.flutterwave.com/v3/hosted/pay/x";
+    dodo["POST https://api.flutterwave.com/v3/payments"] = () => [200, { status: "success", data: { link: url } }];
+    const { startCheckout } = await actions();
+    expect(await startCheckout("subscription", "advanced", "USD")).toEqual({ url });
+    expect(await startCheckout("pack", "mini_500", "USD")).toEqual({ url });
+    expect(dodoCalls.map((c) => c.body.customizations)).toEqual([
+      { title: "ToProt Advanced", description: "ToProt Advanced, one month" },
+      { title: "ToProt", description: "ToProt AI credits" },
+    ]);
+  });
+});
+
 describe("previewUpgrade", () => {
   const quote = { ok: true, from_plan: "pro", to_plan: "advanced", interval: "month", estimate: 4, currency: "USD", new_price: 15.99, renews_on: "2027-01-01T00:00:00Z" };
   it("shows Dodo's own figure for the charge, from a preview that changes nothing", async () => {
     rpcData.billing_plan_change_quote = quote;
     dodo["POST /subscriptions/sub_1/change-plan/preview"] = () => [200, { immediate_charge: { summary: { total_amount: 433, tax: 21, currency: "USD" } } }];
     const r = await (await actions()).previewUpgrade("advanced");
-    expect(r.quote).toMatchObject({ planKey: "advanced", planName: "Toprot Advanced", charge: 4.33, tax: 0.21, exact: true, newPrice: 15.99, interval: "month" });
+    expect(r.quote).toMatchObject({ planKey: "advanced", planName: "ToProt Advanced", charge: 4.33, tax: 0.21, exact: true, newPrice: 15.99, interval: "month" });
     expect(dodoCalls.map((c) => c.key)).toEqual(["POST /subscriptions/sub_1/change-plan/preview"]);
     expect(dodoCalls[0].body).toMatchObject({ product_id: "pdt_adv", proration_billing_mode: "prorated_immediately_keep_cycle" });
   });

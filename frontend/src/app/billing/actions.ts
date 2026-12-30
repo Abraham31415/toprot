@@ -8,6 +8,7 @@ import { SITE_URL } from "@/lib/site";
 import { checkoutReady, createCheckout as flwCreateCheckout, FlwError, loadFlwConfig, newTxRef } from "@/lib/billing/flutterwave";
 import { cancelAtPeriodEnd, changePlan, createCheckout as dodoCreateCheckout, DodoError, getSubscription, loadDodoConfig, newDodoTxRef, previewChangePlan, resumeRenewal as dodoResumeRenewal, type DodoConfig } from "@/lib/billing/dodo";
 import { fulfilDodoPayment } from "@/lib/billing/dodo-fulfil";
+import { planTitle } from "@/lib/billing/plan-name";
 import { activeProvider, providerReady } from "@/lib/billing/provider";
 
 // Starts a payment. A pending payment row is written FIRST, at the price stored in the database; only then is the customer
@@ -84,15 +85,15 @@ export async function startCheckout(kind: "subscription" | "pack", productKey: s
   const created = data as { ok: boolean; code?: string; amount?: number; renew_from?: string; renews_on?: string; available_from?: string };
   if (!created.ok) return { error: mapCreateError(created) };
   await markIfTest(admin, txRef, cfg.mode);
-  let title = "Toprot";
+  let title = "ToProt";
   const term = interval === "year" ? "one year" : "one month";
-  let description = kind === "subscription" ? `Toprot subscription, ${term}` : "Toprot AI credits";
+  let description = kind === "subscription" ? `ToProt subscription, ${term}` : "ToProt AI credits";
   if (kind === "pack") {
     const { data: pack } = await admin.from("credit_packs").select("name").eq("pack_key", productKey).maybeSingle();
-    if (pack?.name) description = `Toprot AI credits: ${pack.name}`;
+    if (pack?.name) description = `ToProt AI credits: ${pack.name}`;
   } else {
     const { data: plan } = await admin.from("plans").select("name").eq("plan_key", productKey).maybeSingle();
-    if (plan?.name) { title = plan.name as string; description = `${plan.name}, ${term}`; }
+    if (plan?.name) { title = planTitle(plan.name as string); description = `${title}, ${term}`; }
   }
   try {
     const { link } = await flwCreateCheckout(cfg, {
@@ -216,7 +217,7 @@ export async function previewUpgrade(productKey: string): Promise<{ quote?: Upgr
   const { data: plan } = await m.admin.from("plans").select("name").eq("plan_key", productKey).maybeSingle();
   const newPrice = Number(q.new_price);
   const quote: UpgradeQuote = {
-    planKey: productKey, planName: (plan?.name as string | undefined) ?? productKey, charge: Number(q.estimate), currency: "USD", exact: false, tax: null,
+    planKey: productKey, planName: planTitle((plan?.name as string | undefined) ?? productKey), charge: Number(q.estimate), currency: "USD", exact: false, tax: null,
     newPrice, interval: q.interval === "year" ? "year" : "month", renewsOn: q.renews_on ?? null,
   };
   try {

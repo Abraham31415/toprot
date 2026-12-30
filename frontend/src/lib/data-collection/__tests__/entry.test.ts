@@ -17,6 +17,14 @@ describe("web data entry", () => {
     expect(questionsOf({ rows: "x" })).toBeNull();
   });
 
+  it("shows a published form as it was saved: a rating-scale statement has its question mark only in a version 1 definition", () => {
+    const staff: QRow = { id: "staff", section: "", text: "Staff were kind", type: "scale", options: "", required: "yes", unit: "" };
+    const shown = (saved: { v?: number }) => questionsOf({ ...saved, title: "T", language: "", rows: [staff] })!.map((q) => [q.text, q.variable]);
+    expect(shown({ v: 1 })).toEqual([["Staff were kind?", "q1_staff_were_kind"]]);
+    expect(shown({})).toEqual(shown({ v: 1 }));
+    expect(shown({ v: 2 })).toEqual([["Staff were kind", "q1_staff_were_kind"]]);
+  });
+
   it("checks only the questions asked, with the builder's own rules", () => {
     expect(entryProblem(qs, {}, {})).toMatchObject({ questionId: "smoke", n: 1 });
     expect(entryProblem(qs, { smoke: "0" }, {})).toBeNull();

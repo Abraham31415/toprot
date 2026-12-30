@@ -54,7 +54,7 @@ describe("saveProjectQuestionnaire", () => {
     const a = state.rpcs[0].args;
     expect(a).toMatchObject({ p_study: STUDY, p_questionnaire: Q, p_title: "Baseline", p_question_count: 2, p_protocol_version: "pv1", p_variable_slugs: ["q1_do_you_smoke", "q2_packs_a_day"], p_note: "first" });
     const def = a.p_definition as { v: number; title: string; language: string; rows: Row[] };
-    expect(def).toMatchObject({ v: 1, title: "Baseline", language: "Luganda (lg)" });
+    expect(def).toMatchObject({ v: 2, title: "Baseline", language: "Luganda (lg)" });
     expect(def.rows).toHaveLength(2);
     expect(def.rows[1]).toEqual({ id: "packs", text: "Packs a day", type: "integer", required: "yes", unit: "packs", showIfId: "smoke", showIfValue: "Yes" });
     expect(state.applied).toHaveLength(1);

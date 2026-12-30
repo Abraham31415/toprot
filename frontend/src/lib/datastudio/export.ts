@@ -49,7 +49,7 @@ const pyList = (a: string[]) => `[${a.map(py).join(", ")}]`;
 /** A Python list of codes: numbers stay numbers, text stays text. */
 const pyValues = (a: (string | number)[]) => `[${a.map((c) => (typeof c === "number" && Number.isFinite(c) ? String(c) : py(String(c)))).join(", ")}]`;
 
-/** Python for the data-cleaning log, so the exact steps can be rerun outside Toprot. Steps without a direct equivalent are noted. */
+/** Python for the data-cleaning log, so the exact steps can be rerun outside ToProt. Steps without a direct equivalent are noted. */
 function opsToPython(ops: Operation[]): string[] {
   const out: string[] = [];
   for (const o of ops) {
@@ -64,7 +64,7 @@ function opsToPython(ops: Operation[]): string[] {
       case "math": out.push(`df[${py(o.target)}] = ${{ ln: "np.log", log10: "np.log10", log2: "np.log2", log1p: "np.log1p", sqrt: "np.sqrt", square: "np.square", inverse: "1 / ", abs: "np.abs" }[o.fn]}(df[${py(o.name)}])`); break;
       case "standardize": out.push(o.method === "z" ? `df[${py(o.target)}] = (df[${py(o.name)}] - df[${py(o.name)}].mean()) / df[${py(o.name)}].std()` : o.method === "center" ? `df[${py(o.target)}] = df[${py(o.name)}] - df[${py(o.name)}].mean()` : `df[${py(o.target)}] = (df[${py(o.name)}] - df[${py(o.name)}].min()) / (df[${py(o.name)}].max() - df[${py(o.name)}].min())`); break;
       case "sort": out.push(`df = df.sort_values(${pyList(o.by.map((b) => b.name))}, ascending=[${o.by.map((b) => (b.desc ? "False" : "True")).join(", ")}], na_position="last").reset_index(drop=True)`); break;
-      default: out.push(`# Step "${o.op}" was applied in Toprot Data Studio (${JSON.stringify(o).slice(0, 160)}). The version you export already contains its result.`);
+      default: out.push(`# Step "${o.op}" was applied in ToProt Data Studio (${JSON.stringify(o).slice(0, 160)}). The version you export already contains its result.`);
     }
   }
   return out;
@@ -75,17 +75,17 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
   const s = (k: string) => py(String(p[k]));
   const conf = Number(p.conf ?? 0.95);
   const L: string[] = [
-    `# Reproducible analysis exported from Toprot Data Studio`,
+    `# Reproducible analysis exported from ToProt Data Studio`,
     `# Dataset: ${opts.datasetName}, version ${opts.versionNo} (SHA-256 of canonical data: ${opts.checksum})`,
     `# Method: ${opts.method}. Parameters: ${JSON.stringify(p)}`,
-    `# Requires: pandas, numpy, scipy, statsmodels. Results should match Toprot to within rounding.`,
+    `# Requires: pandas, numpy, scipy, statsmodels. Results should match ToProt to within rounding.`,
     `import numpy as np`, `import pandas as pd`, `import scipy.stats as st`, `import statsmodels.api as sm`, `import statsmodels.formula.api as smf`, ``,
     `df = pd.read_csv(${py(opts.csvName)})  # the exported version of the dataset`,
   ];
-  // Missing-value codes (such as 99 or "Not applicable") are stored as data in the CSV; Toprot treats them as missing, so must Python.
+  // Missing-value codes (such as 99 or "Not applicable") are stored as data in the CSV; ToProt treats them as missing, so must Python.
   const coded = (opts.variables ?? []).filter((v) => v.missingCodes?.length);
   if (coded.length) {
-    L.push(`# Codes that mean "missing" in Toprot become NaN here too, so the counts and results match.`,
+    L.push(`# Codes that mean "missing" in ToProt become NaN here too, so the counts and results match.`,
       `MISSING_CODES = {${coded.map((v) => `${py(v.name)}: ${pyValues(v.missingCodes!)}`).join(", ")}}`,
       `for col, codes in MISSING_CODES.items():`, `    if col not in df: continue`,
       `    df[col] = df[col].mask(df[col].isin(codes) | df[col].astype(str).isin([str(c) for c in codes]))`,
@@ -123,14 +123,14 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       const lhs = fam === "binomial" ? "_event" : Q(String(p.outcome));
       L.push(dropna([fam === "binomial" ? "_event" : String(p.outcome), ...((p.predictors as string[]) ?? []), String(p.cluster)]),
         `m = smf.gee(${py(`${lhs} ~ ${rhs}`)}, groups=${s("cluster")}, data=d, family=sm.families.${fam === "binomial" ? "Binomial" : fam === "poisson" ? "Poisson" : "Gaussian"}(), cov_struct=sm.cov_struct.${p.corstr === "independence" ? "Independence" : "Exchangeable"}()).fit()`,
-        `print(m.summary())  # robust (sandwich) standard errors, as Toprot`, ...(fam !== "gaussian" ? [`print(np.exp(m.params), np.exp(m.conf_int(alpha=${(1 - conf).toFixed(3)})))`] : []), `print("within-cluster correlation", m.model.cov_struct.dep_params)`);
+        `print(m.summary())  # robust (sandwich) standard errors, as ToProt`, ...(fam !== "gaussian" ? [`print(np.exp(m.params), np.exp(m.conf_int(alpha=${(1 - conf).toFixed(3)})))`] : []), `print("within-cluster correlation", m.model.cov_struct.dep_params)`);
       break;
     }
     case "mixed_linear": {
       const rhs = ((p.predictors as string[]) ?? []).map(Q).join(" + ") || "1";
       L.push(dropna([String(p.outcome), ...((p.predictors as string[]) ?? []), String(p.cluster)]), `m = smf.mixedlm(${py(`${Q(String(p.outcome))} ~ ${rhs}`)}, d, groups=d[${s("cluster")}]).fit(reml=True)`, `print(m.summary())`,
         `tau2 = float(m.cov_re.iloc[0, 0]); print("between-cluster variance", tau2, "residual variance", m.scale, "ICC", tau2 / (tau2 + m.scale))`,
-        `# Toprot's standard errors are lme4's (sigma² (X'V⁻¹X)⁻¹); statsmodels' differ slightly. In R: lme4::lmer(y ~ x + (1 | cluster), REML = TRUE).`);
+        `# ToProt's standard errors are lme4's (sigma² (X'V⁻¹X)⁻¹); statsmodels' differ slightly. In R: lme4::lmer(y ~ x + (1 | cluster), REML = TRUE).`);
       break;
     }
     case "multiple_imputation": {
@@ -138,7 +138,7 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       const cols = [String(p.outcome), ...(p.time ? [String(p.time)] : []), ...preds, ...aux].filter((v, i, a) => a.indexOf(v) === i);
       const M = Number(p.m ?? 20), IT = Number(p.iterations ?? 10), SEED = Number(p.seed ?? 1);
       const rhs = preds.length ? preds.map(Q).join(" + ") : "1";
-      L.push(`# Toprot imputed by chained equations (predictive mean matching for numbers, logistic or multinomial models for categories), m = ${M}, ${IT} iterations, seed ${SEED}, and pooled with Rubin's rules.`,
+      L.push(`# ToProt imputed by chained equations (predictive mean matching for numbers, logistic or multinomial models for categories), m = ${M}, ${IT} iterations, seed ${SEED}, and pooled with Rubin's rules.`,
         `# Imputed values are random draws, so another program gives close but not identical figures.`,
         `# In R: imp <- mice::mice(df[, c(${cols.map((c) => JSON.stringify(c)).join(", ")})], m = ${M}, maxit = ${IT}, seed = ${SEED}); summary(mice::pool(with(imp, ...)))`);
       if (p.analysis === "linear_regression" || p.analysis === "logistic_regression") {
@@ -200,9 +200,9 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       break;
     }
     case "pca": L.push(dropna(p.variables as string[]), `R = np.corrcoef(d.values, rowvar=False)`, `ev, vec = np.linalg.eigh(R)`, `order = np.argsort(ev)[::-1]; ev, vec = ev[order], vec[:, order]`, `print("eigenvalues", ev, "explained", ev / ev.sum())`, `print(pd.DataFrame(vec * np.sqrt(ev), index=d.columns))  # loadings (signs may differ)`); break;
-    case "bootstrap_ci": L.push(`x = df[${s("variable")}].dropna().to_numpy()`, `# Toprot draws resamples with the mulberry32 generator (seed ${Number(p.seed ?? 20261124)}); NumPy's generator differs, so intervals agree within Monte Carlo error.`, ...(["mean", "median"].filter((st) => p.statistic === st || !p.statistic || p.statistic === "both").map((st) => `print(${py(st)}, st.bootstrap((x,), np.${st}, n_resamples=${Number(p.replicates ?? 2000)}, confidence_level=${conf}, method="BCa", random_state=${Number(p.seed ?? 20261124)}).confidence_interval)`))); break;
+    case "bootstrap_ci": L.push(`x = df[${s("variable")}].dropna().to_numpy()`, `# ToProt draws resamples with the mulberry32 generator (seed ${Number(p.seed ?? 20261124)}); NumPy's generator differs, so intervals agree within Monte Carlo error.`, ...(["mean", "median"].filter((st) => p.statistic === st || !p.statistic || p.statistic === "both").map((st) => `print(${py(st)}, st.bootstrap((x,), np.${st}, n_resamples=${Number(p.replicates ?? 2000)}, confidence_level=${conf}, method="BCa", random_state=${Number(p.seed ?? 20261124)}).confidence_interval)`))); break;
     case "permutation_test": L.push(dropna([String(p.outcome), String(p.group)]), `groups = sorted(d[${s("group")}].unique())`, `a = d.loc[d[${s("group")}].astype(str) == ${p.levelA !== undefined ? s("levelA") : "str(groups[0])"}, ${s("outcome")}]`, `b = d.loc[d[${s("group")}].astype(str) == ${p.levelB !== undefined ? s("levelB") : "str(groups[1])"}, ${s("outcome")}]`, `res = st.permutation_test((a, b), lambda u, v, axis=-1: np.abs(np.mean(u, axis=axis) - np.mean(v, axis=axis)), permutation_type="independent", alternative="greater", n_resamples=${Number(p.permutations ?? 10000)}, vectorized=True, random_state=${Number(p.seed ?? 20261124)})`, `print(res.statistic, res.pvalue)  # exact when n_resamples covers every relabelling`); break;
-    case "mcnemar": L.push(`from statsmodels.stats.contingency_tables import mcnemar`, dropna([String(p.a), String(p.b)]), `tab = pd.crosstab(d[${s("a")}], d[${s("b")}])`, `print(tab)`, `discordant = tab.values[0, 1] + tab.values[1, 0]`, `print(mcnemar(tab.values, exact=bool(discordant < 25), correction=True))  # Toprot: exact binomial below 25 discordant pairs`); break;
+    case "mcnemar": L.push(`from statsmodels.stats.contingency_tables import mcnemar`, dropna([String(p.a), String(p.b)]), `tab = pd.crosstab(d[${s("a")}], d[${s("b")}])`, `print(tab)`, `discordant = tab.values[0, 1] + tab.values[1, 0]`, `print(mcnemar(tab.values, exact=bool(discordant < 25), correction=True))  # ToProt: exact binomial below 25 discordant pairs`); break;
     case "cochran_q": L.push(`from statsmodels.stats.contingency_tables import cochrans_q`, dropna(p.variables as string[]), `# Each column must be coded 0/1 (or two values; the higher one counts as 1).`, `X = d.apply(lambda c: (c == sorted(c.unique())[-1]).astype(int))`, `print(X.mean())`, `print(cochrans_q(X.values))`); break;
     case "partial_correlation": {
       const ctrl = p.controls as string[];
@@ -260,7 +260,7 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
         `wr = 1 / (var + tau2); est = (wr * eff).sum() / wr.sum(); se = np.sqrt(1 / wr.sum()); zq = st.norm.ppf(${(1 + conf) / 2})`,
         `print("pooled", est, "CI", est - zq * se, est + zq * se, "p", 2 * st.norm.sf(abs(est / se)))`,
         `print("Q", Q, "df", k - 1, "p", st.chi2.sf(Q, k - 1), "I2", max(0.0, (Q - (k - 1)) / Q) if Q > 0 else 0.0, "tau2", tau2)`);
-      if (model === "REML") L.push(`# Toprot estimated tau² by REML; the DerSimonian-Laird value above is close but not identical. In R: metafor::rma(yi = eff, vi = var, method = "REML") matches Toprot.`);
+      if (model === "REML") L.push(`# ToProt estimated tau² by REML; the DerSimonian-Laird value above is close but not identical. In R: metafor::rma(yi = eff, vi = var, method = "REML") matches ToProt.`);
       if ((input === "binary" && measure !== "RD") || (input === "generic" && p.logScale)) L.push(`print("as a ratio", np.exp(est), np.exp(est - zq * se), np.exp(est + zq * se))`);
       if (input === "proportion" && pm === "PLO") L.push(`inv = lambda t: 1 / (1 + np.exp(-t)); print("as a proportion", inv(est), inv(est - zq * se), inv(est + zq * se))`);
       if (input === "proportion" && pm === "PFT") L.push(`nh = len(n) / (1 / n).sum()  # harmonic mean of the study sizes`,

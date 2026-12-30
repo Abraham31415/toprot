@@ -43,7 +43,7 @@ export function CiteTool({ name, url, noun = "calculator" }: { name: string; url
         {items.map((c) => (
           <li key={c.style} className="flex items-start gap-3 rounded-lg border border-line bg-white p-3">
             <div className="min-w-0 flex-1">
-              <span className="block text-xs font-semibold uppercase tracking-wide text-navy/60">{c.style}</span>
+              <span className="block text-xs font-semibold uppercase tracking-wide text-ink-muted">{c.style}</span>
               <p className="mt-1 break-words text-sm text-navy/85">{c.text}</p>
             </div>
             <button

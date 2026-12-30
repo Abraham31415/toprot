@@ -61,7 +61,7 @@ export async function saveQuestionnaire(client: SupabaseClient, studyId: string,
   ];
   const { data: versions } = await client.from("protocol_versions").select("id").eq("study_id", studyId).limit(1);
   const { error } = await client.rpc("save_study_questionnaire", {
-    p_study: studyId, p_questionnaire: null, p_title: title, p_definition: { v: 1, title, language: "", rows },
+    p_study: studyId, p_questionnaire: null, p_title: title, p_definition: { v: 2, title, language: "", rows },
     p_question_count: 2, p_protocol_version: versions?.[0]?.id ?? null, p_variable_slugs: ["q1_age_in_years", "q2_wears_glasses"], p_note: "",
   });
   if (error) throw new Error(`Could not save the questionnaire: ${error.message}`);

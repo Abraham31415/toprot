@@ -1,4 +1,5 @@
 import { SITE_URL } from "@/lib/site";
+import { planTitle } from "@/lib/billing/plan-name";
 import { broadcastText, firstName, type BroadcastKind } from "@/lib/broadcast/compose";
 
 // What one automatic email looks like. The database chooses who gets which email and supplies the raw facts (credits in
@@ -59,7 +60,7 @@ export function lifecycleValues(vars: Raw, globals: Raw, site = SITE_URL): Recor
     member_count: count(vars.member_count),
     credits_place: text(vars.credits_place),
     billing_link: /^\/[a-z0-9/_-]*$/i.test(billingPath) ? `${site}${billingPath}` : "",
-    plan_name: text(vars.plan_name), plan_bullets: text(vars.plan_bullets),
+    plan_name: planTitle(text(vars.plan_name)), plan_bullets: text(vars.plan_bullets),
     credits_left: credits(vars.credits_mcr), credits: credits(vars.credits_mcr), monthly_credits: count(vars.monthly_credits),
     renewal_date: longDate(vars.renewal_date), expiry_date: longDate(vars.expiry_date), end_date: longDate(vars.end_date),
     purchased_credits_line: purchased >= 1 && longDate(vars.purchased_until)
@@ -111,7 +112,7 @@ export function sampleVars(site = SITE_URL, now = new Date()): Raw {
   const inDays = (d: number) => new Date(now.getTime() + d * 86_400_000).toISOString();
   return {
     project_title: "Malaria prevalence among school children in Kampala", project_id: null, project_link: `${site}/dashboard`, member_count: 3,
-    plan_name: "Toprot Pro", plan_bullets: "- Up to 25 projects\n- The full AI research assistant, PDF questions and paper comparison",
+    plan_name: "ToProt Pro", plan_bullets: "- Up to 25 projects\n- The full AI research assistant, PDF questions and paper comparison",
     credits_mcr: 25_000, monthly_credits: 2000, renewal_date: inDays(12), expiry_date: inDays(10), end_date: inDays(20),
     purchased_mcr: 500_000, purchased_until: inDays(200), credits_place: "your account", billing_path: "/billing",
   };

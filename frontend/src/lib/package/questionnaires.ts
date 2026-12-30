@@ -1,5 +1,5 @@
 import { Packer } from "docx";
-import { MAX_QUESTION_ROWS, OTHER, QROW_KEYS, buildQuestionnaire, codebookCsv, definitionInputs, isNumeric, languageLabel, rangeText, xlsform, type QRow } from "../builders/questionnaire";
+import { MAX_QUESTION_ROWS, OTHER, QROW_KEYS, buildQuestionnaire, codebookCsv, definitionInputs, definitionVersion, isNumeric, languageLabel, rangeText, xlsform, type QRow } from "../builders/questionnaire";
 import { buildQuestionnaireDocx, goTos } from "../builders/questionnaire-docx";
 import { parseRows } from "../tools/builders-design";
 import { buildXlsx } from "../xlsx/write";
@@ -24,7 +24,7 @@ function build(row: QuestionnaireVersionRow) {
   const inputs = definitionInputs(row.definition);
   const rows = parseRows<QRow>(inputs.rows, QROW_KEYS, MAX_QUESTION_ROWS);
   if (typeof rows === "string") return null;
-  const r = buildQuestionnaire(rows);
+  const r = buildQuestionnaire(rows, definitionVersion(row.definition));
   return r.ok ? { questions: r.questions, title: inputs.title || row.title, language: languageLabel(inputs.lang2) } : null;
 }
 

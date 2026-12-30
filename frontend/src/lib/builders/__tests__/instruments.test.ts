@@ -16,6 +16,24 @@ describe("questionnaire builder", () => {
     expect(r.questions[0].varType).toBe("continuous");
     expect(r.warnings.join(" ")).toMatch(/Questions 1 and 2 are the same/);
   });
+  it("ends questions with a question mark, and leaves a rating-scale statement as it was typed", () => {
+    const text = (type: string, typed: string, version?: 1 | 2) => {
+      const r = buildQuestionnaire([Q({ type, text: typed, options: "A; B", unit: "" }), Q()], version);
+      if (!r.ok) throw new Error(r.error);
+      return r.questions[0].text;
+    };
+    expect(text("scale", "the clinic staff explained my treatment clearly")).toBe("The clinic staff explained my treatment clearly");
+    expect(text("scale", "Staff were kind.")).toBe("Staff were kind.");
+    expect(text("scale", "How often do you smoke?")).toBe("How often do you smoke?");
+    expect(text("scale", "How often do you smoke ??")).toBe("How often do you smoke?");
+    for (const type of ["single", "multi", "yesno", "integer", "number", "date", "time", "text", "gps"]) {
+      expect(text(type, "staff were kind"), type).toBe("Staff were kind?");
+      expect(text(type, "Were staff kind??"), type).toBe("Were staff kind?");
+    }
+    expect(text("note", "Thank the respondent")).toBe("Thank the respondent");
+    // Questionnaires saved before 30 December 2026 keep the wording they were published with.
+    expect(text("scale", "Staff were kind", 1)).toBe("Staff were kind?");
+  });
   it("flags double-barrelled, leading, absolute, unit-less and option problems", () => {
     const r = buildQuestionnaire([
       Q({ text: "Do you eat vegetables and take exercise regularly", type: "yesno", unit: "" }),

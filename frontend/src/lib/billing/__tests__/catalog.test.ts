@@ -33,6 +33,7 @@ describe("loadCatalog", () => {
     const { db, calls } = fakeDb([], 0);
     const catalog = await loadCatalog(db);
     expect(catalog.plans[0].prices).toEqual([{ currency: "USD", amount: 7.99 }]);
+    expect(catalog.plans[0].name).toBe("ToProt Pro"); // the row says "Toprot Pro"
     expect(catalog.packs[0].prices).toEqual([{ currency: "USD", amount: 2.99 }]);
     expect(calls.billing_prices).toBe(1);
   });

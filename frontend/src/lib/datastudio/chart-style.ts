@@ -4,7 +4,7 @@ export type Palette = "okabe_ito" | "toprot" | "grayscale" | "viridis";
 export const PALETTES: Record<Palette, { label: string; colors: string[] }> = {
   // Okabe & Ito (2008): distinguishable with the common forms of colour-vision deficiency.
   okabe_ito: { label: "Colour-blind safe (Okabe-Ito)", colors: ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000"] },
-  toprot: { label: "Toprot", colors: ["#375DF5", "#0BAE9B", "#142C50", "#C58A36", "#5B4BB8", "#A8432C", "#0B6E8A", "#8A5D1C"] },
+  toprot: { label: "ToProt", colors: ["#375DF5", "#0BAE9B", "#142C50", "#C58A36", "#5B4BB8", "#A8432C", "#0B6E8A", "#8A5D1C"] },
   grayscale: { label: "Grayscale (print)", colors: ["#111111", "#555555", "#888888", "#B0B0B0", "#333333", "#777777", "#9E9E9E", "#CCCCCC"] },
   viridis: { label: "Viridis", colors: ["#440154", "#3B528B", "#21918C", "#5EC962", "#FDE725", "#31688E", "#35B779", "#90D743"] },
 };
