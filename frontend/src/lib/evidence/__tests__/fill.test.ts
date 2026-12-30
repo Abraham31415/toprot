@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ABSTRACT_ROWS, FILL_CHARS, abstractBatches, buildAbstractUser, buildFillUser, estimateCredits, fillColumns, keepWaiting, mergeSuggestions, neededColumns, numbersFound,
+  ABSTRACT_CELLS, ABSTRACT_ROWS, FILL_CHARS, abstractBatches, allAnswered, buildAbstractUser, buildFillUser, estimateCredits, fillColumns, keepWaiting, mergeSuggestions, neededColumns, numbersFound,
   pickFillPassages, verifyAbstracts, verifyFill, type AbstractPaper, type CellSuggestion,
 } from "../fill";
 import type { Cells, CustomColumn } from "../model";
@@ -96,6 +96,11 @@ describe("verifyAbstracts", () => {
 
 describe("neededColumns", () => {
   const ids = (cells: Cells, s: CellSuggestion[], source: "abstract" | "pdf", again = false) => neededColumns(cells, columns.slice(0, 2), s, source, again).map((c) => c.id);
+  it("counts a label that only names the publication format as empty", () => {
+    expect(ids({ design: "research-article" }, [], "abstract")).toEqual(["design", "population"]);
+    expect(ids({ design: "research-article; Multicenter Study" }, [], "abstract")).toEqual(["population"]);
+    expect(ids({ design: "Review", population: "article" }, [], "abstract")).toEqual([]);
+  });
   it("asks only about empty cells", () => { expect(ids({ design: "Mine" }, [], "abstract")).toEqual(["population"]); });
   it("does not pay twice for an answer from the same source, but lets the PDF improve on the abstract", () => {
     const none = S({ state: "not_stated", value: null, quote: null });
@@ -108,6 +113,15 @@ describe("neededColumns", () => {
     expect(ids({}, [S({})], "abstract", true)).toEqual(["population"]);
   });
   it("asks again for a used value the researcher has since cleared", () => { expect(ids({}, [S({ state: "used" })], "abstract")).toEqual(["design", "population"]); });
+});
+
+describe("allAnswered", () => {
+  it("needs an answer from the same source for every cell asked about", () => {
+    const asked = [{ rowId: "r1", columns: columns.slice(0, 2) }];
+    expect(allAnswered(asked, [S({})], "abstract")).toBe(false);
+    expect(allAnswered(asked, [S({}), S({ column: "population", state: "not_stated" })], "abstract")).toBe(true);
+    expect(allAnswered(asked, [S({}), S({ column: "population" })], "pdf")).toBe(false);
+  });
 });
 
 describe("suggestions", () => {
@@ -128,10 +142,11 @@ describe("batches and estimates", () => {
     const b = abstractBatches(rows);
     expect(b.flat().map((r) => r.id)).toEqual(rows.map((r) => r.id));
     expect(Math.max(...b.map((x) => x.length))).toBeLessThanOrEqual(ABSTRACT_ROWS);
+    expect(Math.max(...b.map((x) => x.reduce((n, r) => n + r.columns, 0)))).toBeLessThanOrEqual(ABSTRACT_CELLS);
   });
   it("shows far fewer credits for abstracts than for PDFs", () => {
     const rows = Array.from({ length: 30 }, () => ({ columns: 6 }));
-    expect(estimateCredits("abstract", rows)).toBe(220);
+    expect(estimateCredits("abstract", rows)).toBe(240);
     expect(estimateCredits("pdf", rows)).toBe(1410);
     expect(estimateCredits("abstract", [])).toBe(0);
   });

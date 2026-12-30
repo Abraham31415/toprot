@@ -7,10 +7,12 @@ import { retryWhenBusy } from "@/lib/ai/pacing";
 import { abstractBatches, estimateCredits, neededColumns, type CellSuggestion, type FillSource } from "@/lib/evidence/fill";
 import type { Column, EvidenceRowData } from "@/lib/evidence/model";
 import { fillMissingAbstracts } from "../writing/actions";
+import { loadSuggestions } from "./actions";
+import { recoverAnswer } from "./recover";
 import { fillRowFromPdf, fillRowsFromAbstracts, type FillResponse } from "./ai-actions";
 
 const WAIT_MS = 15_000, RETRIES = 8;
-type Run = { active: boolean; done: number; total: number; credits: number; skipped: number; waiting?: boolean };
+type Run = { active: boolean; done: number; total: number; credits: number; skipped: number; waiting?: boolean; recovering?: boolean; recovered?: boolean };
 
 /** Reads every row that still has empty cells, from abstracts or PDFs, after showing roughly what it will cost. Stays mounted while hidden, so a run carries on. */
 export function FillAll({ shown, studyId, rows: every, ticked, columns, suggestions, hasAbstract, hasPdf, beforeRun, onSuggestions }: {
@@ -29,7 +31,7 @@ export function FillAll({ shown, studyId, rows: every, ticked, columns, suggesti
   const rows = chosen.length ? chosen : every;
 
   const plan = (from: FillSource) => rows.filter((r) => (from === "abstract" ? hasAbstract : hasPdf).has(r.referenceId))
-    .map((r) => ({ id: r.id, columns: neededColumns(r.cells, columns, suggestions.filter((s) => s.rowId === r.id), from).length })).filter((r) => r.columns > 0);
+    .map((r) => ({ id: r.id, asked: neededColumns(r.cells, columns, suggestions.filter((s) => s.rowId === r.id), from) })).map((r) => ({ ...r, columns: r.asked.length })).filter((r) => r.columns > 0);
   const plans = { abstract: plan("abstract"), pdf: plan("pdf") };
   const noAbstract = rows.filter((r) => !hasAbstract.has(r.referenceId)).length;
   const todo = plans[source];
@@ -37,8 +39,8 @@ export function FillAll({ shown, studyId, rows: every, ticked, columns, suggesti
   async function start() {
     stop.current = false; setError(null);
     const batches = source === "abstract" ? abstractBatches(todo) : todo.map((r) => [r]);
-    let done = 0, credits = 0, skipped = 0;
-    const show = (more: Partial<Run> = {}) => setRun({ active: true, done, total: todo.length, credits, skipped, ...more });
+    let done = 0, credits = 0, skipped = 0, recovered = false;
+    const show = (more: Partial<Run> = {}) => setRun({ active: true, done, total: todo.length, credits, skipped, recovered, ...more });
     show();
     await beforeRun();
     for (const batch of batches) {
@@ -47,10 +49,23 @@ export function FillAll({ shown, studyId, rows: every, ticked, columns, suggesti
       let r: FillResponse;
       try {
         r = await retryWhenBusy(() => (source === "abstract" ? fillRowsFromAbstracts(studyId, ids, key) : fillRowFromPdf(studyId, ids[0], key)), { waitMs: WAIT_MS, retries: RETRIES, stop, onWait: (waiting) => show({ waiting }) });
-      } catch { setError("The connection was lost. What was read so far is kept; start again to carry on."); break; }
+      } catch {
+        // The answer was lost on the way, but the server usually finishes and keeps it: wait for it instead of paying again.
+        show({ recovering: true });
+        const found = await recoverAnswer(studyId, batch.map((x) => ({ rowId: x.id, columns: x.asked })), source, { stop });
+        if (!found) { if (!stop.current) setError("The connection was lost. Everything read so far is kept. Start again to carry on."); break; }
+        recovered = true; onSuggestions(found); done += batch.length; show();
+        continue;
+      }
       // A result that arrives after Stop has been paid for, so it is still shown.
       if (r.ok) { credits += r.credits; onSuggestions(r.suggestions); }
-      else if (r.skip) skipped += batch.length;
+      else if (r.skip) {
+        // Already answered on file, by an earlier run whose answer this page never got: show those instead.
+        const kept = await loadSuggestions(studyId, ids).catch(() => null);
+        const list = kept?.ok ? kept.suggestions : [];
+        onSuggestions(list);
+        skipped += ids.filter((x) => !list.some((s) => s.rowId === x)).length;
+      }
       else if (stop.current) break;
       else { setError(r.error); break; }
       done += batch.length;
@@ -87,7 +102,7 @@ export function FillAll({ shown, studyId, rows: every, ticked, columns, suggesti
     <div className="mt-3 rounded-md border border-line bg-white p-4">
       {running && run ? (
         <div className="flex flex-wrap items-center gap-3 text-sm text-navy">
-          <span role="status">{run.waiting ? "Waiting for the next minute's requests. " : ""}Read {run.done} of {run.total}</span>
+          <span role="status">{run.recovering ? "Connection dropped. Getting the answer again. " : run.waiting ? "Waiting for the next minute's requests. " : ""}Read {run.done} of {run.total}</span>
           <progress max={run.total} value={run.done} className="h-2 w-40 accent-cobalt" aria-label="Studies read" />
           <button type="button" onClick={() => { stop.current = true; }} className="min-h-8 rounded-md border border-navy/25 bg-white px-3 text-xs font-medium hover:border-cobalt hover:text-cobalt">Stop</button>
         </div>
@@ -105,7 +120,7 @@ export function FillAll({ shown, studyId, rows: every, ticked, columns, suggesti
           <p className="mt-2 text-xs text-navy/70">{chosen.length ? `${chosen.length} ticked` : "All studies. Tick some in the table to fill only those."}</p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <AiButton label={todo.length ? `Fill ${todo.length} ${todo.length === 1 ? "study" : "studies"}` : "Fill"} tone="primary" size="md" disabled={!todo.length} onClick={() => void start()} />
-            {run && <span role="status" className="text-xs text-navy/70">Read {run.done - run.skipped} {run.done - run.skipped === 1 ? "study" : "studies"}, {run.credits.toLocaleString("en-GB", { maximumFractionDigits: 1 })} credits used.{run.skipped ? ` ${run.skipped} could not be read.` : ""}</span>}
+            {run && <span role="status" className="text-xs text-navy/70">Read {run.done - run.skipped} {run.done - run.skipped === 1 ? "study" : "studies"}, {run.recovered ? "at least " : ""}{run.credits.toLocaleString("en-GB", { maximumFractionDigits: 1 })} credits used.{run.skipped ? ` ${run.skipped} could not be read.` : ""}</span>}
           </div>
           <AiError message={error} className="mt-3" />
         </>

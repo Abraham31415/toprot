@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { randomBytes } from "node:crypto";
+import { readSuggestions, type CellSuggestion } from "@/lib/evidence/fill";
 import { MAX_COLUMNS, MAX_ROWS, allColumns, cleanCells, cleanColumn, customColumns, isColumn, isCustomKey, type Cells, type CustomColumn, type CustomKey } from "@/lib/evidence/model";
 
 // The evidence table. Row level security (owners and editors write; members read) decides what is allowed; these actions check the
@@ -137,9 +138,18 @@ export async function removeEvidenceColumn(studyId: string, key: string): Promis
 
 // ---- Suggestions ----
 
-/** Marks suggestions as used (their words stay on file behind the value) or removes the dismissed ones. The cells are saved separately. */
-export async function resolveSuggestions(studyId: string, items: { rowId: string; column: string }[], how: "used" | "dismissed"): Promise<Out> {
-  if (!isUuid(studyId) || !Array.isArray(items) || !items.length || items.length > MAX_ROWS * 20 || (how !== "used" && how !== "dismissed")
+/** The suggestions on file for these rows, for a page that lost an answer on the way. */
+export async function loadSuggestions(studyId: string, rowIds: string[]): Promise<{ ok: true; suggestions: CellSuggestion[] } | { ok: false; error: string }> {
+  if (!isUuid(studyId) || !Array.isArray(rowIds) || !rowIds.length || rowIds.length > 50 || !rowIds.every((x) => isUuid(x))) return { ok: false, error: "Invalid request." };
+  const a = await requireProject(studyId, "read");
+  if (!a.ok) return { ok: false, error: a.error };
+  const { data, error } = await a.supabase.from("study_evidence_suggestions").select("row_id, column_key, state, source, value, quote, page").eq("study_id", studyId).in("row_id", rowIds);
+  return error ? { ok: false, error: "Could not read the suggestions." } : { ok: true, suggestions: readSuggestions(data) };
+}
+
+/** Marks suggestions as used (their words stay on file behind the value), puts them back to waiting after an undo, or removes the dismissed ones. The cells are saved separately. */
+export async function resolveSuggestions(studyId: string, items: { rowId: string; column: string }[], how: "used" | "suggested" | "dismissed"): Promise<Out> {
+  if (!isUuid(studyId) || !Array.isArray(items) || !items.length || items.length > MAX_ROWS * 20 || !["used", "suggested", "dismissed"].includes(how)
     || !items.every((x) => isUuid(x?.rowId) && (isColumn(x?.column) || isCustomKey(x?.column)))) return { ok: false, error: "Invalid request." };
   const a = await requireProject(studyId, "write");
   if (!a.ok) return { ok: false, error: a.error };
@@ -148,7 +158,7 @@ export async function resolveSuggestions(studyId: string, items: { rowId: string
   for (const [column, ids] of byColumn) {
     for (let i = 0; i < ids.length; i += 100) {
       const t = a.supabase.from("study_evidence_suggestions");
-      const { error } = await (how === "used" ? t.update({ state: "used" }) : t.delete()).eq("study_id", studyId).eq("column_key", column).in("row_id", ids.slice(i, i + 100));
+      const { error } = await (how === "dismissed" ? t.delete() : t.update({ state: how }).in("state", ["used", "suggested"])).eq("study_id", studyId).eq("column_key", column).in("row_id", ids.slice(i, i + 100));
       if (error) return { ok: false, error: "Could not update the suggestions. Try again." };
     }
   }

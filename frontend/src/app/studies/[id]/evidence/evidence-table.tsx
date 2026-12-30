@@ -3,13 +3,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, ChevronDown, Columns3, Download, Plus, Trash2 } from "lucide-react";
-import { MAX_CELL, allColumns, evidenceTableCsv, type Cells, type ColumnId, type CustomColumn, type EvidenceRef, type EvidenceRowData } from "@/lib/evidence/model";
-import { fillColumns, mergeSuggestions, type CellSuggestion } from "@/lib/evidence/fill";
+import { MAX_CELL, allColumns, cleanCells, isBlank, evidenceTableCsv, type Cells, type ColumnId, type CustomColumn, type EvidenceRef, type EvidenceRowData } from "@/lib/evidence/model";
+import { fillColumns, mergeSuggestions, neededColumns, type CellSuggestion } from "@/lib/evidence/fill";
 import { addToEvidence, removeEvidenceRow, reorderEvidence, resolveSuggestions, saveEvidenceCells } from "./actions";
-import { fillRowFromPdf, fillRowsFromAbstracts } from "./ai-actions";
+import { fillRowFromPdf, fillRowsFromAbstracts, type FillResponse } from "./ai-actions";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
 import { ColumnsPanel } from "./columns-panel";
 import { FillAll } from "./fill-all";
+import { recoverAnswer } from "./recover";
 import { SuggestedValue, UsedSource } from "./suggested-value";
 import { Hint } from "@/components/ds/hint";
 
@@ -17,6 +18,9 @@ type Status = "saved" | "dirty" | "saving" | "error";
 /** yes: the paid tools are on. upgrade: this plan does not have them. not_ready: the database update has not been run yet. */
 export type ToolAccess = "yes" | "upgrade" | "not_ready";
 const SAVE_DELAY = 1200;
+const RETRY_DELAY = 5000;
+/** Cells in a fixed order, to compare two versions of a row. */
+const sameCells = (c: Cells) => JSON.stringify(Object.entries(cleanCells(c)).sort(([a], [b]) => a.localeCompare(b)));
 const btn = "inline-flex items-center gap-1.5 rounded-md border border-navy/25 bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt disabled:opacity-50";
 
 function download(name: string, blob: Blob) {
@@ -49,6 +53,8 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
   const [reading, setReading] = useState<Set<string>>(new Set());
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [useColumn, setUseColumn] = useState("");
+  // The last group of suggestions used together, with what each cell held before, so it can be undone.
+  const [undo, setUndo] = useState<{ s: CellSuggestion; before: string }[] | null>(null);
   // Studies ticked for Fill all. None ticked means every study.
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   // On a phone each study is a card, closed until tapped.
@@ -62,7 +68,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
   /** Suggestions waiting on an empty cell. A cell with the researcher's own text never shows one. */
   const pending = useMemo(() => {
     const cells = new Map(rows.map((r) => [r.id, r.cells]));
-    return suggestions.filter((s) => s.state === "suggested" && s.value && cells.has(s.rowId) && !cells.get(s.rowId)![s.column]?.trim() && columns.some((c) => c.id === s.column));
+    return suggestions.filter((s) => s.state === "suggested" && s.value && cells.has(s.rowId) && isBlank(s.column, cells.get(s.rowId)![s.column]) && columns.some((c) => c.id === s.column));
   }, [suggestions, rows, columns]);
   const waitingColumns = columns.map((c) => ({ ...c, n: pending.filter((s) => s.column === c.id).length })).filter((c) => c.n);
 
@@ -79,6 +85,8 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const inflight = useRef(new Map<string, Promise<void>>());
   const dirty = useRef(new Set<string>());
+  // What was sent in a save whose answer never came back. It may have been saved, so the next save must not read as someone else's change.
+  const unanswered = useRef(new Map<string, string>());
 
   const setRowStatus = (id: string, s: Status) => setStatus((m) => ({ ...m, [id]: s }));
 
@@ -93,8 +101,22 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
     dirty.current.delete(id);
     setRowStatus(id, "saving");
     const p = (async () => {
-      const r = await saveEvidenceCells(studyId, id, row.cells, row.updatedAt);
-      if (r.ok) {
+      const r = await saveEvidenceCells(studyId, id, row.cells, row.updatedAt).catch(() => null);
+      if (!r) {
+        unanswered.current.set(id, sameCells(row.cells));
+        dirty.current.add(id);
+        setRowStatus(id, "error");
+        return;
+      }
+      const lost = unanswered.current.get(id);
+      unanswered.current.delete(id);
+      if (!r.ok && r.conflict && lost === sameCells(r.conflict.cells)) {
+        const at = r.conflict.updatedAt;
+        setRows((all) => all.map((x) => (x.id === id ? { ...x, updatedAt: at } : x)));
+        rowsRef.current = rowsRef.current.map((x) => (x.id === id ? { ...x, updatedAt: at } : x));
+        dirty.current.add(id);
+        setRowStatus(id, "dirty");
+      } else if (r.ok) {
         setRows((all) => all.map((x) => (x.id === id ? { ...x, updatedAt: r.updatedAt } : x)));
         rowsRef.current = rowsRef.current.map((x) => (x.id === id ? { ...x, updatedAt: r.updatedAt } : x));
         setRowStatus(id, dirty.current.has(id) ? "dirty" : "saved");
@@ -116,13 +138,13 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
     inflight.current.set(id, p);
     await p;
     if (inflight.current.get(id) === p) inflight.current.delete(id);
-    if (dirty.current.has(id)) schedule(id);
+    if (dirty.current.has(id)) schedule(id, unanswered.current.has(id) ? RETRY_DELAY : SAVE_DELAY);
   }
 
-  function schedule(id: string) {
+  function schedule(id: string, delay = SAVE_DELAY) {
     const t = timers.current.get(id);
     if (t) clearTimeout(t);
-    timers.current.set(id, setTimeout(() => { void flush(id); }, SAVE_DELAY));
+    timers.current.set(id, setTimeout(() => { void flush(id); }, delay));
   }
 
   function edit(id: string, col: ColumnId, value: string) {
@@ -186,7 +208,12 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
     setRowErrors((m) => { const n = { ...m }; delete n[row.id]; return n; });
     await flush(row.id);
     const key = crypto.randomUUID();
-    const r = hasPdf.has(row.referenceId) ? await fillRowFromPdf(studyId, row.id, key, true) : await fillRowsFromAbstracts(studyId, [row.id], key, true);
+    const source = hasPdf.has(row.referenceId) ? "pdf" as const : "abstract" as const;
+    const r: FillResponse = await (source === "pdf" ? fillRowFromPdf(studyId, row.id, key, true) : fillRowsFromAbstracts(studyId, [row.id], key, true)).catch(async () => {
+      const cells = rowsRef.current.find((x) => x.id === row.id)?.cells ?? row.cells;
+      const found = await recoverAnswer(studyId, [{ rowId: row.id, columns: neededColumns(cells, canFill, suggestions.filter((s) => s.rowId === row.id), source, true) }], source, { stop: { current: false } });
+      return found ? { ok: true, suggestions: found, credits: 0 } : { ok: false, error: "The connection was lost. Try again." };
+    });
     setReading((s) => { const n = new Set(s); n.delete(row.id); return n; });
     if (r.ok) { addSuggestions(r.suggestions); setOpen((s) => new Set(s).add(row.id)); } else setRowErrors((m) => ({ ...m, [row.id]: r.error }));
   }
@@ -194,9 +221,25 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
   function resolve(list: CellSuggestion[], how: "used" | "dismissed") {
     if (!list.length) return;
     const keys = new Set(list.map((s) => `${s.rowId}|${s.column}`));
+    if (how === "used") {
+      const cells = new Map(rowsRef.current.map((r) => [r.id, r.cells]));
+      setUndo(list.length > 1 ? list.map((s) => ({ s, before: cells.get(s.rowId)?.[s.column] ?? "" })) : null);
+    }
     if (how === "used") for (const s of list) edit(s.rowId, s.column, s.value!);
     setSuggestions((all) => (how === "used" ? all.map((s) => (keys.has(`${s.rowId}|${s.column}`) ? { ...s, state: "used" as const } : s)) : all.filter((s) => !keys.has(`${s.rowId}|${s.column}`))));
-    void resolveSuggestions(studyId, list.map((s) => ({ rowId: s.rowId, column: s.column })), how);
+    void resolveSuggestions(studyId, list.map((s) => ({ rowId: s.rowId, column: s.column })), how).catch(() => undefined);
+  }
+
+  /** Takes back the last group used together. A cell rewritten since then is left alone. */
+  function undoUse() {
+    const cells = new Map(rowsRef.current.map((r) => [r.id, r.cells]));
+    const back = (undo ?? []).filter(({ s }) => cells.get(s.rowId)?.[s.column] === s.value);
+    setUndo(null);
+    if (!back.length) return;
+    for (const { s, before } of back) edit(s.rowId, s.column, before);
+    const keys = new Set(back.map(({ s }) => `${s.rowId}|${s.column}`));
+    setSuggestions((all) => all.map((s) => (keys.has(`${s.rowId}|${s.column}`) ? { ...s, state: "suggested" as const } : s)));
+    void resolveSuggestions(studyId, back.map(({ s }) => ({ rowId: s.rowId, column: s.column })), "suggested").catch(() => undefined);
   }
 
   function columnRemoved(id: ColumnId) {
@@ -253,17 +296,25 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
         <FillAll shown={panel === "fill"} studyId={studyId} rows={rows} ticked={ticked} columns={canFill} suggestions={suggestions} hasAbstract={hasAbstract} hasPdf={hasPdf}
           beforeRun={async () => { for (const id of [...dirty.current]) await flush(id); }} onSuggestions={addSuggestions} />
       )}
+      {canWrite && undo && (
+        <div role="status" className="mt-3 flex flex-wrap items-center gap-3 rounded-md bg-soft px-3 py-2 text-sm text-navy">
+          {undo.length} values added.
+          <button type="button" className={btn} onClick={undoUse}>Undo</button>
+          <button type="button" className="text-xs text-navy/60 underline" onClick={() => setUndo(null)}>Close</button>
+        </div>
+      )}
       {canWrite && pending.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-cobalt/30 bg-soft/50 px-3 py-2 text-sm text-navy">
           <span role="status">{pending.length} {pending.length === 1 ? "suggestion" : "suggestions"} to check</span>
           <AiLabel note="Suggested by AI. Tap a suggestion to see the words it was taken from." />
           <span className="flex flex-wrap items-center gap-2 md:ml-auto">
+            {pending.length > 1 && <button type="button" className="min-h-8 rounded-md bg-cobalt px-3 text-xs font-medium text-white hover:bg-cobalt-dark" onClick={() => resolve(pending, "used")}>Use all {pending.length}</button>}
             <label htmlFor="ev-use" className="sr-only">Column to use all suggestions from</label>
             <select id="ev-use" value={waitingColumns.some((c) => c.id === useColumn) ? useColumn : ""} onChange={(e) => setUseColumn(e.target.value)} className="rounded-md border border-navy/25 bg-white px-2 py-1.5 text-xs text-navy">
               <option value="">Choose a column</option>
               {waitingColumns.map((c) => <option key={c.id} value={c.id}>{c.label} ({c.n})</option>)}
             </select>
-            <button type="button" className={btn} disabled={!waitingColumns.some((c) => c.id === useColumn)} onClick={() => resolve(pending.filter((s) => s.column === useColumn), "used")}>Use all in column</button>
+            <button type="button" className={btn} disabled={!waitingColumns.some((c) => c.id === useColumn)} onClick={() => resolve(pending.filter((s) => s.column === useColumn), "used")}>Use column</button>
           </span>
         </div>
       )}
@@ -336,7 +387,7 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
                       {ref && (ref.link ? <a href={ref.link} target="_blank" rel="noopener noreferrer" className="block text-xs text-navy/70 hover:text-cobalt">{ref.title}</a> : <span className="block text-xs text-navy/70">{ref.title}</span>)}
                       {ref?.journal && <span className="block text-xs text-navy/55">{ref.journal}{ref.year ? ` ${ref.year}` : ""}</span>}
                       {st === "error" && <span className="mt-1 block text-xs text-red-700">Not saved</span>}
-                      {waiting.length > 0 && canWrite && <button type="button" onClick={() => resolve(waiting, "used")} className="mt-1.5 rounded-md border border-cobalt px-2 py-1 text-xs font-medium text-cobalt hover:bg-cobalt hover:text-white">Use all {waiting.length}</button>}
+                      {waiting.length > 0 && canWrite && <button type="button" onClick={() => resolve(waiting, "used")} className="mt-1.5 rounded-md border border-cobalt px-2 py-1 text-xs font-medium text-cobalt hover:bg-cobalt hover:text-white">Use this study&apos;s {waiting.length}</button>}
                       <button type="button" aria-expanded={isOpen} onClick={() => setOpen((s) => { const n = new Set(s); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })}
                         className="mt-2 flex min-h-9 w-full items-center gap-1 text-xs font-medium text-cobalt md:hidden">
                         <ChevronDown className={`h-4 w-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" /> {isOpen ? "Hide notes" : `Notes: ${filled} of ${columns.length}${waiting.length ? `, ${waiting.length} to check` : ""}`}
@@ -349,12 +400,12 @@ export function EvidenceTable({ studyId, studyTitle, references, initialRows, ca
                       return (
                         <td key={c.id} className={`md:px-1 md:py-1 ${isOpen ? "max-md:block max-md:pt-2" : "max-md:hidden"}`}>
                           <span className="mb-0.5 block text-xs font-medium text-navy/70 md:hidden" aria-hidden="true">{c.label}</span>
-                          {canWrite && !text.trim() && sug?.state === "suggested" && <SuggestedValue s={sug} name={name} onUse={() => resolve([sug], "used")} onDismiss={() => resolve([sug], "dismissed")} />}
+                          {canWrite && isBlank(c.id, text) && sug?.state === "suggested" && <SuggestedValue s={sug} name={name} onUse={() => resolve([sug], "used")} onDismiss={() => resolve([sug], "dismissed")} />}
                           {canWrite ? (
                             <textarea aria-label={name} rows={2} maxLength={MAX_CELL} value={text}
                               onChange={(e) => edit(r.id, c.id, e.target.value)} onBlur={() => { if (dirty.current.has(r.id)) void flush(r.id); }}
                               placeholder={sug?.state === "not_stated" ? (sug.source === "pdf" ? "Not stated in the PDF" : "Not in the abstract") : sug?.state === "unchecked" ? "No value could be confirmed" : undefined}
-                              className={`w-full rounded border border-navy/20 bg-white p-1.5 text-navy [field-sizing:content] placeholder:text-navy/45 focus:border-cobalt focus:outline-none max-md:text-sm md:min-w-[9rem] md:text-xs ${sug?.state === "suggested" && !text.trim() ? "" : "md:min-h-20"}`} />
+                              className={`w-full rounded border border-navy/20 bg-white p-1.5 text-navy [field-sizing:content] placeholder:text-navy/45 focus:border-cobalt focus:outline-none max-md:text-sm md:min-w-[9rem] md:text-xs ${sug?.state === "suggested" && isBlank(c.id, text) ? "" : "md:min-h-20"}`} />
                           ) : <p className="whitespace-pre-line p-1.5 text-xs text-navy">{text}</p>}
                           {sug?.state === "used" && text.trim() === sug.value && <UsedSource s={sug} />}
                         </td>
