@@ -17,6 +17,7 @@ import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeF
 import { Hint } from "@/components/ds/hint";
 import { FullText } from "@/components/literature/full-text";
 import { QuestionSearch, type QuestionRun } from "@/components/literature/question-search";
+import { ambiguousTerm, withMeaning } from "@/lib/literature/abbreviations";
 import { MAX_KEYWORDS } from "@/lib/literature/question-query";
 import { getLibraryAccess, pdfsInLibraryForDois, savePdfFromDoi } from "@/app/library/actions";
 import { createPdfQueue, pdfSummaryText, type PdfCandidate, type PdfQueueState } from "@/lib/literature/save-pdfs";
@@ -64,6 +65,9 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [source, setSource] = useState<SearchSource>("all");
   const [form, setForm] = useState<Form>(EMPTY);
   const [result, setResult] = useState<SearchResult | null>(null);
+  /** The search and project the result on screen came from. */
+  const [shown, setShown] = useState<Snapshot | null>(null);
+  const [shownStudy, setShownStudy] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The search that failed, so it can be run again or on another database. */
@@ -103,7 +107,9 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [send, setSend] = useState<{ busy: boolean; ok: boolean; text: string; studyId?: string; collectionId?: string; collectionName?: string; reviewNote?: string; tally?: SendTally; remaining?: Work[] } | null>(null);
   const router = useRouter();
   const abortRef = useRef<AbortController | null>(null);
+  /** The project searches are run from: the one in the address or picked here, never the one Save starts on by default. */
   const studyRef = useRef("");
+  const picked = useRef(false);
   const restored = useRef(false);
   /** The search last run, which is the one on screen. */
   const lastSnap = useRef<Snapshot>({ source: "all", form: EMPTY, chase: null });
@@ -118,6 +124,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     abortRef.current = ctl;
     setLoading(true); setError(null);
     const q = apiQuery(snap, page, 20, defaults);
+    if (snap.source === "all" && studyRef.current && !snap.form.ownOrder) q.set("study", studyRef.current);
     lastSnap.current = snap;
     if (history !== "none") {
       const url = `${window.location.pathname}?${searchToUrl(snap, page, studyRef.current)}`;
@@ -127,7 +134,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
       const res = await fetch(`/api/literature/search?${q}`, { signal: ctl.signal });
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? "The search failed."); setFailed({ snap, page, status: res.status }); setResult(null); }
-      else { setFailed(null); setResult(data as SearchResult); sendEvent({ e: "literature_search", p: window.location.pathname }); }
+      else { setFailed(null); setShown(snap); setShownStudy(studyRef.current); setResult(data as SearchResult); sendEvent({ e: "literature_search", p: window.location.pathname }); }
     } catch (e) {
       if ((e as Error).name !== "AbortError") { setError("Could not reach the search service. Check your connection and try again."); setFailed({ snap, page, status: 0 }); setResult(null); }
     } finally {
@@ -140,6 +147,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   /** Puts the search held in the address bar on screen, and runs it when there is one. */
   const restore = useCallback((search: string) => {
     const u = searchFromUrl(search);
+    if (u.study) { studyRef.current = u.study; picked.current = true; }
     setSource(u.snap.source); setForm(u.snap.form); setChase(u.snap.chase);
     if (u.hasSearch) void runSnap(u.snap, u.page, "none");
     else { abortRef.current?.abort(); setResult(null); setError(null); }
@@ -176,7 +184,9 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
       const wanted = new URLSearchParams(window.location.search).get("study") ?? "";
       setSignedIn(inNow);
       setStudies(st);
-      setStudyId(st.some((x) => x.id === wanted) ? wanted : st[0]?.id ?? "");
+      const known = st.some((x) => x.id === wanted);
+      if (!known) { picked.current = false; studyRef.current = ""; }
+      setStudyId(known ? wanted : st[0]?.id ?? "");
       if (inNow) getLibraryAccess().then((p) => { if (live) setProxyPrefix(p); }).catch(() => {});
     }).catch(() => {});
     const onPop = () => restore(window.location.search);
@@ -204,10 +214,10 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
 
   // The chosen project: keep it in the address, and load its collections and what it already holds.
   useEffect(() => {
-    studyRef.current = studyId;
     if (!studyId) return;
+    if (picked.current) studyRef.current = studyId;
     const q = new URLSearchParams(window.location.search);
-    if (q.get("study") !== studyId) { q.set("study", studyId); window.history.replaceState(null, "", `${window.location.pathname}?${q}`); }
+    if (picked.current && q.get("study") !== studyId) { q.set("study", studyId); window.history.replaceState(null, "", `${window.location.pathname}?${q}`); }
     let live = true;
     getLiteratureContext(studyId).then((c) => { if (live) { setContext(c); setCollectionId(c.collections.find((x) => c.reviewCollectionIds.includes(x.id))?.id ?? ""); } }).catch(() => {});
     return () => { live = false; };
@@ -332,6 +342,15 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     void runSnap(snap, 1, "push");
   };
 
+  const pickStudy = (id: string) => { picked.current = true; setStudyId(id); };
+
+  /** Runs the search on screen again with one change to it. */
+  const rerun = (change: Partial<Form>) => {
+    const snap: Snapshot = { ...lastSnap.current, form: { ...lastSnap.current.form, ...change } };
+    setSource(snap.source); setForm(snap.form); setChase(snap.chase);
+    void runSnap(snap, 1, "push");
+  };
+
   /** Citation chasing: the papers that cite this one, or the papers it cites. Other search fields narrow the list further. */
   const startChase = (w: Work, mode: Chase["mode"]) => {
     if (!w.openalexId) return;
@@ -378,6 +397,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     setCreating(false);
     if (!r.id) { setSaveMsg({ ok: false, text: r.error ?? "Could not create the project." }); return; }
     setStudies([{ id: r.id, title: r.title ?? newTitle.trim() }]);
+    picked.current = true;
     setStudyId(r.id);
     setNewTitle("");
   }
@@ -460,6 +480,9 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     : failedDbs.length ? `${failedDbs.join(" and ")} could not be searched just now. Search again before sending the whole search, so the log covers every database.`
     : !result?.works.length ? "This search found no records to send." : "";
   const links = externalSearches(form);
+  // The search on screen, kept with its result so the choice of meaning is about what was searched, not what is being typed.
+  const unclear = useMemo(() => (result && shown && !shown.form.advanced && !shown.chase ? ambiguousTerm(shown.form.keywords, result.works) : null), [result, shown]);
+  const orderedFor = studies.find((x) => x.id === shownStudy)?.title;
 
   return (
     <div>
@@ -471,7 +494,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
           <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => {
               const nextChase = s === "openalex" ? chase : null;
               setSource(s); setResult(null); setError(null); setFailed(null); setChase(nextChase);
-              window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source: s, form, chase: nextChase }, 1, studyId)}`);
+              window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source: s, form, chase: nextChase }, 1, studyRef.current)}`);
             }}
             className={`shrink-0 rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
             {s === "all" ? "All" : SOURCE_INFO[s].name}
@@ -571,7 +594,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
       {chase && source === "openalex" && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-cobalt/40 bg-soft/50 p-3 text-sm text-navy">
           <span className="min-w-0 flex-1">{chase.mode === "citing" ? "Papers that cite" : "Papers cited by"}: <span className="font-medium">{chase.title}</span>. Other fields above narrow this list.</span>
-          <button type="button" className={btn} onClick={() => { setChase(null); setResult(null); window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source, form, chase: null }, 1, studyId)}`); }}>Clear</button>
+          <button type="button" className={btn} onClick={() => { setChase(null); setResult(null); window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source, form, chase: null }, 1, studyRef.current)}`); }}>Clear</button>
         </div>
       )}
 
@@ -636,6 +659,22 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
                 </p>
               )
             )}
+            {unclear && (
+              <div className="mt-3 rounded-lg border border-cobalt/40 bg-soft/50 p-3 text-sm text-navy">
+                <p>{unclear.term} has more than one meaning in these papers. Which do you mean?</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {unclear.meanings.map((m) => (
+                    <button key={m.phrase} type="button" disabled={loading} className={`${btn} bg-white`} onClick={() => rerun({ keywords: withMeaning(shown!.form.keywords, unclear.term, m.phrase).slice(0, MAX_KEYWORDS) })}>{m.phrase}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {result.forProject && (
+              <p className="mt-1 text-sm text-navy/70">Ordered for {orderedFor ? <span className="text-navy">{orderedFor}</span> : "your project"}. <button type="button" className="text-cobalt underline" disabled={loading} onClick={() => rerun({ ownOrder: true })}>Order by the search only</button></p>
+            )}
+            {!result.forProject && result.perSource && shown?.form.ownOrder && shown.form.sort === "relevance" && orderedFor && (
+              <p className="mt-1 text-sm text-navy/70">Ordered by the search only. <button type="button" className="text-cobalt underline" disabled={loading} onClick={() => rerun({ ownOrder: false })}>Order for your project</button></p>
+            )}
             {result.searchedAs && <p className="mt-1 text-sm text-navy/70">Searched as: <span className="text-navy">{result.searchedAs}</span></p>}
             {result.notes.map((n) => <p key={n} className="mt-1 text-xs text-navy/60">{n}</p>)}
             {result.queryTranslation && (
@@ -655,7 +694,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
             {studies.length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                 <label htmlFor="lit-log-study" className="text-navy/70">For a review, record this search in</label>
-                <select id="lit-log-study" className="rounded border border-navy/25 bg-white px-2 py-1 text-xs text-navy" value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}</select>
+                <select id="lit-log-study" className="rounded border border-navy/25 bg-white px-2 py-1 text-xs text-navy" value={studyId} onChange={(e) => pickStudy(e.target.value)}>{studies.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}</select>
                 <button type="button" className={btn} onClick={() => void logThis()}>Log this search</button>
                 <button type="button" className={btn} aria-expanded={sendOpen} aria-controls="lit-send" onClick={() => setSendOpen((o) => !o)}><Send className="h-3.5 w-3.5" aria-hidden="true" /> Send whole search to Screening</button>
                 {logMsg && <span role="status" className={logMsg.ok ? "text-teal-ink" : "text-red-700"}>{logMsg.text}</span>}
@@ -776,7 +815,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
               ) : (
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-study-pick" className="block text-xs font-medium text-navy/70">Project</label>
-                    <select id="lit-study-pick" className={input} value={studyId} onChange={(e) => setStudyId(e.target.value)}>{studies.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}</select></div>
+                    <select id="lit-study-pick" className={input} value={studyId} onChange={(e) => pickStudy(e.target.value)}>{studies.map((st) => <option key={st.id} value={st.id}>{st.title}</option>)}</select></div>
                   {context.collections.length > 0 && (
                     <div className="min-w-0 flex-1 basis-48"><label htmlFor="lit-collection" className="block text-xs font-medium text-navy/70">Collection</label>
                       <select id="lit-collection" className={input} value={collectionId} onChange={(e) => setCollectionId(e.target.value)}>
