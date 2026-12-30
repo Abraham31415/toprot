@@ -9,8 +9,9 @@ import { rememberReturnPath } from "@/app/auth/actions";
 type Provider = "google" | "azure";
 
 const NAME: Record<Provider, string> = { google: "Google", azure: "Microsoft" };
-// Microsoft gives Supabase the person's email only when "email" is asked for; openid and profile bring their name.
-const SCOPES: Partial<Record<Provider, string>> = { azure: "email openid profile" };
+// Microsoft gives Supabase the person's email only when "email" is asked for, and their name with "profile"
+// (Supabase adds "openid" itself).
+const SCOPES: Partial<Record<Provider, string>> = { azure: "email profile" };
 
 /** A button that signs in through Supabase with Google or Microsoft. `next`: a path from safeNext to return to afterwards. */
 export function OAuthSignInButton({ provider, label, icon, next }: { provider: Provider; label: string; icon: ReactNode; next?: string | null }) {

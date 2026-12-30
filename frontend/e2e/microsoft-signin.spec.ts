@@ -4,7 +4,7 @@ import { needsTestDatabase } from "./helpers/env";
 
 // "Sign in with Microsoft" on the log-in and sign-up pages. The CI Supabase has its Azure provider switched on with a made-up
 // client id, so the button shows; pressing it must send the browser to Microsoft's sign-in for any account (the "common" tenant),
-// asking for the email. Microsoft itself is never contacted: the request is answered here.
+// asking for the email and name. Microsoft itself is never contacted: the test stops at Supabase's redirect.
 needsTestDatabase();
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -16,17 +16,21 @@ test("the Microsoft button sits with Google on log-in and sign-up and goes to Mi
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await expectHealthyPage(page, errors);
 
-  let authorize: URL | null = null;
-  await page.route(/^https:\/\/login\.microsoftonline\.com\//, async (route) => {
-    authorize = new URL(route.request().url());
+  // Supabase's authorize address answers with a redirect to Microsoft. The test reads that redirect and stops there.
+  let microsoft: URL | null = null;
+  await page.route(/\/auth\/v1\/authorize\?/, async (route) => {
+    const res = await route.fetch({ maxRedirects: 0 });
+    const location = res.headers()["location"];
+    microsoft = location ? new URL(location) : null;
     await route.fulfill({ status: 200, contentType: "text/html", body: "<title>Microsoft</title><h1>Microsoft sign-in</h1>" });
   });
   await button.click();
   await expect(page.getByRole("heading", { name: "Microsoft sign-in" })).toBeVisible();
-  const url = authorize as URL | null;
+  const url = microsoft as URL | null;
+  expect(url?.host).toBe("login.microsoftonline.com");
   expect(url?.pathname).toBe("/common/oauth2/v2.0/authorize");
   expect(url?.searchParams.get("client_id")).toBe("e2e-test-client");
-  expect(url?.searchParams.get("scope") ?? "").toContain("email");
+  expect((url?.searchParams.get("scope") ?? "").split(" ")).toEqual(expect.arrayContaining(["openid", "email", "profile"]));
 
   await page.goto("/register");
   await expect(page.getByRole("button", { name: "Continue with Microsoft" })).toBeVisible();
