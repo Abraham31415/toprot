@@ -18,7 +18,8 @@ export const CLIPS = {
   calculator: app("calculator", "Working out a sample size with the free calculator, with its formula and reference.", 960, 664),
 } satisfies Record<string, ClipSource>;
 
-export const WALKTHROUGH: ClipSource & { duration: string } = {
-  src: "/video/walkthrough.mp4", poster: "/video/walkthrough.webp", width: 1280, height: 720, duration: "2 min 10 s",
-  label: "A walkthrough of one study in ToProt: creating the project, finishing the protocol, filling in the questionnaire, importing a dataset, running a planned analysis, starting the dissertation, and turning it into a journal article.",
+/** Spoken over, with soft sounds on the clicks and title cards. The subtitles are the voice's own words. */
+export const WALKTHROUGH: ClipSource & { duration: string; subtitles: string } = {
+  src: "/video/walkthrough.mp4", poster: "/video/walkthrough.webp", width: 1280, height: 720, duration: "2 min 57 s", subtitles: "/video/walkthrough.vtt",
+  label: "A walkthrough of one study in ToProt: choosing a study design, searching the literature, filling an evidence table, drafting the protocol with AI, collecting data, running the planned analysis and drawing plots, writing the dissertation, and turning it into a journal article. It ends with a systematic review: screening, the PRISMA diagram and a forest plot.",
 };
