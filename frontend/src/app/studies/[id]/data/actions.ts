@@ -411,9 +411,9 @@ export async function saveResultChart(studyId: string, analysisId: string, chart
 
 /** Checks that the plan includes an export format and records it (exports are metered and audited, but contain no research data). */
 /** Every export the plans can include: ds_plan_limits.exports holds these. */
-export type ExportFormat = "csv" | "svg" | "png" | "python" | "xlsx" | "dta" | "sav" | "r" | "do";
-const EXPORT_FORMATS: ExportFormat[] = ["csv", "svg", "png", "python", "xlsx", "dta", "sav", "r", "do"];
-const EXPORT_LABEL: Record<ExportFormat, string> = { csv: "CSV", svg: "SVG", png: "PNG", python: "Python", xlsx: "Excel", dta: "Stata", sav: "SPSS", r: "R script", do: "Stata do-file" };
+export type ExportFormat = "csv" | "svg" | "png" | "python" | "xlsx" | "dta" | "sav" | "redcap" | "r" | "do";
+const EXPORT_FORMATS: ExportFormat[] = ["csv", "svg", "png", "python", "xlsx", "dta", "sav", "redcap", "r", "do"];
+const EXPORT_LABEL: Record<ExportFormat, string> = { csv: "CSV", svg: "SVG", png: "PNG", python: "Python", xlsx: "Excel", dta: "Stata", sav: "SPSS", redcap: "REDCap", r: "R script", do: "Stata do-file" };
 
 export async function authorizeExport(studyId: string, format: ExportFormat, what: string): Promise<Result<null>> {
   try {

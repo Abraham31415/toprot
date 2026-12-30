@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FORMAT_ENTITLEMENT } from "@/lib/datastudio/write";
 import type { Catalog, PlanView } from "../catalog";
 import { annualSaving, comparisonTable, limitsByPlan, moreLimits, offeredOnPricing, planCards, sizeText, teamTerms, type LimitsByPlan } from "../plan-display";
 
@@ -96,6 +97,10 @@ describe("pricing display", () => {
     expect(row("Storage")).toEqual(["250 MB", "5 GB", "20 GB", "20 GB, shared"]);
     expect(row("Exports")).toEqual(["CSV", "CSV, SVG, PNG, Python", "CSV, SVG, PNG, Python", "CSV, SVG, PNG, Python"]);
     expect(row("Merge and append datasets")).toEqual([false, true, true, true]);
+    // Every export format has a name of its own, not its code in capitals.
+    const all = [...new Set(["csv", "svg", "png", "python", ...Object.values(FORMAT_ENTITLEMENT)])];
+    const full = comparisonTable(catalog, team, { limits: { ...limits, pro: { ...limits.pro!, exports: all } } });
+    expect(full.rows.find((r) => r.label === "Exports")!.values[1]).toBe("CSV, SVG, PNG, Python, Excel, Stata, SPSS, REDCap, R, Stata do-file");
 
     const [free, pro, adv, tm] = planCards(catalog, team, { limits });
     expect(free.figures.map((f) => f.label)).toEqual(["AI credits to start", "projects", "statistical methods", "rows per dataset"]);

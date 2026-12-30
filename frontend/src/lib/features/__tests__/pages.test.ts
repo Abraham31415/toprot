@@ -201,14 +201,14 @@ describe("what the feature pages say matches the app", () => {
     expect(kinds).toEqual(expect.arrayContaining(["histogram", "box", "bar", "scatter", "means"]));
   });
 
-  it("Data Studio: the formats it saves, with REDCap only as a source of data", () => {
+  it("Data Studio: the formats it saves", () => {
     const text = software("data-studio", OFF);
-    expect(new Set(DATASET_FORMATS.map((f) => f.id.replace("_labels", "")))).toEqual(new Set(["csv", "xlsx", "dta", "sav", "r", "do"]));
+    expect(new Set(DATASET_FORMATS.map((f) => f.id.replace("_labels", "")))).toEqual(new Set(["csv", "xlsx", "dta", "sav", "redcap", "r", "do"]));
     expect(text).toMatch(/Import \.xlsx, \.csv, \.dta and \.sav files/);
     expect(text).toMatch(/R script or Stata do-file/);
-    // Datasets are not exported to REDCap. If that is added, say so on the page.
-    expect(text).toMatch(/^REDCap and KoBoToolbox: Import the CSV or Excel file they export/m);
-    expect(DATASET_FORMATS.some((f) => /redcap/i.test(f.label))).toBe(false);
+    // REDCap works both ways: its files can be imported, and a dataset can be exported to it.
+    expect(text).toMatch(/^REDCap and KoBoToolbox: Import the CSV or Excel file they export.* Paid plans also export a dataset to REDCap/m);
+    expect(answer("data-studio", /What can I export/)).toMatch(/Paid plans add Excel, Stata and SPSS files, a REDCap data dictionary with the data/);
   });
 
   it("Dissertation Builder: the chapters of the dissertation outline", () => {

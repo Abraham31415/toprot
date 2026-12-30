@@ -24,6 +24,8 @@ const col = (x: Dataset, name: string) => x.columns[x.variables.findIndex((v) =>
 describe("dataset exports", () => {
   it("lists every format with a plan entitlement", () => {
     for (const f of DATASET_FORMATS) expect(FORMAT_ENTITLEMENT[f.id]).toBeTruthy();
+    expect(DATASET_FORMATS.map((f) => f.id).sort()).toEqual(Object.keys(FORMAT_ENTITLEMENT).sort());
+    expect(DATASET_FORMATS.find((f) => f.id === "redcap")).toEqual({ id: "redcap", label: "REDCap (.zip)" }); // redcap.test.ts reads its files back
   });
 
   it("Stata: a valid 118 file that reads back with labels, missing values and dates", async () => {

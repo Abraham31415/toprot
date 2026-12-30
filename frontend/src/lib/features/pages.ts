@@ -166,7 +166,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
     ],
     worksWith: [
       { name: "Excel, CSV, Stata and SPSS", text: "Import .xlsx, .csv, .dta and .sav files. Every plan exports to CSV, and paid plans to the other formats." },
-      { name: "REDCap and KoBoToolbox", text: "Import the CSV or Excel file they export. Columns named as in your ToProt questionnaire or protocol can take its labels in one step." },
+      { name: "REDCap and KoBoToolbox", text: "Import the CSV or Excel file they export. Columns named as in your ToProt questionnaire or protocol can take its labels in one step. Paid plans also export a dataset to REDCap, as a data dictionary with the data to import." },
       { name: "Python, R and Stata scripts", text: "Paid plans export a Python script that repeats an analysis, and the dataset with an R script or Stata do-file that applies its labels." },
       { needs: "drives", name: "{drives}", text: "Connect your account to open a data file from there, or to save a copy of the dataset." },
     ],
@@ -189,7 +189,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
       { q: "How do I know the results are right?", a: "Most methods are tested automatically against reference values from SciPy, statsmodels, NumPy or R. Each result also lists its assumptions and warnings, so you can judge whether the method suits your data." },
       { q: "Can it replace SPSS or Stata?", a: "For the methods it includes, yes. It does not run your own R, Stata or Python code, and it has no repeated-measures ANOVA, factor analysis or survey weighting. Paid plans export the dataset to SPSS, Stata and R, so you can continue there." },
       { q: "Do I need a protocol in ToProt first?", a: "No. Create a project, import your data and start. With a protocol, your planned analyses are listed and its variables can be linked to your columns." },
-      { q: "What can I export?", a: "Tables can be copied into Word on every plan, and result tables, datasets and data dictionaries download as CSV. Paid plans add Excel, Stata and SPSS files, SVG and PNG charts, and scripts for Python, R and Stata." },
+      { q: "What can I export?", a: "Tables can be copied into Word on every plan, and result tables, datasets and data dictionaries download as CSV. Paid plans add Excel, Stata and SPSS files, a REDCap data dictionary with the data to import, SVG and PNG charts, and scripts for Python, R and Stata." },
       { q: "Who can see my data?", a: "You and the people you add to the project. ToProt does not sell your data or use it for advertising. If your ethics approval requires it, remove names and other identifiers before you import a file." },
       { q: "Is Data Studio free?", a: "The common tests are free, with limits on rows, datasets and analyses a day. More methods, larger datasets and chart files come with paid plans. The pricing page lists the limits." },
     ],

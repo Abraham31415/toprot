@@ -157,7 +157,7 @@ role-based permissions, team administration), not exclusive access to statistica
 | Analyses per person per project per day | 60 | 600 | 1,500 | 1,500 |
 | Method tier | basic | standard | advanced | advanced |
 | Methods | descriptives, Table 1, frequencies, normality, crosstabs, t-tests, one-way ANOVA, nonparametric tests, correlation | + linear, logistic, multinomial and ordinal regression, Poisson/negative binomial/gamma GLMs, factorial ANOVA and ANCOVA, epidemiology 2x2, age standardisation and SMR, diagnostic accuracy, ROC, kappa, **reliability (alpha, ICC), Bland-Altman**, Friedman, McNemar, Cochran's Q, partial correlation, bootstrap CIs, permutation tests | every method: + survival (Kaplan-Meier, log-rank, Cox), Mantel-Haenszel, PCA | same as Advanced |
-| Exports | CSV | CSV, SVG, PNG, Python | CSV, SVG, PNG, Python | CSV, SVG, PNG, Python |
+| Exports | CSV | CSV, Excel, Stata, SPSS, REDCap, R, Stata do-file, SVG, PNG, Python | same as Pro | same as Pro |
 | AI analyst | no | yes (AI credits) | yes (AI credits) | yes (AI credits) |
 
 **Team limits equal Advanced** (`20261202090000_ds_account_storage.sql`), except that the account storage total (20 GB, `20270312090000_team_storage_20gb.sql`) is shared by the team.
@@ -168,6 +168,10 @@ total, and every other project counts against its owner's total. Deleted dataset
 numbers; the Data Studio page shows them, and `prepareUpload` refuses an upload early when the account is already full.
 **Merge and append** are refused by the `combineDatasets` server action on plans without `ds_plan_limits.can_combine` (Free), before any
 data is read; the browser hides the panel too.
+
+**Export formats** are checked by the `authorizeExport` server action against `ds_plan_limits.exports`; the file itself is made in the
+browser. `20270228090000_ds_more_exports.sql` added Excel, Stata, SPSS, R and the Stata do-file to the paid plans, and
+`20270328090000_ds_redcap_export.sql` adds REDCap to every plan that has SPSS. Apply the second before deploying the code that offers it.
 
 **Where entitlements live.** `frontend/src/lib/datastudio/entitlements.ts` is the single place that compares tiers: `canUseMethod` (browser
 locks), `checkMethodAccess` (the `runAnalysisAction` server action, before any data is loaded or metered), `upgradePrompt`, and
@@ -196,7 +200,8 @@ select ds_admin_overview(30);                                              -- us
 - Upload validation: extension allow-list, magic-byte sniffing (binary-as-text and OLE/zip mismatches refused), size limit before and after
   upload, zip-bomb guards in the XLSX reader (declared size, entry count, total expansion), row/column limits enforced during parsing.
 - Expressions for computed variables and filters use an in-repo parser and evaluator; nothing reaches `eval` or `Function` (tested).
-- CSV exports neutralise formula injection (`= + - @` tab and CR prefixes) while leaving numbers alone (tested).
+- CSV exports neutralise formula injection (`= + - @` tab and CR prefixes) while leaving numbers alone (tested). The data file of the
+  REDCap export is the exception: only REDCap reads it and would store the added apostrophe, so it holds the exact values (section 11).
 - Raw uploads are deleted after import; deleted datasets have their files removed from storage.
 - No user-supplied code is executed anywhere. Python scripts are exported for the user to run themselves.
 - AI: aggregated results only; the exact text sent is shown to the user; untrusted user context is length-limited and passed through the
@@ -271,6 +276,8 @@ Legend: **Done** = interface, server logic, validation, persistence and automate
 - Stata (.dta, formats 114, 115 and 117 to 119) and SPSS (.sav, plain or bytecode-compressed), read by the app's own readers in
   lib/datastudio/parse/dta.ts and sav.ts, keeping variable labels, value labels, missing codes, measures and dates. SPSS portable (.por),
   zlib-compressed SPSS (.zsav), Stata 9 and older, Parquet and .xls are not read; the import screen explains what to do instead.
+- Dataset exports (`lib/datastudio/write/`), made in the browser: CSV and Excel (codes or labels), Stata (.dta), SPSS (.sav), REDCap (data
+  dictionary and data, section 11), and the CSV with an R script or a Stata do-file that applies the labels and missing codes.
 - Meta-analysis (`meta_analysis`) of study-level rows: odds ratios, risk ratios and risk differences from counts, mean and standardised mean
   differences, or estimates with standard errors; common-effect or random-effects (DerSimonian-Laird or REML) models with Q, I², tau², a
   prediction interval and a forest plot, checked against metafor.
@@ -309,3 +316,44 @@ Legend: **Done** = interface, server logic, validation, persistence and automate
 3. When mixed models or multiple imputation are needed: a paid, isolated Python worker (statsmodels) with a queue, called with a dataset
    version id and returning a structured result in the same `AnalysisResult` format. Budget: a small always-on instance (Render Starter or
    Fly.io shared CPU, about 7 to 10 USD a month) rather than the free tier.
+
+## 11. REDCap export
+
+`lib/datastudio/write/redcap.ts` makes `<name> REDCap.zip`: `1 <name> data dictionary.csv` (18 columns, uploaded first), `2 <name> data.csv`
+(for the Data Import Tool) and `Read me first.txt` (the steps, and every change made to the names and values). **It has not been tried in a
+real REDCap**, as there was none to test against. The rules below come from published help, and `__tests__/redcap.test.ts` reads both files
+back and holds them to these rules, on awkward data and on random datasets.
+
+| REDCap's rule | What the export does |
+|---|---|
+| Uploading a data dictionary replaces the fields a project has | The steps, and the message on screen, say to use a new, empty project |
+| Field names: a-z, 0-9 and `_`; a letter first, no `_` last, no `___` (`__` becomes `_`); unique; not a reserved word or `<form>_complete`; a warning above 26 characters, an error above 100 | Names are made lower-case and tidied in both files. Reserved, one-letter and `redcap_` names get `v_` in front. The old name goes in the Field Annotation |
+| The first field is the record ID: text, up to 100 characters, without `+ & # '` or line breaks. Rows that share one are refused, or merged by older versions | The variable with the role id, if every row has its own value (capitals, accents and spaces do not count). Otherwise the rows are numbered in `record_id` and the ID is an ordinary field |
+| New projects number new records themselves, which some versions do not let you turn off once there are records. Record IDs show in web addresses, so they should not identify a person | The text file says both when the person's own IDs are the record IDs |
+| Answer options are `code, label \| code, label`; a code holds letters, digits, dots, hyphens and underscores; a value that is not a code is refused | A labelled variable is a radio field, or a drop-down list above 10 options. Up to 20 unlabelled values become options that show the code. On a scale, or with more of them, it is a number or text field with the labels in the Field Note |
+| Validation is for text fields only: `integer`, `number`, `date_ymd`, `datetime_ymd`, `datetime_seconds_ymd`; a value that does not match is refused | Chosen from the values in the column. A date column with other text in it is a text field. Numbers have no exponent |
+| A value outside the minimum or maximum gives a warning and is imported | The valid range goes with number fields; the text file counts the values outside it |
+| Labels are shown as HTML; `\|` separates answer options | `\|` becomes `/`, `<=` becomes `≤`, and a space follows any other `<` |
+| Large files can run out of memory (REDCap's FAQ mentions 500 KB) | From 0.5 MB, the text file suggests the background import, or splitting the file |
+
+Missing codes stay in the data, as answer options or explained in the Field Note. A date field cannot hold a code such as NA, and an answer
+option cannot hold one such as N/A: those cells are left empty, and the person is told on screen and in the text file. A "choose all that
+apply" question stays one 0/1 field for each option, as Data Studio stores it. Measurement levels, roles, formulas, protocol links and
+checkbox fields are not carried over.
+
+The data file holds the exact values, without the apostrophe `csvCell()` puts before text such as `=5`; in the dictionary such text gets a
+space in front, which does not show in REDCap. In both files a backslash before a quotation mark gets a space after it: PHP's CSV reader,
+which REDCap may use with its default settings, would otherwise miss the end of the cell.
+
+Sources, read in December 2026:
+[REDCap's Help & FAQ, copy of UT Southwestern](https://www.utsouthwestern.edu/edumedia/edufiles/research/center_translational_medicine/redcap-faq.pdf),
+[Vanderbilt's Data Dictionary guide, copy of the University of Chicago](https://cri.uchicago.edu/wp-content/uploads/2015/12/REDCap-Data-Dictionary.pdf),
+[Women's College Hospital user guide](https://www.womensacademics.ca/wp-content/uploads/2022/12/REDCap-WCH-User-Guide-V1.0-26OCT2022.pdf),
+[UConn Health on the Data Import Tool](https://health.uconn.edu/clinical-research-center/wp-content/uploads/sites/50/2023/06/DATA-IMPORT-TOOL.pdf),
+the REDCap knowledge base checked by its author against version 17.6.5
+([data dictionary](https://bdeveer.github.io/REDCap_KB_RAG/RC-FD-03_Data-Dictionary/),
+[its columns](https://bdeveer.github.io/REDCap_KB_RAG/RC-FD-08_Data-Dictionary-Column-Reference-and-Advanced-Techniques/),
+[validation](https://bdeveer.github.io/REDCap_KB_RAG/RC-DE-05_Field-Validations/),
+[CSV import](https://bdeveer.github.io/REDCap_KB_RAG/RC-IMP-04_Record-Data-CSV-Import/),
+[record names](https://bdeveer.github.io/REDCap_KB_RAG/RC-API-03_Import-Records/)), and
+[PHP's fgetcsv](https://www.php.net/manual/en/function.fgetcsv.php).

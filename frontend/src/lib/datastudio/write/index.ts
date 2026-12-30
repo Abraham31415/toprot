@@ -5,21 +5,22 @@ import { zipSync, strToU8 } from "fflate";
 import { datasetToCsv } from "../export";
 import type { Dataset } from "../types";
 import { writeDta } from "./dta";
+import { redcapFiles } from "./redcap";
 import { rScript, stataDo, stataNames } from "./scripts";
 import { writeSav } from "./sav";
 import { writeXlsx } from "./xlsx";
 
-export type DatasetFormat = "csv" | "csv_labels" | "xlsx" | "xlsx_labels" | "dta" | "sav" | "r" | "do";
+export type DatasetFormat = "csv" | "csv_labels" | "xlsx" | "xlsx_labels" | "dta" | "sav" | "redcap" | "r" | "do";
 
 /** The plan entitlement each format needs (ds_plan_limits.exports). */
-export const FORMAT_ENTITLEMENT: Record<DatasetFormat, "csv" | "xlsx" | "dta" | "sav" | "r" | "do"> = {
-  csv: "csv", csv_labels: "csv", xlsx: "xlsx", xlsx_labels: "xlsx", dta: "dta", sav: "sav", r: "r", do: "do",
+export const FORMAT_ENTITLEMENT: Record<DatasetFormat, "csv" | "xlsx" | "dta" | "sav" | "redcap" | "r" | "do"> = {
+  csv: "csv", csv_labels: "csv", xlsx: "xlsx", xlsx_labels: "xlsx", dta: "dta", sav: "sav", redcap: "redcap", r: "r", do: "do",
 };
 
 export const DATASET_FORMATS: { id: DatasetFormat; label: string }[] = [
   { id: "csv", label: "CSV (codes)" }, { id: "csv_labels", label: "CSV (value labels)" },
   { id: "xlsx", label: "Excel (codes)" }, { id: "xlsx_labels", label: "Excel (value labels)" },
-  { id: "dta", label: "Stata (.dta)" }, { id: "sav", label: "SPSS (.sav)" },
+  { id: "dta", label: "Stata (.dta)" }, { id: "sav", label: "SPSS (.sav)" }, { id: "redcap", label: "REDCap (.zip)" },
   { id: "r", label: "R script with CSV" }, { id: "do", label: "Stata do-file with CSV" },
 ];
 
@@ -39,6 +40,14 @@ export function exportDataset(format: DatasetFormat, d: Dataset, base: string): 
     }
     case "dta": { const r = writeDta(d, { label: base }); return { bytes: r.bytes, mime: "application/x-stata-dta", filename: `${name}.dta`, notes: r.notes }; }
     case "sav": { const r = writeSav(d, { label: base }); return { bytes: r.bytes, mime: "application/x-spss-sav", filename: `${name}.sav`, notes: r.notes }; }
+    case "redcap": {
+      // A dataset's name can have 120 characters. The browser cuts file names there, which would take ".zip" away, and Windows cannot unzip
+      // very long paths, so these names are shorter. The text file has the full name.
+      const short = name.slice(0, 60).trim();
+      const r = redcapFiles(d, short, base);
+      const bytes = zipSync(Object.fromEntries(Object.entries(r.files).map(([file, text]) => [file, strToU8(text)])), { level: 6 });
+      return { bytes, mime: "application/zip", filename: `${short} REDCap.zip`, notes: r.notes };
+    }
     case "r": case "do": {
       const csv = `${name}.csv`;
       const script = format === "r" ? rScript(d, csv, base) : stataDo(d, csv, base);
