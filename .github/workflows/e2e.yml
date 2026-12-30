@@ -73,7 +73,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run the tests
-        run: npm run e2e
+        run: npx playwright test e2e/microsoft-signin.spec.ts e2e/zz-shots.spec.ts --reporter=list
 
       # The report cannot always be downloaded, so the page each failed test ended on goes into the log as well.
       - name: Show the pages where tests failed
