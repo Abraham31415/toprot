@@ -193,11 +193,11 @@ export default async function Home() {
 
       <Section id="demo" tone="white" labelledBy="demo-h">
         <Container>
-          <SectionHeader id="demo-h" align="center" eyebrow="See it at work" title="Follow one study from idea to article" lead="Create the project, write the protocol, build the questionnaire, import the data, run the analysis, then start the dissertation and the paper." />
+          <SectionHeader id="demo-h" align="center" eyebrow="See it at work" title="Follow one study from idea to article" lead="Create the project, write the protocol, collect the data, run the analysis, then start the dissertation and the paper." />
           <div className="mx-auto mt-10 max-w-4xl">
             <WalkthroughVideo clip={WALKTHROUGH} duration={WALKTHROUGH.duration} />
             <p className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-center">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal/10 px-2.5 py-0.5 text-xs font-semibold text-teal-ink"><span className="h-1.5 w-1.5 rounded-full bg-teal" aria-hidden="true" />Real run, recorded · shown 1.6× faster</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal/10 px-2.5 py-0.5 text-xs font-semibold text-teal-ink"><span className="h-1.5 w-1.5 rounded-full bg-teal" aria-hidden="true" />Real run, recorded · waits cut out</span>
               <span className="type-support">See how one research project moves through all five stages in ToProt.</span>
             </p>
             <div className="mt-6 flex justify-center"><ButtonLink href="/register" size="lg">Start your research project</ButtonLink></div>

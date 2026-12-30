@@ -1,17 +1,23 @@
 import type { Metadata } from "next";
-import { BarChart3, BookOpen, BrainCircuit, Calculator, Calendar, ClipboardCheck, ClipboardList, FilePenLine, FileText, Files, FlaskConical, GitMerge, Library, ListChecks, ListFilter, MessageSquareText, ShieldCheck, Sigma, Users } from "lucide-react";
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { ArrowRight, BrainCircuit, Calendar, ChevronDown, ClipboardCheck, FileText, Files, GitMerge, ListFilter, ShieldCheck, Users } from "lucide-react";
 import { PageShell } from "@/components/marketing/ui";
+import { ReportCharts } from "@/components/marketing/features/data-studio";
+import { Reviewed, UpdatesItself } from "@/components/marketing/features/dissertation-builder";
+import { DarkBand, Panel, PanelGrid } from "@/components/marketing/features/kit";
+import { Checklist, TheArticle } from "@/components/marketing/features/manuscript-builder";
+import { CitedTwoWays, DetailList, Details, PooledTrials, SearchResults } from "@/components/marketing/features/overview";
+import { ProtocolGlance, SizeForEachObjective } from "@/components/marketing/features/protocol-builder";
+import { SurveyGlance } from "@/components/marketing/features/questionnaire-builder";
 import { ResearchStack } from "@/components/marketing/research-stack";
 import { ButtonLink } from "@/components/ds/button";
-import { CTASection, FeatureCard, ResearchModuleCard } from "@/components/ds/card";
-import { Container, Section, SectionHeader } from "@/components/ds/layout";
-import { FeatureShowcase, ProductScreenshot, WorkflowSteps } from "@/components/ds/showcase";
+import { CTASection } from "@/components/ds/card";
+import { IconWrapper, type Tone } from "@/components/ds/icons";
+import { Container, Section } from "@/components/ds/layout";
 import { connectionsOn } from "@/lib/features/connections";
 import { featureHref, featurePagesFor } from "@/lib/features/pages";
 import { FEATURES } from "@/lib/site";
-import { SHOTS, type Shot } from "@/lib/screenshots";
-
-const shot = (s: Shot) => <ProductScreenshot {...s} sizes="(min-width: 1024px) 560px, 100vw" />;
 
 export const metadata: Metadata = {
   title: "Features: Protocol Builder, Statistics and References",
@@ -20,12 +26,14 @@ export const metadata: Metadata = {
   alternates: { canonical: "/features" },
 };
 
+// Every feature in FEATURES keeps its anchor (/features#slug), which other pages link to. The larger ones are drawn, in the order of a
+// study; the rest are cards that open. A feature with a page of its own links to it, and the others fold their details.
+
 const feature = (slug: string) => FEATURES.find((f) => f.slug === slug)!;
 
-// The details of a showcased feature. Integrations are named only when they are switched on (lib/features/connections.ts), so the page
-// never offers one that is not.
-function benefitsOf(slug: string): string[] {
-  const { details } = feature(slug);
+/** What opens under a feature. Integrations are named only while they are switched on (lib/features/connections.ts), so the page never offers one that is not. */
+function detailsOf(slug: string): string[] {
+  const { details = [] } = feature(slug);
   const { zoteroSync, drives } = connectionsOn();
   if (slug === "reference-manager" && zoteroSync) {
     const sync = "Connect a project to your Zotero library to pull changes in and send references back. Mendeley and EndNote are supported through their file exports.";
@@ -35,47 +43,50 @@ function benefitsOf(slug: string): string[] {
   return details;
 }
 
-// Every feature in FEATURES keeps its anchor (/features#slug), which other pages link to. Some get a full showcase, the rest are listed below them.
-const SHOWCASES = [
-  { slug: "protocol-builder", icon: FlaskConical, tone: "cobalt", eyebrow: "Protocol", media: shot(SHOTS.protocol) },
-  { slug: "literature-explorer", icon: BookOpen, tone: "violet", eyebrow: "Literature", media: shot(SHOTS.literature) },
-  { slug: "data-studio", icon: BarChart3, tone: "teal", eyebrow: "Data analysis", media: shot(SHOTS.datastudio) },
-  { slug: "sample-size", icon: Calculator, tone: "teal", eyebrow: "Sample size", media: shot(SHOTS.calculator) },
-  { slug: "reference-manager", icon: Library, tone: "ocean", eyebrow: "References", media: shot(SHOTS.references) },
-  { slug: "academic-editor", icon: FilePenLine, tone: "terracotta", eyebrow: "Writing", media: shot(SHOTS.editor) },
-  { slug: "methodology-validation", icon: ShieldCheck, tone: "navy", eyebrow: "Methodology checks", media: shot(SHOTS.checks) },
-] as const;
+type To = { label: string; href: string };
+const Go = ({ label, href }: To) => (
+  <p className="mt-2.5"><Link href={href} className="group inline-flex items-center gap-1 rounded-sm text-sm font-medium text-primary hover:underline">{label}<ArrowRight aria-hidden="true" className="h-4 w-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></Link></p>
+);
+/** The links to a feature's own page or pages (lib/features/pages.ts). */
+const pagesOf = (slug: string): To[] => featurePagesFor(slug).map((p) => ({ label: `More about ${p.name}`, href: featureHref(p.slug) }));
 
-const CTA: Record<string, { label: string; href: string }[]> = { "sample-size": [{ label: "Open the calculator", href: "/calculator" }] };
+/** A part of a study: a heading, one sentence and the drawn features. */
+function Part({ title, lead, id, more, children }: { title: string; lead: string; id?: string; more?: ReactNode; children: ReactNode }) {
+  return (
+    <Section id={id}>
+      <Container>
+        <h2 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.02em] sm:text-[2.25rem]">{title}</h2>
+        <p className="type-lead mt-2 max-w-2xl">{lead}</p>
+        {more}
+        <div className="mt-8 lg:mt-10"><PanelGrid>{children}</PanelGrid></div>
+      </Container>
+    </Section>
+  );
+}
 
-/** The links under a showcase: the feature's own page or pages (lib/features/pages.ts), then any other action. */
-const linksOf = (slug: string) => [...featurePagesFor(slug).map((p) => ({ label: `More about ${p.name}`, href: featureHref(p.slug) })), ...(CTA[slug] ?? [])];
+function Drawn({ slug, tone, span, to = pagesOf(slug), children }: { slug: string; tone: Tone; span: 5 | 7; to?: To[]; children: ReactNode }) {
+  const f = feature(slug), details = detailsOf(slug);
+  return (
+    <Panel id={slug} level="h3" point={{ title: f.name, text: f.summary }} tone={tone} span={span} more={<>{to.map((l) => <Go key={l.href} {...l} />)}{details.length > 0 && <Details about={f.name} items={details} />}</>}>
+      {children}
+    </Panel>
+  );
+}
 
 const ALSO = [
-  { slug: "meta-analysis", icon: Sigma, tone: "teal" },
-  { slug: "data-linking", icon: GitMerge, tone: "ocean" },
-  { slug: "reporting-checklists", icon: ListChecks, tone: "terracotta" },
-  { slug: "questionnaire-builder", icon: ClipboardList, tone: "gold" },
-  { slug: "data-collection", icon: ClipboardCheck, tone: "teal" },
-  { slug: "screening", icon: ListFilter, tone: "violet" },
-  { slug: "supervisor-review", icon: MessageSquareText, tone: "navy" },
-  { slug: "teams", icon: Users, tone: "cobalt" },
   { slug: "pdf-library", icon: FileText, tone: "violet" },
-  { slug: "ai-assistant", icon: BrainCircuit, tone: "cobalt" },
+  { slug: "screening", icon: ListFilter, tone: "violet" },
+  { slug: "methodology-validation", icon: ShieldCheck, tone: "navy" },
   { slug: "document-generation", icon: Files, tone: "terracotta" },
+  { slug: "data-collection", icon: ClipboardCheck, tone: "teal" },
+  { slug: "data-linking", icon: GitMerge, tone: "ocean" },
   { slug: "study-tracking", icon: Calendar, tone: "gold" },
+  { slug: "teams", icon: Users, tone: "cobalt" },
+  { slug: "ai-assistant", icon: BrainCircuit, tone: "cobalt" },
 ] as const;
 
-const WORKFLOW = [
-  { icon: FlaskConical, label: "Design", note: "Protocol and methodology" },
-  { icon: BookOpen, label: "Search", note: "Find the literature" },
-  { icon: Library, label: "Organise", note: "References and PDFs" },
-  { icon: BarChart3, label: "Collect and analyse", note: "Forms and Data Studio" },
-  { icon: FilePenLine, label: "Write", note: "Manuscript and citations" },
-  { icon: ClipboardCheck, label: "Track", note: "Milestones and deviations" },
-];
-
 export default function FeaturesPage() {
+  const [dissertation, manuscript] = pagesOf("academic-editor"), pooling = feature("meta-analysis");
   return (
     <PageShell>
       <section aria-labelledby="page-title" className="bg-soft">
@@ -90,67 +101,69 @@ export default function FeaturesPage() {
         </Container>
       </section>
 
-      <Section spacing="sm">
-        <Container>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <FeatureCard icon={FlaskConical} tone="cobalt" title="Design your protocol" description="Guided sections from background and objectives to ethics, with a document to submit." href="#protocol-builder" />
-          <FeatureCard icon={BookOpen} tone="violet" title="Search the literature" description="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, then save records to a study." href="#literature-explorer" />
-          <FeatureCard icon={BarChart3} tone="teal" title="Collect and analyse data" description="Publish web forms, then run tests, regression, survival analysis and meta-analysis." href="#data-studio" />
-          <FeatureCard icon={Library} tone="ocean" title="Manage references and PDFs" description="Import, tag, de-duplicate, annotate and search your sources." href="#reference-manager" />
-          <FeatureCard icon={FilePenLine} tone="terracotta" title="Write and report" description="Dissertation and article in one editor, with track changes, live citations and reporting checklists." href="#academic-editor" />
-          <FeatureCard icon={MessageSquareText} tone="navy" title="Get supervisor review" description="Comment threads by section, tasks, and a review decision from your supervisor." href="#supervisor-review" />
-          <FeatureCard icon={Users} tone="gold" title="Work as a team" description="Shared projects, references, documents and chat for your research group." href="#teams" />
-          <FeatureCard icon={BrainCircuit} tone="cobalt" title="Ask the AI assistant" description="Help grounded in your own project. Uses AI credits." href="#ai-assistant" />
-        </div>
+      <Part title="Find the evidence" lead="Save a paper once, then cite it in every document of the study.">
+        <Drawn slug="literature-explorer" tone="ocean" span={7} to={[{ label: "Try a search", href: "/literature" }]}><SearchResults /></Drawn>
+        <Drawn slug="reference-manager" tone="ocean" span={5} to={[{ label: "Try the free Citation Formatter", href: "/citations" }]}><CitedTwoWays /></Drawn>
+      </Part>
+
+      <Part title="Plan the study" lead="Each objective takes its variables, sample size and planned analysis into the next stage.">
+        <Drawn slug="protocol-builder" tone="violet" span={7}><ProtocolGlance /></Drawn>
+        <Drawn slug="sample-size" tone="violet" span={5} to={[{ label: "Open the free calculator", href: "/calculator" }]}><SizeForEachObjective /></Drawn>
+      </Part>
+
+      <Part title="Collect and analyse" lead="The analyses you planned are ready to run when the answers come in.">
+        <Drawn slug="questionnaire-builder" tone="gold" span={5} to={[{ label: "More about Questionnaire Builder", href: "/tools/questionnaire-builder" }]}><SurveyGlance /></Drawn>
+        <Drawn slug="data-studio" tone="teal" span={7}><ReportCharts /></Drawn>
+      </Part>
+
+      <DarkBand labelledBy="meta-analysis">
+        <Container className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)] lg:gap-14">
+          <div>
+            <h2 id="meta-analysis" className="text-[1.75rem] font-semibold leading-tight tracking-[-0.02em] sm:text-[2.25rem]">{pooling.name}</h2>
+            <p className="mt-3 max-w-md text-base leading-relaxed text-white/75">{pooling.summary}</p>
+            <Details dark about={pooling.name} items={detailsOf("meta-analysis")} />
+          </div>
+          <PooledTrials />
         </Container>
-      </Section>
+      </DarkBand>
+
+      <Part id="academic-editor" title="Write it up" lead={feature("academic-editor").summary} more={<Details about={feature("academic-editor").name} items={detailsOf("academic-editor")} />}>
+        <Panel level="h3" point={{ title: "Dissertation Builder", text: "Chapters start from your protocol, and linked results are updated when the analysis changes." }} tone="terracotta" span={7} more={<Go {...dissertation} />}><UpdatesItself /></Panel>
+        <Panel level="h3" point={{ title: "Manuscript Builder", text: "Each heading of the article takes the matching chapter of your report." }} tone="cobalt" span={5} more={<Go {...manuscript} />}><TheArticle /></Panel>
+      </Part>
+
+      <Part title="Check and review" lead="See what is missing before a committee, an examiner or a journal does.">
+        <Drawn slug="supervisor-review" tone="navy" span={7}><Reviewed brief /></Drawn>
+        <Drawn slug="reporting-checklists" tone="navy" span={5}><Checklist /></Drawn>
+      </Part>
 
       <Section tone="soft">
         <Container>
-        <SectionHeader title="The research workflow, in one place" lead="Each step feeds the next, so nothing is entered twice." />
-        <div className="mt-8"><WorkflowSteps steps={WORKFLOW} /></div>
-        </Container>
-      </Section>
-
-      <Section>
-        <Container>
-        <div className="space-y-20 sm:space-y-24">
-          {SHOWCASES.map((s, i) => {
-            const f = feature(s.slug);
-            return (
-              <FeatureShowcase
-                key={s.slug} id={s.slug} icon={s.icon} tone={s.tone} eyebrow={s.eyebrow} title={f.name} description={f.summary}
-                benefits={benefitsOf(s.slug)} reverse={i % 2 === 1} media={s.media}
-                cta={linksOf(s.slug)}
-              />
-            );
-          })}
-        </div>
-        </Container>
-      </Section>
-
-      <Section tone="soft">
-        <Container>
-        <SectionHeader title="Also included" />
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          {ALSO.map((a) => {
-            const f = feature(a.slug);
-            return (
-              <div key={a.slug} id={a.slug}>
-                <ResearchModuleCard icon={a.icon} tone={a.tone} title={f.name} description={f.summary} href={a.slug === "questionnaire-builder" ? "/tools/questionnaire-builder" : "/register"} />
-              </div>
-            );
-          })}
-        </div>
+          <h2 className="type-section">Also included</h2>
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {ALSO.map(({ slug, icon, tone }) => {
+              const f = feature(slug);
+              return (
+                <details key={slug} id={slug} className="group rounded-card border border-line bg-surface shadow-card target:border-primary">
+                  <summary className="flex cursor-pointer list-none items-start gap-3.5 rounded-card p-5 [&::-webkit-details-marker]:hidden">
+                    <IconWrapper icon={icon} tone={tone} />
+                    <div className="min-w-0 flex-1"><h3 className="text-base font-semibold leading-snug text-ink">{f.name}</h3><p className="type-support mt-1">{f.summary}</p></div>
+                    <ChevronDown aria-hidden="true" className="mt-1 h-4 w-4 flex-none text-ink-muted transition group-open:rotate-180 motion-reduce:transition-none" />
+                  </summary>
+                  <DetailList items={detailsOf(slug)} className="border-t border-line px-5 py-4 pl-10 text-ink-soft" />
+                </details>
+              );
+            })}
+          </div>
         </Container>
       </Section>
 
       <CTASection
-          title="Start with your idea."
-          description="Calculators are free without an account. A free account gives you the full workspace and an introductory AI credit allowance."
-          primary={{ label: "Start for free", href: "/register" }}
-          secondary={{ label: "See pricing", href: "/pricing" }}
-        />
+        title="Start with your idea."
+        description="Calculators are free without an account. A free account gives you the full workspace and an introductory AI credit allowance."
+        primary={{ label: "Start for free", href: "/register" }}
+        secondary={{ label: "See pricing", href: "/pricing" }}
+      />
     </PageShell>
   );
 }

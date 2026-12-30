@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Check } from "lucide-react";
-import { JsonLd, PageShell } from "@/components/marketing/ui";
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { FEATURE_VISUALS } from "@/components/marketing/features";
 import { ScreenClip } from "@/components/marketing/home/clip";
-import { NumberedSteps } from "@/components/marketing/numbered-steps";
 import { START, StudyFit } from "@/components/marketing/study-fit";
+import { JsonLd, PageShell } from "@/components/marketing/ui";
 import { TOOL_ICONS } from "@/components/tools/tool-icons";
 import { Breadcrumbs } from "@/components/ds/breadcrumbs";
 import { ButtonLink } from "@/components/ds/button";
-import { CTASection, ResearchModuleCard, ToolCard } from "@/components/ds/card";
-import { IconWrapper, TONES } from "@/components/ds/icons";
+import { CTASection } from "@/components/ds/card";
+import { IconWrapper, TONES, type Tone } from "@/components/ds/icons";
 import { Container, Section, SectionHeader } from "@/components/ds/layout";
 import { Accordion } from "@/components/ds/pricing";
 import { FEATURE_PAGES, featureHref, getFeaturePage, relatedFeatures } from "@/lib/features/pages";
@@ -17,14 +19,23 @@ import { PROJECT_STAGES, stageAround } from "@/lib/features/stages";
 import { DIRECTORY, DIR_CATEGORIES } from "@/lib/tools/directory";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
-// One public page for each main feature. The text is in lib/features/pages.ts. All pages are built with the site, and any other address
-// under /features is a 404.
+// One public page for each main feature. The text is in lib/features/pages.ts and the drawings in components/marketing/features. All
+// pages are built with the site, and any other address under /features is a 404.
 export const dynamicParams = false;
 
 type Props = { params: Promise<{ slug: string }> };
 
 /** The tool directory's entry for a public address. A landing page and the calculator it runs share one address, so the landing page's own entry comes first. */
 const toolAt = (slug: string) => DIRECTORY.find((d) => d.slug === slug) ?? DIRECTORY.find((d) => d.href === `/tools/${slug}`);
+
+/** A small link with its icon, for the features and tools that go with this one. */
+function LinkPill({ href, icon: Icon, tone, children }: { href: string; icon: LucideIcon; tone: Tone; children: ReactNode }) {
+  return (
+    <Link href={href} className={`inline-flex min-h-11 items-center gap-2.5 rounded-full border border-line bg-surface px-4 text-sm font-medium text-ink shadow-card transition ${TONES[tone].hover}`}>
+      <Icon className={`h-4 w-4 flex-none ${TONES[tone].ink}`} strokeWidth={1.9} aria-hidden="true" />{children}
+    </Link>
+  );
+}
 
 export function generateStaticParams() {
   return FEATURE_PAGES.map((p) => ({ slug: p.slug }));
@@ -49,7 +60,7 @@ export default async function FeaturePage({ params }: Props) {
   if (!p) notFound();
   const url = `${SITE_URL}${featureHref(p.slug)}`;
   const calculators = p.calculators.flatMap((slug) => toolAt(slug) ?? []);
-  const { stage } = stageAround(p.stage);
+  const { stage } = stageAround(p.stage), { Hero, Panels } = FEATURE_VISUALS[p.slug];
 
   return (
     <PageShell>
@@ -86,97 +97,76 @@ export default async function FeaturePage({ params }: Props) {
         }}
       />
 
-      <section aria-labelledby="page-title" className="bg-soft">
-        <Container className="pb-10 pt-5 sm:pb-14 sm:pt-6">
+      <section aria-labelledby="page-title" className="bg-[linear-gradient(to_bottom,var(--color-soft)_60%,var(--color-canvas)_60%)]">
+        <Container className="pt-5 sm:pt-6">
           <Breadcrumbs items={[{ label: "Features", href: "/features" }, { label: p.name }]} />
-          <div className="mt-6 grid items-center gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-12">
+          <div className="mt-8 grid gap-x-12 gap-y-6 lg:mt-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-end">
             <div>
-              <p className={`type-eyebrow mb-3 flex items-center gap-2 !text-[0.75rem] ${TONES[p.tone].ink}`}>
-                <IconWrapper icon={p.icon} tone={p.tone} size="sm" />
-                {p.name}
-              </p>
-              <h1 id="page-title" className="type-page">{p.h1}</h1>
-              <p className="type-lead mt-3">{p.lead}</p>
-              <p className="type-support mt-4">
-                Stage {stage.n} of {PROJECT_STAGES.length} in a ToProt project. <a href="#fits" className="font-medium text-primary underline underline-offset-2">See how it connects</a>
-              </p>
-              <div className="mt-6 flex flex-wrap gap-3">
-                <ButtonLink href={START.href}>{START.label}</ButtonLink>
-                <ButtonLink href="/pricing" variant="secondary">Compare plans</ButtonLink>
-              </div>
-              <p className="type-caption mt-3">A free account needs no payment details.</p>
+              <p className="mb-4 flex items-center gap-2.5 text-[15px] font-semibold text-ink"><IconWrapper icon={p.icon} tone={p.tone} size="sm" className="!bg-surface" />{p.name}</p>
+              <h1 id="page-title" className="type-hero">{p.h1}</h1>
             </div>
-            <div className="min-w-0">
-              <ScreenClip clip={p.clip} />
-              <p className="type-caption mt-2">{p.clip.label} Recorded in the app with a fictional study.</p>
+            <div>
+              <p className="type-lead">{p.lead}</p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <ButtonLink href={START.href} size="lg">{START.label}</ButtonLink>
+                <ButtonLink href="/pricing" variant="secondary" size="lg">Compare plans</ButtonLink>
+              </div>
+              <p className="type-support mt-4">
+                No payment details needed. Stage {stage.n} of {PROJECT_STAGES.length} in a project: <a href="#fits" className="font-medium text-primary underline underline-offset-2">see how it connects</a>
+              </p>
             </div>
           </div>
+          <div className="mt-10 lg:mt-14"><Hero /></div>
+          <p className="type-caption mt-3">Every figure on this page is worked out by {SITE_NAME} from one made-up study, drawn here without the app&apos;s menus.</p>
         </Container>
       </section>
 
-      <Section labelledBy="does-title">
+      <Panels page={p} />
+
+      <Section tone="white" labelledBy="how-title">
         <Container>
-          <SectionHeader id="does-title" title={`What ${p.name} does`} />
-          <ul className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-            {p.does.map((d) => (
-              <li key={d.title}>
-                <h3 className="type-card flex items-center gap-3"><IconWrapper icon={d.icon} tone={p.tone} size="sm" />{d.title}</h3>
-                <p className="type-body mt-2">{d.text}</p>
+          <h2 id="how-title" className="type-section text-center">See it in the app</h2>
+          <div className="mx-auto mt-8 max-w-[60rem]"><ScreenClip clip={p.clip} /></div>
+          <p className="type-caption mt-3 text-center">Recorded in the app with the same made-up study.</p>
+          <ol className="mt-10 grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-5">
+            {p.steps.map((s, i) => (
+              <li key={s.title} className="flex gap-3 lg:block">
+                <span aria-hidden="true" className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-navy text-[13px] font-semibold text-white">{i + 1}</span>
+                <div className="lg:mt-3"><h3 className="type-card">{s.title}</h3><p className="type-support mt-1">{s.text}</p></div>
               </li>
             ))}
-          </ul>
+          </ol>
         </Container>
       </Section>
 
       <Section tone="soft" id="fits" labelledBy="fits-title">
         <Container>
           <SectionHeader id="fits-title" title="Where this fits in your study" lead={p.fits} />
-          <StudyFit place={p} />
-        </Container>
-      </Section>
-
-      <Section tone="white">
-        <Container className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          <section aria-labelledby="when-title">
-            <h2 id="when-title" className="type-section">When to use it</h2>
-            <ul className="mt-6 space-y-3.5">
-              {p.whenToUse.map((w) => (
-                <li key={w} className="type-body flex items-start gap-2.5">
-                  <Check className="mt-1 h-4 w-4 flex-none text-teal-ink" aria-hidden="true" />
-                  <span>{w}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section aria-labelledby="how-title">
-            <h2 id="how-title" className="type-section">How it works</h2>
-            <NumberedSteps steps={p.steps} />
-          </section>
+          <StudyFit place={p} feature={p} />
         </Container>
       </Section>
 
       <Section labelledBy="faq-title">
-        <Container width="narrow">
-          <SectionHeader id="faq-title" title="Frequently asked questions" />
+        <Container className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+          <h2 id="faq-title" className="type-section">Questions people ask</h2>
           <Accordion items={p.faqs} />
         </Container>
       </Section>
 
-      <Section tone="soft" labelledBy="related-title">
-        <Container>
-          <SectionHeader id="related-title" title="Related features" />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {relatedFeatures(p).map((f) => <ResearchModuleCard key={f.href} icon={f.icon} tone={f.tone} title={f.name} description={f.line} href={f.href} />)}
+      <Section tone="white" labelledBy="related-title">
+        <Container className="grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-12">
+          <div>
+            <h2 id="related-title" className="type-card">Related features</h2>
+            <ul className="mt-4 space-y-3">
+              {relatedFeatures(p).map((f) => <li key={f.href}><LinkPill href={f.href} icon={f.icon} tone={f.tone}>{f.name}</LinkPill></li>)}
+            </ul>
           </div>
-          <h2 className="type-section mt-12">Free calculators and tools</h2>
-          <p className="type-body mt-2">These work without an account.</p>
-          <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {calculators.map((c) => (
-              <li key={c.slug}>
-                <ToolCard icon={TOOL_ICONS[c.icon]} tone={DIR_CATEGORIES.find((d) => d.id === c.category)!.tone} label={c.label} fullName={c.fullName} description={c.blurb} href={c.href} />
-              </li>
-            ))}
-          </ul>
+          <div>
+            <h2 className="type-card">Free calculators and tools</h2>
+            <ul className="mt-4 flex flex-wrap gap-3">
+              {calculators.map((c) => <li key={c.slug}><LinkPill href={c.href!} icon={TOOL_ICONS[c.icon]} tone={DIR_CATEGORIES.find((d) => d.id === c.category)!.tone}>{c.fullName ?? c.label}</LinkPill></li>)}
+            </ul>
+          </div>
         </Container>
       </Section>
 

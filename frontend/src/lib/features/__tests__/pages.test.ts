@@ -49,7 +49,8 @@ describe("feature pages", () => {
   it("says what the feature does, when to use it and how it works, with questions and links", () => {
     for (const p of FEATURE_PAGES) {
       expect(p.does.length, p.slug).toBeGreaterThanOrEqual(4);
-      expect(p.whenToUse.length, p.slug).toBeGreaterThanOrEqual(3);
+      expect(new Set(p.does.map((d) => d.id)).size, p.slug).toBe(p.does.length);
+      expect(p.faqs[0].q, p.slug).toBe(`When would I use ${p.name}?`);
       expect(p.steps.length, p.slug).toBeGreaterThanOrEqual(3);
       expect(p.faqs.length, p.slug).toBeGreaterThanOrEqual(4);
       expect(new Set(p.faqs.map((f) => f.q)).size, p.slug).toBe(p.faqs.length);

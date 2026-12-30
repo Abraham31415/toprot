@@ -50,13 +50,14 @@ export const NAV_LINKS = [...PRIMARY_NAV, ...MORE_NAV] as const;
 
 export type FeatureStatus = "available" | "planned";
 
-/** The features page shows the first three details of a feature it showcases, so the most useful ones come first. */
+/** The Features page shows each feature with its summary, one sentence. The details open under it. */
 export interface Feature {
   slug: string;
   name: string;
   status: FeatureStatus;
   summary: string;
-  details: string[];
+  /** Left out for a feature with a page of its own, which says it all. */
+  details?: string[];
 }
 
 export const FEATURES: Feature[] = [
@@ -64,19 +65,13 @@ export const FEATURES: Feature[] = [
     slug: "protocol-builder",
     name: "Research Protocol Builder",
     status: "available",
-    summary: "Guided sections from background and objectives to methods and ethics, then a protocol document you edit and download for your ethics committee.",
-    details: [
-      "Enter study details once. Each specific objective links to its own research question, variables, planned analysis and sample size.",
-      "Draft the background from papers you filed under the project, build a conceptual framework from your variables, and start the literature review chapter.",
-      "Lock a version when it is final, with optional supervisor review. Record the ethics committee's approval with its date, reference and letter, and make amendments as new versions.",
-      "Text sections save automatically after you stop typing. Objectives and variables save when you select Save, and unsaved changes are flagged.",
-    ],
+    summary: "Answer guided questions and get a full protocol for your ethics committee.",
   },
   {
     slug: "methodology-validation",
     name: "Methodology Validation",
     status: "available",
-    summary: "Deterministic consistency checks across your protocol, plus optional AI reviewer questions.",
+    summary: "Fixed rules point out gaps and contradictions in a protocol. AI reviewer questions are optional.",
     details: [
       "Rule-based checks flag structural problems, such as missing fields and variable roles that do not match the design.",
       "Optional AI reviewer questions are phrased as prompts for your own judgement. They never score or approve a protocol.",
@@ -87,7 +82,7 @@ export const FEATURES: Feature[] = [
     slug: "sample-size",
     name: "Sample Size Calculator",
     status: "available",
-    summary: "Nine study designs with a stress test showing how required N moves with dropout and effect size.",
+    summary: "A sample size for each objective. The free calculator covers nine study designs.",
     details: [
       "Single proportion, single mean, two proportions, two means, paired means, correlation, sensitivity and specificity, an odds ratio and a cohort relative risk.",
       "Free to use without an account at /calculator.",
@@ -98,7 +93,7 @@ export const FEATURES: Feature[] = [
     slug: "reference-manager",
     name: "Reference Manager",
     status: "available",
-    summary: "Keep a study's references organised: look up, import, tag, group, de-duplicate and export.",
+    summary: "Look up, import, tag and de-duplicate references, then cite them in any style.",
     details: [
       "Add references by DOI or PubMed ID (details come from Crossref and PubMed), by typing them in, from the Literature Explorer, or by importing RIS, BibTeX or EndNote files. Missing DOIs and PubMed IDs can be looked up for you.",
       "Edit details, add tags and notes, group references into collections, search and filter, find and merge duplicates without losing citations, and export to RIS, BibTeX, EndNote XML or CSV.",
@@ -110,7 +105,7 @@ export const FEATURES: Feature[] = [
     slug: "document-generation",
     name: "Document Generation",
     status: "available",
-    summary: "Generate research instruments and documents from the protocol you already entered.",
+    summary: "Data dictionary, KoBo and REDCap forms, ethics package and consent form, made from your protocol.",
     details: [
       "Data dictionary, KoBo form, REDCap form, Stata skeleton, table shells, methods paragraph, ethics package and consent form.",
       "Documents are built from your structured protocol so they stay consistent with each other.",
@@ -121,7 +116,7 @@ export const FEATURES: Feature[] = [
     slug: "study-tracking",
     name: "Milestones and Deviation Tracking",
     status: "available",
-    summary: "Track study milestones, log protocol deviations and generate a deviation report.",
+    summary: "Track milestones, log protocol deviations and produce a deviation report.",
     details: [
       "A milestone tracker shows where a study is.",
       "Log deviations as they happen and produce a report from the log.",
@@ -132,7 +127,7 @@ export const FEATURES: Feature[] = [
     slug: "academic-editor",
     name: "Academic Writing Editor",
     status: "available",
-    summary: "Write your protocol, dissertation and article in one editor, with citations, linked results, track changes and optional AI help.",
+    summary: "One editor for your protocol, dissertation and article, with live citations and track changes.",
     details: [
       "Start the dissertation from your approved protocol and place results objective by objective, with tables and figures linked to Data Studio. Then fill an article template from the matching chapters.",
       "Suggest edits, then accept or reject them. Suggested edits go to Word as tracked changes.",
@@ -146,7 +141,7 @@ export const FEATURES: Feature[] = [
     slug: "literature-explorer",
     name: "Literature Explorer",
     status: "available",
-    summary: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref at once or one by one, with duplicates merged, and save records to a study.",
+    summary: "Search five databases at once. Duplicates are merged, and each paper shows where it was found.",
     details: [
       "Search all the databases at once, with duplicates merged and each paper showing which databases found it, or search one at a time. Search by keyword, title, author, journal, DOI and year, with filters for open access (where the source records it), work type and, in PubMed, study type, or use PubMed's advanced syntax.",
       "Follow a paper's citations forwards and backwards, and log each search to the project's Screening tab for a review. Buttons open the same search on Global Index Medicus, African Index Medicus and African Journals Online.",
@@ -158,7 +153,7 @@ export const FEATURES: Feature[] = [
     slug: "pdf-library",
     name: "PDF Research Library",
     status: "available",
-    summary: "Upload PDFs, search inside them, annotate, compare, and ask questions answered from their own text.",
+    summary: "Search inside your PDFs, annotate them, and ask questions answered from their own text.",
     details: [
       "A private library: up to 400 pages per PDF. Free: 100 PDFs, 250 MB in total and 20 MB per PDF. Pro: 1,000 PDFs and 2 GB; Advanced: 2,000 PDFs and 5 GB; Teams: 5,000 PDFs and 20 GB shared by the team; 50 MB per PDF on paid plans. Private unless you share a PDF with the team of the study it is linked to.",
       "Text and basic metadata are read from each PDF. Scanned pages are read with OCR (English), which can misread characters, so quotes from them are marked.",
@@ -171,20 +166,13 @@ export const FEATURES: Feature[] = [
     slug: "data-studio",
     name: "Data Studio",
     status: "available",
-    summary: "Upload a dataset to a study, clean it, and run descriptive statistics, hypothesis tests, regression, ROC curves, survival analysis, multiple imputation and more.",
-    details: [
-      "Import CSV, TSV, Excel (.xlsx), JSON, Stata (.dta) or SPSS (.sav) files, or bring in responses from your own forms. Labels and missing values from Stata and SPSS are kept.",
-      "Cleaning steps are previewed first and saved as a new dataset version. Data checks flag rows that break your rules, and a cleaning report is ready for your methods chapter.",
-      "Run the analyses you planned in the protocol, objective by objective. Each one states its assumptions. A test-selection guide works from your research question and design, and AI never chooses the test.",
-      "Export result tables and the data dictionary as CSV, charts as PNG or SVG, and a Python script that reproduces an analysis.",
-      "Which analyses you can run depends on your plan: common tests on every plan, regression and diagnostic accuracy from Pro, survival analysis and multiple imputation from Advanced.",
-    ],
+    summary: "Clean a dataset, run the analyses you planned and make charts for your report.",
   },
   {
     slug: "meta-analysis",
     name: "Meta-analysis",
     status: "available",
-    summary: "Pool study-level results in Data Studio with common-effect or random-effects models and a forest plot. Checked against the metafor package for R.",
+    summary: "Pool published results in one forest plot, with random-effects or common-effect models. Checked against the metafor package for R.",
     details: [
       "Odds ratios, risk ratios and risk differences from event counts, mean or standardised mean differences from means and SDs, or any estimate with its standard error.",
       "Reports Q, I², tau² and a prediction interval, with a methods paragraph you can adapt.",
@@ -195,7 +183,7 @@ export const FEATURES: Feature[] = [
     slug: "data-linking",
     name: "Protocol to Data Linking",
     status: "available",
-    summary: "Link each protocol variable to the dataset column that holds it, then compare dataset versions and record where each one came from.",
+    summary: "Link each protocol variable to its dataset column, and compare dataset versions.",
     details: [
       "Matching names are suggested, and you confirm every link before it is saved.",
       "Compare two versions of a dataset column by column, and check a dataset against the variables in your protocol.",
@@ -206,7 +194,7 @@ export const FEATURES: Feature[] = [
     slug: "reporting-checklists",
     name: "Reporting Checklists",
     status: "available",
-    summary: "Work through CONSORT 2025, STROBE, PRISMA 2020, STARD and CARE item by item, noting where each is reported.",
+    summary: "Work through CONSORT, STROBE, PRISMA, STARD or CARE item by item.",
     details: [
       "Mark each item as reported, not applicable, not yet reported or unsure, and record where it appears in your manuscript, such as Methods, page 6.",
       "CONSORT 2010 stays available for trials that started with it.",
@@ -217,18 +205,13 @@ export const FEATURES: Feature[] = [
     slug: "questionnaire-builder",
     name: "Questionnaire Builder",
     status: "available",
-    summary: "Write questions, add skip logic, and get a printable questionnaire, a codebook, a REDCap data dictionary and an XLSForm for KoBoToolbox or ODK.",
-    details: [
-      "Variable names and answer codes are assigned for you, and wording checks flag double-barrelled or leading questions.",
-      "Skip logic asks a question only when an earlier answer matches, and becomes a relevant expression in the XLSForm.",
-      "Free to use with a free account. Preview the form in KoBoToolbox or ODK before collecting data.",
-    ],
+    summary: "Write questions with skip logic, then print them or use them in KoBo, ODK or REDCap.",
   },
   {
     slug: "data-collection",
     name: "Data Collection Forms",
     status: "available",
-    summary: "Publish a questionnaire as a web form for your team or a public link for respondents, and turn the responses into a labelled dataset in Data Studio.",
+    summary: "Publish a questionnaire as a web form or a public link, and get a labelled dataset back.",
     details: [
       "Check, edit, flag or void a response, with its history kept.",
       "Advanced and Teams add data collectors, who are invited only to collect data, and double entry, which compares two entries of each record.",
@@ -239,7 +222,7 @@ export const FEATURES: Feature[] = [
     slug: "screening",
     name: "Screening and Evidence Table",
     status: "available",
-    summary: "Log your searches, record include and exclude decisions, get a PRISMA 2020 flow diagram, and set the included studies side by side in an evidence table.",
+    summary: "Record include and exclude decisions, and get a PRISMA 2020 flow diagram and an evidence table.",
     details: [
       "Nothing is screened automatically. On paid plans, AI can suggest a decision for you to accept or change.",
       "On paid plans, AI can propose an evidence table row from a paper's PDF, with a quote checked word for word for each value.",
@@ -249,7 +232,7 @@ export const FEATURES: Feature[] = [
     slug: "supervisor-review",
     name: "Supervisor Review and Tasks",
     status: "available",
-    summary: "Submit a protocol for review, discuss it in comment threads by section, and turn comments into tasks with owners and due dates.",
+    summary: "Supervisors comment and suggest changes, then approve a version or ask for more.",
     details: [
       "Supervisors start a review, request changes or approve a version. The decision is theirs.",
       "Comment threads are tied to protocol sections and can be resolved.",
@@ -260,7 +243,7 @@ export const FEATURES: Feature[] = [
     slug: "teams",
     name: "Teams",
     status: "available",
-    summary: "A shared workspace for a research group: members and roles, shared projects, references and documents, team chat and an activity feed.",
+    summary: "Shared projects, references, documents and chat for a research group.",
     details: [
       "Invite members by email as administrators, members or guests.",
       "Projects, references and documents can be shared with the whole team.",
@@ -271,7 +254,7 @@ export const FEATURES: Feature[] = [
     slug: "ai-assistant",
     name: "AI Research Assistant",
     status: "available",
-    summary: "Ask for help on your own project: brainstorming, protocol and methodology review, literature summaries, writing and analysis planning.",
+    summary: "Ask for help on your own project. Sources it points to are checked against your documents.",
     details: [
       "Twelve tasks. The assistant reads your protocol, saved references, uploaded PDFs and manuscripts through limited, read-only tools. It cannot change anything in your project.",
       "Every answer is labelled as AI. Sources it points to are checked against your documents, and quotations are verified word for word. Anything citation-shaped that is not one of your saved references is removed, so it cannot invent a reference.",

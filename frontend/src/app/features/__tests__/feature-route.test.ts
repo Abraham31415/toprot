@@ -9,6 +9,9 @@ import { ALL_TOOLS } from "@/lib/tools/registry";
 
 const params = (slug: string) => ({ params: Promise.resolve({ slug }) });
 const render = async (slug: string) => renderToStaticMarkup(await route.default(params(slug)));
+/** A page as it stands with no connections switched on. Drawn once for all the tests that only read it, because the drawings take a moment. */
+const drawn = new Map<string, Promise<string>>();
+const page = (slug: string) => { if (!drawn.has(slug)) drawn.set(slug, render(slug)); return drawn.get(slug)!; };
 /** Text as it stands in the markup. */
 const inHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 /** Switches on Zotero sync, Google Drive and OneDrive, as their server settings would. */
@@ -40,7 +43,7 @@ describe("the feature page route", () => {
 
   it("shows the recording, the questions, a sign-up button and the related links", async () => {
     for (const p of FEATURE_PAGES) {
-      const html = await render(p.slug);
+      const html = await page(p.slug);
       expect(html.match(/<h1/g), p.slug).toHaveLength(1);
       expect(html).toContain(p.clip.src);
       expect(html.match(/href="\/register"/g)!.length, `${p.slug} sign-up`).toBeGreaterThanOrEqual(2);
@@ -51,10 +54,20 @@ describe("the feature page route", () => {
     }
   });
 
+  it("draws every point in its list, each with a description for screen readers", async () => {
+    for (const p of FEATURE_PAGES) {
+      const html = await page(p.slug), panels = html.slice(html.indexOf("Every figure on this page"), html.indexOf("See it in the app"));
+      for (const d of p.does) for (const t of [d.title, d.text]) expect(panels, `${p.slug}: ${d.id}`).toContain(inHtml(t));
+      // A chart inside a drawing has a short label of its own, so only the full descriptions count.
+      expect([...panels.matchAll(/role="img" aria-label="([^"]{40,})"/g)].length, p.slug).toBeGreaterThanOrEqual(p.does.length);
+      expect(html, `${p.slug} shows a value that is missing`).not.toMatch(/undefined|NaN|\[object Object\]/);
+    }
+  });
+
   it("shows the feature as one stage of a project, with the other stages a link away", async () => {
     for (const p of FEATURE_PAGES) {
-      const html = await render(p.slug);
-      const fits = html.slice(html.indexOf('id="fits"'), html.indexOf("When to use it"));
+      const html = await page(p.slug);
+      const fits = html.slice(html.indexOf('id="fits"'), html.indexOf("Questions people ask"));
       expect(html, p.slug).toContain('href="#fits"');
       const places = PROJECT_STAGES.map((s) => fits.indexOf(`>${s.name}<`));
       expect(Math.min(...places), `${p.slug}: a stage is missing`).toBeGreaterThan(0);
@@ -74,7 +87,7 @@ describe("the feature page route", () => {
 
   it("starts a project from every one of its own sign-up buttons", async () => {
     for (const p of FEATURE_PAGES) {
-      const buttons = [...(await render(p.slug)).matchAll(/<a[^>]*href="\/register"[^>]*>([^<]*)/g)].map((m) => m[1]).filter((t) => t !== "Get started");
+      const buttons = [...(await page(p.slug)).matchAll(/<a[^>]*href="\/register"[^>]*>([^<]*)/g)].map((m) => m[1]).filter((t) => t !== "Get started");
       expect(buttons, p.slug).toEqual(["Start a free project", "Start a free project", "Start a free project"]);
     }
   });
@@ -88,7 +101,7 @@ describe("the feature page route", () => {
 
   it("describes the page in structured data, with the same questions as on screen", async () => {
     for (const p of FEATURE_PAGES) {
-      const [app, crumbs, faq] = jsonLd(await render(p.slug));
+      const [app, crumbs, faq] = jsonLd(await page(p.slug));
       expect(app).toMatchObject({ "@type": "WebApplication", url: `${SITE_URL}${featureHref(p.slug)}`, description: p.description, isPartOf: { name: "ToProt", url: SITE_URL } });
       expect(crumbs).toMatchObject({ "@type": "BreadcrumbList" });
       expect((crumbs.itemListElement as { item: string }[]).map((i) => i.item)).toEqual([`${SITE_URL}/features`, `${SITE_URL}${featureHref(p.slug)}`]);
@@ -100,8 +113,8 @@ describe("the feature page route", () => {
 
 describe("/features", () => {
   const html = renderToStaticMarkup(FeaturesPage());
-  /** The markup of one section, from its anchor to the next one. */
-  const section = (slug: string) => { const at = html.indexOf(`id="${slug}"`); return html.slice(at, html.indexOf(` id="`, at + 10)); };
+  /** The markup of one section, from its anchor to the next feature's. */
+  const section = (slug: string) => { const at = html.indexOf(`id="${slug}"`); return html.slice(at, Math.min(...FEATURES.map((f) => html.indexOf(`id="${f.slug}"`)).filter((i) => i > at), html.length)); };
 
   it("keeps an anchor for every feature, because other pages link to them", () => {
     for (const f of FEATURES) expect(html.split(`id="${f.slug}"`).length - 1, f.slug).toBe(1);
@@ -118,8 +131,20 @@ describe("/features", () => {
     }
   });
 
-  it("links each section to its feature's own page", () => {
+  it("links each section to its feature's own page, and folds the details of a feature that has none", () => {
     for (const p of FEATURE_PAGES) expect(section(p.section), p.slug).toContain(`href="${featureHref(p.slug)}"`);
+    expect(section("questionnaire-builder")).toContain('href="/tools/questionnaire-builder"');
+    const folded = [...html.matchAll(/<details[\s\S]*?<\/details>/g)].map((m) => m[0]).join("");
+    for (const f of FEATURES) {
+      expect(html, f.slug).toContain(inHtml(f.summary));
+      expect(!!f.details, `${f.slug} needs a page of its own or details`).toBe(f.slug === "academic-editor" || !(FEATURE_PAGES.some((p) => p.section === f.slug) || f.slug === "questionnaire-builder"));
+      for (const d of f.details ?? []) expect(folded, f.slug).toContain(inHtml(d));
+    }
+  });
+
+  it("draws its larger features, each with a description for screen readers", () => {
+    expect([...html.matchAll(/role="img" aria-label="([^"]{40,})"/g)].length).toBeGreaterThanOrEqual(12);
+    expect(html).not.toMatch(/undefined|NaN|\[object Object\]/);
   });
 
   it("names Zotero sync and the cloud drives only while they are switched on", () => {

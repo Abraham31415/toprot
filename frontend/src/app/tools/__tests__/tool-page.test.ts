@@ -76,9 +76,9 @@ describe("the Questionnaire Builder's page", () => {
     expect(await main(BUILDER)).toMatch(/<h1[^>]*>Questionnaire Builder for Research<\/h1>/);
   });
 
-  it("puts the builder first, then the help, what comes next, where it fits and the questions", async () => {
+  it("puts the builder first, then what it makes and does, what comes next, where it fits, the questions and the help", async () => {
     const html = await main(BUILDER);
-    const order = ['aria-label="Questionnaire Builder inputs"', study.pointer.slice(0, 40), "When to use this builder", "How to use it", "How to read the result", 'id="after"', 'id="fits"', "Frequently asked questions", "Related builders"].map((x) => html.indexOf(x));
+    const order = ['aria-label="Questionnaire Builder inputs"', study.pointer.slice(0, 40), "What Build makes", study.does[0].title, study.does.at(-1)!.title, 'id="after"', 'id="fits"', "Frequently asked questions", "Help with this builder", "When to use this builder", "Related builders"].map((x) => html.indexOf(x));
     expect(Math.min(...order), `missing: ${order}`).toBeGreaterThan(0);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).toContain('href="#after"');
@@ -86,7 +86,7 @@ describe("the Questionnaire Builder's page", () => {
 
   it("calls itself a builder, never a calculator", async () => {
     const html = await main(BUILDER);
-    expect(headings(html)).toEqual(expect.arrayContaining(["When to use this builder", "Related builders", "Cite this builder"]));
+    expect(headings(html)).toEqual(expect.arrayContaining(["Help with this builder", "Related builders", "Cite this builder"]));
     expect(html).toContain("If you used this builder in a protocol, thesis or paper");
     expect(html).not.toMatch(/calculator\b(?!-)/i);
   });
@@ -98,6 +98,14 @@ describe("the Questionnaire Builder's page", () => {
     for (const href of [featureHref("data-studio"), "/pricing"]) expect(after).toContain(`href="${href}"`);
     expect(after).toContain(study.after.clip.src);
     for (const f of [study.after.clip.src, study.after.clip.poster]) expect(existsSync(join(process.cwd(), "public", f)), f).toBe(true);
+  });
+
+  it("draws what the builder does, each with a description for screen readers, and keeps the help text on the page", async () => {
+    const html = await main(BUILDER), drawn = decode(html);
+    for (const d of study.does) for (const t of [d.title, d.text]) expect(drawn, d.id).toContain(t);
+    expect([...html.matchAll(/role="img" aria-label="([^"]{40,})"/g)].length).toBeGreaterThanOrEqual(study.does.length + study.after.steps.length + 1);
+    for (const t of [...seo.whenToUse, ...seo.steps, ...seo.interpret, ...seo.faqs.flatMap((f) => [f.q, f.a])]) expect(drawn).toContain(t);
+    expect(html).not.toMatch(/undefined|NaN|\[object Object\]/);
   });
 
   it("marks its stage in the project, with the other stages a link away and a button that starts a project", async () => {
@@ -113,7 +121,10 @@ describe("the Questionnaire Builder's page", () => {
 
   it("leaves the new parts off paper, because people print the questionnaire from this page", async () => {
     const html = await main(BUILDER);
-    expect(html).toMatch(/<div class="print:hidden"><section id="after"/);
+    for (const part of ["What Build makes", study.does[0].title, 'id="after"', "Frequently asked questions"]) {
+      const before = html.slice(0, html.indexOf(part)), open = [...before.matchAll(/<(aside|div|section)\b([^>]*)>|<\/(?:aside|div|section)>/g)].reduce<string[]>((o, m) => (m[1] ? [...o, m[2]] : o.slice(0, -1)), []);
+      expect(open.some((a) => a.includes("print:hidden")), part).toBe(true);
+    }
     expect(html).toMatch(/<p class="[^"]*print:hidden[^"]*">Ready to collect answers\?/);
   });
 });
