@@ -33,7 +33,7 @@ export const CITED = [
 
 /** The search as the app words it for each database. */
 export const SENT: Partial<Record<LitSource, string>> = {
-  pubmed: `(${SEARCH.keywords})`, europepmc: `(${SEARCH.keywords})`, openalex: `filter=title_and_abstract.search:${SEARCH.keywords}`,
+  pubmed: `(${SEARCH.keywords})`, europepmc: `TITLE_ABS:(${SEARCH.keywords})`, openalex: `filter=title_and_abstract.search:${SEARCH.keywords}`,
 };
 /** What "Log this search" writes to the project's search log. */
 export const LOG = logEntries(

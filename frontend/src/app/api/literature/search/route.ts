@@ -1,7 +1,8 @@
 import { limitRequest } from "@/lib/rate-limit";
 import { NextResponse, type NextRequest } from "next/server";
 import { LiteratureError, defaultDbs, SOURCE_INFO, type LitSource, type SearchParams, type SortKey } from "@/lib/literature/types";
-import { searchAll, searchLiterature } from "@/lib/literature/search";
+import { envFromProcess, searchAll, searchLiterature } from "@/lib/literature/search";
+import { rankWorks } from "@/lib/literature/rank-results";
 import { MAX_ADVANCED_QUERY } from "@/lib/literature/pubmed";
 import { MAX_KEYWORDS } from "@/lib/literature/question-query";
 
@@ -23,14 +24,14 @@ export async function GET(req: NextRequest) {
   const sort = s.get("sort");
   const params: SearchParams = {
     source, query: source === "pubmed" ? text(s.get("query"), MAX_ADVANCED_QUERY) : undefined, keywords: text(s.get("keywords"), MAX_KEYWORDS), title: text(s.get("title")), author: text(s.get("author")), journal: text(s.get("journal")), doi: text(s.get("doi")),
-    yearFrom: num(s.get("yearFrom")), yearTo: num(s.get("yearTo")), openAccess: s.get("openAccess") === "1", articleType: text(s.get("articleType"), 40), studyType: text(s.get("studyType"), 60),
+    yearFrom: num(s.get("yearFrom")), yearTo: num(s.get("yearTo")), openAccess: s.get("openAccess") === "1", fullText: s.get("fullText") === "1", articleType: text(s.get("articleType"), 40), studyType: text(s.get("studyType"), 60),
     sort: sort === "cited" || sort === "newest" ? (sort as SortKey) : "relevance", page: num(s.get("page")), pageSize: num(s.get("pageSize")),
     citing: text(s.get("citing"), 20), referencedBy: text(s.get("referencedBy"), 20),
     countries: (s.get("countries") ?? "").split(",").map((c) => c.trim().toLowerCase()).filter((c) => /^([a-z]{2}|africa)$/.test(c)).slice(0, 20),
     excludeRetracted: s.get("excludeRetracted") === "1",
   };
   try {
-    const result = all ? await searchAll(params, dbs.length ? dbs : defaultDbs(!!process.env.SEMANTIC_SCHOLAR_API_KEY)) : await searchLiterature(params);
+    const result = all ? await searchAll(params, dbs.length ? dbs : defaultDbs(!!process.env.SEMANTIC_SCHOLAR_API_KEY), { ...envFromProcess(), rank: rankWorks }) : await searchLiterature(params);
     // A combined search where a database failed is not cached, so "Try again" asks that database again.
     const partial = result.perSource?.some((o) => o.error);
     return NextResponse.json(result, { headers: { "Cache-Control": partial ? "no-store" : "public, s-maxage=1800, stale-while-revalidate=3600" } });

@@ -10,7 +10,8 @@ import { knownRefsFor } from "@/lib/assistant/data";
 import type { KnownRef } from "@/lib/assistant/citations";
 import { hybridPassages } from "@/lib/pdf/retrieve";
 import { filingsForStudy } from "@/lib/pdf/filing";
-import { searchAll } from "@/lib/literature/search";
+import { envFromProcess, searchAll } from "@/lib/literature/search";
+import { rankWorks } from "@/lib/literature/rank-results";
 import { LiteratureError, type LitSource, type Work } from "@/lib/literature/types";
 import { normalizeDoi } from "@/lib/refs/model";
 import { DRAFT_SYSTEM, DraftSchema, buildDraftUser, printedPage, verifyDraft, type DraftSource, type FoundWork } from "@/lib/writing/ai";
@@ -60,7 +61,7 @@ export async function findBackgroundPapers(studyId: string, keywords: string): P
   const unavailable = new Set<string>();
   let works: Work[];
   try {
-    const r = await searchAll({ keywords: words, page: 1, excludeRetracted: true }, SOURCES);
+    const r = await searchAll({ keywords: words, page: 1, excludeRetracted: true }, SOURCES, { ...envFromProcess(), rank: rankWorks });
     for (const o of r.perSource ?? []) if (o.error) unavailable.add(SOURCE_NAMES[o.source] ?? o.source);
     works = r.works;
   } catch (e) {

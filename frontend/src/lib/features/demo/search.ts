@@ -7,7 +7,7 @@ import { workToRef } from "@/lib/literature/convert";
 
 export const SEARCH = { keywords: "myopia prevalence school children", on: "30 December 2026" };
 /** How many papers each database reported. */
-export const TOTALS: Partial<Record<LitSource, number>> = { pubmed: 2080, europepmc: 10023, openalex: 1331 };
+export const TOTALS: Partial<Record<LitSource, number>> = { pubmed: 2080, europepmc: 640, openalex: 1331 };
 
 type Found = Pick<Work, "id" | "source" | "type" | "title" | "authors" | "journal" | "year" | "volume" | "issue" | "pages" | "doi" | "pmid"> & { foundIn: LitSource[] };
 const people = (names: string) => names.split(", ").map((n) => { const [family, ...given] = n.split(" "); return { family, given: given.join(" ") }; });

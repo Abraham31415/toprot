@@ -1,7 +1,7 @@
 import { EPMC_MAX_PAGE } from "./europepmc";
 import { S2_MAX_RESULTS } from "./semanticscholar";
 import { sameWork } from "./explorer-state";
-import { RANKED_ONLY, SOURCE_INFO, type LitSource, type SearchResult, type Work } from "./types";
+import { SOURCE_INFO, isRanked, type LitSource, type SearchResult, type Work } from "./types";
 
 // Sending a whole search to Screening: every record of the search, page by page, into a new collection of the project, with
 // the search logged so the PRISMA numbers line up. The browser pages through the public search route and the server saves the
@@ -33,10 +33,10 @@ export type SourcePlan = { source: LitSource; total: number; ranked: boolean; wa
  * is taken whole or not at all, because a review screens every record a search found; a send that would pass SEND_MAX, or
  * a database whose matches cannot all be paged through, is refused with a message saying how to narrow the search.
  */
-export function planSend(firsts: { source: LitSource; total: number }[]): { plan: SourcePlan[]; records: number } | { error: string } {
+export function planSend(firsts: { source: LitSource; total: number; ranked?: boolean }[]): { plan: SourcePlan[]; records: number } | { error: string } {
   const plan: SourcePlan[] = [];
   for (const f of firsts) {
-    const ranked = RANKED_ONLY.has(f.source);
+    const ranked = isRanked(f);
     const reach = sourceReach(f.source);
     if (!ranked && f.total > reach) {
       return { error: `${SOURCE_INFO[f.source].name} finds ${f.total.toLocaleString("en-GB")} records, but only its first ${reach.toLocaleString("en-GB")} can be paged through here. Narrow the search, for example by years, and send each part.` };
@@ -83,7 +83,7 @@ export async function collectSearch(
   for (const s of sources) {
     try { firsts.push(await ask(s, 1)); } catch (e) { return failed(s, 1, e); }
   }
-  const planned = planSend(firsts.map((r, i) => ({ source: sources[i], total: r.total })));
+  const planned = planSend(firsts.map((r, i) => ({ source: sources[i], total: r.total, ranked: r.ranked })));
   if ("error" in planned) return planned;
   const fetched = planned.plan.map((p, i) => ({ source: p.source, works: firsts[i].works.slice(0, p.want) }));
   let got = fetched.reduce((n, f) => n + f.works.length, 0);
@@ -93,6 +93,8 @@ export async function collectSearch(
     for (let page = 2; page <= pages && fetched[i].works.length < p.want; page++) {
       let r: SearchResult;
       try { r = await ask(p.source, page); } catch (e) { return failed(p.source, page, e); }
+      // A list ranked by meaning and a counted search must not be mixed in one send.
+      if (r.works.length && !!r.ranked !== !!firsts[i].ranked) return failed(p.source, page, null);
       // A database that runs out early (its count was an estimate) ends there.
       if (!r.works.length) break;
       const take = r.works.slice(0, p.want - fetched[i].works.length);
