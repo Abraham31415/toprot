@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Packer } from "docx";
 import { unzipSync, strFromU8 } from "fflate";
-import { cleanCells, designHint, evidenceRefFor, evidenceTableCsv, notesSummary } from "../model";
+import { allColumns, cleanCells, cleanColumn, customColumns, designHint, evidenceRefFor, evidenceTableCsv, notesSummary } from "../model";
 import { buildEvidenceDocx } from "../docx";
 
 describe("evidence cells", () => {
@@ -18,6 +18,28 @@ describe("evidence cells", () => {
   it("summarises findings first for the writing panel", () => {
     expect(notesSummary({ design: "Cohort", findings: "Lower risk" })).toBe("Lower risk · Cohort");
     expect(notesSummary(undefined)).toBe("");
+  });
+});
+
+describe("a project's own columns", () => {
+  const own = customColumns([{ key: "c_abcd1234", label: "Response rate", help: null }, { key: "design", label: "x" }, null]);
+  it("reads valid columns and puts them before Notes", () => {
+    expect(own).toEqual([{ id: "c_abcd1234", label: "Response rate", help: "" }]);
+    expect(allColumns(own).map((c) => c.id).slice(-2)).toEqual(["c_abcd1234", "notes"]);
+  });
+  it("keeps their notes when cells are cleaned", () => {
+    expect(cleanCells({ c_abcd1234: " 82% ", c_BAD: "x", "c_abcd1234; drop": "x" })).toEqual({ c_abcd1234: "82%" });
+  });
+  it("refuses an empty or repeated name, but lets a column keep its own", () => {
+    expect(cleanColumn("  ", "", allColumns(own)).ok).toBe(false);
+    expect(cleanColumn("study  DESIGN", "", allColumns(own)).ok).toBe(false);
+    expect(cleanColumn("Response rate", " a  b ", allColumns(own), "c_abcd1234")).toEqual({ ok: true, label: "Response rate", help: "a b" });
+  });
+  it("exports them to CSV and Word", async () => {
+    const rows = [{ id: "e1", referenceId: "r1", order: 0, cells: { c_abcd1234: "82%" } as const, updatedAt: "" }];
+    expect(evidenceTableCsv(rows, new Map(), allColumns(own))).toMatch(/Limitations,Response rate,Notes[\s\S]*82%/);
+    const xml = strFromU8(unzipSync(new Uint8Array(await Packer.toBuffer(buildEvidenceDocx(rows, new Map(), "T", allColumns(own)))))["word/document.xml"]);
+    expect(xml).toContain("Response rate"); expect(xml).toContain("82%");
   });
 });
 

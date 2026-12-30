@@ -74,7 +74,7 @@ const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string
   { keys: WRITING_AI, label: "Writing AI", short: "Writing AI", hint: "Rewrites, reviews, drafts, supporting sources, methods and reporting checks, journal fit reviews, section ideas and next sentence" },
   { keys: ["pdf_qa"], label: "Questions about your PDFs", short: "PDF questions" },
   { keys: ["pdf_compare"], label: "Paper comparison", short: "paper comparison", hint: "Side by side, each cell tied to a quoted passage" },
-  { keys: ["evidence_fill"], label: "Evidence table fill", short: "evidence table fill", hint: "Proposes a row from the paper's PDF, each value with a quote checked word for word" },
+  { keys: ["evidence_fill", "evidence_fill_abstracts"], label: "Evidence table fill", short: "evidence table fill", hint: "Your own columns, and values proposed for every row from the abstracts or PDFs, each with a quote checked word for word" },
   { keys: ["extraction_fill"], label: "Data extraction fill", short: "data extraction fill", hint: "Proposes a study's values for your extraction form from its PDF, each with a quote checked word for word" },
   { keys: ["screening_suggest"], label: "Screening suggestions", short: "screening suggestions", hint: "Include, exclude or unsure at title and abstract, checked against your criteria; you decide" },
   { keys: ["screening_fulltext_suggest"], label: "Full-text screening suggestions", short: "full-text screening suggestions", hint: "Include, exclude or unsure from the study's PDF, with the exclusion reason and a quote checked word for word; you decide" },

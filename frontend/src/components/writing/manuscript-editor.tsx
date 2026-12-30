@@ -46,7 +46,7 @@ import { SaveToCloud } from "@/components/cloud/save-to-cloud";
 import { CloudCopies } from "@/components/cloud/cloud-copies";
 import { linkCloudCopy } from "@/app/studies/[id]/writing/cloud-actions";
 import { LayoutPanel, loadLayout, saveLayout } from "./layout-panel";
-import { EVIDENCE_COLUMNS, notesSummary, type Cells } from "@/lib/evidence/model";
+import { EVIDENCE_COLUMNS, notesSummary, type Cells, type Column } from "@/lib/evidence/model";
 import { ChangesPanel } from "./changes-panel";
 import { SKIP_TRACKING } from "./track-changes";
 import { More } from "@/components/ds/more";
@@ -103,8 +103,8 @@ const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />;
 /** A PDF linked to a reference (the user's own, or shared with the project team), with the passages its owner highlighted. */
 export type RefPdf = { id: string; title: string; highlights: { page: number; quote: string; note: string | null }[] };
 
-export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, pdfs = {}, readOnly, canComment = false, initialThread = null, userId, myOrcid = null, myName = "Someone", review = false }: {
-  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; pdfs?: Record<string, RefPdf[]>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string; myOrcid?: string | null;
+export function ManuscriptEditor({ manuscript, references: initialReferences, notes = {}, noteColumns = [...EVIDENCE_COLUMNS], pdfs = {}, readOnly, canComment = false, initialThread = null, userId, myOrcid = null, myName = "Someone", review = false }: {
+  manuscript: Manuscript; references: SavedRef[]; notes?: Record<string, Cells>; noteColumns?: Column[]; pdfs?: Record<string, RefPdf[]>; readOnly: boolean; canComment?: boolean; initialThread?: string | null; userId: string; myOrcid?: string | null;
   /** Shown beside this person's suggested edits. */
   myName?: string;
   /** The project screens records (a review): offer its report tables and figures. */
@@ -754,7 +754,7 @@ export function ManuscriptEditor({ manuscript, references: initialReferences, no
                   <ul className="mt-2 space-y-1.5">
                     {pickRefs.map((r) => {
                       const cells = notes[r.id];
-                      const filled = cells ? EVIDENCE_COLUMNS.filter((c) => cells[c.id]) : [];
+                      const filled = cells ? noteColumns.filter((c) => cells[c.id]) : [];
                       return (
                         <li key={r.id} className="text-xs text-navy">
                           <span className={formatted?.uncited.includes(r.id) ? "text-navy/60" : "font-medium"}>{r.title}</span>
