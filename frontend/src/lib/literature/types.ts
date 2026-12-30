@@ -144,6 +144,8 @@ export type SearchResult = {
   searchedAs?: string;
   /** OpenAlex matched the question by meaning: a ranked list with no usable count. */
   ranked?: boolean;
+  /** The page was ordered for the project it was searched from. */
+  forProject?: boolean;
 };
 
 export class LiteratureError extends Error {

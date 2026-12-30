@@ -37,7 +37,7 @@ export default function PrivacyPage() {
           <li>Supabase: database, authentication and file storage.</li>
           <li>Vercel: web hosting.</li>
           <li>Anthropic: when you use an AI feature (the research assistant, protocol review and field suggestions, Writing AI, PDF questions and paper comparison, evidence table fill, screening suggestions and the Data Studio analyst, in Standard or Deep mode), the text it needs is sent to Anthropic to generate the response: for example your question and the parts of your protocol, references, manuscript, PDF passages or analysis results that the request uses.</li>
-          <li>Voyage AI: passages from the PDFs in your library, the titles and abstracts a literature search finds, and the words you search with, are sent to match and order results by meaning.</li>
+          <li>Voyage AI: passages from the PDFs in your library, the titles and abstracts a literature search finds, the words you search with and, when you search from a project, its title, are sent to match and order results by meaning.</li>
           <li>Render: your protocol content is sent to our document service there to make Word and PDF files.</li>
           <li>Dodo Payments: when you pay for a plan or credits, your email address and the item you are buying are shared with Dodo Payments, which collects your payment details, billing address and any tax information itself. ToProt never receives them. We keep a record of each payment (amount, currency, status and date), the provider&apos;s payment and subscription references, and your credit transactions.</li>
           <li>Resend: sending account and notification emails.</li>

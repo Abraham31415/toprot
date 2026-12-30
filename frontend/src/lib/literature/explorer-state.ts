@@ -9,8 +9,8 @@ import { ARTICLE_TYPES, COUNTRY_FILTERS, DEFAULT_ALL, PUBMED_STUDY_TYPES, OPENAL
 // brings the same search back, and the rules for recognising one paper across sources.
 
 export type Chase = { mode: "citing" | "referencedBy"; id: string; title: string };
-export type Form = { /** The plain-language question a "Start from a question" query was built from, saved with the search in the log. */ question: string; country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; /** Europe PMC: also match keywords in full texts. */ fullText: boolean; articleType: string; studyType: string; sort: string; /** Databases ticked for a combined search, comma separated; empty means the default set. */ dbs: string };
-export const EMPTY: Form = { question: "", country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, fullText: false, articleType: "", studyType: "", sort: "relevance", dbs: "" };
+export type Form = { /** The plain-language question a "Start from a question" query was built from, saved with the search in the log. */ question: string; country: string; excludeRetracted: boolean; advanced: boolean; query: string; keywords: string; title: string; author: string; journal: string; doi: string; yearFrom: string; yearTo: string; openAccess: boolean; /** Europe PMC: also match keywords in full texts. */ fullText: boolean; articleType: string; studyType: string; sort: string; /** Databases ticked for a combined search, comma separated; empty means the default set. */ dbs: string; /** Order a combined search by the search alone, not for the project it is run from. */ ownOrder: boolean };
+export const EMPTY: Form = { question: "", country: "", excludeRetracted: false, advanced: false, query: "", keywords: "", title: "", author: "", journal: "", doi: "", yearFrom: "", yearTo: "", openAccess: false, fullText: false, articleType: "", studyType: "", sort: "relevance", dbs: "", ownOrder: false };
 
 /** Everything that defines a search, so it can be written to the address bar and read back after a reload or Back. */
 export type Snapshot = { source: SearchSource; form: Form; chase: Chase | null };
@@ -33,6 +33,7 @@ export function searchToUrl(snap: Snapshot, page: number, study: string): string
   if (snap.form.openAccess) q.set("openAccess", "1");
   if (snap.form.fullText) q.set("fullText", "1");
   if (snap.form.excludeRetracted) q.set("excludeRetracted", "1");
+  if (snap.form.ownOrder) q.set("ownOrder", "1");
   if (snap.form.sort !== "relevance") q.set("sort", snap.form.sort);
   if (snap.chase) { q.set(snap.chase.mode, snap.chase.id); q.set("chaseTitle", snap.chase.title.slice(0, 300)); }
   if (page > 1) q.set("page", String(page));
@@ -52,6 +53,7 @@ export function searchFromUrl(search: string): { snap: Snapshot; page: number; s
   form.openAccess = q.get("openAccess") === "1";
   form.fullText = q.get("fullText") === "1";
   form.excludeRetracted = q.get("excludeRetracted") === "1";
+  form.ownOrder = q.get("ownOrder") === "1";
   const sort = q.get("sort");
   form.sort = sort === "cited" || sort === "newest" ? sort : "relevance";
   const citing = q.get("citing"), referencedBy = q.get("referencedBy");
