@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { FEATURE_VISUALS } from "@/components/marketing/features";
+import { PlanStrip } from "@/components/marketing/features/plan-strip";
 import { ScreenClip } from "@/components/marketing/home/clip";
 import { START, StudyFit } from "@/components/marketing/study-fit";
 import { JsonLd, PageShell } from "@/components/marketing/ui";
@@ -117,7 +118,6 @@ export default async function FeaturePage({ params }: Props) {
             </div>
           </div>
           <div className="mt-10 lg:mt-14"><Hero /></div>
-          <p className="type-caption mt-3">Every figure on this page is worked out by {SITE_NAME} from one made-up study, drawn here without the app&apos;s menus.</p>
         </Container>
       </section>
 
@@ -127,7 +127,6 @@ export default async function FeaturePage({ params }: Props) {
         <Container>
           <h2 id="how-title" className="type-section text-center">See it in the app</h2>
           <div className="mx-auto mt-8 max-w-[60rem]"><ScreenClip clip={p.clip} /></div>
-          <p className="type-caption mt-3 text-center">Recorded in the app with the same made-up study.</p>
           <ol className="mt-10 grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-5">
             {p.steps.map((s, i) => (
               <li key={s.title} className="flex gap-3 lg:block">
@@ -169,6 +168,8 @@ export default async function FeaturePage({ params }: Props) {
           </div>
         </Container>
       </Section>
+
+      <PlanStrip page={p} />
 
       <CTASection
         title={p.closing}

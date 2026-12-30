@@ -319,5 +319,5 @@ With a fresh account in a private window. **Not verified** until someone does it
 - [ ] Five-stage flow: on a cross-sectional project, open each stage from the stage bar on a phone; build the protocol document in Writing
   and download it; mark REC approved; publish a questionnaire as a public link and submit one response; turn the responses into a dataset;
   start the dissertation from the approved protocol and add a linked Data Studio figure; cut an article from it.
-- [ ] Retake the homepage screenshots (frontend/public/screenshots) so they show the stage bar and the Needs-you dashboard, then use the
-  dashboard picture in the homepage hero again. The Features page draws its own pictures and needs none.
+- [ ] Remove the old screenshots (frontend/public/screenshots, `lib/screenshots.ts` and `ds/showcase.tsx`). The homepage and the Features
+  page draw their own pictures now, so nothing uses them.

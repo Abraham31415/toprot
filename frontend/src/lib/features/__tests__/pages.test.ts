@@ -7,7 +7,7 @@ import { CHART_KINDS } from "@/lib/datastudio/chart-builder";
 import { METHOD_BY_ID, METHODS } from "@/lib/datastudio/engine/registry";
 import type { Tier } from "@/lib/datastudio/entitlements";
 import { SUPPORTED_EXTENSIONS } from "@/lib/datastudio/parse";
-import { DATASET_FORMATS } from "@/lib/datastudio/write";
+import { DATASET_FORMATS, FORMAT_ENTITLEMENT } from "@/lib/datastudio/write";
 import { SIZE_METHODS } from "@/lib/protocol/objective-sample-size";
 import { IMPLEMENTED_OUTPUTS } from "@/lib/protocol/outputs";
 import { PATHWAYS, STAGE_LABEL, STAGE_ORDER, designPathway, type StageId } from "@/lib/protocol/pathways";
@@ -194,6 +194,24 @@ describe("what the feature pages say matches the app", () => {
     // The page says these are missing. If one is added, say so on the page.
     expect(answer("data-studio", /replace SPSS/)).toMatch(/no repeated-measures ANOVA, factor analysis or survey weighting/);
     for (const m of METHODS) expect(`${m.id} ${m.label}`, m.id).not.toMatch(/repeated.measures|factor analysis|survey|weighted/i);
+  });
+
+  it("the strip of free and paid: each line under the plan that has it, and no prices", () => {
+    for (const p of FEATURE_PAGES) {
+      expect(p.plans.free.length, p.slug).toBeGreaterThanOrEqual(2);
+      expect(p.plans.paid.length, p.slug).toBeGreaterThanOrEqual(2);
+      expect(JSON.stringify(p.plans), p.slug).not.toMatch(/[$\d]\d|\$/);
+      // Writing help is on the paid plans only; the pages' own answers say the same.
+      expect(p.plans.free.join(), p.slug).not.toMatch(/\bAI\b/);
+      expect(answer(p.slug, /free\?$/), p.slug).toMatch(/paid plan/i);
+    }
+    const { free, paid } = page("data-studio").plans;
+    expect(free[0]).toBe("Common tests, such as t-tests and chi-square");
+    for (const id of ["ttest_ind", "crosstab", "table1"]) expect(METHOD_BY_ID.get(id)?.tier, id).toBe("basic");
+    expect(paid[0]).toBe("Regression, ROC curves and meta-analysis");
+    for (const id of ["linear_regression", "roc", "meta_analysis"]) expect(METHOD_BY_ID.get(id)?.tier, id).toBe("standard");
+    // Every format but CSV needs an export the free plan does not have.
+    for (const f of DATASET_FORMATS) expect(FORMAT_ENTITLEMENT[f.id] === "csv", f.id).toBe(f.id.startsWith("csv"));
   });
 
   it("Data Studio: the files it opens and the charts it draws", () => {

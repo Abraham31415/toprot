@@ -17,6 +17,8 @@ export type HomePlan = {
 };
 
 type Billing = "month" | "year";
+/** How the comparison marks a limit the team has together. The card says it once, under its rows. */
+const SHARED = ", shared";
 const money = (n: number) => formatMoney(n, "USD").replace(/^US/, "").replace(/\.00$/, "");
 
 function price(p: HomePlan, billing: Billing): { amount: string; note: string } {
@@ -42,11 +44,10 @@ export function HomePlans({ plans, saving, columns, columnNotes, rows }: { plans
         {plans.map((p) => {
           const pr = price(p, billing);
           return (
-            <li key={p.key} className={`flex flex-col rounded-card border bg-surface p-6 sm:w-[calc(50%-0.5rem)] lg:w-[calc(25%-0.75rem)] ${p.highlighted ? "border-primary shadow-raised" : "border-line shadow-card"}`}>
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-lg font-semibold text-ink">{p.name}</h3>
-                {p.highlighted && <PlanBadge>Recommended</PlanBadge>}
-              </div>
+            <li key={p.key} className={`relative flex flex-col rounded-card border bg-surface p-6 sm:w-[calc(50%-0.5rem)] lg:w-[calc(25%-0.75rem)] ${p.highlighted ? "border-primary shadow-raised" : "border-line shadow-card"}`}>
+              <h3 className="text-lg font-semibold text-ink">{p.name}</h3>
+              {/* On the card's edge, so its price stays level with the others. */}
+              {p.highlighted && <span className="absolute -top-3 left-6 flex"><PlanBadge>Recommended</PlanBadge></span>}
               <p className="mt-3 flex flex-wrap items-baseline gap-x-1.5">
                 <span className="text-3xl font-semibold tracking-tight text-ink tabular-nums">{pr.amount}</span>
                 <span className="type-support">{pr.note}</span>
@@ -56,10 +57,11 @@ export function HomePlans({ plans, saving, columns, columnNotes, rows }: { plans
                 {p.facts.map((f) => (
                   <div key={f.label} className="flex items-baseline justify-between gap-3 text-sm">
                     <dt className="text-ink-soft">{f.label}</dt>
-                    <dd className="text-right font-semibold text-ink tabular-nums">{f.value}</dd>
+                    <dd className="text-right font-semibold text-ink tabular-nums">{f.value.replace(SHARED, "")}</dd>
                   </div>
                 ))}
               </dl>
+              {p.facts.some((f) => f.value.endsWith(SHARED)) && <p className="type-caption mt-4">Shared by the whole team</p>}
             </li>
           );
         })}

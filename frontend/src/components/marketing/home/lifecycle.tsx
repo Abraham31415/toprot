@@ -1,80 +1,95 @@
 "use client";
 
-import { useId, useState } from "react";
-import { ArrowRight, Check, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Check, Pause, Play } from "lucide-react";
+import { usePrefersReducedMotion } from "@/components/brand/animated-logo";
+import { BrowserBar } from "./clip";
 import { STAGES } from "./content";
-import { ScreenClip, type ClipSource } from "./clip";
+import { AT_ONCE, THREAD } from "./motion";
 
-// The five stages of a research project as an interactive stepper: pick a stage (tap, click or arrow keys) to see what you do there, a
-// recording of it in the running app, and what it hands to the next stage. Each hand-off describes something the app does today.
+// The five stages of a research project as one player: a recording of the stage in the running app, and beside it the stages on a thread
+// that fills as the recording plays. Where the two stand side by side it goes on to the next stage by itself until the visitor picks one;
+// then, and on a phone, it repeats the stage it shows. A stage plays when it is picked, even after a pause, and only while it is in view.
+// Nothing plays by itself for people who ask for less motion or less data.
 
-export type Stage = { n: number; title: string; icon: LucideIcon; does: string; points: string[]; passes?: string; clip: ClipSource };
+const LAST = STAGES.length - 1, BESIDE = "(min-width: 768px)";
+const savesData = () => (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
 
 export function Lifecycle() {
-  const stages = STAGES;
-  const [current, setCurrent] = useState(0);
-  const base = useId();
-  const st = stages[current];
-  const next = stages[current + 1];
+  const root = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null), chosen = useRef(false);
+  const reduced = usePrefersReducedMotion();
+  const [at, setAt] = useState(0);
+  const [wanted, setWanted] = useState<boolean | null>(null); // what the visitor asked for with the button, if anything
+  const [playing, setPlaying] = useState(false);
 
-  const go = (i: number, focus = false) => {
-    setCurrent(i);
-    if (focus) document.getElementById(`${base}-tab-${i}`)?.focus();
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !(wanted ?? !(reduced || savesData()))) return;
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) v.play().catch(() => {}); else v.pause(); }, { threshold: 0.35 });
+    io.observe(v);
+    return () => { io.disconnect(); v.pause(); };
+  }, [at, wanted, reduced]);
+
+  // On a phone the stages stand under the recording, which may have scrolled away.
+  const face = () => { if (!matchMedia(BESIDE).matches) frame.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" }); };
+  const show = (i: number) => { root.current?.style.setProperty("--played", "0"); setAt(i); };
+  const ended = () => {
+    if (!chosen.current && at < LAST && matchMedia(BESIDE).matches) return show(at + 1);
+    const v = video.current!;
+    v.currentTime = 0;
+    v.play().catch(() => {});
   };
-  const onKey = (e: React.KeyboardEvent, i: number) => {
-    const map: Record<string, number> = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: stages.length - 1 };
-    if (!(e.key in map)) return;
-    e.preventDefault();
-    go((map[e.key] + stages.length) % stages.length, true);
+  const started = () => {
+    setPlaying(true);
+    if (at < LAST) new Image().src = STAGES[at + 1].clip.poster; // so that the next recording opens on its first picture
   };
 
   return (
-    <div className="min-w-0">
-      <div role="tablist" aria-label="Stages of a research project" className="relative -mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-5 sm:gap-0 sm:overflow-visible sm:px-0">
-        <span aria-hidden="true" className="absolute left-[10%] right-[10%] top-5 hidden h-px bg-line-strong sm:block" />
-        <span aria-hidden="true" className="absolute left-[10%] top-5 hidden h-0.5 -translate-y-px bg-primary transition-[width] duration-500 sm:block" style={{ width: `${(current / (stages.length - 1)) * 80}%` }} />
-        {stages.map((s, i) => {
-          const on = i === current;
-          const done = i < current;
-          return (
-            <button
-              key={s.n} id={`${base}-tab-${i}`} type="button" role="tab" aria-selected={on} aria-controls={`${base}-panel`} tabIndex={on ? 0 : -1}
-              onClick={() => go(i)} onKeyDown={(e) => onKey(e, i)}
-              className={`group relative flex flex-none items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-xs font-medium transition-colors sm:flex-col sm:gap-2.5 sm:rounded-none sm:border-0 sm:px-2 sm:py-0 sm:text-sm ${on ? "border-primary bg-surface text-ink sm:bg-transparent" : "border-line text-ink-soft hover:text-ink"}`}
-            >
-              <span className={`relative flex h-6 w-6 flex-none items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-all sm:h-10 sm:w-10 sm:text-sm ${on ? "bg-primary text-white shadow-raised sm:scale-110" : done ? "bg-navy text-white" : "border border-line-strong bg-surface text-ink-soft group-hover:border-primary"}`}>
-                {done ? <Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" /> : s.n}
-              </span>
-              <span className="whitespace-nowrap sm:whitespace-normal sm:text-center">{s.title}</span>
-            </button>
-          );
-        })}
+    <div ref={root} className={`${AT_ONCE} -mx-4 grid gap-y-5 bg-navy p-4 pb-6 text-white [--color-focus:white] [--played:0] [background-image:linear-gradient(rgb(255_255_255/0.055)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255/0.055)_1px,transparent_1px)] [background-size:32px_32px] sm:mx-0 sm:rounded-frame sm:p-6 md:grid-cols-[13.5rem_minmax(0,1fr)] md:gap-x-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-x-10 lg:p-8`}>
+      <div className="min-w-0 md:order-2">
+        <div ref={frame} className="-mx-4 -mt-4 scroll-mt-16 overflow-hidden bg-surface text-ink shadow-raised sm:mx-0 sm:mt-0 sm:rounded-card">
+          <BrowserBar />
+          <video
+            key={at} ref={video} muted playsInline preload="none" poster={STAGES[at].clip.poster} width={STAGES[at].clip.width} height={STAGES[at].clip.height} aria-label={STAGES[at].clip.label}
+            className="block h-auto w-full bg-canvas motion-safe:animate-[home-fade-in_.35s_ease-out]" onPlay={started} onPause={() => setPlaying(false)} onEnded={ended}
+            onTimeUpdate={(e) => root.current?.style.setProperty("--played", String(e.currentTarget.currentTime / (e.currentTarget.duration || 1)))}
+          >
+            <source src={STAGES[at].clip.src} type="video/mp4" />
+          </video>
+        </div>
+        <div className="mt-4 flex items-start gap-3.5">
+          <button type="button" onClick={() => { setWanted(!playing); if (!playing) face(); }} aria-label={playing ? "Pause the recording" : "Play the recording"} className="flex h-10 w-10 flex-none items-center justify-center rounded-full border border-white/40 transition-colors hover:bg-white/10">
+            {playing ? <Pause className="h-4 w-4 fill-current" aria-hidden="true" /> : <Play className="h-4 w-4 translate-x-px fill-current" aria-hidden="true" />}
+          </button>
+          <div className="grid min-w-0 flex-1">
+            {STAGES.map((s, i) => (
+              <div key={s.title} className={`[grid-area:1/1] ${i === at ? "motion-safe:animate-[home-fade-in_.35s_ease-out]" : "invisible"}`}>
+                <p className="text-balance font-medium leading-snug sm:text-lg">{s.does}</p>
+                {s.passes && <p className="mt-1 flex items-start gap-1.5 text-[15px] leading-snug text-white/75 max-sm:hidden"><ArrowRight className="mt-0.5 h-4 w-4 flex-none text-[var(--toprot-logo-pages-on-dark)]" aria-hidden="true" /><span className="first-letter:uppercase">{s.passes}</span></p>}
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
-      <div id={`${base}-panel`} role="tabpanel" aria-labelledby={`${base}-tab-${current}`} className="mt-8 grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-12">
-        <div key={st.n} className="min-w-0 motion-safe:animate-[home-fade-in_.35s_ease-out]">
-          <p className="type-eyebrow flex items-center gap-2 !text-[0.75rem]"><st.icon className="h-4 w-4" aria-hidden="true" />Stage {st.n} of {stages.length}</p>
-          <p className="type-lead mt-3 !text-ink">{st.does}</p>
-          <ul className="mt-4 space-y-2.5">
-            {st.points.map((p) => (
-              <li key={p} className="type-body flex items-start gap-2.5"><Check className="mt-1 h-4 w-4 flex-none text-teal-ink" aria-hidden="true" /><span>{p}</span></li>
-            ))}
-          </ul>
-          {st.passes && next && (
-            <div className="mt-6 border-t border-line pt-4">
-              <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-ink-muted">
-                <span aria-hidden="true" className="flex items-center text-primary"><span className="h-px w-5 bg-primary" /><ArrowRight className="-ml-1 h-3.5 w-3.5" /></span>
-                Carries into {next.title}
-              </p>
-              <p className="type-body mt-1.5 first-letter:uppercase">{st.passes}</p>
-              <button type="button" onClick={() => go(current + 1, true)} className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
-                Next: {next.title}<ArrowRight className="h-4 w-4" aria-hidden="true" />
+      <ol aria-label="Stages of a research project" className="flex flex-col md:justify-between">
+        {STAGES.map((s, i) => (
+          <li key={s.title} className={s.gives ? "md:flex-1" : ""}>
+            <div className="flex h-full flex-col">
+              <button type="button" aria-current={i === at ? "step" : undefined} onClick={() => { chosen.current = true; setWanted((w) => w || null); show(i); face(); }} className={`group flex w-full items-center gap-3.5 rounded-control py-1.5 pl-1.5 pr-3 text-left text-[15px] transition-colors ${i === at ? "bg-white/10 font-semibold" : "text-white/80 hover:bg-white/5 hover:text-white"}`}>
+                <span className={`flex h-9 w-9 flex-none items-center justify-center rounded-full text-sm font-semibold tabular-nums transition-colors ${i <= at ? `${THREAD} text-navy` : "border border-white/35"}`}>{i < at ? <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" /> : i + 1}</span>
+                {s.title}
               </button>
+              {s.gives && (
+                <p className="flex min-h-7 flex-1 items-center gap-3.5 md:min-h-9 pl-[1.4375rem]">
+                  <span className="relative h-full w-0.5 flex-none self-stretch overflow-hidden bg-white/20"><span className={`absolute inset-0 origin-top transition-transform duration-300 ease-linear ${THREAD}`} style={{ transform: `scaleY(${i < at ? 1 : i === at ? "var(--played)" : 0})` }} /></span>
+                  <span className={`ml-[0.9375rem] rounded-full border px-2.5 py-0.5 text-xs transition-colors ${i < at ? "border-[var(--toprot-logo-pages-on-dark)]/60 text-[var(--toprot-logo-pages-on-dark)]" : "border-white/20 text-white/70"}`}>{s.gives}</span>
+                </p>
+              )}
             </div>
-          )}
-        </div>
-        <ScreenClip key={`clip-${st.n}`} clip={st.clip} className="motion-safe:animate-[home-fade-in_.35s_ease-out]" />
-      </div>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
