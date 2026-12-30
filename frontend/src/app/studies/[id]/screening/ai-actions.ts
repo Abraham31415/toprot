@@ -8,6 +8,7 @@ import { UNTRUSTED_SYSTEM_NOTICE, runAiOperation } from "@/lib/ai";
 import { callStructured } from "@/lib/ai/structured";
 import { shortCitation } from "@/lib/literature/convert";
 import { rowToRef, type RefRow } from "@/lib/refs/convert";
+import { decodeCodes } from "@/lib/refs/model";
 import { buildFtUser, FT_SYSTEM, FtSchema, ftQueries, verifyFullText, type FullTextSuggestion } from "@/lib/review/fulltext-suggest";
 import { pdfPassagesFor, type StudyPdf } from "@/lib/review/pdf-passages";
 import { buildSuggestUser, criteriaKey, reviewCriteria, SUGGEST_BATCH, SUGGEST_SYSTEM, SuggestSchema, verifySuggestions, type ScreenRecord, type Suggestion } from "@/lib/review/suggest";
@@ -32,7 +33,7 @@ export async function suggestScreening(studyId: string, referenceIds: string[], 
   const { data: refs } = await a.supabase.from("study_references").select("id, title, abstract").eq("study_id", studyId).in("id", ids);
   const byId = new Map((refs ?? []).map((r) => [r.id as string, r]));
   const records: ScreenRecord[] = ids.map((id) => byId.get(id)).filter((r) => r && String(r.title ?? "").trim())
-    .map((r, i) => ({ n: i + 1, referenceId: r!.id as string, title: String(r!.title).trim(), abstract: String(r!.abstract ?? "") }));
+    .map((r, i) => ({ n: i + 1, referenceId: r!.id as string, title: String(r!.title).trim(), abstract: decodeCodes(String(r!.abstract ?? "")) }));
   if (!records.length) return { ok: false, error: "None of those records has a title to screen." };
 
   const system = SUGGEST_SYSTEM + UNTRUSTED_SYSTEM_NOTICE;

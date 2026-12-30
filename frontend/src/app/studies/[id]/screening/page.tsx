@@ -8,6 +8,7 @@ import { allRows } from "@/lib/supabase/all-rows";
 import { SCREEN_DETAIL_COLUMNS, screenDetail, type ScreenRef } from "@/lib/review/screen-ref";
 import { reportLinks } from "@/lib/review/included";
 import type { RefRow } from "@/lib/refs/convert";
+import { decodeCodes } from "@/lib/refs/model";
 import type { FullText, TitleAbstract } from "@/lib/review/prisma";
 import { criteriaKey, reviewCriteria, type Suggestion } from "@/lib/review/suggest";
 import type { FullTextSuggestion } from "@/lib/review/fulltext-suggest";
@@ -65,7 +66,7 @@ export default async function ScreeningPage({ params }: { params: Promise<{ id: 
   const key = criteriaKey(criteria);
   const suggestions: Record<string, Suggestion> = Object.fromEntries((suggested.data ?? []).filter((x) => x.criteria_key === key).map((x) => [x.reference_id as string, {
     referenceId: x.reference_id as string, suggestion: x.suggestion as Suggestion["suggestion"], reason: x.reason as string, criteria: (x.criteria as string[]) ?? [],
-    quote: (x.quote as string | null) ?? null, ...(x.downgraded_from ? { downgradedFrom: x.downgraded_from as "include" | "exclude" } : {}),
+    quote: x.quote ? decodeCodes(x.quote as string) : null, ...(x.downgraded_from ? { downgradedFrom: x.downgraded_from as "include" | "exclude" } : {}),
   }]));
   const ftSuggestions: Record<string, FullTextSuggestion> = Object.fromEntries(((ftSaved.data ?? []) as { reference_id: string; payload: FullTextSuggestion & { criteriaKey?: string } }[])
     .filter((x) => x.payload?.criteriaKey === key).map((x) => { const { criteriaKey: _k, ...rest } = x.payload as FullTextSuggestion & { criteriaKey?: string; pdf?: unknown }; void _k; return [x.reference_id, rest]; }));

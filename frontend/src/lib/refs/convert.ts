@@ -1,4 +1,4 @@
-import { normalizeDoi, normalizePages, parsePersonName, personToLegacy, sanitizeRef, type Person, type Ref, type RefType } from "./model";
+import { decodeCodes, normalizeDoi, normalizePages, parsePersonName, personToLegacy, sanitizeRef, type Person, type Ref, type RefType } from "./model";
 import { referenceSource } from "./sources";
 
 /** The database row shape (study_references), including the v2 columns. */
@@ -43,7 +43,9 @@ export function rowToRef(row: RefRow): Ref {
     type: (REF_TYPES as string[]).includes(row.work_type ?? "") ? (row.work_type as RefType) : "article-journal",
     title: row.title, authors,
     journal: row.journal ?? undefined, year: row.year ?? undefined, volume: row.volume ?? undefined, issue: row.issue ?? undefined, pages: row.pages ?? undefined,
-    doi: row.doi ?? undefined, pmid: row.pmid ?? undefined, url: row.url ?? undefined, abstract: row.abstract ?? undefined,
+    doi: row.doi ?? undefined, pmid: row.pmid ?? undefined, url: row.url ?? undefined,
+    // Abstracts saved from PubMed before 31 December 2026 were stored with its character codes in them.
+    abstract: row.abstract ? decodeCodes(row.abstract) : undefined,
     publisher: row.publisher ?? undefined, issn: row.issn ?? undefined, isbn: row.isbn ?? undefined, edition: row.edition ?? undefined, language: row.language ?? undefined, notes: row.notes ?? undefined,
     keywords: row.keywords ?? undefined,
   });

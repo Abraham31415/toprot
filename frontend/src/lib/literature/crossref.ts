@@ -1,4 +1,4 @@
-import { normalizeDoi, parsePersonName, stripMarkup, type RefType } from "../refs/model";
+import { decodeCodes, normalizeDoi, parsePersonName, stripMarkup, type RefType } from "../refs/model";
 import { clampPage, type SearchParams, type Work } from "./types";
 
 export const CROSSREF_BASE = "https://api.crossref.org";
@@ -51,11 +51,11 @@ export function parseWork(w: CRWork): Work | null {
   const doi = normalizeDoi(w.DOI);
   if (!title || !doi) return null;
   const dp = w.issued?.["date-parts"]?.[0];
-  const authors = (w.author ?? []).map((a) => (a.family ? { family: a.family, ...(a.given ? { given: a.given } : {}) } : a.name ? { literal: a.name } : parsePersonName(a.given ?? ""))).filter((p) => p.family || p.literal);
+  const authors = (w.author ?? []).map((a) => (a.family ? { family: decodeCodes(a.family), ...(a.given ? { given: decodeCodes(a.given) } : {}) } : a.name ? { literal: decodeCodes(a.name) } : parsePersonName(decodeCodes(a.given ?? "")))).filter((p) => p.family || p.literal);
   return {
     id: `crossref:${doi}`, source: "crossref", type: TYPE_MAP[w.type ?? ""] ?? "other", sourceType: w.type, title, authors,
     journal: w["container-title"]?.[0] ? stripMarkup(w["container-title"][0]) : undefined,
-    year: dp?.[0] ?? undefined, month: dp?.[1] ?? undefined, volume: w.volume, issue: w.issue, pages: w.page, publisher: w.publisher, doi, issn: w.ISSN?.[0], language: w.language,
+    year: dp?.[0] ?? undefined, month: dp?.[1] ?? undefined, volume: w.volume, issue: w.issue, pages: w.page, publisher: w.publisher ? stripMarkup(w.publisher) : undefined, doi, issn: w.ISSN?.[0], language: w.language,
     // Crossref abstracts arrive as JATS XML; keep the text only.
     abstract: w.abstract ? stripMarkup(w.abstract.replace(/<jats:title>.*?<\/jats:title>/g, "")) : undefined,
     keywords: w.subject, citedBy: w["is-referenced-by-count"], landingUrl: `https://doi.org/${doi}`,

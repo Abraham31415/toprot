@@ -79,7 +79,22 @@ export const normalizeDoi = (d: string | undefined | null): string | undefined =
   return /^10\.\d{4,9}\/\S+$/.test(c) ? c.toLowerCase() : undefined;
 };
 
-export const stripMarkup = (s: string) => s.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+const NAMED_CODES = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"], ["nbsp", " "]]);
+
+/**
+ * Turns character codes (&#xe9;, &#233;, &amp;) into the characters they stand for, and codes for thin, no-break and other spaces into an
+ * ordinary space. The text is read once, so "&amp;#xe9;" gives "&#xe9;". A code for no printable character, or a name not listed above,
+ * is left as it is.
+ */
+export const decodeCodes = (s: string) => s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]+));/gi, (code, hex?: string, dec?: string, name?: string) => {
+  if (name) return NAMED_CODES.get(name) ?? code;
+  const n = hex ? parseInt(hex, 16) : Number(dec);
+  const printable = n === 9 || n === 10 || n === 13 || (n >= 32 && n < 127) || (n >= 160 && n < 0xd800) || (n > 0xdfff && n <= 0x10ffff);
+  return printable ? String.fromCodePoint(n).replace(/\s/, " ") : code;
+});
+
+/** A database's text without its tags and character codes, and with one ordinary space for every run of spaces. */
+export const stripMarkup = (s: string) => decodeCodes(s.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
 
 /** "45-67", "45--67" and "45–67" are one range; keep an e-locator like "e1234" unchanged. */
 export const normalizePages = (p: string | undefined) => (p ? p.trim().replace(/\s*(--|—|–|-)\s*/g, "–") : undefined);

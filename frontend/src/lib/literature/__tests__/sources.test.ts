@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { stripMarkup } from "../../refs/model";
+import * as crossref from "../crossref";
 import * as europepmc from "../europepmc";
+import * as openalex from "../openalex";
+import * as pubmed from "../pubmed";
 import * as s2 from "../semanticscholar";
 import { externalSearches, pageCount } from "../explorer-state";
 import { EMPTY } from "../explorer-state";
@@ -237,5 +241,33 @@ describe("saving many records at once", () => {
     const out = await fetchVerifiedWorks([{ pmid: "38169175", source: "pubmed" }], routes(asked, (u) => (u.includes("esummary") && summaries++ === 0 ? new Response("", { status: 500 }) : undefined)));
     expect(out[0].work?.pmid).toBe("38169175");
     expect(summaries).toBe(2);
+  });
+});
+
+describe("character codes in a database's text", () => {
+  const record = (body: string) => `<PubmedArticle><MedlineCitation><PMID Version="1">7</PMID><Article><Abstract>${body}</Abstract></Article></MedlineCitation></PubmedArticle>`;
+  it("shows PubMed's letters, dashes and spaces as people write them, in the headings too", () => {
+    const xml = record('<AbstractText Label="BACKGROUND &amp; AIMS">Guillain-Barr&#xe9; syndrome (GBS) was described by Gu&#233;rin.</AbstractText><AbstractText Label="INTRODUCCI&#xd3;N">n&#x2009;=&#xa0;757&#x2009;601; 95% CI 1.2&#x2013;3.4, <i>p</i>&#x2009;&lt;&#x2009;0.05.</AbstractText>');
+    const expected = "Background & aims: Guillain-Barré syndrome (GBS) was described by Guérin.\nIntroducción: n = 757 601; 95% CI 1.2–3.4, p < 0.05.";
+    expect(pubmed.parseEfetchAbstract(xml)).toBe(expected);
+    expect(pubmed.parseEfetchAbstracts(xml)).toEqual({ 7: expected });
+    expect(pubmed.parseEfetchRecord(xml).abstract).toBe(expected);
+  });
+  it("reads a code once, and leaves alone what is not a code for a character", () => {
+    expect(stripMarkup("&amp;#xe9; and &amp;lt;")).toBe("&#xe9; and &lt;");
+    expect(stripMarkup("&#X3B1;-synuclein &#x1D6FC; it&apos;s&nbsp;5")).toBe("α-synuclein 𝛼 it's 5");
+    for (const s of ["AT&T; Q&A", "&#0;", "&#x7;", "&#xd800;", "&#x110000;", "&#9999999;", "&#xzz;", "&unknown;", "&constructor;"]) expect(stripMarkup(s)).toBe(s);
+  });
+  it("decodes names, titles, journals and abstracts from the other databases", () => {
+    const cr = crossref.parseWork({ DOI: "10.1000/x", title: ["Gu&#xe9;rin &amp; others"], "container-title": ["Ophthalmology &amp; Strabismus"], publisher: "Wiley &amp; Sons", author: [{ family: "Gu&#233;rin", given: "Ren&#xe9;" }, { name: "Children&#x2019;s Health" }], abstract: "<jats:p>Low&#x2009;vision&#x0D; in children</jats:p>" })!;
+    expect(cr).toMatchObject({ title: "Guérin & others", journal: "Ophthalmology & Strabismus", publisher: "Wiley & Sons", abstract: "Low vision in children", authors: [{ family: "Guérin", given: "René" }, { literal: "Children’s Health" }] });
+    const oa = openalex.parseWork({ id: "https://openalex.org/W1", title: "Gu&#xe9;rin", authorships: [{ author: { display_name: "René Gu&#xe9;rin" } }], primary_location: { source: { display_name: "Eye &amp; Vision" } }, abstract_inverted_index: { "Gu&#xe9;rin": [0], "p&#x2009;&lt;&#x2009;0.05": [1], "and": [2], ">": [3] } })!;
+    expect(oa).toMatchObject({ title: "Guérin", journal: "Eye & Vision", abstract: "Guérin p < 0.05 and >", authors: [{ family: "Guérin", given: "René" }] });
+    const eu = europepmc.parseResult({ id: "1", source: "MED", title: "Gu&#xe9;rin.", abstractText: "<h4>Aims</h4>Low&#xa0;vision", authorList: { author: [{ lastName: "Gu&#xe9;rin", firstName: "Ren&#xe9;" }] }, journalInfo: { journal: { title: "Eye &amp; Vision" } } })!;
+    expect(eu).toMatchObject({ title: "Guérin", journal: "Eye & Vision", abstract: "Aims: Low vision", authors: [{ family: "Guérin", given: "René" }] });
+    const sem = s2.parsePaper({ paperId: "p", title: "Gu&#xe9;rin", abstract: "Low&#x2009;vision", venue: "Eye &amp; Vision", authors: [{ name: "Ren&#xe9; Gu&#xe9;rin" }] })!;
+    expect(sem).toMatchObject({ title: "Guérin", journal: "Eye & Vision", abstract: "Low vision", authors: [{ family: "Guérin", given: "René" }] });
+    const pm = pubmed.parseDoc({ uid: "7", title: "Gu&#xe9;rin", fulljournalname: "Eye &amp; vision", authors: [{ name: "Gu&#xe9;rin R", authtype: "Author" }] })!;
+    expect(pm).toMatchObject({ title: "Guérin", journal: "Eye & vision", authors: [{ family: "Guérin", given: "R" }] });
   });
 });

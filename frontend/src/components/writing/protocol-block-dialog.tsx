@@ -46,7 +46,7 @@ export function ProtocolBlockDialog({ studyId, editor, onClose, onMessage }: { s
   }
 
   return (
-    <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="pb-title" className="w-[min(40rem,calc(100vw-2rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
+    <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="pb-title" className="m-auto w-[min(40rem,calc(100vw-2rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
       <div className="p-5">
         <h2 id="pb-title" className="text-base font-semibold text-navy">Insert from protocol</h2>
         <p className="mt-1 text-sm text-navy/65">Choose a part to place. You can edit the text after placing it.</p>

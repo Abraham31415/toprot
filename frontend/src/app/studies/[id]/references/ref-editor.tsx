@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { parsePersonName, personToString, type Person, type RefType } from "@/lib/refs/model";
+import { decodeCodes, parsePersonName, personToString, type Person, type RefType } from "@/lib/refs/model";
 import type { RefRow } from "@/lib/refs/convert";
 
 const TYPES: { value: RefType; label: string }[] = [
@@ -25,7 +25,7 @@ export function valueFromRow(r: RefRow): EditorValue {
   const people: Person[] = Array.isArray(r.author_details) && r.author_details.length ? r.author_details : (r.authors ?? []).map(parsePersonName);
   return {
     work_type: (TYPES.some((t) => t.value === r.work_type) ? r.work_type : "article-journal") as RefType, title: r.title, authorsText: people.map(personToString).join("\n"), journal: r.journal ?? "", year: r.year?.toString() ?? "",
-    volume: r.volume ?? "", issue: r.issue ?? "", pages: r.pages ?? "", publisher: r.publisher ?? "", doi: r.doi ?? "", pmid: r.pmid ?? "", url: r.url ?? "", issn: r.issn ?? "", isbn: r.isbn ?? "", edition: r.edition ?? "", abstract: r.abstract ?? "",
+    volume: r.volume ?? "", issue: r.issue ?? "", pages: r.pages ?? "", publisher: r.publisher ?? "", doi: r.doi ?? "", pmid: r.pmid ?? "", url: r.url ?? "", issn: r.issn ?? "", isbn: r.isbn ?? "", edition: r.edition ?? "", abstract: decodeCodes(r.abstract ?? ""),
     keywordsText: (r.keywords ?? []).join(", "), tagsText: (r.tags ?? []).join(", "), notes: r.notes ?? "", collection_id: r.collection_id ?? "",
   };
 }

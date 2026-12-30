@@ -15,7 +15,7 @@ import {
 } from "@/lib/evidence/fill";
 import type { Passage } from "@/lib/pdf/qa";
 import { hybridPassages } from "@/lib/pdf/retrieve";
-import type { RefRow } from "@/lib/refs/convert";
+import { rowToRef, type RefRow } from "@/lib/refs/convert";
 
 // Filling the evidence table with AI (lib/evidence/fill.ts): one row from its PDF, or up to ABSTRACT_ROWS rows from their abstracts. Only
 // empty cells are asked about, and only values whose quotes and numbers are found in the stored text come back. No cell is written here:
@@ -121,7 +121,7 @@ export async function fillRowsFromAbstracts(studyId: string, rowIds: string[], i
   const papers: AbstractPaper[] = [];
   for (const id of ids) {
     const row = (rows ?? []).find((r) => r.id === id), refRow = row && byRef.get(row.reference_id as string);
-    const abstract = String(refRow?.abstract ?? "").trim();
+    const abstract = (refRow ? rowToRef(refRow).abstract ?? "" : "").trim();
     if (!row || !refRow || !abstract) continue;
     const wanted = neededColumns(cleanCells(row.cells), columns, known.filter((s) => s.rowId === id), "abstract", again === true);
     if (!wanted.length) continue;
