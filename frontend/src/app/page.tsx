@@ -149,7 +149,6 @@ export default async function Home() {
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14">
             <ScreenClip clip={CLIPS.calculator} className="lg:order-2" />
             <div className="min-w-0">
-              <p className="type-eyebrow mb-3">Free, no account needed</p>
               <h2 id="tools-h" className="type-section">Research calculators you can cite</h2>
               <p className="type-body mt-3 max-w-xl !text-base">Every calculator shows its formula, steps, assumptions and references, so you can defend the number in your proposal.</p>
               <ul className="mt-6 grid gap-2 sm:grid-cols-2">
@@ -227,7 +226,7 @@ export default async function Home() {
         </Container>
       </Section>
 
-      <CTASection title="Start your research today." description="Create a free account and set up your first project in minutes. No payment details needed." primary={{ label: "Start researching free", href: "/register" }} secondary={{ label: "Explore research tools", href: "/tools" }} />
+      <CTASection title="Start your research today." description="Create a free account and set up your first project in minutes." primary={{ label: "Start researching free", href: "/register" }} secondary={{ label: "Explore research tools", href: "/tools" }} />
     </PageShell>
   );
 }

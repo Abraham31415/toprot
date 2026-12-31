@@ -27,7 +27,7 @@ type Billing = "month" | "year";
 const money = (n: number) => formatMoney(n, "USD").replace(/\.00$/, "");
 
 function priceFor(p: PlanOffer, billing: Billing): { price: string; note: string } {
-  if (p.monthlyUsd === 0 && p.annualUsd === null) return { price: money(0), note: "No payment details needed" };
+  if (p.monthlyUsd === 0 && p.annualUsd === null) return { price: money(0), note: "" };
   if (billing === "year" && p.annualUsd !== null) return { price: money(Math.round((p.annualUsd / 12) * 100) / 100), note: `${money(p.annualUsd)} billed once a year` };
   if (p.monthlyUsd === null) return { price: "-", note: "Price not set" };
   return { price: money(p.monthlyUsd), note: billing === "year" ? "Billed monthly; no annual option" : "Billed monthly" };

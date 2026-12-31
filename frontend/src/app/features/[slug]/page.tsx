@@ -113,7 +113,7 @@ export default async function FeaturePage({ params }: Props) {
                 <ButtonLink href="/pricing" variant="secondary" size="lg">Compare plans</ButtonLink>
               </div>
               <p className="type-support mt-4">
-                No payment details needed. Stage {stage.n} of {PROJECT_STAGES.length} in a project: <a href="#fits" className="font-medium text-primary underline underline-offset-2">see how it connects</a>
+                Stage {stage.n} of {PROJECT_STAGES.length} in a project: <a href="#fits" className="font-medium text-primary underline underline-offset-2">see how it connects</a>
               </p>
             </div>
           </div>
@@ -173,7 +173,7 @@ export default async function FeaturePage({ params }: Props) {
 
       <CTASection
         title={p.closing}
-        description="Create a free account, name your project and choose its study design. No payment details needed."
+        description="Create a free account, name your project and choose its study design."
         primary={START}
         secondary={{ label: "See all features", href: "/features" }}
       />

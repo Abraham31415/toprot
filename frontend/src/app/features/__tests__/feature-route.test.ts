@@ -56,7 +56,7 @@ describe("the feature page route", () => {
 
   it("draws every point in its list, each with a description for screen readers", async () => {
     for (const p of FEATURE_PAGES) {
-      const html = await page(p.slug), panels = html.slice(html.indexOf("Every figure on this page"), html.indexOf("See it in the app"));
+      const html = await page(p.slug), panels = html.slice(html.indexOf("see how it connects"), html.indexOf("See it in the app"));
       for (const d of p.does) for (const t of [d.title, d.text]) expect(panels, `${p.slug}: ${d.id}`).toContain(inHtml(t));
       // A chart inside a drawing has a short label of its own, so only the full descriptions count.
       expect([...panels.matchAll(/role="img" aria-label="([^"]{40,})"/g)].length, p.slug).toBeGreaterThanOrEqual(p.does.length);

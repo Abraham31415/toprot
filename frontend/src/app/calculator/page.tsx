@@ -27,7 +27,7 @@ export default async function CalculatorPage() {
           <div>
             <h1 className="text-xl font-semibold text-navy">Sample size calculator</h1>
             <p className="mt-1 text-sm text-navy/65">
-              The same engine ToProt uses inside a study protocol. No account needed to calculate.
+              The same engine ToProt uses inside a study protocol.
             </p>
           </div>
         </div>

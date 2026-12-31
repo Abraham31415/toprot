@@ -114,7 +114,7 @@ export default async function PricingPage() {
             <Container>
               <ul className="grid gap-6 sm:grid-cols-3">
                 {[
-                  { icon: ICONS.sampleSize, title: "Calculators are always free", text: "Every research calculator works without an account." },
+                  { icon: ICONS.sampleSize, title: "Calculators are always free", text: "Every research calculator is included on every plan." },
                   { icon: ICONS.statistics, title: "Statistics never use credits", text: "Data Studio analyses have their own daily allowance." },
                   { icon: ICONS.ethics, title: "Secure payments", text: `Processed by ${provider.name}. ToProt never sees your payment details.` },
                 ].map((t) => (
@@ -176,7 +176,7 @@ export default async function PricingPage() {
             </Container>
           </Section>
 
-          <CTASection title="Start your next study on ToProt" description="Free to start, with no payment details needed. Upgrade when your research needs more." primary={{ label: "Create a free account", href: "/register" }} secondary={{ label: "Explore research tools", href: "/tools" }} />
+          <CTASection title="Start your next study on ToProt" description="Free to start. Upgrade when your research needs more." primary={{ label: "Create a free account", href: "/register" }} secondary={{ label: "Explore research tools", href: "/tools" }} />
         </>
       )}
     </PageShell>
