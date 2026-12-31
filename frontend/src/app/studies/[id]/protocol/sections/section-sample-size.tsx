@@ -200,7 +200,7 @@ function ObjectiveCard({ label, description, calc, result, largest, suggested, r
         />
       )}
       {calc && fields.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3">
           {fields.map((f) => (
             <NumberField
               key={f.id} label={f.label} value={calc.inputs[f.id] ?? f.def} min={f.min} max={f.max} step={f.step} disabled={readOnly}

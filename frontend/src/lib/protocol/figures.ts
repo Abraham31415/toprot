@@ -41,6 +41,8 @@ export function neededFields(method: SizeMethod | "none"): NeededField[] {
 }
 
 export const CAUTIONS = {
+  selected_group: "Not a prevalence study",
+  small_sample: "Fewer than 100 people",
   self_reported: "Self-reported",
   one_facility: "One hospital or clinic",
   different_population: "Different population",
@@ -78,7 +80,8 @@ Rules:
 - "quote" is copied exactly from that paper's text, at least a few words, and contains the number.
 - Give the confidence interval, the number of participants and the place only if the text states them. Leave them null otherwise.
 - "population" says in a few words who was studied and how the outcome was measured.
-- "cautions" lists what the researcher should weigh, as it applies: self_reported, one_facility (a single hospital or clinic), different_population, different_definition, subgroup, adjusted (standardised or adjusted figure), pooled (a review or meta-analysis).
+- For a prevalence or proportion, put studies that set out to measure it in everyone eligible first. A share reported in passing by a study of something else (a trial, a follow-up of high-risk patients, a test evaluation, only those who completed it) is usually too high: mark it "selected_group" and list it last.
+- "cautions" lists what the researcher should weigh, as it applies: selected_group (as above), small_sample (fewer than 100 people), self_reported, one_facility (a single hospital or clinic), different_population, different_definition, subgroup, adjusted (standardised or adjusted figure), pooled (a review or meta-analysis).
 - At most 10 figures, and at most 2 from one paper for the same input. If nothing fits, return an empty list. An empty list is better than a figure that does not fit.`;
 
 export const FiguresSchema = z.object({
@@ -91,7 +94,7 @@ export const FiguresSchema = z.object({
     participants: z.number().int().nullable(),
     place: z.string().nullable(),
     population: z.string().nullable(),
-    cautions: z.array(z.enum(Object.keys(CAUTIONS) as [Caution, ...Caution[]])).max(7),
+    cautions: z.array(z.enum(Object.keys(CAUTIONS) as [Caution, ...Caution[]])).max(Object.keys(CAUTIONS).length),
     quote: z.string(),
   })).max(20),
 });
@@ -105,6 +108,8 @@ export function buildFiguresUser(q: FigureQuestion, fields: NeededField[], paper
   return wrapUntrusted(`${about}\n\nInputs needed:\n${inputs}\n\nPapers:\n\n${papers.map((p) => `[Paper ${p.n}] ${p.label}${p.page ? `, PDF page ${p.page}` : ""}\nTitle: ${p.title}\nText: ${p.text}`).join("\n\n")}`);
 }
 
+/** A proportion from fewer people than this is too uncertain to plan on without a warning. */
+const SMALL = 100;
 const short = (s: string | null, max: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, max) || null;
 const round = (x: number) => Math.round(x * 1e6) / 1e6;
 const words = (s: string) => s.toLowerCase().match(/\p{L}{4,}/gu) ?? [];
@@ -135,21 +140,24 @@ export function verifyFigures(out: FiguresOutput, papers: FigurePaper[], fields:
       id: `${p.n}-${figures.length}`, field: field.id, value, shown: `${f.value}${unit}`, ci: hasCi ? `${f.ci_low}${unit} to ${f.ci_high}${unit}` : null, n,
       place: place && words(place).some((w) => inText.has(w)) ? place : null,
       population: numbersFound(f.population ?? "", whole) ? short(f.population, 160) : null,
-      cautions: [...new Set(f.cautions)], quote: quote.slice(0, 600), ...(p.page ? { page: p.page } : {}),
+      // How many people is known, so that warning is worked out here and not left to the AI.
+      cautions: (Object.keys(CAUTIONS) as Caution[]).filter((c) => (c === "small_sample" ? (n !== null ? n < SMALL : f.cautions.includes(c)) : f.cautions.includes(c))), quote: quote.slice(0, 600), ...(p.page ? { page: p.page } : {}),
       label: p.label, title: p.title, year: p.year, link: p.link, refId: p.refId, record: p.record,
     });
   }
-  return { figures: figures.slice(0, 12), dropped };
+  // Figures from a selected group come after the rest, whatever order the AI gave.
+  const late = (f: Figure) => Number(f.cautions.includes("selected_group"));
+  return { figures: figures.sort((a, b) => late(a) - late(b)).slice(0, 12), dropped };
 }
 
 const STOP = new Set(("to determine assess estimate describe evaluate identify find establish examine investigate explore measure compare the a an of in at on for and or with among between by from their "
-  + "its is are was were this that these those what which how does do study patients attending presenting seen admitted factors specific general objective associated").split(" "));
+  + "its is are was were this that these those what which how does do study patients attending presenting seen admitted factors screened diagnosed proportion percentage magnitude burden any all stage number specific general objective associated").split(" "));
 /** Search words for the databases, from the objective: its topic and population, without the study's own site. The researcher can edit them. */
 export function searchWords(objective: string, method: SizeMethod | "none"): string {
   // "... at Kawempe National Referral Hospital, Uganda" would only find studies from that hospital.
-  const topic = objective.replace(/\s+(?:at|in|from|to|attending|within)\s+(?:the\s+)?\p{Lu}\p{Ll}[\s\S]*$/u, "").replace(/[()"[\]]/g, " ");
+  const topic = objective.replace(/\s+(?:at|in|from|to|attending|within)\s+(?:the\s+)?\p{Lu}\p{Ll}[\s\S]*$/u, "").replace(/\s+(?:at|attending)\s+(?:the\s+)?\p{Lu}{2,}[\s\S]*$/u, "").replace(/[()"[\]]/g, " ");
   const kept = (topic.match(/[\p{L}\p{N}-]+/gu) ?? []).filter((w) => !STOP.has(w.toLowerCase()));
   const has = (w: string) => kept.some((x) => x.toLowerCase() === w);
-  const extra = method === "single_proportion" && !has("prevalence") && !has("proportion") && !has("incidence") ? ["prevalence"] : method === "diagnostic" && !has("sensitivity") ? ["sensitivity"] : [];
+  const extra = method === "single_proportion" && !has("prevalence") && !has("incidence") ? ["prevalence"] : method === "diagnostic" && !has("sensitivity") ? ["sensitivity"] : [];
   return [...extra, ...kept].slice(0, 6).join(" ").slice(0, 200);
 }
