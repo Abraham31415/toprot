@@ -30,6 +30,7 @@ export const PRIMARY_NAV: readonly NavLink[] = [
   { href: "/features", label: "Features" },
   { href: "/tools", label: "Research Tools" },
   { href: "/literature", label: "Literature" },
+  { href: "/features/ai-assistant", label: "AI Assistant" },
   ...RESOURCES,
   { href: "/pricing", label: "Pricing" },
 ];
@@ -42,8 +43,11 @@ export const MORE_NAV = [
 
 /** Pages that belong to a primary link without sharing its address, so the right link shows as current. */
 const NAV_ALSO: Record<string, readonly string[]> = { "/tools": ["/tools", "/calculator"], "/literature": ["/literature", "/citations"] };
+const isUnder = (path: string, pathname: string) => pathname === path || pathname.startsWith(`${path}/`);
+/** True when the page belongs to the link. A page with a link of its own marks that one only, not the section above it. */
 export const isNavActive = (href: string, pathname: string | null): boolean =>
-  !!pathname && (NAV_ALSO[href] ?? [href]).some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  !!pathname && (NAV_ALSO[href] ?? [href]).some((p) => isUnder(p, pathname))
+  && !PRIMARY_NAV.some((l) => l.href !== href && isUnder(href, l.href) && isUnder(l.href, pathname));
 
 /** Every top-level link, for places that list them all (the footer keeps these reachable). */
 export const NAV_LINKS = [...PRIMARY_NAV, ...MORE_NAV] as const;
