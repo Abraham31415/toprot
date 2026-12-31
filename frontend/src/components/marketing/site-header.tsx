@@ -9,7 +9,7 @@ import { buttonClass } from "@/components/ds/button";
 import { MORE_NAV, PRIMARY_NAV } from "@/lib/site";
 import { BrandLogo } from "@/components/brand";
 
-/** The public header: logo, five primary links, a More menu, and Log in / Get started. Sticky, one height on every page. */
+/** The public header: logo, the primary links, a More menu, and Log in / Get started. Sticky, one height on every page. */
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
