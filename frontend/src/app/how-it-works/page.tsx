@@ -81,7 +81,7 @@ export default function HowItWorksPage() {
           ))}
         </ol>
         <p className="mt-10 max-w-3xl text-ink-soft">
-          At any step, the <Link href="/features#ai-assistant" className="text-primary underline">AI research assistant</Link> can help you brainstorm, review your methods, summarise literature or plan an analysis, working from your own project.
+          At any step, the <Link href="/features/ai-assistant" className="text-primary underline">AI research assistant</Link> can answer a question from published papers, or help you brainstorm, review your methods and plan an analysis, working from your own project.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <ButtonLink href="/register">Start for free</ButtonLink>

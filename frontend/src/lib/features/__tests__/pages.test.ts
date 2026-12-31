@@ -30,9 +30,13 @@ const software = (slug: string, on: Connections) => worksWithNow(page(slug), on)
 const OFF: Connections = { zoteroSync: false, drives: [] };
 const ON: Connections = { zoteroSync: true, drives: ["Google Drive", "OneDrive"] };
 
+/** The pages that cover a stage of a project. The assistant works beside all of them. */
+const STAGED = FEATURE_PAGES.filter((p) => p.stage !== "every");
+
 describe("feature pages", () => {
-  it("has one page for each main feature that had none, at the agreed address", () => {
-    expect(FEATURE_PAGES.map((p) => p.slug)).toEqual(["protocol-builder", "data-studio", "dissertation-builder", "manuscript-builder"]);
+  it("has one page for each main feature that had none and one for the assistant, at the agreed address", () => {
+    expect(FEATURE_PAGES.map((p) => p.slug)).toEqual(["protocol-builder", "data-studio", "dissertation-builder", "manuscript-builder", "ai-assistant"]);
+    expect(STAGED.map((p) => p.slug)).not.toContain("ai-assistant");
   });
 
   it("has a search title and a meta description that fit in a result", () => {
@@ -50,7 +54,7 @@ describe("feature pages", () => {
     for (const p of FEATURE_PAGES) {
       expect(p.does.length, p.slug).toBeGreaterThanOrEqual(4);
       expect(new Set(p.does.map((d) => d.id)).size, p.slug).toBe(p.does.length);
-      expect(p.faqs[0].q, p.slug).toBe(`When would I use ${p.name}?`);
+      expect(p.faqs[0].q.replace("use the ", "use "), p.slug).toBe(`When would I use ${p.name}?`);
       expect(p.steps.length, p.slug).toBeGreaterThanOrEqual(3);
       expect(p.faqs.length, p.slug).toBeGreaterThanOrEqual(4);
       expect(new Set(p.faqs.map((f) => f.q)).size, p.slug).toBe(p.faqs.length);
@@ -77,7 +81,7 @@ describe("feature pages", () => {
       const features = relatedFeatures(p);
       expect(features.length, `${p.slug}: an unknown related feature`).toBe(p.related.length);
       // Every page already links the other stages in "Where this fits in your study", so this list never repeats one.
-      for (const f of features) expect(FEATURE_PAGES.some((x) => featureHref(x.slug) === f.href), `${p.slug} -> ${f.href}`).toBe(false);
+      for (const f of features) expect([p, ...STAGED].some((x) => featureHref(x.slug) === f.href), `${p.slug} -> ${f.href}`).toBe(false);
       expect(new Set(p.calculators).size, p.slug).toBe(p.calculators.length);
       for (const c of p.calculators) {
         expect(DIRECTORY.some((d) => d.href === `/tools/${c}` && !d.account), `${p.slug} -> ${c}`).toBe(true);
@@ -88,7 +92,9 @@ describe("feature pages", () => {
   });
 
   it("shows a recording that exists, with its first frame", () => {
-    for (const p of FEATURE_PAGES) for (const f of [p.clip.src, p.clip.poster]) expect(existsSync(join(process.cwd(), "public", f)), f).toBe(true);
+    for (const p of FEATURE_PAGES) for (const f of p.clip ? [p.clip.src, p.clip.poster] : []) expect(existsSync(join(process.cwd(), "public", f)), f).toBe(true);
+    // Only the assistant has none: a recording would have to show an answer that it gave.
+    expect(FEATURE_PAGES.filter((p) => !p.clip).map((p) => p.slug)).toEqual(["ai-assistant"]);
   });
 });
 
@@ -102,13 +108,16 @@ describe("where each feature fits in a project", () => {
   });
 
   it("links each stage to the page that covers it", () => {
-    expect(PROJECT_STAGES.filter((s) => s.slug).map((s) => [s.id, s.slug])).toEqual(FEATURE_PAGES.map((p) => [p.stage, p.slug]));
+    expect(PROJECT_STAGES.filter((s) => s.slug).map((s) => [s.id, s.slug])).toEqual(STAGED.map((p) => [p.stage, p.slug]));
   });
 
   it("says which stage the feature is, what reaches it and what it passes on", () => {
     const place: Partial<Record<StageId, string>> = { protocol: "second", execution: "third", dissertation: "fourth", manuscript: "last" };
     for (const p of FEATURE_PAGES) {
-      expect(p.fits, p.slug).toMatch(new RegExp(`^${p.name} is (part of )?the ${place[p.stage]} stage of a ToProt project`));
+      if (p.stage === "every") {
+        expect(p.fits, p.slug).toMatch(new RegExp(`^${p.name} works beside every stage of a ToProt project`));
+        expect(Object.keys(p.atStage!).sort(), p.slug).toEqual([...STAGE_ORDER].sort());
+      } else expect(p.fits, p.slug).toMatch(new RegExp(`^${p.name} is (part of )?the ${place[p.stage]} stage of a ToProt project`));
       expect(p.comesIn.length, p.slug).toBeGreaterThanOrEqual(2);
       expect(p.goesOn.length, p.slug).toBeGreaterThanOrEqual(2);
       expect(worksWithNow(p, OFF).length, p.slug).toBeGreaterThanOrEqual(2);
@@ -201,7 +210,7 @@ describe("what the feature pages say matches the app", () => {
       expect(p.plans.free.length, p.slug).toBeGreaterThanOrEqual(2);
       expect(p.plans.paid.length, p.slug).toBeGreaterThanOrEqual(2);
       expect(JSON.stringify(p.plans), p.slug).not.toMatch(/[$\d]\d|\$/);
-      // Writing help is on the paid plans only; the pages' own answers say the same.
+      // Writing help is on the paid plans only; the pages' own answers say the same. (assistant.test.ts checks what the assistant gives for free.)
       expect(p.plans.free.join(), p.slug).not.toMatch(/\bAI\b/);
       expect(answer(p.slug, /free\?$/), p.slug).toMatch(/paid plan/i);
     }

@@ -94,7 +94,7 @@ describe("what the Literature page says matches the app", () => {
   });
 
   it("places the search at the stage it names", () => {
-    const nth = ["first", "second", "third", "fourth", "fifth"][STAGE_ORDER.indexOf(LITERATURE.place.stage)];
+    const nth = ["first", "second", "third", "fourth", "fifth"][STAGE_ORDER.findIndex((s) => s === LITERATURE.place.stage)];
     expect(LITERATURE.place.fits).toContain(`Most searches start with the protocol, the ${nth} stage`);
   });
 

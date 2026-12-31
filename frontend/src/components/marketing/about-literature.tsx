@@ -55,7 +55,7 @@ export function AboutLiterature() {
       <Section tone="white" spacing="sm" labelledBy="next-title">
         <Container>
           <h2 id="next-title" className="type-card">Where to go next</h2>
-          <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+          <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {next.map((n) => (
               <li key={n.href}>
                 <Link href={n.href} className="group flex h-full items-start justify-between gap-4 rounded-card border border-line bg-surface p-5 shadow-card transition hover:border-accent-ocean/50">

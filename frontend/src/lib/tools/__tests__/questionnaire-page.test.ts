@@ -88,7 +88,7 @@ describe("what the Questionnaire Builder's page says matches the app", () => {
 
   it("belongs to the stage of the project where data is collected, together with Data Studio", () => {
     expect(place.stage).toBe("execution");
-    expect(STAGE_ORDER.indexOf(place.stage)).toBe(2);
+    expect(STAGE_ORDER.findIndex((s) => s === place.stage)).toBe(2);
     expect(place.fits).toMatch(new RegExp(`the third stage of a ToProt project, ${STAGE_LABEL.execution}, together with Data Studio`));
   });
 

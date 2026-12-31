@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { FeaturePage, FeatureSlug } from "@/lib/features/pages";
+import { AssistantHero, AssistantPanels } from "./ai-assistant";
 import { DataStudioHero, DataStudioPanels } from "./data-studio";
 import { DissertationHero, DissertationPanels } from "./dissertation-builder";
 import { ManuscriptHero, ManuscriptPanels } from "./manuscript-builder";
@@ -11,4 +12,5 @@ export const FEATURE_VISUALS: Record<FeatureSlug, { Hero: () => ReactNode; Panel
   "data-studio": { Hero: DataStudioHero, Panels: DataStudioPanels },
   "dissertation-builder": { Hero: DissertationHero, Panels: DissertationPanels },
   "manuscript-builder": { Hero: ManuscriptHero, Panels: ManuscriptPanels },
+  "ai-assistant": { Hero: AssistantHero, Panels: AssistantPanels },
 };

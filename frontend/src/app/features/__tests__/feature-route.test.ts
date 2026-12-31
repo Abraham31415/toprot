@@ -23,7 +23,7 @@ afterEach(() => vi.unstubAllEnvs());
 const jsonLd = (html: string) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]) as Record<string, unknown>);
 
 describe("the feature page route", () => {
-  it("builds the four pages with the site and refuses any other address", async () => {
+  it("builds every page with the site and refuses any other address", async () => {
     expect(route.dynamicParams).toBe(false);
     expect(route.generateStaticParams()).toEqual(FEATURE_PAGES.map((p) => ({ slug: p.slug })));
     await expect(route.default(params("nope"))).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
@@ -41,11 +41,13 @@ describe("the feature page route", () => {
     }
   });
 
-  it("shows the recording, the questions, a sign-up button and the related links", async () => {
+  it("shows the recording where there is one, the questions, a sign-up button and the related links", async () => {
     for (const p of FEATURE_PAGES) {
       const html = await page(p.slug);
       expect(html.match(/<h1/g), p.slug).toHaveLength(1);
-      expect(html).toContain(p.clip.src);
+      if (p.clip) expect(html).toContain(p.clip.src);
+      else expect(html, `${p.slug} promises a recording`).not.toMatch(/<video|See it in the app/);
+      for (const s of p.steps) expect(html, p.slug).toContain(inHtml(s.text));
       expect(html.match(/href="\/register"/g)!.length, `${p.slug} sign-up`).toBeGreaterThanOrEqual(2);
       for (const f of relatedFeatures(p)) expect(html, `${p.slug} -> ${f.href}`).toContain(`href="${f.href}"`);
       const tools = html.slice(html.indexOf("Free calculators and tools"), html.indexOf(p.closing));
@@ -56,7 +58,7 @@ describe("the feature page route", () => {
 
   it("draws every point in its list, each with a description for screen readers", async () => {
     for (const p of FEATURE_PAGES) {
-      const html = await page(p.slug), panels = html.slice(html.indexOf("see how it connects"), html.indexOf("See it in the app"));
+      const html = await page(p.slug), panels = html.slice(html.indexOf("see how it connects"), html.indexOf(p.clip ? "See it in the app" : ">How it works<"));
       for (const d of p.does) for (const t of [d.title, d.text]) expect(panels, `${p.slug}: ${d.id}`).toContain(inHtml(t));
       // A chart inside a drawing has a short label of its own, so only the full descriptions count.
       expect([...panels.matchAll(/role="img" aria-label="([^"]{40,})"/g)].length, p.slug).toBeGreaterThanOrEqual(p.does.length);
@@ -64,7 +66,7 @@ describe("the feature page route", () => {
     }
   });
 
-  it("shows the feature as one stage of a project, with the other stages a link away", async () => {
+  it("shows the feature as one stage of a project, or beside all of them, with the other stages a link away", async () => {
     for (const p of FEATURE_PAGES) {
       const html = await page(p.slug);
       const fits = html.slice(html.indexOf('id="fits"'), html.indexOf("Questions people ask"));
@@ -74,9 +76,12 @@ describe("the feature page route", () => {
       expect(places, `${p.slug}: stages out of order`).toEqual([...places].sort((a, b) => a - b));
 
       const marked = fits.split("<li").filter((li) => li.includes('aria-current="step"'));
-      expect(marked, p.slug).toHaveLength(1);
-      expect(marked[0]).toContain(`>${PROJECT_STAGES.find((s) => s.id === p.stage)!.name}<`);
-      expect(marked[0]).toContain("You are here");
+      expect(marked, p.slug).toHaveLength(p.stage === "every" ? 0 : 1);
+      if (p.stage === "every") for (const line of Object.values(p.atStage!)) expect(fits, p.slug).toContain(inHtml(line));
+      else {
+        expect(marked[0]).toContain(`>${PROJECT_STAGES.find((s) => s.id === p.stage)!.name}<`);
+        expect(marked[0]).toContain("You are here");
+      }
       for (const s of PROJECT_STAGES.filter((x) => x.slug)) {
         if (s.id === p.stage) expect(fits, `${p.slug} links to itself`).not.toContain(`href="${featureHref(s.slug!)}"`);
         else expect(fits, `${p.slug} -> ${s.slug}`).toContain(`href="${featureHref(s.slug!)}"`);

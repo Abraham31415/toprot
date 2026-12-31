@@ -1,11 +1,11 @@
-import { BarChart3, ClipboardList, GraduationCap, ListChecks, Newspaper, type LucideIcon } from "lucide-react";
+import { BarChart3, BrainCircuit, ClipboardList, GraduationCap, ListChecks, Newspaper, type LucideIcon } from "lucide-react";
 import { ICONS, type Tone } from "@/components/ds/icons";
 import type { ClipSource } from "@/components/marketing/home/clip";
 import { CLIPS } from "@/lib/clips";
 import type { StageId } from "@/lib/protocol/pathways";
 import type { Connections } from "./connections";
 
-// The four main features that have a public page of their own at /features/<slug>. The text lives here, as the calculators' text lives in
+// The features that have a public page of their own at /features/<slug>: the four main ones, and the AI assistant that works beside them. The text lives here, as the calculators' text lives in
 // lib/tools/seo.ts, and the page, share image, sitemap, links from /features and tests all read it from here.
 //
 // Every sentence states something the app does today. Where a sentence names a list or a number that the code also holds (statistical
@@ -22,13 +22,17 @@ export type FeatureLink = { href: string; name: string; line: string; icon: Luci
 
 /** Where a feature fits in a project. No feature stands alone, so each page shows what reaches it and what it hands on. */
 export type StudyPlace = {
-  /** The stage of a project this feature belongs to. */
-  stage: StageId;
+  /** The stage of a project this feature belongs to, or "every" for one that works beside all of them. */
+  stage: StageId | "every";
+  /** What a feature that works at every stage does at each one. */
+  atStage?: Record<StageId, string>;
   /** Its place in the project, in words. */
   fits: string;
   /** What it starts from, and what it passes on. Each line is something the app does today. */
   comesIn: string[];
   goesOn: string[];
+  /** Where the things it starts from are, when that is not simply the stage before. */
+  comesFrom?: string;
   /** Where it passes things on to, when that is not simply the next stage. */
   goesTo?: string;
   worksWith: WorksWith[];
@@ -37,7 +41,7 @@ export type StudyPlace = {
 };
 
 /** The address of a feature's page, under /features. */
-export type FeatureSlug = "protocol-builder" | "data-studio" | "dissertation-builder" | "manuscript-builder";
+export type FeatureSlug = "protocol-builder" | "data-studio" | "dissertation-builder" | "manuscript-builder" | "ai-assistant";
 
 export type FeaturePage = StudyPlace & {
   slug: FeatureSlug;
@@ -47,8 +51,8 @@ export type FeaturePage = StudyPlace & {
   section: string;
   icon: LucideIcon;
   tone: Tone;
-  /** A recording of the running app. */
-  clip: ClipSource;
+  /** A recording of the running app, for a feature that has one. */
+  clip?: ClipSource;
   /** Search title. The site adds " | ToProt", and both together stay within 60 characters. */
   title: string;
   /** Meta description, at most 160 characters. */
@@ -57,7 +61,7 @@ export type FeaturePage = StudyPlace & {
   lead: string;
   /** What the feature does. Each point is a drawing with one sentence; components/marketing/features draws it by `id`. */
   does: (FeaturePoint & { id: string })[];
-  /** What a person does, in the order they do it, under the recording. */
+  /** What a person does, in the order they do it, under the recording when there is one. */
   steps: FeaturePoint[];
   faqs: { q: string; a: string }[];
   /** Other features to link to, by their key in OTHER_FEATURES. The stages with a page here are already linked from every page. */
@@ -127,7 +131,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
       { q: "Will my ethics committee accept it?", a: "That decision is the committee's. Check its guide for required headings and forms, and edit the document to match before you submit it." },
       { q: "Is Protocol Builder free?", a: "Yes. A free account includes the sections, the checks, the sample sizes and the Word download, and needs no payment details. Paid plans add AI drafting and raise the limits on projects, storage and AI credits." },
     ],
-    related: ["literature", "questionnaire-builder"],
+    related: ["literature", "questionnaire-builder", "ai-assistant"],
     calculators: ["sample-size-calculator", "study-design-assistant", "research-question-builder", "eligibility-criteria-builder", "sampling-strategy-assistant", "statistical-analysis-plan-generator"],
     plans: {
       free: ["All sections and checks", "A sample size for each objective", "Word download"],
@@ -190,7 +194,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
       { q: "Who can see my data?", a: "You and the people you add to the project. ToProt does not sell your data or use it for advertising. If your ethics approval requires it, remove names and other identifiers before you import a file." },
       { q: "Is Data Studio free?", a: "The common tests are free, with limits on rows, datasets and analyses a day. More methods, larger datasets and chart files come with paid plans. The pricing page lists the limits." },
     ],
-    related: ["questionnaire-builder", "literature"],
+    related: ["questionnaire-builder", "literature", "ai-assistant"],
     calculators: ["chi-square-calculator", "two-sample-t-test", "odds-ratio-calculator", "descriptive-statistics", "simple-logistic-regression", "diagnostic-accuracy-calculator"],
     plans: {
       free: ["Common tests, such as t-tests and chi-square", "Table 1 for your report", "CSV export"],
@@ -248,7 +252,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
       { q: "Does it follow my university's format?", a: "The outlines use a common chapter order, and you set the headings, font, spacing, margins and title page. Check the result against your university's guide before you submit it." },
       { q: "Is Dissertation Builder free?", a: "Yes. The outlines, protocol text, citations, comments and Word export work with a free account. AI help with writing needs a paid plan." },
     ],
-    related: ["literature", "citations"],
+    related: ["literature", "citations", "ai-assistant"],
     calculators: ["research-timeline-builder", "variables-and-definitions-builder", "data-dictionary-builder", "descriptive-statistics", "missing-data-summary", "effect-size"],
     plans: {
       free: ["Chapter outlines and text from your protocol", "Citations and comments", "Word download"],
@@ -306,13 +310,86 @@ export const FEATURE_PAGES: FeaturePage[] = [
       { q: "Does ToProt submit the article?", a: "No. You download the files and submit them on the journal's website." },
       { q: "Is Manuscript Builder free?", a: "Yes. The templates, journal limits, checklists, citations and Word export work with a free account. AI help, such as rewriting a passage or checking it against a reporting guideline, needs a paid plan." },
     ],
-    related: ["literature", "citations"],
+    related: ["literature", "citations", "ai-assistant"],
     calculators: ["effect-size", "confidence-interval-mean", "confidence-interval-proportion", "odds-ratio-calculator", "relative-risk-calculator", "statistical-power-calculator"],
     plans: {
       free: ["Templates and journal limits", "Reporting checklists and citations", "Word download"],
       paid: ["AI that shortens or rewrites a passage", "AI checks against a reporting guideline"],
     },
     closing: "Start your article.",
+  },
+  {
+    slug: "ai-assistant",
+    name: "AI Research Assistant",
+    section: "ai-assistant",
+    icon: BrainCircuit,
+    tone: "cobalt",
+    title: "AI Research Assistant That Quotes Its Sources",
+    description: "Ask a research question and get an answer with quotes from published abstracts, or get help with your own protocol, papers and writing. Free to start.",
+    h1: "An AI research assistant that shows its sources",
+    lead: "Ask a question and see the papers behind the answer. Or ask about your own protocol, references, PDFs and manuscript.",
+    does: [
+      { id: "literature", title: "Ask the literature", text: "It searches PubMed, Europe PMC and OpenAlex, reads the abstracts and answers. Save the papers it cites in one step." },
+      { id: "checks", title: "Every statement is checked", text: "In an answer from papers, a statement stays only if its quote and its figures are found in them." },
+      { id: "tasks", title: "Eleven tasks for your own work", text: "From a first idea to the finished article. Pick a task and a project, then ask in your own words." },
+      { id: "sources", title: "See where each point comes from", text: "A quote from your document, a source without a quote, or the AI's own reasoning. Each is marked." },
+      { id: "citations", title: "No stray citations", text: "A citation that matches none of your references, or the papers it just found, is taken out of the text." },
+      { id: "project", title: "It reads your project and cannot change it", text: "You copy the suggestions you like, and save the papers you want to keep." },
+    ],
+    stage: "every",
+    atStage: {
+      project: "Brainstorm ideas and sharpen the question.",
+      protocol: "Find papers, and see what a reviewer might ask.",
+      execution: "Check the questionnaire's wording and plan the analysis.",
+      dissertation: "Get feedback on the argument of a chapter.",
+      manuscript: "Tighten a passage, or compare the article with the protocol.",
+    },
+    fits: "AI Research Assistant works beside every stage of a ToProt project. The more the project holds, the more it can read.",
+    comesFrom: "Your project",
+    comesIn: [
+      "The protocol, with its objectives and variables",
+      "Saved references and their abstracts",
+      "PDFs with searchable text",
+      "The manuscript you choose",
+    ],
+    goesTo: "You",
+    goesOn: [
+      "Suggestions, questions and rewrites to copy",
+      "Cited papers to save to your references",
+      "Rows for the evidence table, if you want them",
+    ],
+    worksWith: [
+      { name: "PubMed, Europe PMC and OpenAlex", text: "Ask the literature searches all three, and links each paper it cites." },
+      REFERENCES, ZOTERO_SYNC,
+      { name: "Word and PDF", text: "Bring in a draft as a .docx file or upload a paper as a PDF, then ask about it." },
+      { needs: "drives", name: "{drives}", text: "Connect your account to add PDFs and Word files from there." },
+    ],
+    paths: "You can brainstorm, sharpen a question or ask the literature before you have a project.",
+    steps: [
+      { title: "Ask or pick a task", text: "Type a question for the literature, or choose a task for your project." },
+      { title: "Choose what it reads", text: "A project and, for some tasks, PDFs or a manuscript." },
+      { title: "Choose the mode", text: "Tasks run in Standard. On paid plans, Deep reads and checks more." },
+      { title: "Check the sources", text: "Open the paper, PDF page or document behind a point." },
+      { title: "Use what helps", text: "Copy the text, save the papers or ask a follow-up." },
+    ],
+    faqs: [
+      { q: "When would I use the AI Research Assistant?", a: "When you want a first answer from the literature, a second pair of eyes on your protocol before your supervisor reads it, or help with a passage that is not clear yet. It suits questions about your own project, because it can read what is in it." },
+      { q: "What is Ask the literature?", a: "A question box at the top of the assistant. It searches PubMed, Europe PMC and OpenAlex, reads the titles and abstracts it finds and answers with quotes. If you choose a project, it can also read the references and PDFs you saved there. It works without a project too." },
+      { q: "Which tasks can it do?", a: "Brainstorm, refine a research question, review your protocol, critique methodology, review questionnaire wording, plan data analysis, ask your papers, extract evidence, give academic writing help, edit your manuscript and review a document against your protocol and sources." },
+      { q: "What can it read, and can it change my project?", a: "It reads the current protocol, your saved references with their abstracts, PDFs with searchable text and the manuscript you choose. It does not read your datasets, and to have a questionnaire reviewed you paste the questions. It can only open what your own account can open, and it has no way to write to a project. You copy a suggestion or press Save yourself." },
+      { q: "Can it invent a reference?", a: "A paper is listed as a source only if the assistant read it for that answer. DOIs, PubMed IDs and author-year citations in the text are compared with your saved references and the papers it just found. Any that match neither are removed, and the answer tells you. A quotation is shown only when its words are found in the source." },
+      { q: "How far can I trust an answer?", a: "Use it as a starting point. Ask the literature reads abstracts, not full papers, and only the first papers of each search, so it does not replace a systematic search. A quote can be exact and still be misread, so open the paper before you cite it. The assistant does not approve or score a study, and it does not replace your supervisor or ethics committee." },
+      { q: "What is sent to the AI service?", a: "Your question and the parts of your protocol, references, manuscript or PDFs that the request uses are sent to Anthropic, which provides the AI. Ask the literature also sends search words taken from your question to the three databases. The privacy policy lists every service ToProt uses." },
+      { q: "Is there a limit on how much I can ask?", a: "You can make 40 requests a day, as long as you have AI credits. A task takes up to 4,000 characters and 8 PDFs you select, and a question to the literature up to 1,000 characters. For a long manuscript, name the section you want it to read. If a request reaches its limit before it is finished, the answer says so." },
+      { q: "Is the AI Research Assistant free?", a: "The eleven tasks are on every plan, and a free account starts with AI credits, given once. Ask the literature and Deep mode need a paid plan, which also brings new credits every month. Each request is charged for what it uses, and a question to the literature usually takes 40 to 120 credits. The pricing page lists the credits of each plan." },
+    ],
+    related: ["literature", "questionnaire-builder", "citations"],
+    calculators: ["research-question-builder", "study-design-assistant", "eligibility-criteria-builder", "variables-and-definitions-builder", "statistical-analysis-plan-generator"],
+    plans: {
+      free: ["All eleven tasks for your own work", "Quotes checked against your documents", "Credits to start with, given once"],
+      paid: ["Ask the literature", "Deep mode, with a stronger model", "New AI credits every month"],
+    },
+    closing: "Ask your first question.",
   },
 ];
 
@@ -326,6 +403,7 @@ export const OTHER_FEATURES: Record<string, FeatureLink> = {
   "questionnaire-builder": { href: "/tools/questionnaire-builder", name: "Questionnaire Builder", line: "Write the questions and export them to KoBo or REDCap.", icon: ListChecks, tone: "gold" },
   literature: { href: "/literature", name: "Literature Explorer", line: "Search PubMed, Europe PMC, OpenAlex and more at once.", icon: ICONS.literature, tone: "ocean" },
   citations: { href: "/citations", name: "Citation Formatter", line: "Format citations in APA, Vancouver, Harvard and more.", icon: ICONS.references, tone: "ocean" },
+  "ai-assistant": { href: "/features/ai-assistant", name: "AI Research Assistant", line: "Ask the literature, or get help with your own project.", icon: BrainCircuit, tone: "cobalt" },
 };
 
 /** The other features a page links to, in order. */

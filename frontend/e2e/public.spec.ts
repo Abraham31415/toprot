@@ -4,7 +4,7 @@ import { expectHealthyPage, watchErrors } from "./helpers/checks";
 // Pages anyone can open. These need no test database.
 test.use({ storageState: { cookies: [], origins: [] } });
 
-const PAGES = ["/", "/features", "/features/protocol-builder", "/features/data-studio", "/features/dissertation-builder", "/features/manuscript-builder", "/how-it-works", "/pricing", "/about", "/resources", "/tools", "/tools/questionnaire-builder", "/literature", "/contact", "/privacy", "/terms", "/login", "/register", "/forgot-password"];
+const PAGES = ["/", "/features", "/features/protocol-builder", "/features/data-studio", "/features/dissertation-builder", "/features/manuscript-builder", "/features/ai-assistant", "/how-it-works", "/pricing", "/about", "/resources", "/tools", "/tools/questionnaire-builder", "/literature", "/contact", "/privacy", "/terms", "/login", "/register", "/forgot-password"];
 
 for (const path of PAGES) {
   test(`public page ${path} renders and fits the screen`, async ({ page }) => {

@@ -253,13 +253,7 @@ export const FEATURES: Feature[] = [
     slug: "ai-assistant",
     name: "AI Research Assistant",
     status: "available",
-    summary: "Ask for help on your own project. Sources it points to are checked against your documents.",
-    details: [
-      "Twelve tasks. The assistant reads your protocol, saved references, uploaded PDFs and manuscripts through limited, read-only tools. It cannot change anything in your project.",
-      "Every answer is labelled as AI. Sources it points to are checked against your documents, and quotations are verified word for word. Anything citation-shaped that is not one of your saved references is removed, so it cannot invent a reference.",
-      "Standard mode suits most requests. Deep mode, on paid plans, uses a stronger model that reads and checks more. Each request has hard limits on input, output, steps, document reads, cost and frequency. It uses AI credits and needs the AI service to be switched on.",
-      "It is an aid, not an authority. It does not approve, score or replace your supervisor or ethics committee.",
-    ],
+    summary: "Ask the published literature, or get help with your own protocol, papers and writing.",
   },
 ];
 

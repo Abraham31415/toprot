@@ -67,5 +67,6 @@ export const LITERATURE: {
   next: [
     { href: "/resources/how-to-conduct-a-literature-review", title: "How to conduct a literature review", text: "A guide from the question to the written synthesis, with a search strategy and a PRISMA example." },
     { href: "/citations", title: "Citation Formatter", text: "Format citations in APA, Vancouver, Harvard and more." },
+    { href: "/features/ai-assistant", title: "AI Research Assistant", text: "Ask a question and get an answer from published abstracts, with a quote for each statement." },
   ],
 };

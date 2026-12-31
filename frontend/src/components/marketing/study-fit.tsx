@@ -33,18 +33,18 @@ const Joint = (): ReactNode => (
  * server's settings.
  */
 export function StudyFit({ place, feature: { name, icon: Icon, tone } }: { place: StudyPlace; feature: { name: string; icon: LucideIcon; tone: Tone } }) {
-  const { before, after } = stageAround(place.stage);
+  const { before, after } = place.stage === "every" ? {} : stageAround(place.stage), from = place.comesFrom ?? before?.name;
   return (
     <>
-      <ProjectStages current={place.stage} />
+      <ProjectStages current={place.stage} lines={place.atStage} />
       <div className="mt-10 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_minmax(0,1fr)] lg:gap-5">
-        {before && <><Handoff label="Starts from" name={before.name} items={place.comesIn} /><Joint /></>}
+        {from && <><Handoff label={place.stage === "every" ? "Reads from" : "Starts from"} name={from} items={place.comesIn} /><Joint /></>}
         <div className="flex items-center justify-center gap-4 rounded-card bg-navy p-5 text-white lg:w-44 lg:flex-col lg:gap-3 lg:text-center">
           <span className={`flex h-12 w-12 flex-none items-center justify-center rounded-control bg-surface ${TONES[tone].ink}`}><Icon className="h-6 w-6" strokeWidth={1.9} aria-hidden="true" /></span>
           <p className="text-base font-semibold leading-snug">{name}</p>
         </div>
         <Joint />
-        <Handoff label={after ? "Passes on to" : "Goes out to"} name={place.goesTo ?? after?.name ?? "Your journal"} items={place.goesOn} />
+        <Handoff label={place.stage === "every" ? "Gives back to" : after ? "Passes on to" : "Goes out to"} name={place.goesTo ?? after?.name ?? "Your journal"} items={place.goesOn} />
       </div>
       <h3 className="type-card mt-10">Works with your other software</h3>
       <ul className="mt-4 flex flex-wrap gap-px overflow-hidden rounded-card border border-line bg-line">
