@@ -85,7 +85,6 @@ export const FEATURES: Feature[] = [
     summary: "A sample size for each objective. The free calculator covers nine study designs.",
     details: [
       "Single proportion, single mean, two proportions, two means, paired means, correlation, sensitivity and specificity, an odds ratio and a cohort relative risk.",
-      "Free to use without an account at /calculator.",
       "In a protocol, each objective gets its own calculation. The largest one sets the study's sample size, which can be split across sites.",
     ],
   },
