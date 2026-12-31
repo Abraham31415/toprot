@@ -20,7 +20,7 @@ import { PROJECT_STAGES, stageAround } from "@/lib/features/stages";
 import { DIRECTORY, DIR_CATEGORIES } from "@/lib/tools/directory";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
-// One public page for each main feature. The text is in lib/features/pages.ts and the drawings in components/marketing/features. All
+// One public page for each main feature, and one for the AI assistant that works beside them. The text is in lib/features/pages.ts and the drawings in components/marketing/features. All
 // pages are built with the site, and any other address under /features is a 404.
 export const dynamicParams = false;
 
@@ -61,7 +61,7 @@ export default async function FeaturePage({ params }: Props) {
   if (!p) notFound();
   const url = `${SITE_URL}${featureHref(p.slug)}`;
   const calculators = p.calculators.flatMap((slug) => toolAt(slug) ?? []);
-  const { stage } = stageAround(p.stage), { Hero, Panels } = FEATURE_VISUALS[p.slug];
+  const stage = p.stage === "every" ? null : stageAround(p.stage).stage, { Hero, Panels } = FEATURE_VISUALS[p.slug];
 
   return (
     <PageShell>
@@ -75,7 +75,7 @@ export default async function FeaturePage({ params }: Props) {
           applicationCategory: "EducationalApplication",
           operatingSystem: "Web",
           featureList: p.does.map((d) => d.title),
-          screenshot: `${SITE_URL}${p.clip.poster}`,
+          ...(p.clip ? { screenshot: `${SITE_URL}${p.clip.poster}` } : {}),
           isPartOf: { "@type": "WebApplication", name: SITE_NAME, url: SITE_URL },
           offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         }}
@@ -113,7 +113,7 @@ export default async function FeaturePage({ params }: Props) {
                 <ButtonLink href="/pricing" variant="secondary" size="lg">Compare plans</ButtonLink>
               </div>
               <p className="type-support mt-4">
-                Stage {stage.n} of {PROJECT_STAGES.length} in a project: <a href="#fits" className="font-medium text-primary underline underline-offset-2">see how it connects</a>
+                {stage ? `Stage ${stage.n} of ${PROJECT_STAGES.length} in a project` : "Works at every stage of a project"}: <a href="#fits" className="font-medium text-primary underline underline-offset-2">see how it connects</a>
               </p>
             </div>
           </div>
@@ -125,8 +125,8 @@ export default async function FeaturePage({ params }: Props) {
 
       <Section tone="white" labelledBy="how-title">
         <Container>
-          <h2 id="how-title" className="type-section text-center">See it in the app</h2>
-          <div className="mx-auto mt-8 max-w-[60rem]"><ScreenClip clip={p.clip} /></div>
+          <h2 id="how-title" className="type-section text-center">{p.clip ? "See it in the app" : "How it works"}</h2>
+          {p.clip && <div className="mx-auto mt-8 max-w-[60rem]"><ScreenClip clip={p.clip} /></div>}
           <ol className="mt-10 grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-5">
             {p.steps.map((s, i) => (
               <li key={s.title} className="flex gap-3 lg:block">

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, BrainCircuit, Calendar, ChevronDown, ClipboardCheck, FileText, Files, GitMerge, ListFilter, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, Calendar, ChevronDown, ClipboardCheck, FileText, Files, GitMerge, ListFilter, ShieldCheck, Users } from "lucide-react";
 import { PageShell } from "@/components/marketing/ui";
+import { AnswerGlance, PointSources } from "@/components/marketing/features/ai-assistant";
 import { ReportCharts } from "@/components/marketing/features/data-studio";
 import { Reviewed, UpdatesItself } from "@/components/marketing/features/dissertation-builder";
 import { DarkBand, Panel, PanelGrid } from "@/components/marketing/features/kit";
@@ -82,11 +83,10 @@ const ALSO = [
   { slug: "data-linking", icon: GitMerge, tone: "ocean" },
   { slug: "study-tracking", icon: Calendar, tone: "gold" },
   { slug: "teams", icon: Users, tone: "cobalt" },
-  { slug: "ai-assistant", icon: BrainCircuit, tone: "cobalt" },
 ] as const;
 
 export default function FeaturesPage() {
-  const [dissertation, manuscript] = pagesOf("academic-editor"), pooling = feature("meta-analysis");
+  const [dissertation, manuscript] = pagesOf("academic-editor"), [assistant] = pagesOf("ai-assistant"), pooling = feature("meta-analysis");
   return (
     <PageShell>
       <section aria-labelledby="page-title" className="bg-soft">
@@ -135,6 +135,11 @@ export default function FeaturesPage() {
       <Part title="Check and review" lead="See what is missing before a committee, an examiner or a journal does.">
         <Drawn slug="supervisor-review" tone="navy" span={7}><Reviewed brief /></Drawn>
         <Drawn slug="reporting-checklists" tone="navy" span={5}><Checklist /></Drawn>
+      </Part>
+
+      <Part id="ai-assistant" title="Ask as you work" lead={feature("ai-assistant").summary}>
+        <Panel level="h3" point={{ title: "Ask the literature", text: "An answer from published abstracts, with a quote for each statement. On paid plans." }} tone="cobalt" span={7} more={<Go {...assistant} />}><AnswerGlance /></Panel>
+        <Panel level="h3" point={{ title: "Ask about your own work", text: "Eleven tasks, from sharpening a question to editing a manuscript. Each point shows where it comes from." }} tone="cobalt" span={5}><PointSources /></Panel>
       </Part>
 
       <Section tone="soft">
