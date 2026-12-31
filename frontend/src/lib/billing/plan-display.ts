@@ -76,6 +76,7 @@ const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string
   { keys: ["pdf_qa"], label: "Questions about your PDFs", short: "PDF questions" },
   { keys: ["pdf_compare"], label: "Paper comparison", short: "paper comparison", hint: "Side by side, each cell tied to a quoted passage" },
   { keys: ["evidence_fill", "evidence_fill_abstracts"], label: "Evidence table fill", short: "evidence table fill", hint: "Your own columns, and values proposed for every row from the abstracts or PDFs, each with a quote checked word for word" },
+  { keys: ["sample_size_figures"], label: "Published figures for sample size", short: "published figures for sample size", hint: "Prevalences, standard deviations and odds ratios from your papers or a database search, each with a quote checked word for word" },
   { keys: ["extraction_fill"], label: "Data extraction fill", short: "data extraction fill", hint: "Proposes a study's values for your extraction form from its PDF, each with a quote checked word for word" },
   { keys: ["screening_suggest"], label: "Screening suggestions", short: "screening suggestions", hint: "Include, exclude or unsure at title and abstract, checked against your criteria; you decide" },
   { keys: ["screening_fulltext_suggest"], label: "Full-text screening suggestions", short: "full-text screening suggestions", hint: "Include, exclude or unsure from the study's PDF, with the exclusion reason and a quote checked word for word; you decide" },

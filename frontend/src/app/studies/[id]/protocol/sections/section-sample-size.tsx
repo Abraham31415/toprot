@@ -5,11 +5,12 @@ import type { ProtocolVersionRow } from "@/lib/protocol/types";
 import type { SampleSizeResult } from "@/lib/protocol/sample-size";
 import { designFamily, needsSampleSizeCalculation } from "@/lib/protocol/design-details";
 import {
-  SIZE_METHODS, cleanObjectiveSizes, defaultInputs, methodLabel, sizedObjectives, splitTotal, studySize, suggestMethod,
-  type ObjectiveCalc, type ObjectiveResult, type ObjectiveSizes, type SizeMethod, type StudyAdjust,
+  SIZE_METHODS, cleanObjectiveSizes, cleanSources, defaultInputs, methodLabel, sizedObjectives, splitTotal, studySize, suggestMethod,
+  type InputSource, type ObjectiveCalc, type ObjectiveResult, type ObjectiveSizes, type SizeMethod, type StudyAdjust,
 } from "@/lib/protocol/objective-sample-size";
 import { cleanSites } from "@/lib/protocol/sites";
 import { Hint } from "@/components/ds/hint";
+import { FigureFinder } from "./figure-finder";
 import { SaveBar } from "./form-controls";
 import { useSectionSave } from "./use-section-save";
 import { saveProtocolSection } from "../actions";
@@ -60,6 +61,12 @@ export function SectionSampleSize({ version, studyId, readOnly }: { version: Pro
     if (calc) calcs[ref] = calc; else delete calcs[ref];
     return { ...d, calcs };
   });
+  /** Fills one input with a published figure and keeps its study, unless the formula was changed meanwhile. */
+  const applyFigure = (ref: string, method: string, field: string, value: number, source: InputSource) => setData((d) => {
+    const calc = d.calcs[ref];
+    if (!calc || calc.method !== method) return d;
+    return { ...d, calcs: { ...d.calcs, [ref]: { ...calc, inputs: { ...calc.inputs, [field]: value }, sources: { ...calc.sources, [field]: source } } } };
+  });
   const setAdjust = (p: Partial<StudyAdjust>) => setData((d) => ({ ...d, adjust: { ...d.adjust, ...p } }));
   const family = designFamily(snapshot.study_design);
 
@@ -101,6 +108,9 @@ export function SectionSampleSize({ version, studyId, readOnly }: { version: Pro
               suggested={suggestionFor(row.ref, row.description, o?.research_question)}
               readOnly={readOnly}
               onChange={(c) => setCalc(row.ref, c)}
+              studyId={studyId}
+              question={o?.research_question}
+              onFigure={(method, field, value, source) => applyFigure(row.ref, method, field, value, source)}
             />
           );
         })
@@ -154,11 +164,14 @@ function NumberField({ label, value, onChange, disabled, min, max, step }: {
   );
 }
 
-function ObjectiveCard({ label, description, calc, result, largest, suggested, readOnly, onChange }: {
+function ObjectiveCard({ label, description, calc, result, largest, suggested, readOnly, onChange, studyId, question, onFigure }: {
   label: string; description: string; calc: ObjectiveCalc | null; result: ObjectiveResult | null; largest: boolean;
   suggested: SizeMethod | "none"; readOnly: boolean; onChange: (c: ObjectiveCalc | null) => void;
+  studyId: string; question?: string | null; onFigure: (method: string, field: string, value: number, source: InputSource) => void;
 }) {
   const method = calc?.method ?? "";
+  // A source holds only while its number is still in the box.
+  const sources = calc ? cleanSources(calc.sources, calc.inputs) : {};
   const fields = calc && calc.method !== "none" ? SIZE_METHODS.find((m) => m.id === calc.method)?.fields ?? [] : [];
   const choose = (m: string) => {
     if (!m) return onChange(null);
@@ -195,6 +208,12 @@ function ObjectiveCard({ label, description, calc, result, largest, suggested, r
             />
           ))}
         </div>
+      )}
+      {fields.filter((f) => sources[f.id]).map((f) => (
+        <p key={f.id} className="text-xs text-navy/75">{f.label}: {sources[f.id].shown} from <span className="font-medium text-navy">{sources[f.id].label}</span>, cited in your protocol.</p>
+      ))}
+      {calc && calc.method !== "none" && !readOnly && (
+        <FigureFinder key={calc.method} studyId={studyId} label={label} objective={description} question={question} calc={{ ...calc, sources }} onUse={(field, value, source) => onFigure(calc.method, field, value, source)} />
       )}
       {result && (result.ok ? (
         <div className="text-sm text-navy">
