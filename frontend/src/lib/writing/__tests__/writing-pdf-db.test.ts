@@ -510,7 +510,7 @@ describe("manuscript figure storage", () => {
 
 describe("assistant migration", () => {
   it("registers three tiers with escalating limits and model chains", async () => {
-    const r = (await pool.query("select feature_key, model_chain, max_output_tokens, max_input_chars, max_iterations, max_tool_calls, max_op_cost_micro_usd from ai_features where feature_key like 'assistant_%' order by max_op_cost_micro_usd")).rows;
+    const r = (await pool.query("select feature_key, model_chain, max_output_tokens, max_input_chars, max_iterations, max_tool_calls, max_op_cost_micro_usd from ai_features where feature_key like 'assistant_%' and feature_key <> 'assistant_literature' order by max_op_cost_micro_usd")).rows;
     expect(r.map((x) => x.feature_key)).toEqual(["assistant_light", "assistant_standard", "assistant_deep"]);
     expect(r[0].model_chain[0]).toBe("claude-haiku-5-5");
     expect(r[1].model_chain[0]).toBe("claude-sonnet-5-5");

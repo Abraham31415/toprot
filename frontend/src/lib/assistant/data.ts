@@ -4,7 +4,10 @@ import { cleanFrontMatter, sortedAbbreviations, type FrontMatter } from "@/lib/p
 import { buildInitialSnapshot, type QualitySnapshot } from "@/lib/protocol/quality";
 import { rowToRef, type RefRow } from "@/lib/refs/convert";
 import { plainText, outline, type Doc } from "@/lib/writing/doc";
-import type { EvidenceRef } from "./answer";
+import { envFromProcess, searchAll } from "@/lib/literature/search";
+import { rankWorks } from "@/lib/literature/rank-results";
+import type { Work } from "@/lib/literature/types";
+import type { EvidencePaper, EvidenceRef } from "./answer";
 import type { KnownRef } from "./citations";
 import type { ProjectData } from "./tools";
 
@@ -51,6 +54,23 @@ function toEvidence(row: RefRow & { id?: string }, withAbstract: boolean): Evide
   };
 }
 
+/** Papers read from one search, and the most of one abstract that is read. */
+const PAPERS_PER_SEARCH = 12;
+const ABSTRACT_CHARS = 2600;
+
+/** A search result as the assistant reads it, or null when it has no abstract to answer from. */
+export function paperFrom(w: Work): EvidencePaper | null {
+  const abstract = w.abstract?.replace(/\s+/g, " ").trim().slice(0, ABSTRACT_CHARS);
+  if (!abstract || w.isRetracted) return null;
+  const families = w.authors.map((a) => a.family || a.literal || "").filter(Boolean);
+  const many = (w.authorCount ?? families.length) > 1;
+  const link = w.doi ? `https://doi.org/${w.doi}` : w.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${w.pmid}/` : w.landingUrl?.startsWith("https://") ? w.landingUrl : null;
+  return {
+    id: w.id, label: `${families[0] ?? "Unknown author"}${many ? " et al." : ""}${w.year ? ` (${w.year})` : ""}`, title: w.title, abstract, year: w.year ?? null, journal: w.journal ?? null, families, link,
+    record: { source: w.source, title: w.title, ...(w.doi ? { doi: w.doi } : {}), ...(w.pmid ? { pmid: w.pmid } : {}), ...(w.openalexId ? { openalexId: w.openalexId } : {}), ...(w.epmcId ? { epmcId: w.epmcId } : {}), ...(w.s2Id ? { s2Id: w.s2Id } : {}) },
+  };
+}
+
 export function supabaseProjectData(db: SupabaseClient): ProjectData {
   return {
     async protocolText(studyId) {
@@ -86,6 +106,12 @@ export function supabaseProjectData(db: SupabaseClient): ProjectData {
       if (documentIds) q = q.in("id", documentIds);
       const { data } = await q;
       return ((data ?? []) as Row[]).map((d) => ({ id: d.id as string, title: d.title as string, pages: (d.page_count as number | null) ?? null }));
+    },
+    async searchLiterature(query) {
+      try {
+        const r = await searchAll({ keywords: query, page: 1, excludeRetracted: true }, ["pubmed", "europepmc", "openalex"], { ...envFromProcess(), rank: rankWorks });
+        return r.works.map(paperFrom).filter((p): p is EvidencePaper => !!p).slice(0, PAPERS_PER_SEARCH);
+      } catch { return null; }
     },
     async manuscript(studyId, id) {
       const { data } = await db.from("manuscripts").select("id, title, content").eq("study_id", studyId).eq("id", id).maybeSingle();

@@ -1,12 +1,14 @@
 import { z } from "zod";
+import { numbersFound } from "@/lib/evidence/fill";
 import { locateQuote } from "@/lib/pdf/qa";
 import { redactUnverifiedCitations, type KnownRef } from "./citations";
+import type { LitSource } from "@/lib/literature/types";
 
 // The structured answer the agent must finish with, and the checks that turn it into something safe to show.
 // The model proposes sources; this module keeps only those that point at things the agent actually read in this run,
 // resolves their details from our own data (never from the model's words), and verifies quotes against the real text.
 
-export const SOURCE_TYPES = ["reference", "pdf", "manuscript", "protocol"] as const;
+export const SOURCE_TYPES = ["reference", "pdf", "manuscript", "protocol", "paper"] as const;
 
 export const FinalAnswerSchema = z.object({
   summary: z.string().describe("A direct answer in at most three sentences."),
@@ -16,7 +18,7 @@ export const FinalAnswerSchema = z.object({
     kind: z.enum(["analysis", "suggestion", "rewrite", "question", "plan"]),
     sources: z.array(z.object({
       type: z.enum(SOURCE_TYPES),
-      id: z.string().nullable().describe("The id returned by a tool for this reference, PDF or manuscript; the study id for the protocol."),
+      id: z.string().nullable().describe("The id returned by a tool for this reference, PDF, manuscript or paper; the study id for the protocol."),
       page: z.number().int().nullable().describe("PDF page, for PDFs"),
       quote: z.string().nullable().describe("Words copied exactly from what the tool returned, at most 300 characters"),
     })).max(6),
@@ -29,14 +31,19 @@ export type FinalAnswer = z.infer<typeof FinalAnswerSchema>;
 // ---- What the agent has read (the only things it may cite) ----
 
 export type EvidenceRef = { id: string; title: string; authors: string[]; year?: number | null; journal?: string | null; doi?: string | null; abstract?: string | null };
+/** A published paper found by a literature search in this run. Only its title and abstract were read. */
+export type EvidencePaper = { id: string; label: string; title: string; abstract: string; year: number | null; journal: string | null; families: string[]; link: string | null; record: PaperRecord };
+/** What saving the paper to a project needs: it is fetched again from its database before it is saved. */
+export type PaperRecord = { source: LitSource; title: string; doi?: string; pmid?: string; openalexId?: string; epmcId?: string; s2Id?: string };
 export type Evidence = {
+  papers: Map<string, EvidencePaper>;
   refs: Map<string, EvidenceRef>;
   pdfs: Map<string, { id: string; title: string }>;
   pdfChunks: { documentId: string; page: number; text: string }[];
   manuscripts: Map<string, { id: string; title: string; text: string }>;
   protocol?: { studyId: string; text: string };
 };
-export const newEvidence = (): Evidence => ({ refs: new Map(), pdfs: new Map(), pdfChunks: [], manuscripts: new Map() });
+export const newEvidence = (): Evidence => ({ papers: new Map(), refs: new Map(), pdfs: new Map(), pdfChunks: [], manuscripts: new Map() });
 
 // ---- Verified output ----
 
@@ -49,6 +56,9 @@ export type VerifiedSource = {
   page?: number;
   quote?: string;
   note?: string;
+  /** For a paper found by a literature search: where to read it, and what saving it needs. */
+  link?: string;
+  record?: PaperRecord;
 };
 export type VerifiedBlock = { heading: string | null; text: string; kind: FinalAnswer["blocks"][number]["kind"]; sources: VerifiedSource[] };
 export type VerifiedAnswer = {
@@ -60,6 +70,8 @@ export type VerifiedAnswer = {
   removedSources: number;
   /** Citation-shaped text that was not in the user's saved references, removed from the prose. */
   redactedCitations: string[];
+  /** Statements left out because their quote or figures were not found in what was read (strict tasks only). */
+  droppedBlocks?: number;
 };
 
 const authorLabel = (r: EvidenceRef) => {
@@ -102,11 +114,47 @@ function resolveSource(s: FinalAnswer["blocks"][number]["sources"][number], ev: 
       if (!m) return null;
       return checkQuote(base("manuscript", m.title), m.text, "your manuscript");
     }
+    case "paper": {
+      const p = ev.papers.get(id);
+      if (!p) return null;
+      const out: VerifiedSource = { ...base("paper", `${p.label}: ${p.title}`.slice(0, 260)), ...(p.link ? { link: p.link } : {}), record: p.record };
+      return checkQuote(out, `${p.title}\n${p.abstract}`, "the paper's title or abstract");
+    }
     case "protocol": {
       if (!ev.protocol || ev.protocol.studyId !== id) return null;
       return checkQuote(base("protocol", "Your protocol"), ev.protocol.text, "your protocol");
     }
   }
+}
+
+/** Everything read from one source, to check figures against. */
+function textOf(s: VerifiedSource, ev: Evidence): string {
+  switch (s.type) {
+    case "paper": { const p = ev.papers.get(s.id); return p ? `${p.label}\n${p.title}\n${p.abstract}` : ""; }
+    case "reference": { const r = ev.refs.get(s.id); return r ? `${r.year ?? ""}\n${r.title}\n${r.abstract ?? ""}` : ""; }
+    case "pdf": return `${s.label}\n${ev.pdfChunks.filter((c) => c.documentId === s.id).map((c) => c.text).join("\n")}`;
+    case "manuscript": return ev.manuscripts.get(s.id)?.text ?? "";
+    case "protocol": return ev.protocol?.text ?? "";
+  }
+}
+
+export const NO_ANSWER = "The papers found do not answer this question. Try asking it in other words, or about a wider population or place.";
+export const NONE_CONFIRMED = "No statement could be confirmed in the papers found, so none is shown.";
+
+/**
+ * A strict answer: only blocks with a quote found in what was read, and whose figures are all in those same sources. The summary is kept
+ * only when something is left to rest it on and its figures are in the sources too. Works on an answer that has been verified.
+ */
+export function onlyConfirmed(a: VerifiedAnswer, ev: Evidence): VerifiedAnswer {
+  const blocks = a.blocks.flatMap((b) => {
+    const sources = b.sources.filter((s) => s.status === "verified");
+    return sources.length && numbersFound(`${b.heading ?? ""} ${b.text}`, sources.map((s) => textOf(s, ev)).join("\n")) ? [{ ...b, sources }] : [];
+  });
+  const droppedBlocks = a.blocks.length - blocks.length;
+  const all = blocks.flatMap((b) => b.sources).map((s) => textOf(s, ev)).join("\n");
+  const summary = blocks.length ? (numbersFound(a.summary, all) ? a.summary : "") : droppedBlocks ? NONE_CONFIRMED : NO_ANSWER;
+  const read = [...ev.papers.keys()].map((id) => textOf({ type: "paper", id, label: "", status: "cited" }, ev)).join("\n");
+  return { ...a, blocks, summary, droppedBlocks, caveats: a.caveats.filter((c) => numbersFound(c, `${all}\n${read}`)) };
 }
 
 export function verifyFinalAnswer(raw: FinalAnswer, ev: Evidence, known: KnownRef[]): VerifiedAnswer {

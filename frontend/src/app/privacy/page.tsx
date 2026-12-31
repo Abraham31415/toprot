@@ -42,7 +42,7 @@ export default function PrivacyPage() {
           <li>Dodo Payments: when you pay for a plan or credits, your email address and the item you are buying are shared with Dodo Payments, which collects your payment details, billing address and any tax information itself. ToProt never receives them. We keep a record of each payment (amount, currency, status and date), the provider&apos;s payment and subscription references, and your credit transactions.</li>
           <li>Resend: sending account and notification emails.</li>
           <li>Cloudflare: receiving emails sent to our support address and passing them to ToProt.</li>
-          <li>PubMed, Europe PMC, OpenAlex, Semantic Scholar, Crossref and Unpaywall: literature searches and reference lookups send the search terms, identifier or title you enter. Finding a free copy of a paper sends its DOI to Unpaywall.</li>
+          <li>PubMed, Europe PMC, OpenAlex, Semantic Scholar, Crossref and Unpaywall: literature searches and reference lookups send the search terms, identifier or title you enter. Ask the literature in the AI assistant sends search words that the AI takes from your question. Finding a free copy of a paper sends its DOI to Unpaywall.</li>
           <li>ROR: searching for a study site sends the name you type.</li>
           <li>Google: only if you choose to sign in with Google.</li>
         </ul>

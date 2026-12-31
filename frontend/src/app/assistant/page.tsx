@@ -4,8 +4,8 @@ import { AssistantView } from "@/components/assistant/assistant-view";
 import { listThreads, loadProjectOptions } from "./actions";
 
 export const metadata = { title: "AI research assistant" };
-// A request may run several model passes and tool calls; give it time (each request also has its own 55 second cap).
-export const maxDuration = 60;
+// A request may run several model passes and tool calls; give it time (each request also has its own shorter cap).
+export const maxDuration = 120;
 
 export default async function AssistantPage() {
   const profile = await getCurrentProfile();

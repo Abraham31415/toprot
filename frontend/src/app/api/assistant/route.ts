@@ -9,7 +9,7 @@ import { isSameOrigin } from "@/lib/http/same-origin";
 // Only fixed step labels are streamed; nothing the model writes reaches the page before it has been checked.
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const refuse = (error: string, status: number) => NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
