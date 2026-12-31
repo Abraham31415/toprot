@@ -38,21 +38,27 @@ function Source({ s, studyId }: { s: VerifiedSource; studyId: string | null }) {
 }
 
 /** Saves the papers an answer cites to the project. Each is fetched again from its database first, and ones already saved are skipped. */
-function SavePapers({ papers, studyId }: { papers: PaperRecord[]; studyId: string }) {
+function SavePapers({ papers, studyId, studies }: { papers: PaperRecord[]; studyId: string | null; studies: { id: string; title: string }[] }) {
+  const [target, setTarget] = useState(studyId ?? studies[0]?.id ?? "");
   const [evidence, setEvidence] = useState(true);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
   async function save() {
     setBusy(true); setDone(null);
-    const r = await saveWorksToStudy(studyId, papers, { evidence }).catch(() => null);
+    const r = await saveWorksToStudy(target, papers, { evidence }).catch(() => null);
     setBusy(false);
     if (!r) { setDone({ ok: false, text: "Could not reach the server. Try again." }); return; }
     if (r.error) { setDone({ ok: false, text: r.error }); return; }
     setDone({ ok: !r.failed.length, text: [`${r.saved} saved`, r.skipped.length ? `${r.skipped.length} already in the project` : "", r.failed.length ? `${r.failed.length} could not be saved` : "", r.addedToEvidence ? `${r.addedToEvidence} added to the evidence table` : ""].filter(Boolean).join(", ") + "." });
   }
   return (
-    <section aria-label="Save the papers" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md bg-paper p-3 text-sm text-navy">
-      <button type="button" disabled={busy} onClick={() => void save()} className="min-h-9 rounded-md bg-cobalt px-3 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-60">{busy ? "Saving..." : `Save ${papers.length} ${papers.length === 1 ? "paper" : "papers"} to the project`}</button>
+    <section aria-label="Save the papers" className="flex flex-wrap items-end gap-x-4 gap-y-2 rounded-md bg-paper p-3 text-sm text-navy">
+      <label className="block w-full text-xs font-medium text-navy sm:w-auto">Project
+        <select value={target} onChange={(e) => { setTarget(e.target.value); setDone(null); }} className="mt-1 block w-full max-w-xs rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm font-normal text-navy">
+          {studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+        </select>
+      </label>
+      <button type="button" disabled={busy || !target} onClick={() => void save()} className="min-h-9 rounded-md bg-cobalt px-3 text-sm font-medium text-white hover:bg-cobalt-dark disabled:opacity-60">{busy ? "Saving..." : `Save ${papers.length} ${papers.length === 1 ? "paper" : "papers"} `}</button>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={evidence} onChange={(e) => setEvidence(e.target.checked)} /> Also add to the evidence table</label>
       {done && <p role={done.ok ? "status" : "alert"} className={`w-full text-xs ${done.ok ? "text-navy/75" : "text-red-700"}`}>{done.text}</p>}
     </section>
@@ -60,15 +66,15 @@ function SavePapers({ papers, studyId }: { papers: PaperRecord[]; studyId: strin
 }
 
 /** Tasks that answer only from what is already saved, so a search for new papers may help. */
-const FROM_SAVED = new Set(["explain_with_citations", "literature_summary", "evidence_extraction"]);
+const FROM_SAVED = new Set(["ask_papers", "explain_with_citations", "literature_summary", "evidence_extraction"]);
 
-export function AnswerCard({ m, studyId, onSearch }: { m: AssistantAnswerMessage; studyId: string | null; onSearch?: () => void }) {
+export function AnswerCard({ m, studyId, studies = [], onSearch }: { m: AssistantAnswerMessage; studyId: string | null; studies?: { id: string; title: string }[]; onSearch?: () => void }) {
   const [copied, setCopied] = useState<number | null>(null);
   const copy = async (text: string, i: number) => { try { await navigator.clipboard.writeText(text); setCopied(i); setTimeout(() => setCopied(null), 1500); } catch { /* clipboard unavailable */ } };
   const a = m.answer;
   const notice = STOP_NOTICE[m.stop];
   const papers = [...new Map(a.blocks.flatMap((b) => b.sources).filter((s) => s.record).map((s) => [s.id, s.record!])).values()];
-  const literature = !!getTask(m.task)?.strict;
+  const literature = m.task === "ask_literature";
   const abstractsOnly = papers.length > 0 && !a.blocks.some((b) => b.sources.some((s) => s.type === "pdf"));
   return (
     <article className="rounded-md border border-line bg-white" aria-label="AI answer">
@@ -96,11 +102,11 @@ export function AnswerCard({ m, studyId, onSearch }: { m: AssistantAnswerMessage
           <section aria-label="Suggested searches" className="rounded-md bg-paper p-3 text-xs text-navy">
             <p className="font-semibold">Suggested literature searches (not citations)</p>
             <ul className="mt-1 flex flex-wrap gap-1.5">{a.suggestedSearches.map((q) => <li key={q} className="rounded-full border border-navy/20 bg-white px-2.5 py-0.5">{q}</li>)}</ul>
-            {onSearch && FROM_SAVED.has(m.task) && <AiButton label="Ask the literature instead" size="sm" className="mt-2" onClick={onSearch} />}
             <p className="mt-1.5 text-navy/65">Run these in the <Link className="text-cobalt underline" href="/literature">Literature Explorer</Link> to find real papers.</p>
           </section>
         )}
-        {papers.length > 0 && studyId && <SavePapers papers={papers} studyId={studyId} />}
+        {onSearch && FROM_SAVED.has(m.task) && (a.suggestedSearches.length > 0 || !a.blocks.length) && <AiButton label="Ask the literature instead" size="sm" onClick={onSearch} />}
+        {papers.length > 0 && studies.length > 0 && <SavePapers papers={papers} studyId={studyId} studies={studies} />}
         {(a.caveats.length > 0 || notice) && (
           <ul className="space-y-1" aria-label="Caveats">
             {a.caveats.map((c, i) => <li key={i} className="flex items-start gap-1.5 rounded-md bg-amber-50 px-3 py-1.5 text-xs text-amber-900"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {c}</li>)}

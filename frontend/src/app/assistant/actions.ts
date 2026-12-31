@@ -9,7 +9,7 @@ import { AiCallFailure, USER_MESSAGES, runAiOperation } from "@/lib/ai";
 import { loadConfig } from "@/lib/ai/ledger";
 import { isUuid } from "@/lib/refs/validate";
 import { messagesRequest, runAgent, type CreateFn } from "@/lib/assistant/agent";
-import { newEvidence, onlyConfirmed, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
+import { NO_ANSWER, NO_ANSWER_SAVED, newEvidence, onlyConfirmed, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
 import { buildSystem } from "@/lib/assistant/prompts";
@@ -184,7 +184,7 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
       const checked: VerifiedAnswer = run.answer
         ? verifyFinalAnswer(run.answer, evidence, names)
         : verifiedFromText(task.strict ? "" : run.looseText, names, notice ?? "The assistant did not produce an answer.");
-      const answer = task.strict && run.answer ? onlyConfirmed(checked, evidence) : checked;
+      const answer = task.strict && run.answer ? onlyConfirmed(checked, evidence, task.feature ? NO_ANSWER : NO_ANSWER_SAVED) : checked;
       if (run.answer && notice) answer.caveats.unshift(notice);
       return { value: { answer, run }, usage: run.usage };
     },

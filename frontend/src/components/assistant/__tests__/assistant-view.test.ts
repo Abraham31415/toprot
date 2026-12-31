@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 // The AI assistant's conversation list: "New conversation" shows as the current one when nothing else is open.
 vi.mock("@/app/assistant/actions", () => ({ deleteThread: vi.fn(), getThread: vi.fn(), listThreads: vi.fn() }));
+vi.mock("@/app/literature/actions", () => ({ saveWorksToStudy: vi.fn() }));
 vi.mock("@/lib/assistant/progress", () => ({ streamAsk: vi.fn() }));
 import { AssistantView } from "../assistant-view";
 
@@ -18,6 +19,17 @@ describe("AI assistant: New conversation", () => {
     expect(btn).toContain('aria-pressed="true"');
     expect(btn).toContain("border-cobalt");
     expect(html).toContain('id="as-text"');
+  });
+});
+
+describe("AI assistant: Ask the literature", () => {
+  const html = renderToStaticMarkup(createElement(AssistantView, { initialThreads: threads, options }));
+  it("has its own box, above the project form, and is not in the task list", () => {
+    expect(html).toContain('id="as-question"');
+    expect(html.indexOf('id="as-question"')).toBeLessThan(html.indexOf('id="as-text"'));
+    expect(html).toContain("Search and answer");
+    expect(html).not.toContain('<option value="ask_literature"');
+    expect(html).toContain('<option value="ask_papers"');
   });
 });
 

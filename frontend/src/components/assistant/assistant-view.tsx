@@ -6,7 +6,7 @@ import { AiButton, AiError, AiModeSwitch } from "@/components/ai";
 import type { AiMode } from "@/lib/ai/modes";
 import { deleteThread, getThread, listThreads, type ProjectOptions } from "@/app/assistant/actions";
 import { streamAsk } from "@/lib/assistant/progress";
-import { getTask, TASK_EXAMPLES, TASKS, type TaskId } from "@/lib/assistant/tasks";
+import { getTask, PROJECT_TASKS, TASK_EXAMPLES, type TaskId } from "@/lib/assistant/tasks";
 import type { AssistantMessage, ThreadSummary } from "@/lib/assistant/types";
 import { AnswerCard } from "./answer-card";
 
@@ -23,9 +23,14 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   const [mode, setMode] = useState<AiMode>("standard");
   const [showPast, setShowPast] = useState(false);
   const [text, setText] = useState("");
+  // Ask the literature has its own box, so a question for the databases is never mixed up with a request about the project.
+  const [question, setQuestion] = useState("");
+  const [litStudy, setLitStudy] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [steps, setSteps] = useState<string[]>([]);
+  /** The kind of request being answered, so only the button that was tapped shows as working. */
+  const [asking, setAsking] = useState<TaskId | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
@@ -50,11 +55,12 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
     setThreadId(id); setMessages(r.messages); setShowPast(false);
     const th = threads.find((x) => x.id === id);
     if (th?.studyId) setStudyId(th.studyId);
+    setLitStudy(th?.studyId ?? "");
   });
   // Starts afresh: clears the conversation and the request, then takes the person to the request box (on a phone it is below the
   // list), so the tap always visibly does something, even when no earlier conversation was open.
   const newThread = (focus = true) => {
-    setThreadId(null); setMessages([]); setError(null); setSteps([]); setText("");
+    setThreadId(null); setMessages([]); setError(null); setSteps([]); setText(""); setQuestion("");
     if (!focus) return;
     const box = textRef.current;
     if (box) { box.focus({ preventScroll: true }); box.scrollIntoView({ behavior: "smooth", block: "center" }); }
@@ -64,23 +70,59 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
     start(async () => { const r = await deleteThread(id); if (r.error) { setError(r.error); return; } setThreads((l) => l.filter((x) => x.id !== id)); if (threadId === id) newThread(false); });
   };
 
-  const send = (asked = text, as: TaskId = task) => start(async () => {
+  const send = (asked = text, as: TaskId = task, about = studyId, fresh = false) => start(async () => {
     setError(null);
     const q = asked.trim();
+    const literature = as === "ask_literature";
+    // A question from the literature box follows on from a conversation about the literature, and starts a new one otherwise.
+    const thread = fresh ? null : threadId;
     if (!q) return;
     const optimistic: AssistantMessage = { id: null, role: "user", task: as, text: q, createdAt: new Date().toISOString() };
-    setMessages((m) => [...m, optimistic]);
+    setAsking(as);
+    if (fresh) setThreadId(null);
+    setMessages((m) => [...(fresh ? [] : m), optimistic]);
     setSteps([]);
     // Streamed through the route handler, so each step shows as it happens; the answer arrives once, verified, at the end.
     const r = await streamAsk(
-      { threadId, studyId: studyId || null, task: as, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough: mode === "deep" && !getTask(as)?.feature, idempotencyKey: crypto.randomUUID() },
+      { threadId: thread, studyId: about || null, task: as, message: q, manuscriptId: literature ? null : manuscriptId || null, documentIds: literature ? [] : [...picked], thorough: mode === "deep" && !literature, idempotencyKey: crypto.randomUUID() },
       (label) => setSteps((s) => (s.at(-1) === label ? s : [...s, label].slice(-5))),
     );
     if ("error" in r) { setError(r.error); setMessages((m) => m.filter((x) => x !== optimistic)); return; }
-    setText("");
+    if (literature) setQuestion(""); else setText("");
     setMessages((m) => [...m, r.message]);
-    if (!threadId && r.threadId) { setThreadId(r.threadId); setThreads(await listThreads()); }
+    if (!thread && r.threadId) { setThreadId(r.threadId); setThreads(await listThreads()); }
   });
+
+  const inLiterature = messages.length > 0 && messages.every((m) => m.task === "ask_literature");
+  const askLiterature = () => send(question, "ask_literature", litStudy, !inLiterature);
+  const literatureBox = (
+    <form aria-labelledby="lit-title" onSubmit={(e) => { e.preventDefault(); if (question.trim() && !pending) askLiterature(); }} className="rounded-md border border-cobalt/40 bg-white p-4">
+      <h2 id="lit-title" className="text-sm font-semibold text-navy">Ask the literature</h2>
+      <p className="mt-0.5 text-xs text-navy/65">{getTask("ask_literature")!.description}</p>
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+        <label htmlFor="as-question" className="sr-only">Your question for the literature</label>
+        <input id="as-question" type="search" enterKeyHint="search" className={`${field} sm:flex-1`} maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={inLiterature ? "Ask a follow-up question" : getTask("ask_literature")!.placeholder} />
+        <AiButton type="submit" label="Search and answer" busyLabel="Searching..." busy={pending && asking === "ask_literature"} tone="primary" size="md" disabled={pending || !question.trim()} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-navy/65">
+        {options.studies.length > 0 && (
+          <label className="flex min-w-0 items-center gap-2">Also read my papers in
+            <select value={litStudy} onChange={(e) => setLitStudy(e.target.value)} className="min-w-0 max-w-[12rem] rounded border border-navy/25 bg-white px-2 py-1 text-xs text-navy">
+              <option value="">no project</option>
+              {options.studies.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+            </select>
+          </label>
+        )}
+        <span>Usually 40 to 120 credits. Paid plans.</span>
+      </div>
+      {messages.length === 0 && !question && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {TASK_EXAMPLES.ask_literature.map((ex) => <button key={ex} type="button" onClick={() => setQuestion(ex)} className="rounded-full border border-cobalt/40 bg-white px-3 py-1 text-left text-xs text-cobalt-dark hover:bg-soft">{ex}</button>)}
+        </div>
+      )}
+      {asking === "ask_literature" && <AiError message={error} className="mt-2" />}
+    </form>
+  );
 
   return (
     <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
@@ -108,10 +150,11 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
       </aside>
 
       <section aria-label="Conversation" className="min-w-0">
+        <div className="mb-4">{literatureBox}</div>
         <div className={`space-y-3 ${messages.length ? "min-h-[12rem]" : ""}`} aria-live="polite">
           {messages.length === 0 && (
             <div className="rounded-md border border-line bg-white p-4 text-sm text-navy/70">
-              <p className="font-medium text-navy">What would you like help with?</p>
+              <p className="font-medium text-navy">Get help with your own project</p>
               <p className="mt-1">Pick a task and a project below.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {TASK_EXAMPLES[task].map((ex) => (
@@ -123,11 +166,11 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           )}
           {messages.map((m, i) => m.role === "user"
             ? <div key={i} className="ml-auto max-w-[85%] rounded-md bg-cobalt px-3 py-2 text-sm text-white"><p className="whitespace-pre-wrap">{m.text}</p></div>
-            : <AnswerCard key={i} m={m} studyId={studyId || null} onSearch={i === messages.length - 1 && !pending ? () => {
+            : <AnswerCard key={i} m={m} studyId={(m.task === "ask_literature" ? litStudy : studyId) || null} studies={options.studies} onSearch={i === messages.length - 1 && !pending ? () => {
                 const before = messages[i - 1];
                 if (before?.role !== "user") return;
-                setTask("ask_literature");
-                send(before.text, "ask_literature");
+                setLitStudy(studyId);
+                send(before.text, "ask_literature", studyId, true);
               } : undefined} />)}
           {pending && (
             <div role="status" aria-live="polite" className="text-sm text-navy/60">
@@ -145,7 +188,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block text-xs font-medium text-navy">Task
               <select className={`${field} mt-1`} value={task} onChange={(e) => setTask(e.target.value as TaskId)}>
-                {TASKS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                {PROJECT_TASKS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
               </select>
             </label>
             <label className="block text-xs font-medium text-navy">Project
@@ -180,11 +223,11 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           <textarea id="as-text" ref={textRef} className={`${field} mt-1`} rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.placeholder}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim() && !pending) send(); }} />
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            {!t.feature && <AiModeSwitch value={mode} onChange={setMode} disabled={pending} />}
-            <AiButton label="Ask" busyLabel="Working..." busy={pending} tone="primary" size="md" className="ml-auto" onClick={() => send()}
-              disabled={!text.trim() || (t.needsStudy && !studyId) || (!!t.needsManuscript && !manuscriptId)} />
+            <AiModeSwitch value={mode} onChange={setMode} disabled={pending} />
+            <AiButton label="Ask" busyLabel="Working..." busy={pending && asking !== "ask_literature"} tone="primary" size="md" className="ml-auto" onClick={() => send()}
+              disabled={pending || !text.trim() || (t.needsStudy && !studyId) || (!!t.needsManuscript && !manuscriptId)} />
           </div>
-          <AiError message={error} className="mt-2" />
+          {asking !== "ask_literature" && <AiError message={error} className="mt-2" />}
         </div>
       </section>
     </div>

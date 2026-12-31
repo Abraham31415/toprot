@@ -6,7 +6,7 @@ export type Tier = "light" | "standard" | "deep";
 
 export type TaskId =
   | "brainstorm" | "refine_question" | "protocol_review" | "methodology_critique" | "literature_summary" | "evidence_extraction"
-  | "writing_help" | "manuscript_edit" | "analysis_plan" | "explain_with_citations" | "document_review" | "questionnaire_review" | "ask_literature";
+  | "writing_help" | "manuscript_edit" | "analysis_plan" | "explain_with_citations" | "document_review" | "questionnaire_review" | "ask_literature" | "ask_papers";
 
 export type Task = {
   id: TaskId;
@@ -24,11 +24,13 @@ export type Task = {
   feature?: string;
   /** Every statement needs a quote found in what was read; one without is left out of the answer. */
   strict?: boolean;
+  /** Not offered any more, kept so earlier conversations still show their name. */
+  retired?: boolean;
 };
 
 export const TASKS: Task[] = [
   {
-    id: "ask_literature", label: "Ask the literature", description: "Searches PubMed, Europe PMC and OpenAlex and answers from the abstracts it finds. Usually 40 to 120 credits. Paid plans.", tier: "standard", needsStudy: false,
+    id: "ask_literature", label: "Ask the literature", description: "Finds papers in PubMed, Europe PMC and OpenAlex and answers from their abstracts, with quotes.", tier: "standard", needsStudy: false,
     tools: ["search_literature", "list_references", "get_reference", "search_pdfs", "list_pdfs"], feature: "assistant_literature", strict: true,
     guidance: `Answer the question from papers. Search with search_literature first (one to three searches), and use the project's own references and PDFs too when they bear on the question.
 - A search is two to six plain key words, with abbreviations written out in full. Use general terms only: never put unpublished results, names of people or details that identify the user's site in a search. If a search finds little, try fewer or different words.
@@ -37,7 +39,17 @@ export const TASKS: Task[] = [
 - Give one point per block, and say what kind of study it comes from when the abstract says so. Where papers disagree, say so in one block that cites both sides.
 - If the papers do not answer the question, return no blocks and say so in the summary. Never answer from general knowledge in this task.
 - In the summary, answer the question in one to three sentences using only what the blocks say.`,
-    placeholder: "e.g. What is the prevalence of retinopathy of prematurity in sub-Saharan Africa?",
+    placeholder: "e.g. What is the prevalence of hypertension among adults in Uganda?",
+  },
+  {
+    id: "ask_papers", label: "Ask my papers", description: "Answers a question, or gives an overview, from your saved references and PDFs only.", tier: "standard", needsStudy: true,
+    tools: ["list_references", "get_reference", "search_pdfs", "list_pdfs"], strict: true,
+    guidance: `Use only what the user's saved references (their abstracts) and uploaded PDFs say. For a question, answer it. For a request to summarise, group what the papers say by theme.
+- Every block must rest on at least one source with an exact quote that supports it, taken from an abstract or a PDF passage you read. A block without a quote that is found in the source is deleted, so read an abstract with get_reference before you rely on it.
+- Keep numbers exactly as the source gives them. Any figure that is not in the block's own sources deletes the block, so write counts of papers in words ("three studies").
+- Say when only an abstract was available, and where the papers disagree, citing both sides.
+- If they do not cover the question, return no blocks, say so in the summary and give suggested_searches. Never answer from general knowledge in this task.`,
+    placeholder: "e.g. What do my papers say about screening thresholds, and where do they disagree?",
   },
   {
     id: "brainstorm", label: "Brainstorm", description: "Generate research directions and angles.", tier: "light", needsStudy: false,
@@ -64,7 +76,7 @@ export const TASKS: Task[] = [
     placeholder: "e.g. What biases could affect my cross-sectional design?",
   },
   {
-    id: "literature_summary", label: "Summarise literature", description: "Summarise saved references and uploaded PDFs.", tier: "standard", needsStudy: true,
+    id: "literature_summary", label: "Summarise literature", retired: true, description: "Summarise saved references and uploaded PDFs.", tier: "standard", needsStudy: true,
     tools: ["list_references", "get_reference", "search_pdfs", "list_pdfs"],
     guidance: "Summarise only what the user's saved references (their abstracts) and uploaded PDFs say. Say clearly when only an abstract was available. Group by theme and note disagreements between sources. Every statement about a paper needs a source.",
     placeholder: "e.g. Summarise what my references say about screening thresholds.",
@@ -94,7 +106,7 @@ export const TASKS: Task[] = [
     placeholder: "e.g. Suggest a statistical analysis plan for my primary outcome.",
   },
   {
-    id: "explain_with_citations", label: "Explain with sources", description: "Answer a question using only your references and PDFs.", tier: "standard", needsStudy: true,
+    id: "explain_with_citations", label: "Explain with sources", retired: true, description: "Answer a question using only your references and PDFs.", tier: "standard", needsStudy: true,
     tools: ["list_references", "get_reference", "search_pdfs", "list_pdfs"],
     guidance: "Answer using only what the user's saved references and uploaded PDFs say. If they do not cover the question, say so and suggest literature searches instead of answering from memory.",
     placeholder: "e.g. According to my references, what is the usual screening schedule?",
@@ -113,12 +125,16 @@ export const TASKS: Task[] = [
   },
 ];
 
+/** The tasks offered in the project form. Ask the literature has a box of its own. */
+export const PROJECT_TASKS = TASKS.filter((t) => !t.retired && t.id !== "ask_literature");
+
 export const TASK_IDS = TASKS.map((t) => t.id) as TaskId[];
 export const getTask = (id: string): Task | undefined => TASKS.find((t) => t.id === id);
 
 /** Two or three questions per task that a tap puts in the request box, so a first request is one tap away. */
 export const TASK_EXAMPLES: Record<TaskId, string[]> = {
-  ask_literature: ["What is the prevalence of my main outcome in sub-Saharan Africa?", "Which risk factors have earlier studies found?", "Where do published studies disagree on this topic?"],
+  ask_literature: ["What is the prevalence of hypertension among adults in Uganda?", "Which risk factors for neonatal sepsis have studies in East Africa found?", "Does community health worker follow-up improve tuberculosis treatment completion?"],
+  ask_papers: ["What do my papers say about my main outcome?", "Where do my papers disagree?", "What limitations do my papers report?"],
   brainstorm: ["What other outcomes could I study in this population?", "Which gaps in my references could become a study?"],
   refine_question: ["Make my research question more specific and answerable.", "Rewrite my question using PICO."],
   protocol_review: ["What would an ethics committee ask about my sample size and consent?", "Which parts of my methods are unclear?", "Do my objectives match my research questions?"],
