@@ -160,7 +160,7 @@ export default function FeaturesPage() {
 
       <CTASection
         title="Start with your idea."
-        description="Calculators are free without an account. A free account gives you the full workspace and an introductory AI credit allowance."
+        description="A free account gives you the full workspace and an introductory AI credit allowance."
         primary={{ label: "Start for free", href: "/register" }}
         secondary={{ label: "See pricing", href: "/pricing" }}
       />

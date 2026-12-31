@@ -16,7 +16,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
   return (
     <AuthLayout
       title="Create your account"
-      subtitle={fromOrcid ? "Create your account, then link the ORCID iD you just signed in with." : "Free to start. No card needed."}
+      subtitle={fromOrcid ? "Create your account, then link the ORCID iD you just signed in with." : "Free to start."}
       switchLink={{ prompt: "Already have an account?", label: "Log in", href: next ? `/login?next=${encodeURIComponent(next)}` : "/login" }}
     >
       <RegisterForm next={next} orcid={orcidConfigured() && !fromOrcid} microsoft={microsoft} />

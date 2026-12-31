@@ -27,7 +27,7 @@ export default function TermsPage() {
         <p>
           Calculator results are planning estimates from fixed formulas, and the guides are general educational
           information. Neither is a substitute for review by a qualified statistician, your supervisor or your ethics
-          committee.
+          committee. The research calculators are free and work without an account.
         </p>
         <h2>Supervisor review</h2>
         <p>
@@ -111,7 +111,7 @@ export default function TermsPage() {
         <h2>AI credits, plans and payments</h2>
         <ul>
           <li>AI features use credits. A request is charged for the processing it actually used. Failed requests are not charged. AI features may be limited or paused, for example when credits run out.</li>
-          <li>The Free plan includes limited projects and a one-time introductory allowance of AI credits. ToProt Pro, ToProt Advanced, ToProt Teams and prepaid credit packs are paid. Current prices, quotas and plan contents are shown on the <a href="/pricing">pricing page</a> and may change; a change does not affect a period you have already paid for.</li>
+          <li>The Free plan needs no payment details and includes limited projects and a one-time introductory allowance of AI credits. ToProt Pro, ToProt Advanced, ToProt Teams and prepaid credit packs are paid. Current prices, quotas and plan contents are shown on the <a href="/pricing">pricing page</a> and may change; a change does not affect a period you have already paid for.</li>
           <li>Paid plans are billed monthly and renew automatically each month until you cancel. You can cancel at any time from the Billing page; cancelling stops future charges and your plan stays active until the end of the period you have already paid for. Plan credits reset each billing period and unused plan credits do not carry over; this includes a team&apos;s shared credits. A move to a smaller plan takes effect once the period you have paid for ends. You are never charged for anything you have not completed a payment for.</li>
           <li>Prepaid credit packs can be bought only while you have an active paid subscription, and are separate from plan credits. Plan credits are used first. Purchased credits expire on the date shown at purchase and on your billing page, and expired credits cannot be used or refunded.</li>
           <li>A plan or credits are added only after the payment has been confirmed with the payment provider.</li>

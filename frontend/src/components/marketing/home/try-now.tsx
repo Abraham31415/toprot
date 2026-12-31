@@ -13,9 +13,9 @@ import { AT_ONCE } from "./motion";
 export type DesignChoice = { name: string; design: string; sections: number; questions: number; asks: string[] };
 
 const TOOLS = [
-  { id: "papers", name: "Find papers", icon: Search, note: "No account needed" },
-  { id: "size", name: "Sample size", icon: Calculator, note: "No account needed" },
-  { id: "design", name: "Protocol", icon: ClipboardList, note: "Free account" },
+  { id: "papers", name: "Find papers", icon: Search },
+  { id: "size", name: "Sample size", icon: Calculator },
+  { id: "design", name: "Protocol", icon: ClipboardList },
 ] as const;
 
 /** Searches offered under the box. */
@@ -23,8 +23,8 @@ export const EXAMPLES = ["Malaria in pregnancy", "Myopia in children", "HIV care
 export const searchHref = (keywords: string) => `/literature?${new URLSearchParams({ source: "all", keywords })}`;
 
 const LABEL = "text-sm font-medium";
-/** A pane's question. On a phone, where the card has no heading, what the tool needs stands beside it. */
-const Ask = ({ id, note, children }: { id: string; note: string; children: string }) => <p className="flex items-baseline justify-between gap-3"><label htmlFor={id} className={LABEL}>{children}</label><span className="text-[13px] text-ink-muted sm:hidden">{note}</span></p>;
+/** A pane's question. */
+const Ask = ({ id, children }: { id: string; children: string }) => <p><label htmlFor={id} className={LABEL}>{children}</label></p>;
 const BOX = "h-12 w-full min-w-0 rounded-control border border-line-strong bg-surface px-3.5 text-base text-ink placeholder:text-ink-muted hover:border-ink-muted";
 const BUTTON = "inline-flex h-12 flex-none items-center justify-center rounded-control bg-navy px-5 text-[15px] font-medium text-white transition-colors hover:bg-ink-soft";
 
@@ -32,7 +32,7 @@ function FindPapers() {
   return (
     <form action="/literature" method="get" role="search" aria-label="Literature">
       <input type="hidden" name="source" value="all" />
-      <Ask id="try-topic" note={TOOLS[0].note}>What are you studying?</Ask>
+      <Ask id="try-topic">What are you studying?</Ask>
       <div className="mt-2 flex gap-2">
         <input id="try-topic" name="keywords" type="search" required maxLength={300} autoComplete="off" enterKeyHint="search" placeholder="Your topic" className={BOX} />
         <button type="submit" className={BUTTON}>Search</button>
@@ -98,7 +98,7 @@ function PickDesign({ designs }: { designs: DesignChoice[] }) {
   return (
     // Without autoComplete="off" a browser that comes back to the page fills in the last choice, beside the first design's questions.
     <form action="/register" method="get" autoComplete="off">
-      <Ask id="try-design" note={TOOLS[2].note}>What kind of study is it?</Ask>
+      <Ask id="try-design">What kind of study is it?</Ask>
       <div className="mt-2 flex gap-2">
         <span className="relative min-w-0 flex-1">
           <select id="try-design" name="next" onChange={(e) => setAt(e.target.selectedIndex)} className={`${BOX} appearance-none truncate pr-10`}>
@@ -132,7 +132,7 @@ export function TryNow({ designs, databases, freeTools }: { designs: DesignChoic
   return (
     <div className={`overflow-hidden rounded-frame bg-surface text-ink shadow-raised [--color-focus:var(--color-primary)] ${AT_ONCE}`}>
       <div className="p-4 sm:p-5">
-        <div className="flex items-baseline justify-between gap-3 max-sm:sr-only"><h2 className="type-card">Try it now</h2><span className="text-[13px] text-ink-muted">{TOOLS[current].note}</span></div>
+        <div className="max-sm:sr-only"><h2 className="type-card">Try it now</h2></div>
         <div role="tablist" aria-label="Try it now" className="grid sm:mt-3 grid-cols-3 gap-1 rounded-control bg-surface-soft p-1">
           {TOOLS.map((t, i) => (
             <button key={t.id} id={`${base}-tab-${i}`} type="button" role="tab" aria-selected={i === current} aria-controls={`${base}-panel-${i}`} tabIndex={i === current ? 0 : -1} onClick={() => setCurrent(i)} onKeyDown={(e) => onKey(e, i)}
