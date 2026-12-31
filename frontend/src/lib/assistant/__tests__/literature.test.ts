@@ -3,6 +3,7 @@ import type { Work } from "@/lib/literature/types";
 import { newEvidence, NO_ANSWER, NONE_CONFIRMED, onlyConfirmed, verifyFinalAnswer, type EvidencePaper, type FinalAnswer } from "../answer";
 import { paperFrom } from "../data";
 import { routeRequest } from "../router";
+import { getTask, PROJECT_TASKS } from "../tasks";
 import { runTool, type ProjectData, type ToolContext } from "../tools";
 
 const work = (n: number, abstract?: string, over: Partial<Work> = {}): Work => ({ id: `pubmed:${n}`, source: "pubmed", type: "article-journal", title: `Retinopathy of prematurity study ${n}`, authors: [{ family: "Nakato", given: "A" }, { family: "Okello" }], year: 2021, pmid: String(n), abstract, ...over });
@@ -87,5 +88,22 @@ describe("routing", () => {
   it("gives no other task the search", () => {
     const r = routeRequest({ task: "explain_with_citations", messageChars: 40, contextChars: 100, documentCount: 0, thorough: false, deepAllowed: true }, true, true, true);
     expect(r.tools).not.toContain("search_literature");
+  });
+});
+
+describe("the tasks offered for a project", () => {
+  it("has one task for saved papers, checked strictly, and leaves the literature to its own box", () => {
+    const ids = PROJECT_TASKS.map((t) => t.id);
+    expect(ids).toContain("ask_papers");
+    for (const gone of ["ask_literature", "literature_summary", "explain_with_citations"] as const) expect(ids).not.toContain(gone);
+    expect(getTask("ask_papers")).toMatchObject({ strict: true, needsStudy: true });
+    expect(getTask("ask_papers")!.tools).not.toContain("search_literature");
+    expect(getTask("literature_summary")!.label).toBe("Summarise literature");
+  });
+  it("keeps a caveat about a saved paper, and drops a figure no paper gives", () => {
+    const ev = newEvidence(); ev.refs.set("r1", { id: "r1", title: "T", authors: [], year: 2020, abstract: "We screened 412 adults." });
+    const v = verifyFinalAnswer({ summary: "s", blocks: [], suggested_searches: [], caveats: ["Only 412 adults.", "Others report 60%."] }, ev, []);
+    expect(onlyConfirmed(v, ev, "none").caveats).toEqual(["Only 412 adults."]);
+    expect(onlyConfirmed(v, ev, "none").summary).toBe("none");
   });
 });

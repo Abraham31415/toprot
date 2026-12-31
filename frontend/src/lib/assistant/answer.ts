@@ -139,21 +139,23 @@ function textOf(s: VerifiedSource, ev: Evidence): string {
 }
 
 export const NO_ANSWER = "The papers found do not answer this question. Try asking it in other words, or about a wider population or place.";
-export const NONE_CONFIRMED = "No statement could be confirmed in the papers found, so none is shown.";
+export const NO_ANSWER_SAVED = "Your saved papers do not answer this question.";
+export const NONE_CONFIRMED = "No statement could be confirmed in the papers read, so none is shown.";
 
 /**
  * A strict answer: only blocks with a quote found in what was read, and whose figures are all in those same sources. The summary is kept
  * only when something is left to rest it on and its figures are in the sources too. Works on an answer that has been verified.
  */
-export function onlyConfirmed(a: VerifiedAnswer, ev: Evidence): VerifiedAnswer {
+export function onlyConfirmed(a: VerifiedAnswer, ev: Evidence, noAnswer = NO_ANSWER): VerifiedAnswer {
   const blocks = a.blocks.flatMap((b) => {
     const sources = b.sources.filter((s) => s.status === "verified");
     return sources.length && numbersFound(`${b.heading ?? ""} ${b.text}`, sources.map((s) => textOf(s, ev)).join("\n")) ? [{ ...b, sources }] : [];
   });
   const droppedBlocks = a.blocks.length - blocks.length;
   const all = blocks.flatMap((b) => b.sources).map((s) => textOf(s, ev)).join("\n");
-  const summary = blocks.length ? (numbersFound(a.summary, all) ? a.summary : "") : droppedBlocks ? NONE_CONFIRMED : NO_ANSWER;
-  const read = [...ev.papers.keys()].map((id) => textOf({ type: "paper", id, label: "", status: "cited" }, ev)).join("\n");
+  const summary = blocks.length ? (numbersFound(a.summary, all) ? a.summary : "") : droppedBlocks ? NONE_CONFIRMED : noAnswer;
+  const every = (type: VerifiedSource["type"], ids: Iterable<string>) => [...ids].map((id) => textOf({ type, id, label: "", status: "cited" }, ev));
+  const read = [...every("paper", ev.papers.keys()), ...every("reference", ev.refs.keys()), ...every("pdf", ev.pdfs.keys())].join("\n");
   return { ...a, blocks, summary, droppedBlocks, caveats: a.caveats.filter((c) => numbersFound(c, `${all}\n${read}`)) };
 }
 
