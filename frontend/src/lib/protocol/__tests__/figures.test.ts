@@ -42,6 +42,11 @@ describe("verifyFigures", () => {
     expect(one({ ...rest, input: "or", value: 2.26, unit: "number", quote: "The odds ratio was 2.26" }, "odds_ratio").figures[0].value).toBe(2.26);
     expect(one({ ...rest, value: 0.31, unit: "number", quote: "A proportion of 0.31 was exposed" }).figures[0]).toMatchObject({ value: 0.31, shown: "0.31" });
   });
+  it("warns about few people from the number itself, and puts a selected group last", () => {
+    const small = paper(3, "Of these 83 infants, 54 (65%) had any ROP.");
+    const r = verifyFigures({ figures: [fig({ paper: 3, value: 65, ci_low: null, ci_high: null, participants: 83, quote: "54 (65%) had any ROP", cautions: ["selected_group"] }), fig({ cautions: ["small_sample"] })] }, [...papers, small], neededFields("single_proportion"));
+    expect(r.figures.map((f) => [f.shown, f.cautions])).toEqual([["18.9%", []], ["65%", ["selected_group", "small_sample"]]]);
+  });
   it("blanks details the paper does not give, and lists a figure once", () => {
     expect(one({ ci_low: 10, participants: 900, place: "Nairobi", population: "Aged 45 to 60" }).figures[0]).toMatchObject({ ci: null, n: null, place: null, population: null });
     expect(verifyFigures({ figures: [fig({}), fig({})] }, papers, neededFields("single_proportion")).figures).toHaveLength(1);
@@ -58,6 +63,7 @@ describe("the request", () => {
     expect(searchWords("To describe hypertension in adults", "single_proportion")).toBe("prevalence hypertension adults");
     expect(searchWords("To assess factors associated with neonatal sepsis among newborns admitted to Mulago", "odds_ratio")).toBe("neonatal sepsis newborns");
     expect(searchWords("To determine the prevalence of depression in HIV patients in Kampala", "single_proportion")).toBe("prevalence depression HIV");
+    expect(searchWords("To determine the proportion of screened preterm infants diagnosed with any stage of ROP at KNRH", "single_proportion")).toBe("prevalence preterm infants ROP");
   });
 });
 
