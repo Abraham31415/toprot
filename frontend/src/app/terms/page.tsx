@@ -56,6 +56,7 @@ export default function TermsPage() {
         <ul>
           <li>Background drafting reads only the papers filed to the project. Every figure must be quoted in the paper it cites, or the sentence is left out. Check each sentence against the paper it cites before you keep it.</li>
           <li>Finding papers searches Europe PMC, OpenAlex and Semantic Scholar. Retracted papers and papers already in the project are left out.</li>
+          <li>Find published figures reads abstracts, and passages of your PDFs, for the numbers a sample size formula needs. A figure is listed only when its quote is found in that paper and holds the number. It reads the first papers a search finds, so it is not a systematic search, and labels such as &ldquo;Self-reported&rdquo; are the AI&apos;s reading. Read the paper and judge whether it fits your population and definition before you use it.</li>
           <li>Field suggestions, the conceptual framework and design suggestions come from AI using your protocol. Edit them to fit your study before you keep them.</li>
           <li>Reviewer questions are questions a reviewer might raise, for your own judgement.</li>
         </ul>

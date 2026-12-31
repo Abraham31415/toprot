@@ -2,7 +2,7 @@
 // the objective, its research question, its outcome and its planned analysis, or is marked as needing none with a reason. The largest
 // result sets the study's sample size, after study-wide adjustments for non-response, a design effect and a finite population, in that
 // order. Calculations run in the browser with the same engine as the free Research tools (lib/stats/samplesize.ts). Stored in
-// protocol_versions.objective_sample_sizes as { calcs: { [objective ref]: { method, inputs, reason } }, adjust: { ... } }.
+// protocol_versions.objective_sample_sizes as { calcs: { [objective ref]: { method, inputs, reason, sources } }, adjust: { ... } }.
 
 import {
   applyAdjustments, caseControl, ceil, cohort, diagnosticAccuracy, pairedMeans, singleMean, singleProportion, survivalEvents, twoMeans,
@@ -14,7 +14,9 @@ import { isRef, type LinkableObjective, type PlannedAnalysis } from "./objective
 export type SizeMethod =
   | "single_proportion" | "single_mean" | "two_proportions" | "two_means" | "paired_means" | "odds_ratio" | "cohort_rr"
   | "correlation" | "diagnostic" | "survival";
-export type ObjectiveCalc = { method: SizeMethod | "none"; inputs: Record<string, number>; reason?: string };
+/** The published study an input was taken from. It holds only while the input still has that value. */
+export type InputSource = { value: number; shown: string; refId: string; label: string; detail: string };
+export type ObjectiveCalc = { method: SizeMethod | "none"; inputs: Record<string, number>; reason?: string; sources?: Record<string, InputSource> };
 export type StudyAdjust = { nonresponse: number; deff: number; population: number };
 export type ObjectiveSizes = { calcs: Record<string, ObjectiveCalc>; adjust: StudyAdjust };
 
@@ -116,6 +118,19 @@ export const DEFAULT_ADJUST: StudyAdjust = { nonresponse: 0.1, deff: 1, populati
 const METHOD_IDS = new Set<string>(SIZE_METHODS.map((m) => m.id));
 const num = (x: unknown, lo: number, hi: number, fallback: number) => (typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi ? x : fallback);
 
+/** The sources that still stand: known inputs whose value is the one the study gave. Typing another number drops its source. */
+export function cleanSources(raw: unknown, inputs: Record<string, number>): Record<string, InputSource> {
+  const out: Record<string, InputSource> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const line = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  for (const [field, s] of Object.entries(raw as Record<string, unknown>)) {
+    const x = (s && typeof s === "object" ? s : {}) as Record<string, unknown>;
+    if (inputs[field] === undefined || x.value !== inputs[field] || !isRef(x.refId) || !line(x.label, 120)) continue;
+    out[field] = { value: inputs[field], shown: line(x.shown, 40), refId: x.refId as string, label: line(x.label, 120), detail: line(x.detail, 300) };
+  }
+  return out;
+}
+
 /** The stored value as clean data: known methods and inputs only, refs valid, reasons short. */
 export function cleanObjectiveSizes(raw: unknown): ObjectiveSizes {
   const out: ObjectiveSizes = { calcs: {}, adjust: { ...DEFAULT_ADJUST } };
@@ -132,7 +147,8 @@ export function cleanObjectiveSizes(raw: unknown): ObjectiveSizes {
     const given = x.inputs && typeof x.inputs === "object" ? (x.inputs as Record<string, unknown>) : {};
     for (const f of allowed) if (typeof given[f.id] === "number" && Number.isFinite(given[f.id])) inputs[f.id] = given[f.id] as number;
     const reason = typeof x.reason === "string" ? x.reason.replace(/\s+/g, " ").trim().slice(0, 300) : "";
-    out.calcs[ref] = { method, inputs, ...(method === "none" && reason ? { reason } : {}) };
+    const sources = cleanSources(x.sources, inputs);
+    out.calcs[ref] = { method, inputs, ...(method === "none" && reason ? { reason } : {}), ...(Object.keys(sources).length ? { sources } : {}) };
   }
   const a = r.adjust && typeof r.adjust === "object" ? (r.adjust as Record<string, unknown>) : {};
   out.adjust = {
@@ -247,6 +263,8 @@ export type ObjectiveSizeText = {
   lines: string[];
   /** Which objective sets the study's size and the size after adjustments; empty when no objective has a result yet. */
   summary: string;
+  /** Where a published figure came from, one sentence each up to where its citation goes, with the reference to cite. */
+  sources: { text: string; refId: string }[];
 };
 
 /** The calculations in words for the protocol document; null when no objective has a calculation yet. */
@@ -254,6 +272,7 @@ export function objectiveSizeText(objectives: LinkableObjective[], raw: unknown)
   const data = cleanObjectiveSizes(raw);
   const s = studySize(objectives, data);
   const lines: string[] = [];
+  const sources: ObjectiveSizeText["sources"] = [];
   for (const r of s.rows) {
     if (!r.calc) continue;
     const head = `${r.label} (${r.description.replace(/[.\s]+$/, "")})`;
@@ -262,6 +281,10 @@ export function objectiveSizeText(objectives: LinkableObjective[], raw: unknown)
     if (!m || !r.result?.ok) continue;
     const v = { ...defaultInputs(r.calc.method), ...r.calc.inputs };
     lines.push(`${head}: ${m.label.toLowerCase()} formula (${m.reference}), with ${m.fields.map((f) => inputText(f, v[f.id])).join(", ")}, giving ${r.result.n.toLocaleString("en-GB")} participants.`);
+    for (const f of m.fields) {
+      const src = r.calc.sources?.[f.id];
+      if (src) sources.push({ text: `For ${r.label.toLowerCase()}, the ${f.label.toLowerCase()} (${src.shown || src.value}) was taken from an earlier study${src.detail ? `: ${src.detail}` : ""} `, refId: src.refId });
+    }
   }
   if (!lines.length) return null;
   let summary = "";
@@ -273,7 +296,7 @@ export function objectiveSizeText(objectives: LinkableObjective[], raw: unknown)
     summary = `${s.largest.label} needs the largest sample, ${s.largest.n.toLocaleString("en-GB")} participants, and sets the study's sample size`
       + (parts.length ? `. Allowing for ${parts.join(", ")}, the study will recruit ${s.final.n.toLocaleString("en-GB")} participants.` : ` of ${s.final.n.toLocaleString("en-GB")} participants.`);
   }
-  return { lines, summary };
+  return { lines, summary, sources };
 }
 
 /**

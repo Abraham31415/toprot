@@ -376,7 +376,8 @@ export function buildBlockContent(id: ProtocolBlockId, p: ProtocolSnapshot): Doc
       const n = p.calculated_sample_size;
       const per = objectiveSizeText(p.objectives ?? [], p.objective_sample_sizes);
       // Calculations per objective replace the single one: each objective's, then which sets the study's size.
-      if (per) return [...per.lines.map((l) => para(txt(l))), ...(per.summary ? [para(txt(per.summary))] : [])];
+      // A published figure is cited at the end of the sentence that names it, before its full stop.
+      if (per) return [...per.lines.map((l) => para(txt(l))), ...per.sources.filter((x) => UUID_RE.test(x.refId)).map((x): DocNode => ({ type: "paragraph", content: [txt(x.text), { type: "citation", attrs: { items: [{ id: x.refId }] } }, txt(".")] })), ...(per.summary ? [para(txt(per.summary))] : [])];
       return [...(n ? [para(txt("Sample size: ", true), txt(`${n.toLocaleString("en-GB")} participants.`))] : []), ...labelled("Calculation", p.sample_size_method)];
     }
     case "background_section":
