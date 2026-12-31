@@ -38,7 +38,8 @@ export const TASKS: Task[] = [
 - Keep numbers exactly as the source gives them, with their confidence intervals, population and place. Any figure that is not in the block's own sources deletes the block, so write counts of papers in words ("three studies").
 - Give one point per block, and say what kind of study it comes from when the abstract says so. Where papers disagree, say so in one block that cites both sides.
 - If the papers do not answer the question, return no blocks and say so in the summary. Never answer from general knowledge in this task.
-- In the summary, answer the question in one to three sentences using only what the blocks say.`,
+- Put the strongest evidence first: national or population surveys and systematic reviews before single hospitals. Leave out no national estimate you read.
+- Always write a summary that answers the question directly in one to three sentences, using only figures that are in the blocks, exactly as written there.`,
     placeholder: "e.g. What is the prevalence of hypertension among adults in Uganda?",
   },
   {

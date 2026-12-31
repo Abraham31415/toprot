@@ -25,8 +25,8 @@ function Source({ s, studyId }: { s: VerifiedSource; studyId: string | null }) {
   const Icon = s.type === "reference" ? BookMarked : FileText;
   return (
     <li className="rounded-md border border-line bg-white p-2 text-xs">
-      <p className="flex flex-wrap items-center gap-x-2 font-medium text-navy">
-        {s.status === "verified" ? <BadgeCheck className="h-3.5 w-3.5 text-navy/60" aria-label="Quote verified" /> : <Icon className="h-3.5 w-3.5 text-navy/60" aria-hidden="true" />}
+      <p className="flex items-start gap-x-2 font-medium text-navy">
+        {s.status === "verified" ? <BadgeCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-navy/60" aria-label="Quote verified" /> : <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-navy/60" aria-hidden="true" />}
         <span>{s.label}</span>
         {link && (s.type === "paper" ? <a href={link} target="_blank" rel="noopener noreferrer" className="font-normal text-cobalt underline">Open</a> : <Link href={link} className="font-normal text-cobalt underline">Open</Link>)}
       </p>
@@ -39,7 +39,7 @@ function Source({ s, studyId }: { s: VerifiedSource; studyId: string | null }) {
 
 /** Saves the papers an answer cites to the project. Each is fetched again from its database first, and ones already saved are skipped. */
 function SavePapers({ papers, studyId, studies }: { papers: PaperRecord[]; studyId: string | null; studies: { id: string; title: string }[] }) {
-  const [target, setTarget] = useState(studyId ?? studies[0]?.id ?? "");
+  const [target, setTarget] = useState(studyId ?? (studies.length === 1 ? studies[0].id : ""));
   const [evidence, setEvidence] = useState(true);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
@@ -55,6 +55,7 @@ function SavePapers({ papers, studyId, studies }: { papers: PaperRecord[]; study
     <section aria-label="Save the papers" className="flex flex-wrap items-end gap-x-4 gap-y-2 rounded-md bg-paper p-3 text-sm text-navy">
       <label className="block w-full text-xs font-medium text-navy sm:w-auto">Project
         <select value={target} onChange={(e) => { setTarget(e.target.value); setDone(null); }} className="mt-1 block w-full max-w-xs rounded-md border border-navy/25 bg-white px-2 py-1.5 text-sm font-normal text-navy">
+          <option value="" disabled>Choose a project</option>
           {studies.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
         </select>
       </label>
@@ -68,7 +69,7 @@ function SavePapers({ papers, studyId, studies }: { papers: PaperRecord[]; study
 /** Tasks that answer only from what is already saved, so a search for new papers may help. */
 const FROM_SAVED = new Set(["ask_papers", "explain_with_citations", "literature_summary", "evidence_extraction"]);
 
-export function AnswerCard({ m, studyId, studies = [], onSearch }: { m: AssistantAnswerMessage; studyId: string | null; studies?: { id: string; title: string }[]; onSearch?: () => void }) {
+export function AnswerCard({ m, studyId, studies = [], onSearch, onAsk }: { m: AssistantAnswerMessage; studyId: string | null; studies?: { id: string; title: string }[]; onSearch?: () => void; onAsk?: (question: string) => void }) {
   const [copied, setCopied] = useState<number | null>(null);
   const copy = async (text: string, i: number) => { try { await navigator.clipboard.writeText(text); setCopied(i); setTimeout(() => setCopied(null), 1500); } catch { /* clipboard unavailable */ } };
   const a = m.answer;
@@ -100,9 +101,11 @@ export function AnswerCard({ m, studyId, studies = [], onSearch }: { m: Assistan
         ))}
         {a.suggestedSearches.length > 0 && (
           <section aria-label="Suggested searches" className="rounded-md bg-paper p-3 text-xs text-navy">
-            <p className="font-semibold">Suggested literature searches (not citations)</p>
-            <ul className="mt-1 flex flex-wrap gap-1.5">{a.suggestedSearches.map((q) => <li key={q} className="rounded-full border border-navy/20 bg-white px-2.5 py-0.5">{q}</li>)}</ul>
-            <p className="mt-1.5 text-navy/65">Run these in the <Link className="text-cobalt underline" href="/literature">Literature Explorer</Link> to find real papers.</p>
+            <p className="font-semibold">{literature ? "Ask next" : "Suggested literature searches (not citations)"}</p>
+            <ul className="mt-1 flex flex-wrap gap-1.5">{a.suggestedSearches.map((q) => (literature && onAsk
+              ? <li key={q}><button type="button" onClick={() => onAsk(q)} className="rounded-full border border-cobalt/40 bg-white px-2.5 py-1 text-left text-cobalt-dark hover:bg-soft">{q}</button></li>
+              : <li key={q} className="rounded-full border border-navy/20 bg-white px-2.5 py-0.5">{q}</li>))}</ul>
+            {!literature && <p className="mt-1.5 text-navy/65">Run these in the <Link className="text-cobalt underline" href="/literature">Literature Explorer</Link> to find real papers.</p>}
           </section>
         )}
         {onSearch && FROM_SAVED.has(m.task) && (a.suggestedSearches.length > 0 || !a.blocks.length) && <AiButton label="Ask the literature instead" size="sm" onClick={onSearch} />}

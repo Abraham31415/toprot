@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Work } from "@/lib/literature/types";
-import { newEvidence, NO_ANSWER, NONE_CONFIRMED, onlyConfirmed, verifyFinalAnswer, type EvidencePaper, type FinalAnswer } from "../answer";
+import { newEvidence, NO_ANSWER, NONE_CONFIRMED, onlyConfirmed, reviewStrict, verifyFinalAnswer, type EvidencePaper, type FinalAnswer } from "../answer";
 import { paperFrom } from "../data";
 import { routeRequest } from "../router";
 import { getTask, PROJECT_TASKS } from "../tasks";
@@ -105,5 +105,19 @@ describe("the tasks offered for a project", () => {
     const v = verifyFinalAnswer({ summary: "s", blocks: [], suggested_searches: [], caveats: ["Only 412 adults.", "Others report 60%."] }, ev, []);
     expect(onlyConfirmed(v, ev, "none").caveats).toEqual(["Only 412 adults."]);
     expect(onlyConfirmed(v, ev, "none").summary).toBe("none");
+  });
+});
+
+describe("correcting an answer before anything is removed", () => {
+  const ev = newEvidence(); ev.papers.set("pubmed:1", paper(1));
+  const raw = (blocks: FinalAnswer["blocks"], summary = "Prevalence was 18.4%."): FinalAnswer => ({ summary, blocks, suggested_searches: [], caveats: [] });
+  it("names the statement, and the figure or quote that fails", () => {
+    expect(reviewStrict(raw([block("Prevalence was 18.4%.")]), ev, [])).toBeNull();
+    expect(reviewStrict(raw([block("Prevalence was 28.4%.")]), ev, [])).toMatch(/Block 1 .*28\.4 not found/);
+    expect(reviewStrict(raw([block("High.", [src({ quote: "made up words here" })])]), ev, [])).toMatch(/no quote was found/);
+    expect(reviewStrict(raw([block("Prevalence was 18.4%.")], "It is 35%."), ev, [])).toMatch(/The summary: 35/);
+  });
+  it("keeps the sentences of a summary that the papers support", () => {
+    expect(strict([block("Prevalence was 18.4%.")], "Prevalence was 18.4% in one hospital. Across Africa it is 35%.").summary).toBe("Prevalence was 18.4% in one hospital.");
   });
 });

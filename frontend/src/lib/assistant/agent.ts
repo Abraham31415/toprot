@@ -82,6 +82,8 @@ export type AgentOptions = {
   maxTotalToolOutputChars: number;
   /** Told before each pass and each tool call, for step progress on the page. Never given anything the model wrote. */
   onStep?: OnStep;
+  /** Looks at the first answer and says what is wrong with it, or null. Asked once, and only while another pass is allowed. */
+  review?: (answer: FinalAnswer) => string | null;
 };
 
 const FINAL = "final_answer";
@@ -109,8 +111,10 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
   let toolOutputChars = 0;
   let looseText = "";
   let corrections = 0;
+  /** An answer sent back once to be corrected. It stands if the run ends before a better one arrives. */
+  let draft: FinalAnswer | null = null;
 
-  const done = (stop: AgentStop, answer: FinalAnswer | null = null): AgentResult => ({ answer, looseText, stop, usage, iterations, toolCalls });
+  const done = (stop: AgentStop, answer: FinalAnswer | null = null): AgentResult => ({ answer: answer ?? draft, looseText, stop: !answer && draft && stop !== "refused" ? "answered" : stop, usage, iterations, toolCalls });
 
   for (;;) {
     try { o.guard.beforeIteration(); }
@@ -160,7 +164,9 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
     for (const u of uses) {
       if (u.name === FINAL) {
         const parsed = FinalAnswerSchema.safeParse(u.input);
-        if (parsed.success) { answer = parsed.data; results.push({ type: "tool_result", tool_use_id: u.id, content: "Received." }); }
+        const wrong = parsed.success && !draft && iterations < o.maxIterations ? o.review?.(parsed.data) ?? null : null;
+        if (parsed.success && wrong) { draft = parsed.data; results.push({ type: "tool_result", tool_use_id: u.id, is_error: true, content: wrong }); }
+        else if (parsed.success) { answer = parsed.data; results.push({ type: "tool_result", tool_use_id: u.id, content: "Received." }); }
         else if (corrections < 1 && iterations < o.maxIterations) { corrections++; results.push({ type: "tool_result", tool_use_id: u.id, is_error: true, content: "The answer did not match the required format. Call final_answer again with a valid structure." }); }
         else results.push({ type: "tool_result", tool_use_id: u.id, is_error: true, content: "Invalid answer format." });
         continue;

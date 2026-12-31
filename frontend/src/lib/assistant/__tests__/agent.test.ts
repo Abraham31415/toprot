@@ -404,3 +404,25 @@ describe("verifyFinalAnswer", () => {
     expect(verifiedFromText("   ", KNOWN, "x").blocks).toEqual([]);
   });
 });
+
+describe("review of the first answer", () => {
+  const first = { ...FINAL_OK, summary: "First." }, second = { ...FINAL_OK, summary: "Second." };
+  it("sends the answer back once, then takes what comes", async () => {
+    const s = script([resp([use("final_answer", first)]), resp([use("final_answer", second)])]);
+    const r = await runAgent({ ...opts(s.create), review: () => "Fix block 1." });
+    expect(r.answer?.summary).toBe("Second.");
+    expect(s.seen).toHaveLength(2);
+    expect(JSON.stringify(s.seen[1].messages)).toContain("Fix block 1.");
+  });
+  it("keeps the first answer when the run ends before a corrected one", async () => {
+    const s = script([resp([use("final_answer", first)]), new Error("down")]);
+    const r = await runAgent({ ...opts(s.create), review: () => "Fix block 1." });
+    expect(r.answer?.summary).toBe("First.");
+    expect(r.stop).toBe("answered");
+  });
+  it("does not ask when nothing is wrong", async () => {
+    const s = script([resp([use("final_answer", first)])]);
+    expect((await runAgent({ ...opts(s.create), review: () => null })).answer?.summary).toBe("First.");
+    expect(s.seen).toHaveLength(1);
+  });
+});

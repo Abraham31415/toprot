@@ -150,10 +150,12 @@ const clip = (s: string, max: number) => {
 
 const numbersIn = (s: string) => (s.replace(/(\d)[,\u00a0\u2009](?=\d{3}\b)/g, "$1").replace(/\u00b7/g, ".").match(/\d+(?:\.\d+)?/g) ?? []).map((n) => String(Number(n)));
 /** Whether every number in the value is somewhere in the text it was read from. "757 601" in the text counts as 757601 and as two numbers. */
-export function numbersFound(value: string, text: string): boolean {
+export const numbersFound = (value: string, text: string): boolean => numbersMissing(value, text).length === 0;
+/** The numbers in the value that are nowhere in the text. */
+export function numbersMissing(value: string, text: string): string[] {
   const joined = text.replace(/(?<![\d.,])\d{1,3}(?: \d{3})+(?!\d)/g, (n) => n.replace(/ /g, ""));
   const have = new Set([...numbersIn(text), ...numbersIn(joined)]);
-  return numbersIn(value).every((n) => have.has(n));
+  return [...new Set(numbersIn(value))].filter((n) => !have.has(n));
 }
 
 type Proposed = { column: string; value: string; quote: string };
