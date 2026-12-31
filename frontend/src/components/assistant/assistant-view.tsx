@@ -64,16 +64,16 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
     start(async () => { const r = await deleteThread(id); if (r.error) { setError(r.error); return; } setThreads((l) => l.filter((x) => x.id !== id)); if (threadId === id) newThread(false); });
   };
 
-  const send = () => start(async () => {
+  const send = (asked = text, as: TaskId = task) => start(async () => {
     setError(null);
-    const q = text.trim();
+    const q = asked.trim();
     if (!q) return;
-    const optimistic: AssistantMessage = { id: null, role: "user", task, text: q, createdAt: new Date().toISOString() };
+    const optimistic: AssistantMessage = { id: null, role: "user", task: as, text: q, createdAt: new Date().toISOString() };
     setMessages((m) => [...m, optimistic]);
     setSteps([]);
     // Streamed through the route handler, so each step shows as it happens; the answer arrives once, verified, at the end.
     const r = await streamAsk(
-      { threadId, studyId: studyId || null, task, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough: mode === "deep", idempotencyKey: crypto.randomUUID() },
+      { threadId, studyId: studyId || null, task: as, message: q, manuscriptId: manuscriptId || null, documentIds: [...picked], thorough: mode === "deep" && !getTask(as)?.feature, idempotencyKey: crypto.randomUUID() },
       (label) => setSteps((s) => (s.at(-1) === label ? s : [...s, label].slice(-5))),
     );
     if ("error" in r) { setError(r.error); setMessages((m) => m.filter((x) => x !== optimistic)); return; }
@@ -123,7 +123,12 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           )}
           {messages.map((m, i) => m.role === "user"
             ? <div key={i} className="ml-auto max-w-[85%] rounded-md bg-cobalt px-3 py-2 text-sm text-white"><p className="whitespace-pre-wrap">{m.text}</p></div>
-            : <AnswerCard key={i} m={m} studyId={studyId || null} />)}
+            : <AnswerCard key={i} m={m} studyId={studyId || null} onSearch={i === messages.length - 1 && !pending ? () => {
+                const before = messages[i - 1];
+                if (before?.role !== "user") return;
+                setTask("ask_literature");
+                send(before.text, "ask_literature");
+              } : undefined} />)}
           {pending && (
             <div role="status" aria-live="polite" className="text-sm text-navy/60">
               {steps.length === 0 ? <p>Starting... this can take up to a minute.</p> : (
@@ -175,8 +180,8 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           <textarea id="as-text" ref={textRef} className={`${field} mt-1`} rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.placeholder}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim() && !pending) send(); }} />
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <AiModeSwitch value={mode} onChange={setMode} disabled={pending} />
-            <AiButton label="Ask" busyLabel="Working..." busy={pending} tone="primary" size="md" className="ml-auto" onClick={send}
+            {!t.feature && <AiModeSwitch value={mode} onChange={setMode} disabled={pending} />}
+            <AiButton label="Ask" busyLabel="Working..." busy={pending} tone="primary" size="md" className="ml-auto" onClick={() => send()}
               disabled={!text.trim() || (t.needsStudy && !studyId) || (!!t.needsManuscript && !manuscriptId)} />
           </div>
           <AiError message={error} className="mt-2" />

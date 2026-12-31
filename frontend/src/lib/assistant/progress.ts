@@ -19,6 +19,7 @@ export const TOOL_LABELS: Record<ToolName, string> = {
   search_pdfs: "Searching your PDFs...",
   list_pdfs: "Listing your PDFs...",
   get_manuscript: "Reading the manuscript...",
+  search_literature: "Searching the literature databases...",
 };
 
 export function stepLabel(s: ProgressStep): string {

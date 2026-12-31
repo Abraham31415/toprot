@@ -27,7 +27,7 @@ beforeEach(async () => { await db.resetState(); });
 
 const FINAL = { summary: "Done.", blocks: [{ heading: null, text: "Answer text.", kind: "analysis", sources: [] }], suggested_searches: [], caveats: [] };
 const data: ProjectData = {
-  protocolText: async () => "Study title: T", references: async () => [], reference: async () => null, searchPdfs: async () => [], pdfs: async () => [], manuscript: async () => null,
+  protocolText: async () => "Study title: T", references: async () => [], reference: async () => null, searchPdfs: async () => [], pdfs: async () => [], searchLiterature: async () => [], manuscript: async () => null,
 };
 const resp = (blocks: ModelResponse["content"], input: number, output: number): ModelResponse => ({ content: blocks, usage: { input_tokens: input, output_tokens: output } });
 

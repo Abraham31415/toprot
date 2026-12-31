@@ -69,6 +69,7 @@ const WRITING_AI = ["writing_rewrite", "writing_review", "writing_support", "wri
 const DEEP = ["assistant_deep", "protocol_review_deep", "writing_review_deep", "writing_draft_deep", "writing_reporting_deep", "writing_consistency_deep", "pdf_qa_deep", "pdf_compare_deep", "data_analyst_deep", "writing_journal_fit_deep"];
 const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string }[] = [
   { keys: ["assistant_light", "assistant_standard"], label: "AI research assistant", short: "AI research assistant" },
+  { keys: ["assistant_literature"], label: "Ask the literature", short: "Ask the literature", hint: "Searches PubMed, Europe PMC and OpenAlex and answers from the abstracts, each statement with a quote checked word for word" },
   { keys: ["protocol_review"], label: "AI protocol review", short: "protocol review" },
   { keys: ["protocol_suggest"], label: "Protocol field suggestions", short: "protocol field suggestions", hint: "Suggested wording for objectives, criteria, variables, methods and ethics" },
   { keys: WRITING_AI, label: "Writing AI", short: "Writing AI", hint: "Rewrites, reviews, drafts, supporting sources, methods and reporting checks, journal fit reviews, section ideas and next sentence" },

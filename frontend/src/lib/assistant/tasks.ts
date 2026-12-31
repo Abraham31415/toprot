@@ -1,12 +1,12 @@
 // What the assistant can be asked to do. Each task fixes which read-only tools the agent may use, its starting tier, and
 // task-specific guidance. The assistant never writes to a project: it returns suggestions the user applies themselves.
 
-export type ToolName = "get_protocol" | "list_references" | "get_reference" | "search_pdfs" | "list_pdfs" | "get_manuscript";
+export type ToolName = "get_protocol" | "list_references" | "get_reference" | "search_pdfs" | "list_pdfs" | "get_manuscript" | "search_literature";
 export type Tier = "light" | "standard" | "deep";
 
 export type TaskId =
   | "brainstorm" | "refine_question" | "protocol_review" | "methodology_critique" | "literature_summary" | "evidence_extraction"
-  | "writing_help" | "manuscript_edit" | "analysis_plan" | "explain_with_citations" | "document_review" | "questionnaire_review";
+  | "writing_help" | "manuscript_edit" | "analysis_plan" | "explain_with_citations" | "document_review" | "questionnaire_review" | "ask_literature";
 
 export type Task = {
   id: TaskId;
@@ -20,9 +20,25 @@ export type Task = {
   needsManuscript?: boolean;
   guidance: string;
   placeholder: string;
+  /** Its own metered feature, with its own model and limits, in place of the tier's. */
+  feature?: string;
+  /** Every statement needs a quote found in what was read; one without is left out of the answer. */
+  strict?: boolean;
 };
 
 export const TASKS: Task[] = [
+  {
+    id: "ask_literature", label: "Ask the literature", description: "Searches PubMed, Europe PMC and OpenAlex and answers from the abstracts it finds. Usually 40 to 120 credits. Paid plans.", tier: "standard", needsStudy: false,
+    tools: ["search_literature", "list_references", "get_reference", "search_pdfs", "list_pdfs"], feature: "assistant_literature", strict: true,
+    guidance: `Answer the question from papers. Search with search_literature first (one to three searches), and use the project's own references and PDFs too when they bear on the question.
+- A search is two to six plain key words, with abbreviations written out in full. Use general terms only: never put unpublished results, names of people or details that identify the user's site in a search. If a search finds little, try fewer or different words.
+- Every block must rest on at least one source with an exact quote that supports it. A block without a quote that is found in the source is deleted. Take quotes from the title or abstract exactly as given.
+- Keep numbers exactly as the source gives them, with their confidence intervals, population and place. Any figure that is not in the block's own sources deletes the block, so write counts of papers in words ("three studies").
+- Give one point per block, and say what kind of study it comes from when the abstract says so. Where papers disagree, say so in one block that cites both sides.
+- If the papers do not answer the question, return no blocks and say so in the summary. Never answer from general knowledge in this task.
+- In the summary, answer the question in one to three sentences using only what the blocks say.`,
+    placeholder: "e.g. What is the prevalence of retinopathy of prematurity in sub-Saharan Africa?",
+  },
   {
     id: "brainstorm", label: "Brainstorm", description: "Generate research directions and angles.", tier: "light", needsStudy: false,
     tools: ["get_protocol", "list_references"],
@@ -102,6 +118,7 @@ export const getTask = (id: string): Task | undefined => TASKS.find((t) => t.id 
 
 /** Two or three questions per task that a tap puts in the request box, so a first request is one tap away. */
 export const TASK_EXAMPLES: Record<TaskId, string[]> = {
+  ask_literature: ["What is the prevalence of my main outcome in sub-Saharan Africa?", "Which risk factors have earlier studies found?", "Where do published studies disagree on this topic?"],
   brainstorm: ["What other outcomes could I study in this population?", "Which gaps in my references could become a study?"],
   refine_question: ["Make my research question more specific and answerable.", "Rewrite my question using PICO."],
   protocol_review: ["What would an ethics committee ask about my sample size and consent?", "Which parts of my methods are unclear?", "Do my objectives match my research questions?"],

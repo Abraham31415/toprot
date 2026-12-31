@@ -21,6 +21,7 @@ function data(over: Partial<ProjectData> = {}): ProjectData & { calls: string[] 
     reference: async (_s, id) => { calls.push(`ref:${id}`); return id === "ref-1" ? REF1 : null; },
     searchPdfs: async (q, ids) => { calls.push(`pdf:${q}:${ids?.join(",") ?? "all"}`); return [{ documentId: "doc-1", title: "Kenya screening paper", page: 4, text: "We enrolled 150 infants. Severe disease was 9% in this cohort." }]; },
     pdfs: async () => [{ id: "doc-1", title: "Kenya screening paper", pages: 8 }],
+    searchLiterature: async () => [],
     manuscript: async (_s, id) => (id === "ms-1" ? { id, title: "My draft", text: MS_TEXT, headings: ["Methods", "Results"] } : null),
     ...over,
   };

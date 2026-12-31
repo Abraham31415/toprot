@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { wrapUntrusted } from "@/lib/ai/untrusted";
-import type { Evidence, EvidenceRef } from "./answer";
+import type { Evidence, EvidencePaper, EvidenceRef } from "./answer";
 import type { ToolName } from "./tasks";
 
 // The agent's tools. All are READ-ONLY and scoped to one study and the user's own PDFs; they run with the user's own
@@ -14,6 +14,8 @@ export interface ProjectData {
   searchPdfs(query: string, documentIds: string[] | null, limit: number): Promise<{ documentId: string; title: string; page: number; text: string }[]>;
   pdfs(documentIds: string[] | null): Promise<{ id: string; title: string; pages: number | null }[]>;
   manuscript(studyId: string, id: string): Promise<{ id: string; title: string; text: string; headings: string[] } | null>;
+  /** Published papers with an abstract, most relevant first. Null when no database could be reached. */
+  searchLiterature(query: string): Promise<EvidencePaper[] | null>;
 }
 
 export type ToolContext = {
@@ -34,6 +36,7 @@ export const TOOL_SPECS: Record<ToolName, { description: string; schema: z.ZodTy
   get_reference: { description: "Read one saved reference's details and saved abstract by id.", schema: z.object({ id: z.string() }) },
   search_pdfs: { description: "Search the text of the user's uploaded PDFs. Returns passages with document id and PDF page.", schema: z.object({ query: z.string().min(2).max(300), document_ids: z.array(z.string()).max(20).optional() }) },
   list_pdfs: { description: "List the uploaded PDFs available to search, with their ids.", schema: Empty },
+  search_literature: { description: "Search PubMed, Europe PMC and OpenAlex for published papers. Returns papers with their ids, titles and abstracts. Cite them with source type paper.", schema: z.object({ query: z.string().min(3).max(200) }) },
   get_manuscript: { description: "Read the user's manuscript, optionally only the section under one heading.", schema: z.object({ manuscript_id: z.string(), heading: z.string().max(200).optional() }) },
 };
 
@@ -95,6 +98,24 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext,
           ev.pdfs.set(h.documentId, { id: h.documentId, title: h.title });
           ev.pdfChunks.push({ documentId: h.documentId, page: h.page, text: h.text });
           lines.push(`[document id: ${h.documentId} | ${h.title} | PDF page ${h.page}]\n${h.text}`);
+        }
+        return out(lines.join("\n\n"));
+      }
+      case "search_literature": {
+        const papers = await ctx.data.searchLiterature(String(input.query));
+        if (!papers) return "Error: the literature databases could not be reached. Try once more, or answer that the search could not be run.";
+        const fresh = papers.filter((p) => !ev.papers.has(p.id));
+        if (!papers.length) return "No papers with an abstract matched. Try fewer or different words.";
+        if (!fresh.length) return "This search found only papers you have already read.";
+        // Whole papers only, so nothing is cited from words that were cut off here.
+        const lines: string[] = [];
+        let used = 0;
+        for (const p of fresh) {
+          const text = `[paper id: ${p.id}] ${p.label}${p.journal ? ` | ${p.journal}` : ""}\nTitle: ${p.title}\nAbstract: ${p.abstract}`;
+          if (used + text.length > ctx.maxToolOutputChars) break;
+          used += text.length + 2;
+          ev.papers.set(p.id, p);
+          lines.push(text);
         }
         return out(lines.join("\n\n"));
       }

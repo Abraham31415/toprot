@@ -9,7 +9,7 @@ import { AiCallFailure, USER_MESSAGES, runAiOperation } from "@/lib/ai";
 import { loadConfig } from "@/lib/ai/ledger";
 import { isUuid } from "@/lib/refs/validate";
 import { messagesRequest, runAgent, type CreateFn } from "@/lib/assistant/agent";
-import { newEvidence, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
+import { newEvidence, onlyConfirmed, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
 import { buildSystem } from "@/lib/assistant/prompts";
@@ -36,6 +36,11 @@ function threadTitle(taskLabel: string, studyTitle: string, message: string): st
   return `${taskLabel}: ${rest}`.slice(0, 120);
 }
 
+/** Room for abstracts: a literature search returns far more text than a read of the project. */
+const LITERATURE_LIMITS = { maxToolOutputChars: 22_000, maxTotalToolOutputChars: 56_000 };
+/** How long one request may take. A literature search waits on the databases, so it gets longer (the route allows 120 seconds). */
+const TIMEOUT_MS = 55_000, LITERATURE_TIMEOUT_MS = 105_000;
+
 /** Effort per tier: the light tier answers short tasks, the deep tier is chosen for thorough multi-document work. */
 const TIER_EFFORT: Record<Tier, Effort> = { light: "low", standard: "medium", deep: "high" };
 
@@ -51,11 +56,12 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
   const { data: { user } } = await db.auth.getUser();
   if (!user) return { error: USER_MESSAGES.unauthenticated };
   const admin = createAdminClient();
-  const limits = await loadAssistantLimits(admin);
+  let limits = await loadAssistantLimits(admin);
 
   // ---- Validate and bound the request ----
   const task = getTask(input.task);
   if (!task) return { error: "Choose what you want help with." };
+  if (task.feature) limits = { ...limits, ...LITERATURE_LIMITS };
   const message = (input.message ?? "").replace(/\s+/g, " ").trim();
   if (message.length < 3) return { error: "Write your question first." };
   if (message.length > limits.maxMessageChars) return { error: `Your message is over ${limits.maxMessageChars} characters. Shorten it.` };
@@ -162,7 +168,7 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
 
   const outcome = await runAiOperation({
     db: admin, userId: user.id, feature: route.featureKey, idempotencyKey: input.idempotencyKey, studyId,
-    inputChars: reserveChars, untrustedText: message, timeoutMs: 55_000,
+    inputChars: reserveChars, untrustedText: message, timeoutMs: task.feature ? LITERATURE_TIMEOUT_MS : TIMEOUT_MS,
     call: async ({ model, maxOutputTokens, signal, guard }) => {
       const run = await runAgent({
         create, model, effort: TIER_EFFORT[route.tier], system, initialUser: userText, history, tools: route.tools,
@@ -173,9 +179,12 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
       if (run.stop === "refused" && !run.answer) throw new AiCallFailure("model refused", "refused", run.usage);
       step({ kind: "checking" });
       const notice = STOP_NOTICE[run.stop];
-      const answer: VerifiedAnswer = run.answer
-        ? verifyFinalAnswer(run.answer, evidence, known)
-        : verifiedFromText(run.looseText, known, notice ?? "The assistant did not produce an answer.");
+      // Papers found in this run may be named in the text, as saved references may.
+      const names = [...known, ...[...evidence.papers.values()].map((p) => ({ id: p.id, doi: p.record.doi ?? null, pmid: p.record.pmid ?? null, year: p.year, families: p.families }))];
+      const checked: VerifiedAnswer = run.answer
+        ? verifyFinalAnswer(run.answer, evidence, names)
+        : verifiedFromText(task.strict ? "" : run.looseText, names, notice ?? "The assistant did not produce an answer.");
+      const answer = task.strict && run.answer ? onlyConfirmed(checked, evidence) : checked;
       if (run.answer && notice) answer.caveats.unshift(notice);
       return { value: { answer, run }, usage: run.usage };
     },

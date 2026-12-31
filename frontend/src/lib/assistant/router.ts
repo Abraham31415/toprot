@@ -29,6 +29,15 @@ const down = (t: Tier): Tier => TIER_ORDER[Math.max(TIER_ORDER.indexOf(t) - 1, 0
 export function routeRequest(i: RouteInput, hasStudy: boolean, hasDocs: boolean, hasManuscript: boolean): Route {
   const task = getTask(i.task);
   if (!task) throw new Error("unknown task");
+  // Permitted capabilities: only tools that make sense for what the project has.
+  const tools = task.tools.filter((t) => {
+    if (t === "get_protocol" || t === "list_references" || t === "get_reference") return hasStudy;
+    if (t === "search_pdfs" || t === "list_pdfs") return hasDocs;
+    if (t === "get_manuscript") return hasManuscript;
+    return t === "search_literature";
+  });
+  // A task with its own feature has one model and one set of limits, whatever the size of the request.
+  if (task.feature) return { tier: task.tier, featureKey: task.feature, tools, reasons: ["Papers it found in the literature databases were read as titles and abstracts, not in full."], downgraded: false };
   const reasons: string[] = [];
   let tier = task.tier;
   reasons.push(`${task.label} starts at the ${tier} tier.`);
@@ -55,14 +64,6 @@ export function routeRequest(i: RouteInput, hasStudy: boolean, hasDocs: boolean,
     reasons.push("The deep tier is not available on your plan, so the standard tier is used.");
   }
 
-  // Permitted capabilities: only tools that make sense for what the project has, and none for the light tier beyond
-  // reading the project (it has the smallest tool budget).
-  const tools = task.tools.filter((t) => {
-    if (t === "get_protocol" || t === "list_references" || t === "get_reference") return hasStudy;
-    if (t === "search_pdfs" || t === "list_pdfs") return hasDocs;
-    if (t === "get_manuscript") return hasManuscript;
-    return false;
-  });
   return { tier, featureKey: FEATURE_FOR_TIER[tier], tools, reasons, downgraded };
 }
 
