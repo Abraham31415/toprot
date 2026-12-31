@@ -57,7 +57,7 @@ export function OneDriveDialog({ mode, exts = null, multiple = false, onClose, o
   };
 
   return (
-    <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="onedrive-title" className="w-[min(36rem,calc(100vw-1rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
+    <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="onedrive-title" className="m-auto w-[min(36rem,calc(100vw-1rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
       <div className="flex max-h-[80vh] flex-col">
         <div className="flex items-center justify-between gap-2 border-b border-line p-3">
           <h2 id="onedrive-title" className="flex items-center gap-2 text-base font-semibold text-navy"><OneDriveIcon size={18} />{mode === "folder" ? "Choose a OneDrive folder" : "Choose from OneDrive"}</h2>

@@ -1,4 +1,4 @@
-import { normalizeDoi, stripMarkup, type Person } from "../refs/model";
+import { decodeCodes, normalizeDoi, stripMarkup, type Person } from "../refs/model";
 import { clampPage, type SearchParams, type Work } from "./types";
 
 // Europe PMC's REST search (https://europepmc.org/RestfulWebService). Free, no key. Pages are reached with a cursor
@@ -75,9 +75,9 @@ export type EResult = {
 export type EResponse = { hitCount?: number; nextCursorMark?: string; resultList?: { result?: EResult[] } };
 
 function person(a: EAuthor): Person | null {
-  if (a.lastName) return { family: a.lastName, ...(a.firstName ? { given: a.firstName } : a.initials ? { given: a.initials.split("").join(". ") + "." } : {}) };
-  if (a.collectiveName) return { literal: a.collectiveName };
-  if (a.fullName) return { literal: a.fullName };
+  if (a.lastName) return { family: decodeCodes(a.lastName), ...(a.firstName ? { given: decodeCodes(a.firstName) } : a.initials ? { given: a.initials.split("").join(". ") + "." } : {}) };
+  if (a.collectiveName) return { literal: decodeCodes(a.collectiveName) };
+  if (a.fullName) return { literal: decodeCodes(a.fullName) };
   return null;
 }
 
@@ -103,7 +103,7 @@ export function parseResult(r: EResult): Work | null {
   return {
     id: `europepmc:${r.source}:${r.id}`, source: "europepmc", type: preprint ? "article" : "article-journal", sourceType: preprint ? "preprint" : r.pubTypeList?.pubType?.[0],
     title, authors: (r.authorList?.author ?? []).map(person).filter((p): p is Person => p !== null),
-    journal: ji?.journal?.title ?? (preprint ? r.bookOrReportDetails?.publisher : undefined), year: Number.isFinite(year) ? year : undefined, month: ji?.monthOfPublication || undefined,
+    journal: stripMarkup(ji?.journal?.title ?? (preprint ? r.bookOrReportDetails?.publisher : "") ?? "") || undefined, year: Number.isFinite(year) ? year : undefined, month: ji?.monthOfPublication || undefined,
     volume: ji?.volume || undefined, issue: ji?.issue || undefined, pages: r.pageInfo || undefined, doi, pmid, issn: ji?.journal?.issn || ji?.journal?.essn || undefined,
     language: r.language, abstract: abstractText(r.abstractText), keywords: r.keywordList?.keyword?.length ? r.keywordList.keyword : undefined,
     citedBy: typeof r.citedByCount === "number" ? r.citedByCount : undefined, publicationTypes: r.pubTypeList?.pubType,

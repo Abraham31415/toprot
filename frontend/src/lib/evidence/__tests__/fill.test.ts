@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   ABSTRACT_CELLS, ABSTRACT_ROWS, FILL_CHARS, abstractBatches, allAnswered, buildAbstractUser, buildFillUser, estimateCredits, fillColumns, keepWaiting, mergeSuggestions, neededColumns, numbersFound,
-  pickFillPassages, verifyAbstracts, verifyFill, type AbstractPaper, type CellSuggestion,
+  pickFillPassages, readSuggestions, verifyAbstracts, verifyFill, type AbstractPaper, type CellSuggestion,
 } from "../fill";
 import type { Cells, CustomColumn } from "../model";
 import type { Passage } from "@/lib/pdf/qa";
+import { rowToRef } from "@/lib/refs/convert";
 
 const P = (n: number, page: number, text: string): Passage => ({ n, documentId: "doc", title: "Kenya ROP cohort", page, text });
 const passages = [
@@ -69,6 +70,28 @@ describe("numbersFound", () => {
     expect(numbersFound("1200 people, 4.5%", "We studied 1,200 people; 4·50% had it")).toBe(true);
     expect(numbersFound("no numbers here", "")).toBe(true);
     expect(numbersFound("12%", "120 people")).toBe(false);
+  });
+  it("reads thousands written with a space, as PubMed's abstracts have them once their thin spaces are ordinary ones", () => {
+    for (const v of ["1,431,534 people", "1431534", "1 431 534"]) expect(numbersFound(v, "The final sample included 1 431 534 people")).toBe(true);
+    expect(numbersFound("431534", "The final sample included 1 431 534 people")).toBe(false);
+    expect(numbersFound("100 in 2019", "in 2019 100 patients")).toBe(true);
+    expect(numbersFound("2019100", "in 2019 100 patients")).toBe(false);
+  });
+});
+
+describe("a reference saved with PubMed's character codes still in its abstract", () => {
+  const row = { title: "Neuropathy in Kampala", authors: ["Gu&#xe9;rin R"], doi: null, pmid: "7", journal: null, year: 2020, volume: null, issue: null, pages: null, abstract: "Guillain-Barr&#xe9; syndrome was found in 18&#x2009;978 adults (12&#x2013;15%)." };
+  const paper = (abstract: string): AbstractPaper => ({ n: 1, rowId: "r1", label: "Guérin 2020", title: row.title, abstract, columns: [columns[1]] });
+  const answer = (quote: string) => ({ papers: [{ paper: 1, cells: [{ column: "population", value: "18,978 adults", quote }] }] });
+  it("is read without them, so a quote is found and kept as people write it", () => {
+    const abstract = rowToRef(row).abstract!;
+    expect(abstract).toBe("Guillain-Barré syndrome was found in 18 978 adults (12–15%).");
+    expect(verifyAbstracts(answer("Guillain-Barré syndrome was found in 18 978 adults"), [paper(abstract)])[0]).toMatchObject({ state: "suggested", value: "18,978 adults", quote: "Guillain-Barré syndrome was found in 18 978 adults" });
+    expect(verifyAbstracts(answer("Guillain-Barré syndrome was found in 18 987 adults"), [paper(abstract)])[0].state).toBe("unchecked");
+  });
+  it("shows a quote kept from before without them", () => {
+    const [s] = readSuggestions([{ row_id: "r1", column_key: "population", state: "suggested", source: "abstract", value: "Adults", quote: "Guillain-Barr&#xe9; syndrome", page: null }]);
+    expect(s.quote).toBe("Guillain-Barré syndrome");
   });
 });
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { wrapUntrusted } from "@/lib/ai/untrusted";
 import { formatPassages, locateQuote, takeWithinBudget, type Passage } from "@/lib/pdf/qa";
+import { decodeCodes } from "@/lib/refs/model";
 import { EVIDENCE_COLUMNS, MAX_CELL, isBlank, type Cells, type Column, type ColumnId, type CustomColumn } from "./model";
 
 // Filling the evidence table with AI: one row from the reference's own PDF, or up to ten rows from their abstracts. The model proposes a
@@ -148,9 +149,10 @@ const clip = (s: string, max: number) => {
 };
 
 const numbersIn = (s: string) => (s.replace(/(\d)[,\u00a0\u2009](?=\d{3}\b)/g, "$1").replace(/\u00b7/g, ".").match(/\d+(?:\.\d+)?/g) ?? []).map((n) => String(Number(n)));
-/** Whether every number in the value is somewhere in the text it was read from. */
+/** Whether every number in the value is somewhere in the text it was read from. "757 601" in the text counts as 757601 and as two numbers. */
 export function numbersFound(value: string, text: string): boolean {
-  const have = new Set(numbersIn(text));
+  const joined = text.replace(/(?<![\d.,])\d{1,3}(?: \d{3})+(?!\d)/g, (n) => n.replace(/ /g, ""));
+  const have = new Set([...numbersIn(text), ...numbersIn(joined)]);
   return numbersIn(value).every((n) => have.has(n));
 }
 
@@ -207,7 +209,7 @@ export function keepWaiting(fresh: CellSuggestion[], past: CellSuggestion[]): Ce
 
 /** Suggestions as the database returns them. */
 export function readSuggestions(rows: unknown): CellSuggestion[] {
-  return (Array.isArray(rows) ? rows : []).map((r) => ({ rowId: r.row_id, column: r.column_key, state: r.state, source: r.source, value: r.value ?? null, quote: r.quote ?? null, page: r.page ?? null }));
+  return (Array.isArray(rows) ? rows : []).map((r) => ({ rowId: r.row_id, column: r.column_key, state: r.state, source: r.source, value: r.value ?? null, quote: r.quote ? decodeCodes(r.quote) : null, page: r.page ?? null }));
 }
 
 /** New suggestions replace older ones for the same cell. */

@@ -1,4 +1,4 @@
-import { normalizeDoi, parsePersonName, stripMarkup } from "../refs/model";
+import { decodeCodes, normalizeDoi, parsePersonName, stripMarkup } from "../refs/model";
 import { PUBMED_STUDY_TYPES, clampPage, type SearchParams, type Work } from "./types";
 
 export const EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils";
@@ -145,8 +145,8 @@ export function parseDoc(d: PMDoc): Work | null {
   const month = dm?.[2] ? MONTHS.indexOf(dm[2].toLowerCase()) + 1 || undefined : undefined;
   return {
     id: `pubmed:${d.uid}`, source: "pubmed", type: "article-journal", sourceType: d.pubtype?.[0], title: title.replace(/\.$/, ""),
-    authors: (d.authors ?? []).filter((a) => !a.authtype || a.authtype === "Author").map((a) => parsePersonName(a.name ?? "")).filter((p) => p.family || p.literal),
-    journal: d.fulljournalname ?? d.source, year: dm ? parseInt(dm[1], 10) : undefined, month, volume: d.volume || undefined, issue: d.issue || undefined, pages: d.pages || undefined,
+    authors: (d.authors ?? []).filter((a) => !a.authtype || a.authtype === "Author").map((a) => parsePersonName(decodeCodes(a.name ?? ""))).filter((p) => p.family || p.literal),
+    journal: stripMarkup(d.fulljournalname ?? d.source ?? "") || undefined, year: dm ? parseInt(dm[1], 10) : undefined, month, volume: d.volume || undefined, issue: d.issue || undefined, pages: d.pages || undefined,
     doi, pmid: d.uid, issn: d.issn || d.essn || undefined, language: d.lang?.[0],
     publicationTypes: d.pubtype, landingUrl: `https://pubmed.ncbi.nlm.nih.gov/${d.uid}/`,
     // PubMed marks a free full text copy with a PMC id. That link is an actual full-text location.
@@ -192,7 +192,7 @@ export function parseEfetchAbstract(xml: string): string | undefined {
   const blocks = [...xml.matchAll(/<AbstractText([^>]*)>([\s\S]*?)<\/AbstractText>/g)];
   if (!blocks.length) return undefined;
   const text = blocks.map(([, attrs, body]) => {
-    const label = /Label="([^"]*)"/.exec(attrs)?.[1];
+    const label = stripMarkup(/Label="([^"]*)"/.exec(attrs)?.[1] ?? "");
     const t = stripMarkup(body);
     return label ? `${label.charAt(0) + label.slice(1).toLowerCase()}: ${t}` : t;
   }).join("\n");

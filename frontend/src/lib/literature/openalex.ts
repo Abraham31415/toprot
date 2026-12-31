@@ -1,4 +1,4 @@
-import { normalizeDoi, parsePersonName, stripMarkup, type RefType } from "../refs/model";
+import { decodeCodes, normalizeDoi, parsePersonName, stripMarkup, type RefType } from "../refs/model";
 import { OPENALEX_ID, clampPage, type SearchParams, type SortKey, type Work } from "./types";
 
 export const OPENALEX_BASE = "https://api.openalex.org";
@@ -89,7 +89,7 @@ export function reconstructAbstract(index: Record<string, number[]> | null | und
   for (const [w, positions] of Object.entries(index)) for (const pos of positions) words.push([pos, w]);
   if (!words.length) return undefined;
   words.sort((a, b) => a[0] - b[0]);
-  return words.map(([, w]) => w).join(" ").trim() || undefined;
+  return decodeCodes(words.map(([, w]) => w).join(" ")).replace(/\s+/g, " ").trim() || undefined;
 }
 
 type OAWork = {
@@ -114,14 +114,14 @@ export function parseWork(w: OAWork): Work | null {
   const pmidMatch = /(\d+)\/?$/.exec(w.ids?.pmid ?? "");
   const b = w.biblio ?? {};
   const first = b.first_page?.trim(), last = b.last_page?.trim();
-  const authors = (w.authorships ?? []).map((a) => a.author?.display_name ?? a.raw_author_name ?? "").filter(Boolean).map((n) => parsePersonName(n));
+  const authors = (w.authorships ?? []).map((a) => a.author?.display_name ?? a.raw_author_name ?? "").filter(Boolean).map((n) => parsePersonName(decodeCodes(n)));
   const dateMatch = /^\d{4}-(\d{2})/.exec(w.publication_date ?? "");
   const src = w.primary_location?.source;
   const oa = w.open_access;
   return {
     id: `openalex:${short}`, source: "openalex", type: TYPE_MAP[w.type ?? ""] ?? "other", sourceType: w.type ?? undefined,
     title, authors,
-    journal: src?.display_name ?? undefined, year: w.publication_year ?? undefined, month: dateMatch ? parseInt(dateMatch[1], 10) : undefined,
+    journal: src?.display_name ? stripMarkup(src.display_name) : undefined, year: w.publication_year ?? undefined, month: dateMatch ? parseInt(dateMatch[1], 10) : undefined,
     volume: b.volume ?? undefined, issue: b.issue ?? undefined, pages: first ? (last && last !== first ? `${first}-${last}` : first) : undefined,
     publisher: src?.host_organization_name ?? undefined, doi, pmid: pmidMatch ? pmidMatch[1] : undefined, openalexId: short, issn: src?.issn_l ?? undefined,
     language: w.language ?? undefined, abstract: reconstructAbstract(w.abstract_inverted_index), keywords: (w.keywords ?? []).map((k) => k.display_name ?? "").filter(Boolean),

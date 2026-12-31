@@ -2,6 +2,7 @@ import type { createClient } from "@/lib/supabase/server";
 import type { ProtocolSnapshot } from "./protocol-blocks";
 import { cleanBackground } from "@/lib/protocol/background";
 import { figuresIn } from "@/lib/protocol/background-cites";
+import { decodeCodes } from "@/lib/refs/model";
 import { questionnaireAppendices, type QuestionnaireVersionRow } from "@/lib/package/questionnaires";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -94,7 +95,7 @@ async function refFigures(supabase: Client, studyId: string, background: unknown
   if (error || !data) return null;
   const out: Record<string, string[]> = {};
   for (const r of data as { id: string; title: string | null; abstract: string | null }[]) {
-    const figs = figuresIn(`${r.title ?? ""}\n${r.abstract ?? ""}`);
+    const figs = figuresIn(decodeCodes(`${r.title ?? ""}\n${r.abstract ?? ""}`));
     if (figs.length) out[r.id] = figs.slice(0, 300);
   }
   return out;

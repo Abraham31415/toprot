@@ -1,4 +1,4 @@
-import { normalizeDoi, parsePersonName, stripMarkup, type RefType } from "../refs/model";
+import { decodeCodes, normalizeDoi, parsePersonName, stripMarkup, type RefType } from "../refs/model";
 import { clampPage, type SearchParams, type Work } from "./types";
 
 // Semantic Scholar's Academic Graph API (https://api.semanticscholar.org). Free; a key (SEMANTIC_SCHOLAR_API_KEY) gives a
@@ -53,8 +53,8 @@ export function parsePaper(p: S2Paper): Work | null {
   const pdf = p.openAccessPdf?.url || undefined;
   return {
     id: `semanticscholar:${p.paperId}`, source: "semanticscholar", type: TYPE_MAP[types[0] ?? ""] ?? "article-journal", sourceType: types.includes("Review") ? "Review" : types[0],
-    title, authors: (p.authors ?? []).map((a) => a.name ?? "").filter(Boolean).map((n) => parsePersonName(n)),
-    journal: p.journal?.name || p.venue || undefined, year: p.year ?? undefined, month: month ? parseInt(month, 10) : undefined,
+    title, authors: (p.authors ?? []).map((a) => a.name ?? "").filter(Boolean).map((n) => parsePersonName(decodeCodes(n))),
+    journal: stripMarkup(p.journal?.name || p.venue || "") || undefined, year: p.year ?? undefined, month: month ? parseInt(month, 10) : undefined,
     volume: p.journal?.volume?.trim() || undefined, pages: p.journal?.pages?.trim().replace(/\s+/g, "") || undefined, doi, pmid,
     abstract: p.abstract ? stripMarkup(p.abstract) : undefined, citedBy: p.citationCount ?? undefined, referencesCount: p.referenceCount ?? undefined,
     landingUrl: doi ? `https://doi.org/${doi}` : `https://www.semanticscholar.org/paper/${p.paperId}`,

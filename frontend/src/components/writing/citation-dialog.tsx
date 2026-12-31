@@ -43,7 +43,7 @@ export function CitationDialog({ refs, initial, studyId, onAdd, onSubmit, onRemo
   const setLocator = (id: string, locator: string) => setChosen((c) => c.map((x) => (x.id === id ? (locator ? { id, locator } : { id }) : x)));
 
   return (
-    <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="cite-title" className="w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
+    <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-labelledby="cite-title" className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-lg border border-line p-0 shadow-xl backdrop:bg-navy/40">
       <div className="p-4">
         <h2 id="cite-title" className="text-base font-semibold text-navy">{initial.length ? "Edit citation" : "Insert citation"}</h2>
         {onAdd && (
