@@ -166,7 +166,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
           )}
           {messages.map((m, i) => m.role === "user"
             ? <div key={i} className="ml-auto max-w-[85%] rounded-md bg-cobalt px-3 py-2 text-sm text-white"><p className="whitespace-pre-wrap">{m.text}</p></div>
-            : <AnswerCard key={i} m={m} studyId={(m.task === "ask_literature" ? litStudy : studyId) || null} studies={options.studies} onSearch={i === messages.length - 1 && !pending ? () => {
+            : <AnswerCard key={i} m={m} studyId={(m.task === "ask_literature" ? litStudy : studyId) || null} studies={options.studies} onAsk={(q) => { setQuestion(q); const box = document.getElementById("as-question"); box?.focus({ preventScroll: true }); box?.scrollIntoView({ behavior: "smooth", block: "center" }); }} onSearch={i === messages.length - 1 && !pending ? () => {
                 const before = messages[i - 1];
                 if (before?.role !== "user") return;
                 setLitStudy(studyId);

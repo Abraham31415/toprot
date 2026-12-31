@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { numbersFound } from "@/lib/evidence/fill";
+import { numbersFound, numbersMissing } from "@/lib/evidence/fill";
 import { locateQuote } from "@/lib/pdf/qa";
 import { redactUnverifiedCitations, type KnownRef } from "./citations";
 import type { LitSource } from "@/lib/literature/types";
@@ -153,10 +153,30 @@ export function onlyConfirmed(a: VerifiedAnswer, ev: Evidence, noAnswer = NO_ANS
   });
   const droppedBlocks = a.blocks.length - blocks.length;
   const all = blocks.flatMap((b) => b.sources).map((s) => textOf(s, ev)).join("\n");
-  const summary = blocks.length ? (numbersFound(a.summary, all) ? a.summary : "") : droppedBlocks ? NONE_CONFIRMED : noAnswer;
+  // A sentence of the summary with a figure the papers shown do not give is left out; the rest of it stays.
+  const kept = a.summary.split(/(?<=[.!?])\s+(?=\p{Lu})/u).filter((x) => numbersFound(x, all)).join(" ");
+  const summary = blocks.length ? kept : droppedBlocks ? NONE_CONFIRMED : noAnswer;
   const every = (type: VerifiedSource["type"], ids: Iterable<string>) => [...ids].map((id) => textOf({ type, id, label: "", status: "cited" }, ev));
   const read = [...every("paper", ev.papers.keys()), ...every("reference", ev.refs.keys()), ...every("pdf", ev.pdfs.keys())].join("\n");
   return { ...a, blocks, summary, droppedBlocks, caveats: a.caveats.filter((c) => numbersFound(c, `${all}\n${read}`)) };
+}
+
+/**
+ * What would be left out of a strict answer, told to the AI once so it can correct it before anything is removed. Null when nothing
+ * would be. The corrected answer goes through the same checks, so this can only add statements that pass them.
+ */
+export function reviewStrict(raw: FinalAnswer, ev: Evidence, known: KnownRef[]): string | null {
+  const v = verifyFinalAnswer({ ...raw, blocks: raw.blocks.filter((b) => b.text.trim()) }, ev, known);
+  const problems: string[] = [];
+  v.blocks.forEach((b, i) => {
+    const name = `Block ${i + 1} ("${b.text.slice(0, 80)}")`, ok = b.sources.filter((s) => s.status === "verified");
+    if (!ok.length) { problems.push(`${name}: no quote was found word for word in its source. Copy an exact quote from the title or text you were given.`); return; }
+    const missing = numbersMissing(`${b.heading ?? ""} ${b.text}`, ok.map((s) => textOf(s, ev)).join("\n"));
+    if (missing.length) problems.push(`${name}: ${missing.slice(0, 6).join(", ")} not found in the sources it quotes. Add the source that gives it, with a quote, or remove the figure.`);
+  });
+  const missing = numbersMissing(v.summary, v.blocks.flatMap((b) => b.sources).map((s) => textOf(s, ev)).join("\n"));
+  if (missing.length) problems.push(`The summary: ${missing.slice(0, 6).join(", ")} not found in the sources of the blocks.`);
+  return problems.length ? `These parts would be deleted as they stand:\n- ${problems.slice(0, 8).join("\n- ")}\nCall final_answer once more with the whole answer, these parts corrected and the rest unchanged. Never adjust a figure or a quote to make it fit.` : null;
 }
 
 export function verifyFinalAnswer(raw: FinalAnswer, ev: Evidence, known: KnownRef[]): VerifiedAnswer {

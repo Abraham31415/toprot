@@ -9,7 +9,7 @@ import { AiCallFailure, USER_MESSAGES, runAiOperation } from "@/lib/ai";
 import { loadConfig } from "@/lib/ai/ledger";
 import { isUuid } from "@/lib/refs/validate";
 import { messagesRequest, runAgent, type CreateFn } from "@/lib/assistant/agent";
-import { NO_ANSWER, NO_ANSWER_SAVED, newEvidence, onlyConfirmed, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
+import { NO_ANSWER, NO_ANSWER_SAVED, newEvidence, onlyConfirmed, reviewStrict, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
 import { buildSystem } from "@/lib/assistant/prompts";
@@ -40,6 +40,8 @@ function threadTitle(taskLabel: string, studyTitle: string, message: string): st
 const LITERATURE_LIMITS = { maxToolOutputChars: 22_000, maxTotalToolOutputChars: 56_000 };
 /** How long one request may take. A literature search waits on the databases, so it gets longer (the route allows 120 seconds). */
 const TIMEOUT_MS = 55_000, LITERATURE_TIMEOUT_MS = 105_000;
+/** An answer is sent back to be corrected only while there is clearly time for another pass; after this it is shown as it stands. */
+const REVIEW_UNTIL_MS = 60_000;
 
 /** Effort per tier: the light tier answers short tasks, the deep tier is chosen for thorough multi-document work. */
 const TIER_EFFORT: Record<Tier, Effort> = { light: "low", standard: "medium", deep: "high" };
@@ -160,12 +162,15 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
 
   const known = await knownRefsFor(db, studyId);
   const evidence = newEvidence();
+  // Papers found in this run may be named in the text, as saved references may.
+  const nameable = () => [...known, ...[...evidence.papers.values()].map((p) => ({ id: p.id, doi: p.record.doi ?? null, pmid: p.record.pmid ?? null, year: p.year, families: p.families }))];
   const client = new Anthropic();
   const create: CreateFn = async (req) => {
     const r = await client.messages.create(messagesRequest(req), { signal: req.signal });
     return { content: r.content as never, stop_reason: r.stop_reason, usage: r.usage };
   };
 
+  const began = Date.now();
   const outcome = await runAiOperation({
     db: admin, userId: user.id, feature: route.featureKey, idempotencyKey: input.idempotencyKey, studyId,
     inputChars: reserveChars, untrustedText: message, timeoutMs: task.feature ? LITERATURE_TIMEOUT_MS : TIMEOUT_MS,
@@ -173,14 +178,13 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
       const run = await runAgent({
         create, model, effort: TIER_EFFORT[route.tier], system, initialUser: userText, history, tools: route.tools,
         toolContext: { data: supabaseProjectData(db), studyId, documentIds: scope.length ? scope : null, manuscriptIds: manuscriptId ? [manuscriptId] : [], maxToolOutputChars: limits.maxToolOutputChars, maxDocumentChars: limits.maxDocumentChars, evidence },
-        guard, signal, onStep: step, maxIterations: cfg.feature.max_iterations, maxOutputTokens, inputBudgetChars: perPassChars, maxTotalToolOutputChars: limits.maxTotalToolOutputChars,
+        guard, signal, onStep: step, ...(task.strict ? { review: (a) => (Date.now() - began < (task.feature ? REVIEW_UNTIL_MS : REVIEW_UNTIL_MS / 2) ? reviewStrict(a, evidence, nameable()) : null) } : {}), maxIterations: cfg.feature.max_iterations, maxOutputTokens, inputBudgetChars: perPassChars, maxTotalToolOutputChars: limits.maxTotalToolOutputChars,
       });
       // A refusal is reported as such (its real usage is recorded), never shown as a half answer.
       if (run.stop === "refused" && !run.answer) throw new AiCallFailure("model refused", "refused", run.usage);
       step({ kind: "checking" });
       const notice = STOP_NOTICE[run.stop];
-      // Papers found in this run may be named in the text, as saved references may.
-      const names = [...known, ...[...evidence.papers.values()].map((p) => ({ id: p.id, doi: p.record.doi ?? null, pmid: p.record.pmid ?? null, year: p.year, families: p.families }))];
+      const names = nameable();
       const checked: VerifiedAnswer = run.answer
         ? verifyFinalAnswer(run.answer, evidence, names)
         : verifiedFromText(task.strict ? "" : run.looseText, names, notice ?? "The assistant did not produce an answer.");
