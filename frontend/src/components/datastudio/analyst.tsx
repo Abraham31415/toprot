@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ClipboardCopy, FileText, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ClipboardCopy, FileText, ListChecks, MessageSquareText, PenLine, ShieldCheck, Sigma, Tags, Telescope } from "lucide-react";
 import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
 import type { AiMode } from "@/lib/ai/modes";
 import { TASK_LABEL, type AnalystTask } from "@/lib/datastudio/ai";
@@ -12,6 +12,16 @@ import { askAnalyst, draftObjectiveResults, fixFlaggedNumbers, manuscriptsForSen
 import type { SavedAnalysis } from "@/app/studies/[id]/data/actions";
 
 const newKey = () => crypto.randomUUID();
+
+// What each card says. TASK_LABEL stays the full wording: it goes to the AI and names the card for screen readers.
+const TASKS: { id: AnalystTask; icon: typeof Sigma; title: string; line: string }[] = [
+  { id: "interpret", icon: MessageSquareText, title: "Explain the results", line: "In plain language" },
+  { id: "results", icon: PenLine, title: "Results paragraph", line: "A draft for your manuscript" },
+  { id: "methods", icon: Sigma, title: "Methods text", line: "The statistics you used" },
+  { id: "assumptions", icon: ListChecks, title: "Assumptions and warnings", line: "What they mean here" },
+  { id: "caption", icon: Tags, title: "Captions", line: "For tables and figures" },
+  { id: "next_steps", icon: Telescope, title: "What to do next", line: "More analyses or charts" },
+];
 
 /** AI Research Analyst tab: one result, or every result that answers one objective. Clearly separated from computed output. */
 export function Analyst({ studyId, analyses, canUse, initialId, objectives = [] }: { studyId: string; analyses: SavedAnalysis[]; canUse: boolean; initialId?: string | null; objectives?: ObjectiveOption[] }) {
@@ -35,36 +45,53 @@ export function Analyst({ studyId, analyses, canUse, initialId, objectives = [] 
   }
   if (!done.length) return <p className="type-support">Run an analysis first.</p>;
   const ready = scope === "objective" ? !!objective : !!id;
+  const field = "mt-1 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm font-normal";
   return (
-    <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
-      <div className="space-y-3">
+    <div className="mx-auto w-full max-w-3xl space-y-5">
+      <div className="flex flex-wrap items-end gap-3">
         {linked.length > 0 && (
-          <div role="radiogroup" aria-label="What to write about" className="inline-flex overflow-hidden rounded-md border border-navy/25 text-sm">
+          <div role="radiogroup" aria-label="What to write about" className="inline-flex overflow-hidden rounded-control border border-line-strong text-sm">
             {([["one", "One result"], ["objective", "An objective"]] as const).map(([k, l]) => (
               <button key={k} type="button" role="radio" aria-checked={scope === k} onClick={() => { setScope(k); setAnswer(null); }}
-                className={`px-3 py-1.5 ${scope === k ? "bg-cobalt text-white" : "bg-white text-navy hover:bg-soft"}`}>{l}</button>
+                className={`px-3 py-2 ${scope === k ? "bg-primary text-white" : "bg-surface text-ink-soft hover:bg-hover"}`}>{l}</button>
             ))}
           </div>
         )}
         {scope === "objective" ? (
-          <label className="type-label">Objective<select value={objective} onChange={(e) => { setObjective(e.target.value); setAnswer(null); }} className="mt-1 w-full rounded-control border border-line-strong bg-surface px-2 py-1.5 text-sm">
+          <label className="type-label min-w-0 flex-1 basis-64">Objective<select value={objective} onChange={(e) => { setObjective(e.target.value); setAnswer(null); }} className={field}>
             {linked.map((o) => <option key={o.ref} value={o.ref}>{o.short}: {o.description.length > 70 ? `${o.description.slice(0, 70)}…` : o.description} ({done.filter((a) => a.objective_ref === o.ref).length})</option>)}
           </select></label>
         ) : (
-          <>
-            <label className="type-label">Result<select value={id} onChange={(e) => { setId(e.target.value); setAnswer(null); }} className="mt-1 w-full rounded-control border border-line-strong bg-surface px-2 py-1.5 text-sm">{done.map((a) => <option key={a.id} value={a.id}>{a.title} ({new Date(a.created_at).toLocaleDateString("en-GB")})</option>)}</select></label>
-            <fieldset><legend className="type-label">Task</legend>{(Object.keys(TASK_LABEL) as AnalystTask[]).map((t) => <label key={t} className="mt-1 flex items-center gap-2 text-sm"><input type="radio" name="task" checked={task === t} onChange={() => setTask(t)} />{TASK_LABEL[t]}</label>)}</fieldset>
-            <label className="type-label">Anything to add (optional)<textarea rows={3} maxLength={800} value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. This was a prespecified primary analysis." className="mt-1 w-full rounded-control border border-line-strong px-2 py-1.5 text-sm" /></label>
-          </>
+          <label className="type-label min-w-0 flex-1 basis-64">Result<select value={id} onChange={(e) => { setId(e.target.value); setAnswer(null); }} className={field}>{done.map((a) => <option key={a.id} value={a.id}>{a.title} ({new Date(a.created_at).toLocaleDateString("en-GB")})</option>)}</select></label>
         )}
-        <AiModeSwitch value={mode} onChange={setMode} disabled={busy} />
+      </div>
+      {scope === "one" && (
+        <>
+          <fieldset>
+            <legend className="type-label">What should it write?</legend>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {TASKS.map(({ id: t, icon: Icon, title, line }) => (
+                <label key={t} className={`flex cursor-pointer items-start gap-3 rounded-control border p-3 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${task === t ? "border-primary bg-surface-soft" : "border-line hover:border-line-strong hover:bg-hover"}`}>
+                  <input type="radio" name="task" className="sr-only" aria-label={TASK_LABEL[t]} checked={task === t} onChange={() => setTask(t)} />
+                  <Icon className={`mt-0.5 h-4 w-4 flex-none ${task === t ? "text-primary" : "text-ink-muted"}`} aria-hidden="true" />
+                  <span className="min-w-0">
+                    <span className={`block text-sm font-medium ${task === t ? "text-primary-hover" : "text-ink"}`}>{title}</span>
+                    <span className="block text-xs text-ink-muted">{line}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label className="type-label block">Anything to add (optional)<textarea rows={2} maxLength={800} value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. This was a prespecified primary analysis." className={field} /></label>
+        </>
+      )}
+      <div className="flex flex-wrap items-start justify-between gap-3 border-t border-line pt-4">
+        <div className="min-w-0 max-w-md"><AiModeSwitch value={mode} onChange={setMode} disabled={busy} /></div>
         <AiButton label={scope === "objective" ? "Draft results for this objective" : "Ask the analyst"} busyLabel="Writing..." busy={busy} disabled={!canUse || !ready} onClick={() => void ask()} tone="primary" size="md" />
-        {!canUse && <p className="type-caption">Editors and owners can use the AI analyst.</p>}
       </div>
-      <div className="min-w-0 space-y-3">
-        <AiError message={error} />
-        {answer && <AnswerCard studyId={studyId} answer={answer} objectiveRef={scope === "objective" ? objective : null} mode={mode} onChange={setAnswer} canSend={canUse} />}
-      </div>
+      {!canUse && <p className="type-caption">Editors and owners can use the AI analyst.</p>}
+      <AiError message={error} />
+      {answer && <AnswerCard studyId={studyId} answer={answer} objectiveRef={scope === "objective" ? objective : null} mode={mode} onChange={setAnswer} canSend={canUse} />}
     </div>
   );
 }
