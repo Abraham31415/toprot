@@ -66,7 +66,7 @@ test("columns made in the Prepare panel are counted first, added, and saved as a
   await expect(page.getByText("2 unsaved steps")).toBeVisible();
   await expect(page.getByRole("columnheader", { name: /any_condition/ })).toContainText("New");
   await page.getByRole("button", { name: "Save version" }).click();
-  await expect(page.getByText("Saved as version 2.")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Version", exact: true }).locator("option:checked")).toHaveText("v2 (current)");
   const { data } = await adminClient().from("ds_versions").select("variables, operations").eq("dataset_id", datasetId).eq("version_no", 2).single();
   expect((data!.variables as { name: string; label?: string }[]).slice(5)).toMatchObject([{ name: "cataract_either", label: "Cataract: either eye" }, { name: "any_condition", label: "Any of: Stroke, Heart disease" }]);
   expect((data!.operations as { op: string }[]).map((o) => o.op)).toEqual(["compute", "compute"]);
