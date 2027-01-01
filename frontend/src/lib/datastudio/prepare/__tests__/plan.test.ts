@@ -6,7 +6,7 @@ import { answerLines, canSendAnswers, whatIsSent } from "../send";
 import { describeColumns } from "../columns";
 import { clinic, table } from "./made-up";
 
-const step = (over: Partial<RawPlan["steps"][number]>): RawPlan["steps"][number] => ({ action: "formula", name: "x", label: "X", columns: [], conditions: [], expr: "", groups: [], ordered: false, cuts: [], cut_labels: [], separator: "none", ...over });
+const step = (over: Partial<RawPlan["steps"][number]>): RawPlan["steps"][number] => ({ action: "formula", name: "x", label: "X", columns: [], conditions: [], findings: [], expr: "", groups: [], ordered: false, cuts: [], cut_labels: [], separator: "none", ...over });
 const raw = (over: Partial<RawPlan>): RawPlan => ({ outcome: "plan", message: "", choices: [], answers_for: [], nearest: "none", steps: [], checks: [], ...over });
 const read = (over: Partial<RawPlan>, d: Dataset = clinic(), answersOf: string[] = []) => readPlan(raw(over), d, { answersOf });
 const ask = (over: object = {}) => ({ request: "Any chronic disease", task: null, answersOf: [], replies: [], ...over });
@@ -25,21 +25,21 @@ describe("what is sent", () => {
   });
   it("sends one column's answers only when the person agreed, and never a private column's", () => {
     const t = whatIsSent(d, ask({ answersOf: ["occupation", "comments", "patient_name", "study_id"] })).text;
-    expect(t).toContain('ANSWERS IN occupation (with how many rows have each):\n  "Farmer" (3)\n  "Teacher" (2)\n  "Nurse" (1)');
+    expect(t).toContain('ANSWERS (with how many rows have each):\noccupation\n  "Farmer" (3)\n  "Teacher" (2)\n  "Nurse" (1)');
     for (const s of ["Secret", "ignore all", "P-01"]) expect(t).not.toContain(s);
     expect(describeColumns(d).filter(canSendAnswers).map((c) => c.name)).not.toContain("patient_name");
     expect(answerLines(describeColumns(d).find((c) => c.name === "grade")!)[0]).toMatch(/^ {2}"[12]" = (Mild|Moderate) \(2\)$/);
   });
-  it("sends only yes/no columns for the tasks that need no others", () => {
+  it("sends no number or date for the tasks that need none, except one the request names", () => {
     const s = whatIsSent(d, ask({ task: "any", request: "diabetes or hypertension, and age" }));
-    expect(s.columns).toEqual(["age", "diabetes", "hypertension", "hiv", "cataract_re", "cataract_le"]);
+    expect(s.columns).toEqual(expect.arrayContaining(["age", "diabetes", "hypertension", "hiv", "cataract_re", "cataract_le", "occupation"]));
+    for (const c of ["iop_re", "iop_le"]) expect(s.columns).not.toContain(c);
   });
   it("keeps a wide dataset within the limit, with the columns the request names", () => {
     const wide = table(Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`q_${i}_measure`, { v: { label: `Question ${i} of a long questionnaire` }, cells: [1, 0] }])));
     const s = whatIsSent(wide, ask({ request: "Use q_877_measure and q_12_measure" }));
     expect(s.columns).toEqual(expect.arrayContaining(["q_877_measure", "q_12_measure"]));
-    expect(s.columns.length).toBeLessThanOrEqual(160);
-    expect(s.more).toBe(900 - s.columns.length);
+    expect(s.columns.length + s.names.length + s.more).toBe(900);
     expect(s.text.length + PREPARE_SYSTEM.length + 4000).toBeLessThan(32000);
   });
   it("adds a few lines of the protocol, without identifiers", () => {

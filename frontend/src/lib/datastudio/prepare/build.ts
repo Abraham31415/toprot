@@ -5,14 +5,17 @@
 import { evaluate, referencedVariables } from "../expr";
 import { apply, OperationSchema, type Operation } from "../transform";
 import { DataError, isMissing, nRows, VALID_NAME, type Cell, type Dataset, type Variable } from "../types";
-import { countOf, describeColumns, freeName, readYes, ref, rowUnit, yesExpr, type ColumnInfo, type RowUnit } from "./columns";
+import { asFinding, countOf, describeColumns, findingExpr, freeName, readYes, ref, rowUnit, yesExpr, type ColumnInfo, type RowUnit } from "./columns";
 import { checkedFormula, expandYesNo, inWords } from "./formula";
 import { higherIsWorse, type EyePair } from "./eyes";
 
 /** What an empty cell means, which only the person can say. Null: not answered yet. */
 export type Blank = "no" | "unknown" | null;
-/** One condition or event: a yes/no column, or a formula that is true when it happened. */
-export type Part = { column: string } | { expr: string; label: string };
+/**
+ * One condition or event: a yes/no column; a category with the answers that mean nothing was found (`no`) or not known, where every
+ * other answer counts as yes; or a formula that is true when it happened.
+ */
+export type Part = { column: string; no?: string[]; unknown?: string[] } | { expr: string; label: string };
 export type Group = { label: string; values: string[] };
 /** The steps a formula cannot write, as the existing operations that do. */
 export type OtherOp = Extract<Operation, { op: "bin" | "standardize" | "split_multi" }>;
@@ -109,12 +112,13 @@ function buildParts(d: Dataset, draft: Extract<Draft, { parts: Part[] }>): Build
   const seen = new Set<string>();
   const parts = draft.parts.map((p) => {
     if ("column" in p) {
-      const c = col(p.column);
+      const c = p.no ? asFinding(col(p.column), p.no, p.unknown ?? []) : col(p.column);
+      if (!c) throw new DataError(`The answers in "${p.column}" could not be read as found or not found.`);
       if (!c.yesNo) throw new DataError(`"${p.column}" is not a yes/no column.`);
       if (seen.has(p.column)) throw new DataError(`"${p.column}" is listed twice.`);
       seen.add(p.column);
       const cells = d.columns[c.index];
-      return { label: c.label, reads: [c.name], yes: yesExpr(c), filled: yesExpr(c, true), c, read: (i: number) => readYes(c, cells[i]), empty: (i: number) => cells[i] === null || cells[i] === "" };
+      return { label: c.label, reads: [c.name], yes: p.no ? findingExpr(c) : yesExpr(c), filled: p.no ? findingExpr(c, true) : yesExpr(c, true), c, finding: !!p.no, read: (i: number) => readYes(c, cells[i]), empty: (i: number) => cells[i] === null || cells[i] === "" };
     }
     const src = expandYesNo(p.expr, d), tree = checkedFormula(src, d), reads = referencedVariables(tree);
     if (!reads.length) throw new DataError(`"${p.label}" does not use any column.`);
@@ -123,7 +127,7 @@ function buildParts(d: Dataset, draft: Extract<Draft, { parts: Part[] }>): Build
     const read = (i: number) => { const r = evaluate(tree, row(i)); return r === null ? null : typeof r === "number" && r !== 0 ? 1 : 0; };
     return { label: p.label || inWords(tree, d), reads, yes: `(${src})`, filled: `coalesce((${src}), 0)`, c: null, read, empty: (i: number) => read(i) === null, said: inWords(tree, d) };
   });
-  if (parts.length < (draft.kind === "count" ? 1 : 2)) throw new DataError(draft.kind === "count" ? "Tick at least one column." : "Tick at least two columns.");
+  if (parts.length < (draft.kind === "count" || parts.some((p) => "finding" in p && p.finding) ? 1 : 2)) throw new DataError(draft.kind === "count" ? "Tick at least one column." : "Tick at least two columns.");
   checkName(d, draft.name);
 
   const yes = parts.map(() => 0), no = parts.map(() => 0), blank = parts.map(() => 0);
@@ -153,7 +157,8 @@ function buildParts(d: Dataset, draft: Extract<Draft, { parts: Part[] }>): Build
       if (k) warnings.push(`${p.label}: ${plural(k, "answer")} marked as missing (such as Refused or Don't know) also ${k === 1 ? "counts" : "count"} as no.`);
     }
   }
-  for (const p of parts) if (p.c?.yesNo?.unknown.length) warnings.push(`${p.label}: ${list(p.c.yesNo.unknown.map((x) => `"${p.c!.variable.valueLabels?.[x] ?? x}"`))} is treated as not known.`);
+  // A category shows its own answers on the card, so only yes/no columns are mentioned here.
+  for (const p of parts) if (p.c?.yesNo?.unknown.length && !("finding" in p && p.finding)) warnings.push(`${p.label}: ${list(p.c.yesNo.unknown.map((x) => `"${p.c!.variable.valueLabels?.[x] ?? x}"`))} is treated as not known.`);
   const label = draft.label || `${draft.kind === "count" ? "Number of" : "Any of"}: ${names.join(", ")}`.slice(0, 250);
   const op: Operation = draft.kind === "count"
     ? { op: "compute", name: draft.name, expr, label, measure: "scale" }
