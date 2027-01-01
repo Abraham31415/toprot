@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { Operation } from "@/lib/datastudio/transform";
 import { isMissing, nRows, type Cell, type Dataset } from "@/lib/datastudio/types";
@@ -11,10 +11,14 @@ const ROW_H = 30, OVERSCAN = 10, COL_W = 130;
  * Spreadsheet view. Rows are virtualised (only visible rows are in the DOM), so large datasets scroll smoothly. Sorting and filtering
  * here change only the view; editing a cell records a "set_cells" step that is applied, previewed and saved like any other step.
  */
-export function DataGrid({ dataset, editable, onOps, only, onClearOnly }: {
+export function DataGrid({ dataset, editable, onOps, only, onClearOnly, added, focus }: {
   dataset: Dataset; editable: boolean; onOps: (ops: Operation[]) => void;
   /** Shows only these rows (from a check or a quality issue), with what they are, until cleared. */
   only?: { label: string; rows: number[] } | null; onClearOnly?: () => void;
+  /** Columns made by steps that are not saved yet, marked "New". */
+  added?: Set<string>;
+  /** A column to bring into view, such as one just added. */
+  focus?: { name: string; at: number } | null;
 }) {
   const n = nRows(dataset);
   const [sort, setSort] = useState<{ j: number; desc: boolean } | null>(null);
@@ -24,6 +28,13 @@ export function DataGrid({ dataset, editable, onOps, only, onClearOnly }: {
   const [edit, setEdit] = useState<{ i: number; j: number; value: string } | null>(null);
   const [sel, setSel] = useState<{ i: number; j: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const shown = useRef<number | null>(null);
+  useEffect(() => {
+    const el = box.current, j = focus ? dataset.variables.findIndex((v) => v.name === focus.name) : -1;
+    if (!el || !focus || j < 0 || shown.current === focus.at) return;
+    shown.current = focus.at;
+    el.scrollTo({ left: Math.max(0, 64 + (j + 1) * COL_W - el.clientWidth) });
+  }, [focus, dataset]);
 
   const order = useMemo(() => {
     let idx = only ? only.rows.filter((i) => i < n) : Array.from({ length: n }, (_, i) => i);
@@ -97,9 +108,10 @@ export function DataGrid({ dataset, editable, onOps, only, onClearOnly }: {
             <div className="sticky left-0 z-20 flex w-16 flex-none items-center bg-surface-soft px-2">#</div>
             {dataset.variables.map((v, j) => (
               <button key={v.name} role="columnheader" type="button" title={v.label ?? v.name} onClick={() => setSort((s) => (s?.j === j ? (s.desc ? null : { j, desc: true }) : { j, desc: false }))}
-                aria-sort={sort?.j === j ? (sort.desc ? "descending" : "ascending") : "none"} className="flex flex-none items-center gap-1 truncate border-l border-line px-2 text-left hover:bg-hover" style={{ width: COL_W }}>
+                aria-sort={sort?.j === j ? (sort.desc ? "descending" : "ascending") : "none"} className={`flex flex-none items-center gap-1 truncate border-l border-line px-2 text-left hover:bg-hover ${added?.has(v.name) ? "bg-success-bg" : ""}`} style={{ width: COL_W }}>
                 <span className="truncate">{v.name}</span>{sort?.j === j && (sort.desc ? <ArrowDown className="h-3 w-3" aria-hidden="true" /> : <ArrowUp className="h-3 w-3" aria-hidden="true" />)}
-                <span className="ml-auto text-[10px] font-normal text-ink-muted">{v.type === "numeric" ? "123" : v.type === "date" ? "date" : "abc"}</span>
+                {added?.has(v.name) ? <span className="ml-auto flex-none rounded-full bg-surface px-1.5 text-[10px] font-semibold text-success-ink">New</span>
+                  : <span className="ml-auto text-[10px] font-normal text-ink-muted">{v.type === "numeric" ? "123" : v.type === "date" ? "date" : "abc"}</span>}
               </button>
             ))}
           </div>

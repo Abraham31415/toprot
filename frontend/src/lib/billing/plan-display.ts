@@ -82,6 +82,7 @@ const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string
   { keys: ["screening_fulltext_suggest"], label: "Full-text screening suggestions", short: "full-text screening suggestions", hint: "Include, exclude or unsure from the study's PDF, with the exclusion reason and a quote checked word for word; you decide" },
   { keys: ["rob_suggest"], label: "Risk of bias suggestions", short: "risk of bias suggestions", hint: "An answer for each domain from the study's PDF on the strongest model, each with a quote checked word for word; you judge" },
   { keys: DEEP, label: "Deep mode", short: "Deep mode", hint: "A stronger model that reads and checks more, for the assistant, protocol review, writing, PDFs and the Data Studio analyst" },
+  { keys: ["data_prepare"], label: "Prepare data with AI", short: "data preparation in Data Studio", hint: "Describe the column or the checks you need; ToProt calculates them and you approve each one" },
   { keys: ["data_analyst"], label: "AI analyst for Data Studio results", short: "AI analyst for Data Studio results", hint: "Explains computed results and drafts the write-up" },
 ];
 const hasFeature = (p: PlanView | undefined, f: (typeof AI_FEATURES)[number]) => !!p && f.keys.some((k) => p.aiFeatures.includes(k));

@@ -54,8 +54,11 @@ function tokenize(src: string): Tok[] {
 
 const BIN_PREC: Record<string, number> = { or: 1, "||": 1, and: 2, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "^": 8 };
 
+/** The longest expression accepted, in characters: room for a yes/no column made from well over a hundred others. */
+export const MAX_EXPR = 8000;
+
 export function parseExpr(src: string): Node {
-  if (src.length > 2000) throw new DataError("The expression is too long.");
+  if (src.length > MAX_EXPR) throw new DataError("The expression is too long.");
   const toks = tokenize(src);
   let p = 0;
   const peek = () => toks[p];

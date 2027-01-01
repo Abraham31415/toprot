@@ -204,8 +204,9 @@ select ds_admin_overview(30);                                              -- us
   REDCap export is the exception: only REDCap reads it and would store the added apostrophe, so it holds the exact values (section 11).
 - Raw uploads are deleted after import; deleted datasets have their files removed from storage.
 - No user-supplied code is executed anywhere. Python scripts are exported for the user to run themselves.
-- AI: aggregated results only; the exact text sent is shown to the user; untrusted user context is length-limited and passed through the
+- AI analyst: aggregated results only; the exact text sent is shown to the user; untrusted user context is length-limited and passed through the
   existing injection detector; output numbers are verified.
+- Prepare with AI: column names, labels, types, ranges and counts only, never a row, and no private column (section 12).
 
 ## 7. Deployment
 
@@ -357,3 +358,43 @@ the REDCap knowledge base checked by its author against version 17.6.5
 [CSV import](https://bdeveer.github.io/REDCap_KB_RAG/RC-IMP-04_Record-Data-CSV-Import/),
 [record names](https://bdeveer.github.io/REDCap_KB_RAG/RC-API-03_Import-Records/)), and
 [PHP's fgetcsv](https://www.php.net/manual/en/function.fgetcsv.php).
+
+## 12. Prepare with AI
+
+A panel beside the data (`components/datastudio/prepare-panel.tsx`, cards in `prepare-cards.tsx`), opened by one button above the data views.
+The person says what they need, sees what it would make with its counts, and adds it or leaves it out. The rules are in
+`lib/datastudio/prepare/`, all pure and tested.
+
+**AI proposes, ToProt calculates, the person approves.** AI returns a small plan (`PlanSchema` in `plan.ts`): names of columns, groups of
+existing answers, formulas and checks. `readPlan` turns it into drafts, and `build` (`build.ts`) makes each draft one ordinary `Operation`, so
+Undo, Save version, the cleaning report and the exported scripts need nothing new. The plan is checked on the server and built again in the
+browser from the data on screen; `saveVersion` recomputes it as always. A plan cannot delete, overwrite or fill in anything, because its
+schema has no way to say so.
+
+| File | What it does |
+|---|---|
+| `columns.ts` | What each column holds: yes/no (and how yes is written), number, category, date, acuity text, private. What one row is: a patient, an eye or a row |
+| `eyes.ts` | Right and left eye pairs, from names first, then labels |
+| `formula.ts` | Refuses unknown columns, answers no row has and arithmetic on text. `is_yes(x)` becomes the values the column really holds. Says a formula in words |
+| `build.ts` | Any of these, composite, count, merge, group, formula, bands, z-score, split answers, both eyes |
+| `rules.ts` | Found in your data, dates in order, the dataset against the protocol |
+| `tasks.ts` | The list of tasks, and which requests fixed rules answer |
+| `send.ts` | What is sent to AI |
+| `plan.ts` | The instructions, the plan's schema, and reading the answer |
+
+**Blanks.** "Any of these", a composite outcome and a count ask what a blank means, and never assume. "Not examined" and the like are answers,
+so they stay not known either way. A code declared as missing (99 Refused) reads as blank everywhere in Data Studio; when a blank counts as
+no, so does it, and the card says how many. Either eye is not known when one eye is no and the other blank. Worse and better eye need both.
+
+**What is sent** (`whatIsSent`): for each column its name, label and type, the range of a number, how many cells are filled and blank, how many
+are yes, how many different answers. From the protocol: design, question, and variables except identifiers. Never a row. Columns that look
+like an ID, name, date of birth, phone number, address or free text are left out with their names. The answers of a category are sent only
+after the person agrees, with the exact lines shown first. At most 160 columns go, those the request names first, and the panel says how
+many were left out. `/terms#ai-data-studio` and the privacy page say the same, so change them together.
+
+**Credits.** Feature `data_prepare` (migration `20270402090000_data_prepare.sql`), paid plans only, Standard mode only. Both eyes, the protocol
+comparison, rows that break a check, and choosing the columns or groups yourself use no AI on any plan. Without the migration the panel
+works and only the AI part says it is not available.
+
+**Not done yet.** Visual acuity written as text (6/18, CF, HM) is not converted. The groups Clean, Create and Reshape are not listed; a
+request AI cannot place points to the existing form. No row-by-row use of AI.
