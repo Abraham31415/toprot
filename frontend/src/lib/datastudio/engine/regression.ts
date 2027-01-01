@@ -215,6 +215,12 @@ export function logistic(X: Mat, y: number[], opts: { conf?: number; colNames?: 
   const sdCol = (j: number) => { const c = X.map((r) => r[j]); const m = c.reduce((s, v) => s + v, 0) / n; return Math.sqrt(c.reduce((s, v) => s + (v - m) ** 2, 0) / n); };
   const separated = mu.every((m, i) => (y[i] === 1 ? m > 1 - 1e-6 : m < 1e-6)) || beta.some((b, j) => j > 0 && Math.abs(b) * sdCol(j) > 15);
   if (separated) throw new AnalysisError("Complete or quasi-complete separation: a predictor (or combination) predicts the outcome perfectly, so the maximum-likelihood estimates do not exist. Check sparse categories, combine levels, or use a penalised (Firth) model.");
+  // A small category slips past the check above: its 0/1 column has a small SD. An odds ratio above 3 million for a yes/no column is
+  // still a fit running off to infinity, so it is named and not reported. Only where estimates are shown (colNames is given).
+  const lost = (opts.colNames ?? []).filter((_, j) => j > 0 && Math.abs(beta[j]) > 15 && X.every((r) => r[j] === 0 || r[j] === 1));
+  if (lost.length) {
+    throw new AnalysisError(`The odds ratio cannot be estimated for ${lost.join("; ")}. Everyone, or no one, in that group (or in the group it is compared with) has the outcome. Combine small categories (Prepare with AI can group them), or leave the variable out.`);
+  }
   if (!converged) throw new AnalysisError("The logistic model did not converge after 100 iterations.");
   const z = normPpf(1 - (1 - conf) / 2);
   const coefs: Coef[] = beta.map((b, j) => {

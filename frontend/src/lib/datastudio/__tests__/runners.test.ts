@@ -108,6 +108,15 @@ describe("statistical edge cases fail clearly instead of returning results", () 
   it("too few observations for the number of coefficients", () => {
     expect(() => runAnalysis("linear_regression", { outcome: "y", predictors: ["a", "b"] }, make({ y: [1, 2, 3], a: [1, 5, 2], b: [7, 1, 3] }))).toThrow(/complete observations/);
   });
+  it("names a small group in which everyone has the outcome, and does not report its odds ratio", () => {
+    // 300 labourers and 20 farmers with and without the outcome, and 2 mechanics who all have it.
+    const job = [...Array(300).fill("Casual"), ...Array(20).fill("Farmer"), "Mechanic", "Mechanic"];
+    const out = job.map((j, i) => (j === "Mechanic" ? 1 : i % 5 === 0 ? 1 : 0));
+    const d = { variables: [{ name: "job", type: "string", measure: "nominal" }, { name: "out", type: "numeric", measure: "nominal" }], columns: [job, out] } as Dataset;
+    expect(() => runAnalysis("logistic_regression", { outcome: "out", predictors: ["job"] }, d)).toThrow(/cannot be estimated.*job: Mechanic/);
+    const grouped = { ...d, columns: [job.map((j) => (j === "Mechanic" ? "Farmer" : j)), out] };
+    expect(() => runAnalysis("logistic_regression", { outcome: "out", predictors: ["job"] }, grouped)).not.toThrow();
+  });
   it("logistic separation is detected", () => {
     const d = make({ out: [0, 0, 0, 0, 1, 1, 1, 1], x: [1, 2, 3, 4, 5, 6, 7, 8] }, ["out"]);
     expect(() => runAnalysis("logistic_regression", { outcome: "out", predictors: ["x"] }, d)).toThrow(/separation/);
