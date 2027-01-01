@@ -11,9 +11,14 @@ export const DESIGN_ASSISTANT_PATH = "/tools/study-design-assistant";
 /** Pages that have a design picker. A return path must start with one of these, so the link can never lead off the site. */
 const RETURN_PREFIXES = ["/dashboard?", "/teams/", "/studies/"];
 
+/** The dashboard holding a project title (lib/protocol/start-title.ts), with its query as URLSearchParams writes it. */
+const TITLED = /^\/dashboard\?title=[A-Za-z0-9*\-._+%&=]*$/;
+
 /** The return path if it is one of our picker pages, otherwise null. */
 export function safeReturnPath(raw: string | null | undefined): string | null {
-  if (!raw || raw.length > 200) return null;
+  if (!raw) return null;
+  if (TITLED.test(raw)) return raw.length <= 2000 ? raw : null;
+  if (raw.length > 200) return null;
   // Only letters, digits and the characters a path and a simple query need, so no scheme, host, space or backslash gets through.
   if (!/^[A-Za-z0-9/_\-?=&]+$/.test(raw) || raw.startsWith("//")) return null;
   if (raw !== "/dashboard" && !RETURN_PREFIXES.some((p) => raw.startsWith(p))) return null;

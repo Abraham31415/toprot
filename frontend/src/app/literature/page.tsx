@@ -4,6 +4,7 @@ import { Container, JsonLd, PageHeading, PageShell } from "@/components/marketin
 import { LiteratureExplorer } from "@/components/literature/explorer";
 import { SignedInFrame } from "@/components/app/signed-in-frame";
 import { LITERATURE } from "@/lib/features/literature";
+import { searchFromUrl } from "@/lib/literature/explorer-state";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 
@@ -22,9 +23,14 @@ export const metadata: Metadata = {
 // "Save PDF to library" downloads a free copy and extracts its text on the server; give it the PDF library's time.
 export const maxDuration = 60;
 
-export default async function LiteraturePage() {
-  // Someone at work in the app gets the search alone (SignedInFrame draws the same line). What it does and where it fits is for visitors.
+export default async function LiteraturePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+  // Someone at work in the app gets the search alone (SignedInFrame draws the same line). The large opening, what the search does and where
+  // it fits are for visitors.
   const visitor = !(await getCurrentProfile())?.role;
+  // An address that already holds a search opens with the results near the top, so the opening does not shrink after the page is drawn.
+  const query = Object.entries((await searchParams) ?? {}).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : []));
+  const searching = searchFromUrl(new URLSearchParams(query).toString()).hasSearch;
+  const s2Key = !!process.env.SEMANTIC_SCHOLAR_API_KEY;
   return (
     <SignedInFrame>
     <PageShell>
@@ -42,11 +48,19 @@ export default async function LiteraturePage() {
           offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         }}
       />
-      <PageHeading title="Literature Explorer" lead="Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, one at a time or all at once. Free to search." />
-      <Container className="pb-16">
-        <LiteratureExplorer s2Key={!!process.env.SEMANTIC_SCHOLAR_API_KEY} />
-      </Container>
-      {visitor && <AboutLiterature />}
+      {visitor ? (
+        <>
+          <LiteratureExplorer s2Key={s2Key} top={LITERATURE.top} searching={searching} />
+          <AboutLiterature />
+        </>
+      ) : (
+        <>
+          <PageHeading title="Literature Explorer" lead={LITERATURE.top.lead} />
+          <Container className="pb-16">
+            <LiteratureExplorer s2Key={s2Key} />
+          </Container>
+        </>
+      )}
     </PageShell>
     </SignedInFrame>
   );

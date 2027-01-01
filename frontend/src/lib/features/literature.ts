@@ -3,10 +3,12 @@ import { CLIPS } from "@/lib/clips";
 import { SEARCH } from "./demo/search";
 import { ZOTERO_SYNC, type FeaturePoint, type StudyPlace } from "./pages";
 
-// What /literature says below the search, for visitors who are not signed in. Every sentence states something the app does today, and
+// What /literature says above and below the search, for visitors who are not signed in. Every sentence states something the app does today, and
 // __tests__/literature.test.ts compares the names and numbers with the lists the app uses.
 
 export const LITERATURE: {
+  /** The top of the page for a visitor: the headline over the search, and topics that search as soon as they are pressed. */
+  top: { title: string; accent: string; lead: string; examples: string[] };
   intro: { title: string; lead: string };
   /** What happens to a paper. Each point is a drawing with one sentence, drawn by `id` (components/marketing/features/literature). */
   does: (FeaturePoint & { id: string })[];
@@ -17,6 +19,12 @@ export const LITERATURE: {
   /** Where to go next. The guide is named here because this page is drawn on every visit and may not read the guides from disk. */
   next: { href: string; title: string; text: string }[];
 } = {
+  top: {
+    title: "Find the literature",
+    accent: "for your study",
+    lead: "Search PubMed, Europe PMC, OpenAlex, Semantic Scholar and Crossref, one at a time or all at once. Free to search.",
+    examples: ["hypertension prevalence Uganda", "anaemia in pregnancy East Africa", "neonatal sepsis risk factors"],
+  },
   intro: {
     title: "One paper, from search to citation",
     lead: `A real search, made on ${SEARCH.on}, and what ToProt does with one of the papers it found.`,

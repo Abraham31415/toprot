@@ -19,6 +19,7 @@ export default function robots(): MetadataRoute.Robots {
           "/library",
           "/assistant",
           "/ask",
+          "/start-protocol",
           "/writing",
           "/api/billing",
           "/onboarding",
