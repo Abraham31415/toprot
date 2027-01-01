@@ -107,6 +107,15 @@ describe("the feature page route", () => {
     for (const p of FEATURE_PAGES.filter((x) => x.slug !== "ai-assistant")) expect(await page(p.slug), p.slug).not.toContain('action="/ask"');
   });
 
+  it("opens the Protocol Builder's page with a title box that works as a plain form", async () => {
+    const html = await page("protocol-builder"), form = html.slice(html.indexOf("<form"), html.indexOf("</form>"));
+    expect(form).toMatch(/^<form[^>]* action="\/start-protocol" method="get"/);
+    expect(form).toMatch(/<textarea[^>]*name="title"/);
+    expect(form).toContain("Start my protocol");
+    expect(html.replace(/<[^>]+>/g, "")).toContain("Write your research protocol, section by section");
+    for (const p of FEATURE_PAGES.filter((x) => x.slug !== "protocol-builder")) expect(await page(p.slug), p.slug).not.toContain('action="/start-protocol"');
+  });
+
   it("names Zotero sync and the cloud drives only while they are switched on", async () => {
     vi.stubEnv("SECRETS_KEY", "");
     for (const p of FEATURE_PAGES) expect(await render(p.slug), p.slug).not.toMatch(/Zotero sync|Google Drive|OneDrive|\{drives\}/);

@@ -4,9 +4,12 @@ import { DEMO_TITLE_PAGE, demoDesigns, demoFramework, demoFrameworkSvg, demoMism
 import { DEMO_HISTORY, DEMO_PROTOCOL, day } from "@/lib/features/demo/study";
 import { DEMO_REFERENCES, inStyle, nodeText, sectionOf, sentence } from "@/lib/features/demo/writing";
 import type { FeaturePage } from "@/lib/features/pages";
+import { PUBLIC_TITLE_CHARS } from "@/lib/protocol/start-title";
 import type { DocNode } from "@/lib/writing/doc";
+import { BoxTop } from "./box-top";
 import { A4, DocText, References, TitlePageText } from "./doc";
 import { DarkBand, Panel, PanelGrid, Paper, Sheet, Stage, Tag, Visual } from "./kit";
+import { PromptBox } from "./prompt-box";
 import { Switcher } from "./switcher";
 
 // The Protocol Builder page's visuals: the made-up study's protocol, its checks, its sample sizes and the finished document.
@@ -27,6 +30,25 @@ function StackedFramework() {
       <ArrowRight className="mx-auto my-1.5 h-5 w-5 rotate-90" />
       {fw.boxes.filter((b) => b.group === "dependent").map(box)}
     </div>
+  );
+}
+
+const EXAMPLE_TITLES = [
+  "Prevalence of hypertension among adults in a rural district of Uganda",
+  "Risk factors for neonatal sepsis at a referral hospital",
+  "Outcomes of cataract surgery at a district hospital",
+];
+
+/** The top of the page: the headline over a box that takes the title of a study, which waits in the new project form. */
+export function ProtocolTop({ page }: { page: FeaturePage }) {
+  return (
+    <BoxTop page={page} accent="section by section" named box={
+      <PromptBox action="/start-protocol" name="title" label="What is your study about?" placeholder="What is your study about?" maxLength={PUBLIC_TITLE_CHARS}
+        footer="Sections follow your study design" button="Start my protocol" note="Free to start with an account."
+        examplesLabel="Example studies" examples={EXAMPLE_TITLES} />
+    }>
+      <ProtocolHero />
+    </BoxTop>
   );
 }
 

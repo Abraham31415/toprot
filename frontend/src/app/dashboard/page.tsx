@@ -23,6 +23,7 @@ import { currentStage, MILESTONE_LABELS } from "@/lib/protocol/milestones";
 import { computeCompletion } from "@/lib/protocol/completion";
 import { STAGE_LABEL, effectiveStage, resolvePathway, stageNextStep, stagePosition } from "@/lib/protocol/pathways";
 import { buildInitialSnapshot, sectionLabelFor } from "@/lib/protocol/quality";
+import { cleanTitle, newProjectPath } from "@/lib/protocol/start-title";
 import { stageHref } from "@/lib/protocol/stage-tabs";
 import type { MilestoneRow } from "@/lib/protocol/milestones";
 import type { ObjectiveRow, ProtocolVersionRow, VariableRow } from "@/lib/protocol/types";
@@ -57,14 +58,16 @@ const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const credits = (mcr: number) => (mcr / 1000).toLocaleString("en-GB", { maximumFractionDigits: 1 });
 
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ design?: string | string[] }> }) {
-  // A design the Study Design Assistant sent back; the new project form checks it is in the design list.
-  const { design: designParam } = await searchParams;
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ design?: string | string[]; title?: string | string[] }> }) {
+  // A design the Study Design Assistant sent back; the new project form checks it is in the design list. A title comes from the box on the
+  // Protocol Builder's page. Both only fill the form: nothing is created until it is sent.
+  const { design: designParam, title: titleParam } = await searchParams;
   const suggestedDesign = typeof designParam === "string" ? designParam : undefined;
+  const suggestedTitle = cleanTitle(titleParam) || undefined;
   const profile = await getCurrentProfile();
 
   if (!profile) redirect("/login");
-  if (!profile.role) redirect("/onboarding");
+  if (!profile.role) redirect(suggestedTitle ? `/onboarding?next=${encodeURIComponent(newProjectPath(suggestedTitle))}` : "/onboarding");
 
   const supabase = await createClient();
   // Round one needs only the person: their projects, credits, trash and memberships.
@@ -223,7 +226,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </Link>
           )}
         </div>
-        {hasProjects && <NewProjectPanel suggestedDesign={suggestedDesign} />}
+        {hasProjects && <NewProjectPanel suggestedDesign={suggestedDesign} suggestedTitle={suggestedTitle} />}
       </header>
 
       {!hasProjects && (
@@ -235,7 +238,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <div className="rounded-card border border-line p-4">
                 <h3 className="font-medium text-ink">A research project</h3>
                 <p className="type-support mt-1">Pick your study design to see its path, from protocol to manuscript.</p>
-                <div className="mt-3"><NewProjectPanel first suggestedDesign={suggestedDesign} /></div>
+                <div className="mt-3"><NewProjectPanel first suggestedDesign={suggestedDesign} suggestedTitle={suggestedTitle} /></div>
               </div>
               <div className="rounded-card border border-line p-4">
                 <h3 className="font-medium text-ink">A questionnaire or a dataset</h3>

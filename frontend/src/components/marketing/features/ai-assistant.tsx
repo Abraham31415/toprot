@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { ArrowDown, ArrowRight, BadgeCheck, BookMarked, BrainCircuit, Check, Copy, FileText, FlaskConical, Info, Library, Newspaper, Search, Sparkles, X, type LucideIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
-import { ButtonLink } from "@/components/ds/button";
 import { Container } from "@/components/ds/layout";
-import { START } from "@/components/marketing/study-fit";
+import { PUBLIC_QUESTION_CHARS } from "@/lib/assistant/free-question";
 import { TASK_EXAMPLES } from "@/lib/assistant/tasks";
 import { demoAnswer, demoProtocolReview, demoRedaction, LIT_STEPS, PAPERS, QUESTION, TASK_COUNT, TASK_GROUPS, WRONG } from "@/lib/features/demo/assistant";
 import { DEMO_TITLE } from "@/lib/features/demo/study";
 import type { FeaturePage } from "@/lib/features/pages";
 import type { VerifiedBlock, VerifiedSource } from "@/lib/assistant/answer";
-import { AskBox } from "./ask-box";
+import { BoxTop } from "./box-top";
 import { DarkBand, Panel, PanelGrid, Paper, Sheet, Stage, Tag, Visual } from "./kit";
+import { PromptBox } from "./prompt-box";
 
 // The AI Research Assistant page's visuals. The answers are examples, and each one is called that where it is shown. The papers and the
 // words quoted from them are real, and the app's own checks decide what stays (lib/features/demo/assistant.ts).
@@ -64,25 +64,16 @@ const Summary = ({ dark = false }: { dark?: boolean }) => (
   </div>
 );
 
-/** The top of the page, in place of the one the other features share: the headline over a box that takes a real question. No trail: the menu marks this page. */
+/** The top of the page: the headline over a box that takes a real question. No trail or name: the menu marks this page. */
 export function AssistantTop({ page }: { page: FeaturePage }) {
-  const at = page.h1.indexOf(" that ");
   return (
-    <section aria-labelledby="page-title" className="bg-[linear-gradient(to_bottom,var(--color-soft),var(--color-canvas)_70%)]">
-      <Container className="pb-4 pt-9 sm:pt-12">
-        <div className="mx-auto max-w-3xl text-center">
-          <h1 id="page-title" className="type-hero">{page.h1.slice(0, at)} <span className="text-primary sm:block">{page.h1.slice(at + 1)}</span></h1>
-          <p className="type-lead mx-auto mt-5 max-w-2xl">{page.lead}</p>
-          <div className="mt-8"><AskBox databases={list(DATABASES)} examples={TASK_EXAMPLES.ask_literature} note="Your first question is free with an account." /></div>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <ButtonLink href={START.href} variant="secondary">{START.label}</ButtonLink>
-            <ButtonLink href="/pricing" variant="secondary">Compare plans</ButtonLink>
-          </div>
-          <p className="type-support mt-4">Works at every stage of a project: <a href="#fits" className="font-medium text-primary underline underline-offset-2">see how it connects</a></p>
-        </div>
-        <div className="mt-12 lg:mt-16"><AssistantHero /></div>
-      </Container>
-    </section>
+    <BoxTop page={page} accent="that shows its sources" box={
+      <PromptBox action="/ask" name="q" label="Your research question" placeholder="Ask a research question" maxLength={PUBLIC_QUESTION_CHARS}
+        footer={`Searches ${list(DATABASES)}`} button="Search and answer" note="Your first question is free with an account."
+        examplesLabel="Example questions" examples={TASK_EXAMPLES.ask_literature} />
+    }>
+      <AssistantHero />
+    </BoxTop>
   );
 }
 

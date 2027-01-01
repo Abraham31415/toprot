@@ -8,6 +8,7 @@ import { Hint } from "@/components/ds/hint";
 import { DesignHelpLink } from "@/components/design-help-link";
 import { STUDY_DESIGN_OPTIONS } from "@/lib/protocol/options";
 import { PROTOCOL_SWITCH_LABEL, REC_SWITCH_LABEL, STAGE_LABEL, resolvePathway, stagePurpose, stageSwitches } from "@/lib/protocol/pathways";
+import { newProjectPath } from "@/lib/protocol/start-title";
 
 const initialState: CreateStudyState = undefined;
 const LISTED = new Set(STUDY_DESIGN_OPTIONS.flatMap((g) => g.options));
@@ -16,14 +17,17 @@ const LISTED = new Set(STUDY_DESIGN_OPTIONS.flatMap((g) => g.options));
  * Starting a project. A single "New research project" button opens a small form under the header (one primary action, no competing input).
  * With no projects yet the form is already open and the button reads "Create first project".
  */
-export function NewProjectPanel({ startOpen = false, first = false, teamId, suggestedDesign }: {
+export function NewProjectPanel({ startOpen = false, first = false, teamId, suggestedDesign, suggestedTitle }: {
   startOpen?: boolean; first?: boolean; teamId?: string;
   /** A design the Study Design Assistant sent back (`?design=`). Opens the form with it selected; nothing is created until they submit. */
   suggestedDesign?: string;
+  /** A title typed on the Protocol Builder's page (`?title=`). Opens the form with it filled in, in the same way. */
+  suggestedTitle?: string;
 }) {
   const [state, formAction, pending] = useActionState(createStudy, initialState);
   const suggested = suggestedDesign && LISTED.has(suggestedDesign) ? suggestedDesign : "";
-  const [open, setOpen] = useState(startOpen || !!suggested);
+  const [open, setOpen] = useState(startOpen || !!suggested || !!suggestedTitle);
+  const [title, setTitle] = useState(suggestedTitle ?? "");
   const input = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -55,13 +59,14 @@ export function NewProjectPanel({ startOpen = false, first = false, teamId, sugg
           {teamId && <input type="hidden" name="team_id" value={teamId} />}
           <label htmlFor="new-project-title" className="text-sm font-medium text-ink">Project title</label>
           <input
-            id="new-project-title" ref={input} name="title" required autoComplete="off"
+            id="new-project-title" ref={input} name="title" required autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)}
             aria-describedby="new-project-hint"
             placeholder="e.g. Incidence of ROP among preterm infants at a referral hospital"
             className="mt-1.5 h-11 w-full rounded-control border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-muted outline-none focus:border-primary focus:ring-2 focus:ring-primary/25 sm:text-sm"
           />
           <p id="new-project-hint" className="type-caption mt-1.5">A protocol is created for you to fill in, section by section.</p>
-          <DesignPicker returnPath={teamId ? `/teams/${teamId}/projects` : "/dashboard"} suggested={suggested} />
+          {/* The title goes along to the Study Design Assistant and back, so asking it for help does not lose what was typed. */}
+          <DesignPicker returnPath={teamId ? `/teams/${teamId}/projects` : title.trim() ? newProjectPath(title) : "/dashboard"} suggested={suggested} />
           {state?.error && <div className="mt-3"><FormError>{state.error}</FormError></div>}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button

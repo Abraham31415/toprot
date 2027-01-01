@@ -53,6 +53,10 @@ describe("the paper that the Literature page follows", () => {
 });
 
 describe("what the Literature page says matches the app", () => {
+  it("names every database under its headline", () => {
+    for (const s of SOURCE_ORDER) expect(LITERATURE.top.lead, s).toContain(SOURCE_INFO[s].name);
+  });
+
   it("names every database it searches, and the websites it opens the same search on", () => {
     for (const s of SOURCE_ORDER) expect(answer(/^Which databases/), s).toContain(SOURCE_INFO[s].name);
     for (const { name } of externalSearches({ ...EMPTY, keywords: "myopia" })) {

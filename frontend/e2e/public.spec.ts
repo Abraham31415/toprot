@@ -48,6 +48,30 @@ test("a question typed on the assistant's page is kept through to sign-up and lo
   await expect(page.getByRole("link", { name: "Log in" }).last()).toHaveAttribute("href", `/login?next=${encodeURIComponent(next)}`);
 });
 
+test("a study title typed on the Protocol Builder's page is kept through to sign-up", async ({ page }) => {
+  await page.goto("/features/protocol-builder");
+  const box = page.getByLabel("What is your study about?"), example = page.getByRole("list", { name: "Example studies" }).getByRole("button").first();
+  const title = (await example.textContent())!;
+  await example.click();
+  await expect(box).toHaveValue(title);
+  await page.getByRole("button", { name: "Start my protocol" }).click();
+  await expect(page).toHaveURL(/\/register\?next=/);
+  const next = new URL(page.url()).searchParams.get("next")!;
+  expect(new URL(next, "https://x.test").searchParams.get("title")).toBe(title);
+  await expect(page.getByText("Your study title will be waiting for you.")).toBeVisible();
+});
+
+test("the Literature page opens on one search box, with the filters folded", async ({ page }) => {
+  await page.goto("/literature");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Find the literature");
+  await expect(page.getByRole("list", { name: "Example searches" }).getByRole("button").first()).toBeVisible();
+  await expect(page.getByLabel("Author", { exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "More filters" }).click();
+  await expect(page.getByLabel("Author", { exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "PubMed" })).toBeVisible();
+  await expectHealthyPage(page, watchErrors(page));
+});
+
 test("the homepage works out a sample size, and the calculator opens with the same values", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("tab", { name: "Find papers", exact: true }).focus();

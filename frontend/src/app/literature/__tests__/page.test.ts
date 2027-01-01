@@ -7,7 +7,8 @@ import LiteraturePage, { metadata } from "../page";
 const getCurrentProfile = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/profile", () => ({ getCurrentProfile }));
 vi.mock("@/components/app/signed-in-frame", () => ({ SignedInFrame: ({ children }: { children: ReactNode }) => children }));
-vi.mock("@/components/literature/explorer", () => ({ LiteratureExplorer: () => createElement("form", { "aria-label": "Search" }) }));
+// The search stands in: given the top of the visitor's page, it draws the headline as the real one does (components/literature/__tests__).
+vi.mock("@/components/literature/explorer", () => ({ LiteratureExplorer: ({ top }: { top?: { title: string } }) => createElement("form", { "aria-label": "Search" }, top && createElement("h1", null, top.title)) }));
 // The page is drawn on every visit. A file read then works on a computer with the whole project, and can fail on the server.
 vi.mock("node:fs", async (original) => {
   const refuse = () => { throw new Error("The Literature page read a file while it was drawn."); };
@@ -15,7 +16,7 @@ vi.mock("node:fs", async (original) => {
   return { ...fs, default: fs };
 });
 
-const render = async () => renderToStaticMarkup(await LiteraturePage());
+const render = async () => renderToStaticMarkup(await LiteraturePage({}));
 const inHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 const jsonLd = (html: string) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]) as Record<string, unknown>);
 

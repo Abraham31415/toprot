@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BookOpenCheck, CheckSquare, Send, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
 import { send as sendEvent } from "@/components/analytics/tracker";
 import { countSendDuplicates, createProjectForSaving, getLiteratureContext, getSaveTargets, saveWorksToStudy, startSearchSend, type LiteratureContext } from "@/app/literature/actions";
@@ -15,6 +15,7 @@ import { normalizeDoi, personToString } from "@/lib/refs/model";
 import { EMPTY, apiQuery, chaseForm, chosenDbs, limitsText, typedText, externalSearches, logEntries, typeLabels, inProject, pageCount, sameWork, searchFromUrl, searchToUrl, type Chase, type Form, type Snapshot } from "@/lib/literature/explorer-state";
 import { PageError, RANKED_TOP, SEND_MAX, SEND_PAGE_SIZE, collectSearch, dedupeForSend, saveInBatches, sendCollectionName, sendSummary, type SendTally } from "@/lib/literature/send-search";
 import { Hint } from "@/components/ds/hint";
+import { Container } from "@/components/ds/layout";
 import { FullText } from "@/components/literature/full-text";
 import { QuestionSearch, type QuestionRun } from "@/components/literature/question-search";
 import { ambiguousTerm, withMeaning } from "@/lib/literature/abbreviations";
@@ -59,8 +60,17 @@ function citationLine(w: Work) {
   return [w.journal, w.year, [vol, w.pages].filter(Boolean).join(":")].filter(Boolean).join(". ");
 }
 
-/** `s2Key`: whether a Semantic Scholar key is configured, which decides whether it is in the default set of databases. */
-export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
+const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(""));
+
+/** The headline over the search and the topics under it, on the page a visitor sees. */
+export type ExplorerTop = { title: string; accent: string; lead: string; examples: string[] };
+
+/**
+ * `s2Key`: whether a Semantic Scholar key is configured, which decides whether it is in the default set of databases. With `top`, the
+ * search opens the page: a large headline, one box, example topics, and the sources and filters folded. `searching`: the address already
+ * holds a search, so the opening starts in its smaller form.
+ */
+export function LiteratureExplorer({ s2Key = false, top, searching = false }: { s2Key?: boolean; top?: ExplorerTop; searching?: boolean }) {
   const defaults = defaultDbs(s2Key);
   const [source, setSource] = useState<SearchSource>("all");
   const [form, setForm] = useState<Form>(EMPTY);
@@ -99,6 +109,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
   const [chase, setChase] = useState<Chase | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  /** Whether a search has run. The opening then makes room for the results, and stays that way. */
+  const [searched, setSearched] = useState(searching);
   /** Which result shows its extra actions on a phone, and which panel of the selection bar is open. */
   const [moreFor, setMoreFor] = useState<string | null>(null);
   const [panel, setPanel] = useState<"export" | "save" | null>(null);
@@ -122,7 +134,7 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     abortRef.current?.abort();
     const ctl = new AbortController();
     abortRef.current = ctl;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setSearched(true);
     const q = apiQuery(snap, page, 20, defaults);
     if (snap.source === "all" && studyRef.current && !snap.form.ownOrder) q.set("study", studyRef.current);
     lastSnap.current = snap;
@@ -335,6 +347,13 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     if (saved.saved) getLiteratureContext(sid).then((c) => setContext(c)).catch(() => {});
   }
 
+  /** An example topic searches at once, on all databases and with nothing else filled in. */
+  const searchExample = (keywords: string) => {
+    const snap: Snapshot = { source: "all", form: { ...EMPTY, keywords }, chase: null };
+    setSource(snap.source); setForm(snap.form); setChase(null);
+    void runSnap(snap, 1, "push");
+  };
+
   /** Runs the current search on another database (or all of them), as a new search. */
   const switchTo = (alt: SearchSource) => {
     const snap: Snapshot = { source: alt, form, chase: alt === "openalex" ? chase : null };
@@ -472,6 +491,8 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
     info.filters.studyType ? !!form.studyType : info.filters.articleType && !!form.articleType,
     source === "all" && !!form.dbs,
     source === "openalex" && !!form.country, source === "openalex" && form.excludeRetracted, form.sort !== "relevance",
+    // On the visitor's page the source tabs are folded too.
+    !!top && source !== "all",
   ].filter(Boolean).length;
   const typeOptions = source === "openalex" ? ARTICLE_TYPES.openalex : source === "crossref" ? ARTICLE_TYPES.crossref : [];
   const pages = result ? pageCount(result) : 1;
@@ -484,107 +505,98 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
   const unclear = useMemo(() => (result && shown && !shown.form.advanced && !shown.chase ? ambiguousTerm(shown.form.keywords, result.works) : null), [result, shown]);
   const orderedFor = studies.find((x) => x.id === shownStudy)?.title;
 
-  return (
-    <div>
-      {fromStudy && studies.some((st) => st.id === fromStudy) && (
-        <p className="mb-3 text-sm"><Link href={`/studies/${fromStudy}/references`} className="inline-flex items-center gap-1 text-cobalt underline"><ChevronLeft className="h-4 w-4" aria-hidden="true" />Back to {studies.find((st) => st.id === fromStudy)?.title}</Link></p>
-      )}
-      <div role="tablist" aria-label="Source" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap">
-        {(["all", ...SOURCE_ORDER] as SearchSource[]).map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => {
-              const nextChase = s === "openalex" ? chase : null;
-              setSource(s); setResult(null); setError(null); setFailed(null); setChase(nextChase);
-              window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source: s, form, chase: nextChase }, 1, studyRef.current)}`);
-            }}
-            className={`shrink-0 rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
-            {s === "all" ? "All" : SOURCE_INFO[s].name}
-          </button>
-        ))}
-      </div>
-      <p className="mt-2 text-sm text-navy/70">{info.blurb}</p>
-      {(source === "all" || source === "pubmed") && <QuestionSearch signedIn={signedIn} loginHref={`/login?next=${encodeURIComponent("/literature")}`} onRun={runQuestion} />}
-
-      <form onSubmit={(e) => { e.preventDefault(); setFiltersOpen(false); void run(1); }} className="mt-4 rounded-xl border border-line bg-white p-4" aria-label="Search">
-        {source === "pubmed" && (
-          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-            <label className="flex items-center gap-2 text-sm font-medium text-navy">
-              <input type="checkbox" checked={form.advanced} onChange={(e) => set("advanced", e.target.checked)} /> Advanced query (PubMed syntax)
-            </label>
-            <Hint label={form.advanced ? "Advanced query" : "Keywords"}>{form.advanced
-              ? <>Sent to PubMed exactly as typed: MeSH, field tags, quotes, brackets and truncation all work. You can paste a strategy built in PubMed&apos;s Advanced Search. The year, study type and free full text filters are added with AND.</>
-              : <>Keywords keep quotes, brackets, AND, OR, NOT and *. Use the advanced query for MeSH and field tags.</>}</Hint>
-          </div>
-        )}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          {advanced ? (
-            <div className="min-w-0 flex-1">
-              <label htmlFor="lit-query" className="block text-xs font-medium text-navy/70">PubMed query</label>
-              <textarea id="lit-query" rows={4} spellCheck={false} className={`${input} font-mono`} value={form.query} onChange={(e) => set("query", e.target.value)} maxLength={4000} placeholder={ADVANCED_EXAMPLE} />
-            </div>
-          ) : (
-            <div className="min-w-0 flex-1">
-              <label htmlFor="lit-keywords" className="block text-xs font-medium text-navy/70">Keywords or a question</label>
-              <input id="lit-keywords" type="search" enterKeyHint="search" className={input} value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={MAX_KEYWORDS} />
-            </div>
-          )}
-          <button type="submit" disabled={loading} aria-busy={loading} className={`inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark sm:w-40 ${loading ? "" : "disabled:opacity-60"}`}>{loading ? <ButtonLogo variant="dark" /> : <Search className="h-4 w-4" aria-hidden="true" />}{loading ? "Searching..." : "Search"}</button>
-        </div>
-        <button type="button" aria-expanded={filtersOpen} aria-controls="lit-filters" onClick={() => setFiltersOpen((o) => !o)} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-cobalt sm:hidden">
-          <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Fields and filters{activeFilters ? ` (${activeFilters})` : ""}
-          <ChevronDown className={`h-4 w-4 transition-transform ${filtersOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+  const submit = (e: FormEvent) => { e.preventDefault(); setFiltersOpen(false); void run(1); };
+  const sourceTabs = (
+    <div role="tablist" aria-label="Source" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap">
+      {(["all", ...SOURCE_ORDER] as SearchSource[]).map((s) => (
+        <button key={s} type="button" role="tab" aria-selected={source === s} onClick={() => {
+            const nextChase = s === "openalex" ? chase : null;
+            setSource(s); setResult(null); setError(null); setFailed(null); setChase(nextChase);
+            window.history.replaceState(null, "", `${window.location.pathname}?${searchToUrl({ source: s, form, chase: nextChase }, 1, studyRef.current)}`);
+          }}
+          className={`shrink-0 rounded-md border px-4 py-2 text-sm font-medium ${source === s ? "border-cobalt bg-cobalt text-white" : "border-navy/25 bg-white text-navy hover:border-cobalt"}`}>
+          {s === "all" ? "All" : SOURCE_INFO[s].name}
         </button>
-        <div id="lit-filters" className={filtersOpen ? "mt-3" : "mt-3 hidden sm:block"}>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {!advanced && ([["title", "Title words"], ["author", source === "pubmed" ? "Author (Surname Initials)" : "Author"], ["journal", "Journal"], ["doi", "DOI"]] as const).map(([k, label]) => (
-              <div key={k} className="min-w-0">
-                <label htmlFor={`lit-${k}`} className="block text-xs font-medium text-navy/70">{label}</label>
-                <input id={`lit-${k}`} className={input} value={form[k]} onChange={(e) => set(k, e.target.value)} maxLength={200} />
-              </div>
-            ))}
-            <div className="grid min-w-0 grid-cols-2 gap-2">
-              <div><label htmlFor="lit-from" className="block text-xs font-medium text-navy/70">Year from</label><input id="lit-from" inputMode="numeric" className={input} value={form.yearFrom} onChange={(e) => set("yearFrom", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
-              <div><label htmlFor="lit-to" className="block text-xs font-medium text-navy/70">Year to</label><input id="lit-to" inputMode="numeric" className={input} value={form.yearTo} onChange={(e) => set("yearTo", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
-            </div>
-            {source === "all" && (
-              <fieldset className="min-w-0 sm:col-span-2 lg:col-span-3">
-                <legend className="block text-xs font-medium text-navy/70">Databases</legend>
-                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-                  {SOURCE_ORDER.map((d) => {
-                    const on = chosenDbs(form.dbs, defaults).includes(d);
-                    return (
-                      <label key={d} className="flex items-center gap-2 text-sm text-navy">
-                        <input type="checkbox" checked={on} onChange={() => { const now = chosenDbs(form.dbs, defaults); const next = on ? now.filter((x) => x !== d) : [...now, d]; if (next.length) set("dbs", SOURCE_ORDER.filter((x) => next.includes(x)).join(",")); }} /> {SOURCE_INFO[d].name}
-                      </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            )}
-            {info.filters.studyType ? (
-              <div><label htmlFor="lit-study" className="block text-xs font-medium text-navy/70">Study type (assigned by PubMed)</label>
-                <select id="lit-study" className={input} value={form.studyType} onChange={(e) => set("studyType", e.target.value)}><option value="">Any</option>{PUBMED_STUDY_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-            ) : info.filters.articleType && (
-              <div><label htmlFor="lit-type" className="block text-xs font-medium text-navy/70">Work type</label>
-                <select id="lit-type" className={input} value={form.articleType} onChange={(e) => set("articleType", e.target.value)}><option value="">Any</option>{typeOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-            )}
-            {source === "openalex" && (
-              <div><label htmlFor="lit-country" className="block text-xs font-medium text-navy/70">Author country</label>
-                <select id="lit-country" className={input} value={form.country} onChange={(e) => set("country", e.target.value)}><option value="">Any</option>{COUNTRY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-            )}
-            {info.filters.sort && (
-              <div><label htmlFor="lit-sort" className="block text-xs font-medium text-navy/70">Sort by</label>
-                <select id="lit-sort" className={input} value={form.sort} onChange={(e) => set("sort", e.target.value)}><option value="relevance">Relevance</option>{info.filters.newest && <option value="newest">Newest first</option>}{info.filters.cited && <option value="cited">Most cited</option>}</select></div>
-            )}
+      ))}
+    </div>
+  );
+  const blurb = <p className="mt-2 text-sm text-navy/70">{info.blurb}</p>;
+  const advancedToggle = source === "pubmed" && (
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+      <label className="flex items-center gap-2 text-sm font-medium text-navy">
+        <input type="checkbox" checked={form.advanced} onChange={(e) => set("advanced", e.target.checked)} /> Advanced query (PubMed syntax)
+      </label>
+      <Hint label={form.advanced ? "Advanced query" : "Keywords"}>{form.advanced
+        ? <>Sent to PubMed exactly as typed: MeSH, field tags, quotes, brackets and truncation all work. You can paste a strategy built in PubMed&apos;s Advanced Search. The year, study type and free full text filters are added with AND.</>
+        : <>Keywords keep quotes, brackets, AND, OR, NOT and *. Use the advanced query for MeSH and field tags.</>}</Hint>
+    </div>
+  );
+  const queryBox = <textarea id="lit-query" rows={4} spellCheck={false} className={`${input} font-mono`} value={form.query} onChange={(e) => set("query", e.target.value)} maxLength={4000} placeholder={ADVANCED_EXAMPLE} />;
+  const fields = (
+    <>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {!advanced && ([["title", "Title words"], ["author", source === "pubmed" ? "Author (Surname Initials)" : "Author"], ["journal", "Journal"], ["doi", "DOI"]] as const).map(([k, label]) => (
+          <div key={k} className="min-w-0">
+            <label htmlFor={`lit-${k}`} className="block text-xs font-medium text-navy/70">{label}</label>
+            <input id={`lit-${k}`} className={input} value={form[k]} onChange={(e) => set(k, e.target.value)} maxLength={200} />
           </div>
-          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-            <label className={`flex items-center gap-2 text-sm ${info.filters.openAccess ? "text-navy" : "text-navy/40"}`} title={info.filters.openAccess ? undefined : `${info.name} does not record open access reliably`}>
-              <input type="checkbox" disabled={!info.filters.openAccess} checked={form.openAccess && info.filters.openAccess} onChange={(e) => set("openAccess", e.target.checked)} /> Open access only
-            </label>
-            {canFullText && <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.fullText} onChange={(e) => set("fullText", e.target.checked)} /> Search full texts in Europe PMC</label>}
-            {source === "openalex" && <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.excludeRetracted} onChange={(e) => set("excludeRetracted", e.target.checked)} /> Leave out retracted papers</label>}
-          </div>
+        ))}
+        <div className="grid min-w-0 grid-cols-2 gap-2">
+          <div><label htmlFor="lit-from" className="block text-xs font-medium text-navy/70">Year from</label><input id="lit-from" inputMode="numeric" className={input} value={form.yearFrom} onChange={(e) => set("yearFrom", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
+          <div><label htmlFor="lit-to" className="block text-xs font-medium text-navy/70">Year to</label><input id="lit-to" inputMode="numeric" className={input} value={form.yearTo} onChange={(e) => set("yearTo", e.target.value.replace(/\D/g, "").slice(0, 4))} /></div>
         </div>
-      </form>
+        {source === "all" && (
+          <fieldset className="min-w-0 sm:col-span-2 lg:col-span-3">
+            <legend className="block text-xs font-medium text-navy/70">Databases</legend>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              {SOURCE_ORDER.map((d) => {
+                const on = chosenDbs(form.dbs, defaults).includes(d);
+                return (
+                  <label key={d} className="flex items-center gap-2 text-sm text-navy">
+                    <input type="checkbox" checked={on} onChange={() => { const now = chosenDbs(form.dbs, defaults); const next = on ? now.filter((x) => x !== d) : [...now, d]; if (next.length) set("dbs", SOURCE_ORDER.filter((x) => next.includes(x)).join(",")); }} /> {SOURCE_INFO[d].name}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+        {info.filters.studyType ? (
+          <div><label htmlFor="lit-study" className="block text-xs font-medium text-navy/70">Study type (assigned by PubMed)</label>
+            <select id="lit-study" className={input} value={form.studyType} onChange={(e) => set("studyType", e.target.value)}><option value="">Any</option>{PUBMED_STUDY_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+        ) : info.filters.articleType && (
+          <div><label htmlFor="lit-type" className="block text-xs font-medium text-navy/70">Work type</label>
+            <select id="lit-type" className={input} value={form.articleType} onChange={(e) => set("articleType", e.target.value)}><option value="">Any</option>{typeOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+        )}
+        {source === "openalex" && (
+          <div><label htmlFor="lit-country" className="block text-xs font-medium text-navy/70">Author country</label>
+            <select id="lit-country" className={input} value={form.country} onChange={(e) => set("country", e.target.value)}><option value="">Any</option>{COUNTRY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+        )}
+        {info.filters.sort && (
+          <div><label htmlFor="lit-sort" className="block text-xs font-medium text-navy/70">Sort by</label>
+            <select id="lit-sort" className={input} value={form.sort} onChange={(e) => set("sort", e.target.value)}><option value="relevance">Relevance</option>{info.filters.newest && <option value="newest">Newest first</option>}{info.filters.cited && <option value="cited">Most cited</option>}</select></div>
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+        <label className={`flex items-center gap-2 text-sm ${info.filters.openAccess ? "text-navy" : "text-navy/40"}`} title={info.filters.openAccess ? undefined : `${info.name} does not record open access reliably`}>
+          <input type="checkbox" disabled={!info.filters.openAccess} checked={form.openAccess && info.filters.openAccess} onChange={(e) => set("openAccess", e.target.checked)} /> Open access only
+        </label>
+        {canFullText && <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.fullText} onChange={(e) => set("fullText", e.target.checked)} /> Search full texts in Europe PMC</label>}
+        {source === "openalex" && <label className="flex items-center gap-2 text-sm text-navy"><input type="checkbox" checked={form.excludeRetracted} onChange={(e) => set("excludeRetracted", e.target.checked)} /> Leave out retracted papers</label>}
+      </div>
+    </>
+  );
+  const fromQuestion = (source === "all" || source === "pubmed") && <QuestionSearch signedIn={signedIn} loginHref={`/login?next=${encodeURIComponent("/literature")}`} onRun={runQuestion} />;
+  const filtersButton = (look: string, label: string) => (
+    <button type="button" aria-expanded={filtersOpen} aria-controls="lit-filters" onClick={() => setFiltersOpen((o) => !o)} className={look}>
+      <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {label}{activeFilters ? ` (${activeFilters})` : ""}
+      <ChevronDown className={`h-4 w-4 transition-transform ${filtersOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+    </button>
+  );
+  const searchIcon = loading ? <ButtonLogo variant="dark" /> : <Search className="h-4 w-4" aria-hidden="true" />;
+  const searchText = loading ? "Searching..." : "Search";
+
+  const results = (
+    <>
       {form.question.trim() && !chase && (
         <p className="mt-2 flex items-start gap-1 text-xs text-navy/70">
           <span className="min-w-0 flex-1">From your question: <span className="text-navy">{form.question}</span></span>
@@ -885,7 +897,96 @@ export function LiteratureExplorer({ s2Key = false }: { s2Key?: boolean }) {
           </div>
         </section>
       )}
+    </>
+  );
 
+  if (top) {
+    const names = (source === "all" ? chosenDbs(form.dbs, defaults) : [source]).map((d) => SOURCE_INFO[d].name);
+    return (
+      <>
+        <section aria-labelledby="page-title" className="bg-[linear-gradient(to_bottom,var(--color-soft),var(--color-canvas)_70%)]">
+          <Container className={searched ? "pt-6" : "pb-4 pt-9 sm:pt-12"}>
+            <div className="mx-auto max-w-3xl text-center">
+              <h1 id="page-title" className={searched ? "type-page" : "type-hero"}>{top.title} <span className={searched ? "text-primary" : "text-primary sm:block"}>{top.accent}</span></h1>
+              {!searched && <p className="type-lead mx-auto mt-5 max-w-2xl">{top.lead}</p>}
+              {/* Also a plain form, so a search typed before the page's scripts have loaded still runs. */}
+              <form action="/literature" method="get" onSubmit={submit} aria-label="Search" className={searched ? "mt-4" : "mt-8"}>
+                <div className="rounded-[1.25rem] border border-line-strong bg-surface p-3 text-left shadow-raised transition focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15 sm:p-4">
+                  {advanced ? (
+                    <div>
+                      <label htmlFor="lit-query" className="block text-xs font-medium text-navy/70">PubMed query</label>
+                      {queryBox}
+                    </div>
+                  ) : (
+                    <>
+                      <label htmlFor="lit-keywords" className="sr-only">Keywords or a question</label>
+                      <input id="lit-keywords" name="keywords" type="search" enterKeyHint="search" placeholder="Topic, keywords or question" value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={MAX_KEYWORDS}
+                        className="block w-full min-w-0 bg-transparent px-2 py-1.5 text-lg leading-snug text-ink outline-none placeholder:text-ink-muted sm:text-xl" />
+                    </>
+                  )}
+                  <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-3 ${searched ? "mt-2" : "mt-4"}`}>
+                    <p className="px-2 text-sm text-ink-muted">Searches {list(names)}</p>
+                    <button type="submit" disabled={loading} aria-busy={loading} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-primary px-6 text-[15px] font-medium text-white transition hover:bg-primary-hover max-sm:w-full ${loading ? "" : "disabled:opacity-60"}`}>{searchIcon}{searchText}</button>
+                  </div>
+                </div>
+                {!searched && (
+                  <ul aria-label="Example searches" className="mt-4 flex flex-wrap justify-center gap-2.5">
+                    {top.examples.map((q) => (
+                      <li key={q} className="max-w-full">
+                        <button type="button" onClick={() => searchExample(q)} className="min-h-11 rounded-full border border-line bg-surface px-4 py-2 text-sm leading-snug text-ink-soft shadow-card transition hover:border-primary/40 hover:text-primary">{q}</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-x-6">
+                  {filtersButton("inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-primary", "More filters")}
+                  <div className="text-left has-[section]:w-full [&>button]:mt-0 [&>button]:min-h-11">{fromQuestion}</div>
+                </div>
+                <div id="lit-filters" className={filtersOpen ? "mt-2 rounded-xl border border-line bg-white p-4 text-left shadow-card" : "hidden"}>
+                  {sourceTabs}
+                  {blurb}
+                  <div className="mt-3">{advancedToggle}{fields}</div>
+                </div>
+              </form>
+            </div>
+          </Container>
+        </section>
+        <Container className="pb-16">{results}</Container>
+      </>
+    );
+  }
+
+  return (
+    <div>
+      {fromStudy && studies.some((st) => st.id === fromStudy) && (
+        <p className="mb-3 text-sm"><Link href={`/studies/${fromStudy}/references`} className="inline-flex items-center gap-1 text-cobalt underline"><ChevronLeft className="h-4 w-4" aria-hidden="true" />Back to {studies.find((st) => st.id === fromStudy)?.title}</Link></p>
+      )}
+      {sourceTabs}
+      {blurb}
+      {fromQuestion}
+
+      <form onSubmit={submit} className="mt-4 rounded-xl border border-line bg-white p-4" aria-label="Search">
+        {advancedToggle}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          {advanced ? (
+            <div className="min-w-0 flex-1">
+              <label htmlFor="lit-query" className="block text-xs font-medium text-navy/70">PubMed query</label>
+              {queryBox}
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <label htmlFor="lit-keywords" className="block text-xs font-medium text-navy/70">Keywords or a question</label>
+              <input id="lit-keywords" type="search" enterKeyHint="search" className={input} value={form.keywords} onChange={(e) => set("keywords", e.target.value)} maxLength={MAX_KEYWORDS} />
+            </div>
+          )}
+          <button type="submit" disabled={loading} aria-busy={loading} className={`inline-flex items-center justify-center gap-2 rounded-md bg-cobalt px-5 py-2.5 text-sm font-medium text-white hover:bg-cobalt-dark sm:w-40 ${loading ? "" : "disabled:opacity-60"}`}>{searchIcon}{searchText}</button>
+        </div>
+        {filtersButton("mt-3 inline-flex items-center gap-1 text-sm font-medium text-cobalt sm:hidden", "Fields and filters")}
+        <div id="lit-filters" className={filtersOpen ? "mt-3" : "mt-3 hidden sm:block"}>
+          {fields}
+        </div>
+      </form>
+      {results}
     </div>
   );
 }
