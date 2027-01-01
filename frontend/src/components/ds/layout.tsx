@@ -51,13 +51,16 @@ export function Divider({ className = "" }: { className?: string }) {
   return <hr className={`border-0 border-t border-line ${className}`} />;
 }
 
-/** The heading block at the top of a page: optional breadcrumbs, eyebrow, title, a short lead and actions. */
+/**
+ * The heading block at the top of a page: optional breadcrumbs, eyebrow, title, a short lead and actions. Give an eyebrow only when it says
+ * something the menu and the title do not ("Legal" above "Privacy policy"). Without one the title sits closer to the menu.
+ */
 export function PageHeader({ title, lead, eyebrow, actions, breadcrumbs, align = "left", id = "page-title" }: {
   title: ReactNode; lead?: ReactNode; eyebrow?: string; actions?: ReactNode; breadcrumbs?: Crumb[]; align?: "left" | "center"; id?: string;
 }) {
   const centre = align === "center";
   return (
-    <Container className="pb-8 pt-10 sm:pt-14">
+    <Container className={`pb-8 ${eyebrow || breadcrumbs ? "pt-10 sm:pt-14" : "pt-7 sm:pt-9"}`}>
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} className="mb-4" />}
       <div className={centre ? "mx-auto max-w-3xl text-center" : "max-w-3xl"}>
         {eyebrow && <p className="type-eyebrow mb-2">{eyebrow}</p>}

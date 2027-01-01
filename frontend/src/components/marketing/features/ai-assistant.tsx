@@ -1,6 +1,5 @@
 import { ArrowDown, ArrowRight, BadgeCheck, BookMarked, BrainCircuit, Check, Copy, FileText, FlaskConical, Info, Library, Newspaper, Search, Sparkles, X, type LucideIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
-import { Breadcrumbs } from "@/components/ds/breadcrumbs";
 import { ButtonLink } from "@/components/ds/button";
 import { Container } from "@/components/ds/layout";
 import { START } from "@/components/marketing/study-fit";
@@ -64,14 +63,13 @@ const Summary = ({ dark = false }: { dark?: boolean }) => (
   </div>
 );
 
-/** The top of the page, in place of the one the other features share: the headline over a box that takes a real question. */
+/** The top of the page, in place of the one the other features share: the headline over a box that takes a real question. No trail: the menu marks this page. */
 export function AssistantTop({ page }: { page: FeaturePage }) {
   const at = page.h1.indexOf(" that ");
   return (
     <section aria-labelledby="page-title" className="bg-[linear-gradient(to_bottom,var(--color-soft),var(--color-canvas)_70%)]">
-      <Container className="pb-4 pt-5 sm:pt-6">
-        <Breadcrumbs items={[{ label: "Features", href: "/features" }, { label: page.name }]} />
-        <div className="mx-auto mt-9 max-w-3xl text-center sm:mt-12">
+      <Container className="pb-4 pt-9 sm:pt-12">
+        <div className="mx-auto max-w-3xl text-center">
           <h1 id="page-title" className="type-hero">{page.h1.slice(0, at)} <span className="text-primary sm:block">{page.h1.slice(at + 1)}</span></h1>
           <p className="type-lead mx-auto mt-5 max-w-2xl">{page.lead}</p>
           <div className="mt-8"><AskBox databases={list(DATABASES)} examples={TASK_EXAMPLES.ask_literature} note="Your first question is free with an account." /></div>

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function AboutPage() {
   return (
     <PageShell>
-      <PageHeading eyebrow="About" title="Built for postgraduate and clinical researchers" />
+      <PageHeading title="Built for postgraduate and clinical researchers" />
       <Prose>
         <p>
           Writing a protocol, planning the analysis, building data collection forms and preparing an ethics submission
