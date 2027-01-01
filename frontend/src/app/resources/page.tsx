@@ -28,7 +28,6 @@ export default function ResourcesPage() {
   return (
     <PageShell>
       <PageHeader
-        eyebrow="Resources"
         title="Research guides and learning resources"
         lead="Plain-language guides on study design, statistics and writing, each one linked to the free tools that put it into practice."
       />

@@ -24,7 +24,7 @@ const HELP = [
 export default function ContactPage() {
   return (
     <PageShell>
-      <PageHeading eyebrow="Contact" title="Get in touch" lead="Questions, feedback, billing or a privacy request? Write to the ToProt team." />
+      <PageHeading title="Get in touch" lead="Questions, feedback, billing or a privacy request? Write to the ToProt team." />
       <Container className="pb-20">
         <div className="grid max-w-4xl gap-5 md:grid-cols-2">
           <Card padding="lg" className="flex flex-col gap-4">

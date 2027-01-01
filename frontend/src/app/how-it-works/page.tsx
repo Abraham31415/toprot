@@ -47,7 +47,6 @@ export default function HowItWorksPage() {
   return (
     <PageShell>
       <PageHeading
-        eyebrow="How it works"
         title="Enter your study once. Each stage builds on the last."
         lead="ToProt keeps your study in one structured place, so the protocol, the data, the dissertation and the paper stay consistent with each other."
       />
