@@ -4,24 +4,26 @@
 import { z } from "zod";
 import { DataError, MEASURES, ROLES, VALID_NAME, VAR_TYPES, type Dataset } from "./types";
 
+// What a stored version must look like. Texts have no length limit here: limits belong where a text is typed or imported, and a limit
+// on reading would lock people out of data they have already saved. encodeDataset checks the same shape, so what is saved can be opened.
 const VariableSchema = z.object({
   name: z.string().regex(VALID_NAME),
-  label: z.string().max(256).optional(),
+  label: z.string().optional(),
   type: z.enum(VAR_TYPES as [string, ...string[]]),
   measure: z.enum(MEASURES as [string, ...string[]]),
   role: z.enum(ROLES as [string, ...string[]]).optional(),
-  valueLabels: z.record(z.string().max(64), z.string().max(256)).optional(),
-  missingCodes: z.array(z.union([z.string().max(64), z.number()])).max(50).optional(),
+  valueLabels: z.record(z.string(), z.string()).optional(),
+  missingCodes: z.array(z.union([z.string(), z.number()])).optional(),
   validMin: z.number().optional(),
   validMax: z.number().optional(),
   decimals: z.number().int().min(0).max(12).optional(),
-  formula: z.string().max(2000).optional(),
-  protocolLink: z.string().max(500).optional(),
+  formula: z.string().optional(),
+  protocolLink: z.string().optional(),
 }).strict();
 
-export const VariablesSchema = z.array(VariableSchema).max(2000);
+export const VariablesSchema = z.array(VariableSchema);
 
-const CellSchema = z.union([z.number(), z.string().max(10000), z.null()]);
+const CellSchema = z.union([z.number(), z.string(), z.null()]);
 const DatasetSchema = z.object({ v: z.literal(1), variables: VariablesSchema, columns: z.array(z.array(CellSchema)) });
 
 /** Throws a DataError unless the dataset is well-formed: unique valid names, equal column lengths, cells consistent with types. */
@@ -70,6 +72,11 @@ async function pipe(bytes: Uint8Array, t: CompressionStream | DecompressionStrea
 export async function encodeDataset(d: Dataset): Promise<{ gz: Uint8Array; checksum: string; json: string }> {
   validateDataset(d);
   const json = canonicalJson(d);
+  // Read back as it will be stored (NaN becomes null, for one). The cells were checked above.
+  (JSON.parse(canonicalJson({ variables: d.variables, columns: [] })) as { variables: unknown[] }).variables.forEach((v, j) => {
+    const bad = VariableSchema.safeParse(v).error?.issues[0];
+    if (bad) throw new DataError(`The data cannot be saved: the "${String(bad.path[0] ?? "properties")}" of "${d.variables[j].name}" is not valid. Correct it in the Variables view.`);
+  });
   const checksum = await sha256Hex(json);
   const gz = await pipe(new TextEncoder().encode(json), new CompressionStream("gzip"));
   return { gz, checksum, json };
