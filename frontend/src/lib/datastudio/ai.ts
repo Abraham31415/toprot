@@ -30,7 +30,38 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 600);
 /** The task for a results section that covers every saved result linked to one objective. */
 export const OBJECTIVE_TASK =
   "Draft the results text for this objective as one or two paragraphs for a manuscript, covering every RESULT below in a logical order. " +
-  "Report each estimate with its confidence interval or p-value exactly as shown. Do not interpret beyond what the results show.";
+  "Report each estimate with its confidence interval or p-value. Do not interpret beyond what the results show.";
+
+// How text that goes into a dissertation or article is written. The explaining tasks (interpret, assumptions, next steps) keep the
+// plain instructions above: they are for the researcher's own understanding.
+const IN_THE_MANUSCRIPT =
+  "This text goes straight into a dissertation or journal article. Write it as an experienced researcher would. " +
+  "Where these rules differ from the ones above, follow these. Where the researcher asks for another style, follow the researcher, but never invent a number.";
+
+const RESULTS_STYLE = `${IN_THE_MANUSCRIPT}
+- Results section style: formal, past tense, third person. Report findings only. No interpretation, advice, recommendations, limitations, or remarks about what the output lacks or what should be confirmed.
+- Begin with how many were included, and how many had missing data if any did.
+- Continuous variables: mean (standard deviation) when roughly symmetrical. When clearly skewed, give the median (interquartile range, Q1 to Q3) first; the mean (standard deviation) may follow. Categorical variables: n (%).
+- Comparisons and associations: the direction, the estimate, its 95% confidence interval and the p-value. Write "no statistically significant difference", not "no difference".
+- Round for reading: usually one decimal place for means, standard deviations and percentages; two for ratios, coefficients and test statistics; three for p-values. Whole numbers stay whole.
+- Never work out a new figure, such as a difference, total or ratio, that the RESULT does not show.
+- Leave out standard errors, skewness, kurtosis, coefficients of variation, assumption tests and software, unless the researcher asks.
+- Call variables by their labels or in ordinary words, not by column names. Define each abbreviation once.
+- A warning that changes whether a finding can be trusted gets one short factual sentence. Say nothing about other warnings.`;
+
+const METHODS_STYLE = `${IN_THE_MANUSCRIPT}
+- Statistical methods subsection: formal, past tense. Say what was summarised or compared, with which measures and tests, and the confidence or significance level if the RESULT states it.
+- No findings, no interpretation, no advice.`;
+
+const CAPTION_STYLE = `${IN_THE_MANUSCRIPT}
+- Each caption is a short title saying what is shown and in whom, with the number included. Add a footnote only to define abbreviations or symbols.
+- No findings in sentences, no interpretation, no advice.`;
+
+/** The instructions for one task: the analyst's rules, and the writing style for text that goes into a manuscript. */
+export function analystSystem(task: AnalystTask | "objective"): string {
+  const style = task === "results" || task === "objective" ? RESULTS_STYLE : task === "methods" ? METHODS_STYLE : task === "caption" ? CAPTION_STYLE : null;
+  return style ? `${ANALYST_SYSTEM}\n\n${style}` : ANALYST_SYSTEM;
+}
 
 /** Rewrites a text so that every number in it comes from the RESULT. Used when the number check flags something. */
 export const FIX_SYSTEM = `${"You are correcting a draft written about statistical results that were computed by validated software."}
