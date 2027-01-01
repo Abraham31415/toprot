@@ -65,8 +65,20 @@ test("columns made in the Prepare panel are counted first, added, and saved as a
 
   await expect(page.getByText("2 unsaved steps")).toBeVisible();
   await expect(page.getByRole("columnheader", { name: /any_condition/ })).toContainText("New");
-  await page.getByRole("button", { name: "Save version" }).click();
+  // Analyses wait for a saved version. Saving from there says so, and keeps what was chosen.
+  await page.getByRole("button", { name: "Statistical Laboratory" }).click();
+  const menu = page.getByRole("combobox", { name: "All methods" });
+  if (await menu.isVisible()) await menu.selectOption({ label: "Frequency tables" });
+  else await page.getByRole("button", { name: "Frequency tables" }).click();
+  const method = page.getByRole("region", { name: "Frequency tables" }), any = method.getByRole("checkbox", { name: /any_condition/ });
+  await any.check();
+  await expect(method.getByText("Save your 2 unsaved steps to run analyses.")).toBeVisible();
+  await expect(method.getByRole("button", { name: "Run analysis" })).toBeDisabled();
+  await method.getByRole("button", { name: "Save version" }).click();
   await expect(page.getByRole("combobox", { name: "Version", exact: true }).locator("option:checked")).toHaveText("v2 (current)");
+  await expect(page.getByText("Saved as version 2.")).toBeVisible();
+  await expect(method.getByRole("button", { name: "Run analysis" })).toBeEnabled();
+  await expect(any).toBeChecked();
   const { data } = await adminClient().from("ds_versions").select("variables, operations").eq("dataset_id", datasetId).eq("version_no", 2).single();
   expect((data!.variables as { name: string; label?: string }[]).slice(5)).toMatchObject([{ name: "cataract_either", label: "Cataract: either eye" }, { name: "any_condition", label: "Any of: Stroke, Heart disease" }]);
   expect((data!.operations as { op: string }[]).map((o) => o.op)).toEqual(["compute", "compute"]);

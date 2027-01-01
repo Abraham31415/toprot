@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Lock, Play, RotateCcw, Wand2, X } from "lucide-react";
+import { Lock, Play, RotateCcw, Save, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ds";
 import Link from "next/link";
 import { CATEGORIES, METHODS, METHOD_BY_ID, type Field, type MethodDef } from "@/lib/datastudio/engine/registry";
@@ -18,8 +18,10 @@ export type RecentAnalysis = { id: string; title: string; method: string; config
 /** A planned analysis opened from the protocol: the method and inputs to start with, and the objective its result answers. */
 export type AnalysisPreset = { method: string; params: Record<string, unknown>; objectiveRef: string | null; objectiveLabel: string; note: string };
 
-export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, recent = [], preset, onClearPreset, roleDefaults }: {
+export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving = false, onSave, running, onRun, recent = [], preset, onClearPreset, roleDefaults }: {
   dataset: Dataset; tier: Tier; plan?: string; canRun: boolean; running: boolean; onRun: (method: string, params: Record<string, unknown>, link?: RunLink) => void; recent?: RecentAnalysis[];
+  /** Steps not saved yet. Analyses run on a saved version, so they wait until `onSave` has run. Without any, canRun false means read-only access. */
+  unsaved?: number; saving?: boolean; onSave?: () => void;
   /** Starts the form on a planned analysis. The panel is keyed by the preset, so a new one starts fresh. */
   preset?: AnalysisPreset | null; onClearPreset?: () => void;
   /** Inputs to start a method with when nothing is filled in yet: the protocol's outcome, exposures and covariates. */
@@ -60,7 +62,7 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, rec
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_1fr]">
       {/* Phones and tablets: run a recent analysis again, pick a common one, or choose from a menu, instead of scrolling the full list. */}
       <div className="space-y-3 lg:hidden">
         {again.length > 0 && (
@@ -150,8 +152,11 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, running, onRun, rec
         {error && <p role="alert" className="rounded-control border border-danger-line bg-danger-bg p-2 text-sm text-danger-ink">{error}</p>}
         <div className="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-3 bg-surface px-1 py-2 lg:static lg:py-0">
           <Button onClick={run} loading={running} disabled={!canRun || locked(def)} className="flex-1 sm:flex-none"><Play className="h-4 w-4" aria-hidden="true" />Run analysis</Button>
-          {!canRun && <span className="type-support">You have read-only access to this project.</span>}
-          <span className="type-caption hidden lg:inline">Ctrl+Enter</span>
+          {canRun ? <span className="type-caption hidden lg:inline">Ctrl+Enter</span>
+            : unsaved > 0 ? <>
+              <span className="type-support">Save your {unsaved === 1 ? "unsaved step" : `${unsaved} unsaved steps`} to run analyses.</span>
+              {onSave && <Button variant="secondary" onClick={onSave} loading={saving}><Save className="h-4 w-4" aria-hidden="true" />Save version</Button>}
+            </> : <span className="type-support">You have read-only access to this project.</span>}
         </div>
       </section>
     </div>

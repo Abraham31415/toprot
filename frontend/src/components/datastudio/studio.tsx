@@ -99,9 +99,9 @@ export function DataStudio(props: {
     if (!r.ok) { setMsg({ kind: "error", text: r.error }); return; }
     setBase(r.data.dataset); setMeta(r.data.version); setLimits(r.data.limits); setVersionId(r.data.version.id); setOps([]); setRedo([]);
   }, []);
-  /** Loads a version (the current one by default). Called from event handlers. */
-  const load = useCallback(async (vid?: string) => {
-    setLoading(true); setMsg(null);
+  /** Loads a version (the current one by default). Called from event handlers. After a save the screen stays, with what was chosen on it. */
+  const load = useCallback(async (vid?: string, stay = false) => {
+    if (!stay) { setLoading(true); setMsg(null); }
     accept(await loadDataset(studyId, datasetId, vid));
   }, [studyId, datasetId, accept]);
   useEffect(() => {
@@ -134,7 +134,7 @@ export function DataStudio(props: {
   }, [ops.length]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
+      if (saving || !(e.ctrlKey || e.metaKey) || (e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
       if (e.key === "z" && !e.shiftKey && ops.length) { e.preventDefault(); undo(); }
       else if ((e.key === "y" || (e.key === "z" && e.shiftKey)) && redo.length) { e.preventDefault(); redoOne(); }
       else if (e.key === "s" && ops.length && editable) { e.preventDefault(); void save(); }
@@ -155,14 +155,15 @@ export function DataStudio(props: {
   function undo() { setOps((cur) => { if (!cur.length) return cur; setRedo((r) => [cur[cur.length - 1], ...r]); return cur.slice(0, -1); }); }
   function redoOne() { setRedo((r) => { if (!r.length) return r; setOps((cur) => [...cur, r[0]]); return r.slice(1); }); }
   async function save() {
-    if (!meta || !ops.length) return;
+    if (!meta || !ops.length || saving) return;
     setSaving(true);
-    const r = await saveVersion(studyId, datasetId, meta.id, ops, desc);
-    setSaving(false);
-    if (!r.ok) { setMsg({ kind: "error", text: r.error }); return; }
-    setMsg({ kind: "ok", text: `Saved as version ${r.data.versionNo}.` }); setDesc("");
-    router.refresh();
-    await load();
+    try {
+      const r = await saveVersion(studyId, datasetId, meta.id, ops, desc);
+      if (!r.ok) { setMsg({ kind: "error", text: r.error }); return; }
+      setMsg({ kind: "ok", text: `Saved as version ${r.data.versionNo}.` }); setDesc("");
+      router.refresh();
+      await load(undefined, true);
+    } finally { setSaving(false); }
   }
   const canExport = useCallback(async (f: ExportFormat, what = "file") => {
     const r = await authorizeExport(studyId, f, `${props.datasetName}: ${what}`);
@@ -218,8 +219,8 @@ export function DataStudio(props: {
         {limits && <span className="type-caption">Plan: {limits.plan}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {ops.length > 0 && <span className="rounded-full bg-warning-bg px-2 py-0.5 text-xs font-medium text-warning-ink">{ops.length} unsaved step{ops.length === 1 ? "" : "s"}</span>}
-          <button type="button" onClick={undo} disabled={!ops.length} aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" className="rounded-control p-2 text-ink-soft hover:bg-hover disabled:opacity-40"><Undo2 className="h-4 w-4" /></button>
-          <button type="button" onClick={redoOne} disabled={!redo.length} aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)" className="rounded-control p-2 text-ink-soft hover:bg-hover disabled:opacity-40"><Redo2 className="h-4 w-4" /></button>
+          <button type="button" onClick={undo} disabled={!ops.length || saving} aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" className="rounded-control p-2 text-ink-soft hover:bg-hover disabled:opacity-40"><Undo2 className="h-4 w-4" /></button>
+          <button type="button" onClick={redoOne} disabled={!redo.length || saving} aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)" className="rounded-control p-2 text-ink-soft hover:bg-hover disabled:opacity-40"><Redo2 className="h-4 w-4" /></button>
           {editable && ops.length > 0 && <input value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={500} placeholder="Describe this change (optional)" aria-label="Change description" className="w-56 rounded-control border border-line-strong px-2 py-1.5 text-sm" />}
           {editable && <Button size="sm" onClick={save} loading={saving} disabled={!ops.length}><Save className="h-4 w-4" aria-hidden="true" />Save version</Button>}
         </div>
@@ -240,7 +241,7 @@ export function DataStudio(props: {
           ))}
         </nav>
 
-        <main className="min-w-0 rounded-card border border-line bg-surface p-4 shadow-card" aria-busy={loading}>
+        <main className="min-w-0 rounded-card border border-line bg-surface p-4 shadow-card" aria-busy={loading || saving} inert={saving}>
           {loading || !data ? (
             <p className="flex items-center gap-2 text-sm text-ink-soft" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Loading and verifying the dataset…</p>
           ) : section === "data" ? (
@@ -297,7 +298,7 @@ export function DataStudio(props: {
                 onRun={runPlanned}
                 onOpen={(it) => { if (it.result) { const a = analyses.find((x) => x.id === it.result!.id); if (a) { setCurrent(a); setSection("results"); } } }}
                 onRerun={(it) => { const a = it.result && analyses.find((x) => x.id === it.result!.id); if (a) void run(a.method, a.config, { replaces: a.id }); }} />
-              <AnalysisPanel key={panelKey} dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} running={running} onRun={run}
+              <AnalysisPanel key={panelKey} dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} unsaved={ops.length} saving={saving} onSave={save} running={running} onRun={run}
                 preset={preset} onClearPreset={() => setPreset(null)} roleDefaults={roles?.outcome ? (m) => rolePrefill(m, roles) : undefined}
                 recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
             </div>
