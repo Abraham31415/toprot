@@ -27,6 +27,7 @@ import { DataGrid } from "./data-grid";
 import { VariableView } from "./variables-view";
 import { ChecksPanel } from "./checks-panel";
 import { MissingView } from "./missing-view";
+import { PrepareLine, PreparePanel, useFindings } from "./prepare-panel";
 import type { CheckRule, SkipRule } from "@/lib/datastudio/checks";
 import { cleaningReport } from "@/lib/datastudio/cleaning-report";
 import { ProfileView } from "./profile-view";
@@ -85,6 +86,11 @@ export function DataStudio(props: {
   const [only, setOnly] = useState<{ label: string; rows: number[] } | null>(null);
   const showRows = (label: string, rows: number[]) => { setOnly({ label, rows }); setView("grid"); };
   const [links, setLinks] = useState(props.protocolVars?.links ?? props.plan?.mappings ?? []);
+  // "Prepare with AI": the panel beside the data, the form it can point to, and the column it just added.
+  const [preparing, setPreparing] = useState(false);
+  const [cleanForm, setCleanForm] = useState<Operation["op"]>("compute");
+  const [focus, setFocus] = useState<{ name: string; at: number } | null>(null);
+  const [rules, setRules] = useState(props.checks?.rules ?? []);
   const latest = props.versions[0];
   const viewingOld = !!versionId && versionId !== latest?.id;
 
@@ -110,6 +116,15 @@ export function DataStudio(props: {
   }, [base, ops]);
   const data = working.data;
   const editable = props.canWrite && !viewingOld;
+  // Columns made by the unsaved steps, marked in the grid. Undoing a step or saving clears its mark.
+  const added = useMemo(() => {
+    const had = new Set(base?.variables.map((v) => v.name)), renamed = new Set(ops.flatMap((o) => (o.op === "rename" ? [o.to] : [])));
+    return new Set(data?.variables.map((v) => v.name).filter((x) => !had.has(x) && !renamed.has(x)));
+  }, [base, data, ops]);
+  const panelOpen = preparing && editable && section === "data";
+  const prepareProtocol = useMemo(() => (props.protocolVars ? { ...props.protocolVars, links } : null), [props.protocolVars, links]);
+  const found = useFindings(editable ? data : null, props.checks?.skips, rules, prepareProtocol);
+  const showColumn = (name: string) => { setOnly(null); setView("grid"); setFocus((f) => ({ name, at: (f?.at ?? 0) + 1 })); };
 
   useEffect(() => {
     if (!ops.length) return;
@@ -215,8 +230,8 @@ export function DataStudio(props: {
       {msg && <p role={msg.kind === "error" ? "alert" : "status"} className={`rounded-control border p-2 text-sm ${msg.kind === "error" ? "border-danger-line bg-danger-bg text-danger-ink" : "border-success-line bg-success-bg text-success-ink"}`}>{msg.text}</p>}
       {working.error && <p role="alert" className="rounded-control border border-danger-line bg-danger-bg p-2 text-sm text-danger-ink">{working.error} Undo the last step.</p>}
 
-      <div className="grid gap-4 lg:grid-cols-[200px_1fr]">
-        <nav aria-label="Data Studio sections" className="flex gap-1 overflow-x-auto lg:flex-col">
+      <div className={`grid gap-4 ${panelOpen ? "lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[200px_minmax(0,1fr)_380px]" : "lg:grid-cols-[200px_1fr]"}`}>
+        <nav aria-label="Data Studio sections" className={`flex gap-1 overflow-x-auto ${panelOpen ? "lg:col-span-2 xl:col-span-1 xl:flex-col" : "lg:flex-col"}`}>
           {SECTIONS.map((s) => (
             <button key={s.id} type="button" onClick={() => setSection(s.id)} aria-current={section === s.id ? "page" : undefined}
               className={`flex items-center gap-2 whitespace-nowrap rounded-control px-3 py-2 text-left text-sm font-medium ${section === s.id ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover"}`}>
@@ -230,6 +245,7 @@ export function DataStudio(props: {
             <p className="flex items-center gap-2 text-sm text-ink-soft" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Loading and verifying the dataset…</p>
           ) : section === "data" ? (
             <div className="space-y-4">
+              {editable && <PrepareLine found={found.length} open={panelOpen} onToggle={() => { if (!panelOpen) setView("grid"); setPreparing(!panelOpen); }} />}
               <div role="tablist" aria-label="Data views" className="flex flex-wrap gap-1 border-b border-line">
                 {([["grid", "Data"], ["variables", "Variables"], ["profile", "Quality profile"], ["checks", "Checks"], ["missing", "Missing data"], ["clean", "Clean and transform"], ["history", "History"]] as [DataView, string][]).map(([k, l]) => (
                   <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setView(k)} className={`px-3 py-2 text-sm font-medium ${view === k ? "border-b-2 border-primary text-primary-hover" : "text-ink-soft hover:text-ink"}`}>{l}</button>
@@ -238,13 +254,13 @@ export function DataStudio(props: {
                   onDone={(notes) => setMsg({ kind: "ok", text: notes.length ? `Exported. ${notes.join(" ")}` : "Exported." })} />
                 <SaveToCloud label="Save CSV to cloud" convert="spreadsheet" make={async () => (await canExport("csv", "dataset")) ? { blob: new Blob([datasetToCsv(data)], { type: "text/csv" }), name: `${props.datasetName} v${meta?.version_no}.csv` } : null} />
               </div>
-              {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} only={only} onClearOnly={() => setOnly(null)} />}
+              {view === "grid" && <DataGrid dataset={data} editable={editable} onOps={addOps} only={only} onClearOnly={() => setOnly(null)} added={added} focus={focus} />}
               {view === "variables" && props.protocolVars && <ProtocolLinks studyId={studyId} datasetId={datasetId} columns={data.variables.map((v) => v.name)} protocol={{ ...props.protocolVars, links }} canWrite={props.canWrite} onChange={setLinks} />}
               {view === "variables" && <VariableView key={`${versionId}-${ops.length}`} studyId={studyId} dataset={data} editable={editable} onOps={addOps} />}
               {view === "profile" && <ProfileView dataset={data} datasetName={props.datasetName} canExport={(f) => canExport(f, "dictionary")} onShowRows={showRows} />}
-              {view === "checks" && <ChecksPanel studyId={studyId} datasetId={datasetId} dataset={data} initial={props.checks?.rules ?? []} skips={props.checks?.skips ?? []} canWrite={props.canWrite} editable={editable} onShowRows={showRows} onOps={addOps} />}
+              {view === "checks" && <ChecksPanel studyId={studyId} datasetId={datasetId} dataset={data} rules={rules} onRules={setRules} skips={props.checks?.skips ?? []} canWrite={props.canWrite} editable={editable} onShowRows={showRows} onOps={addOps} />}
               {view === "missing" && <MissingView dataset={data} onShowRows={showRows} />}
-              {view === "clean" && (editable ? <CleanPanel dataset={data} onAdd={(o) => addOps([o])} combine={limits && !limits.can_combine ? <p className="type-caption rounded-control border border-line p-2">Merging and appending datasets is part of Pro and above.</p> : <Combine studyId={studyId} datasetId={datasetId} datasets={props.datasets} rounds={props.rounds ?? {}} busy={!!ops.length} onDone={async (t) => { setMsg({ kind: "ok", text: t }); router.refresh(); await load(); }} onError={(t) => setMsg({ kind: "error", text: t })} />} /> : <p className="type-support">Cleaning needs editor access to the current version.</p>)}
+              {view === "clean" && (editable ? <CleanPanel key={cleanForm} start={cleanForm} dataset={data} onAdd={(o) => addOps([o])} combine={limits && !limits.can_combine ? <p className="type-caption rounded-control border border-line p-2">Merging and appending datasets is part of Pro and above.</p> : <Combine studyId={studyId} datasetId={datasetId} datasets={props.datasets} rounds={props.rounds ?? {}} busy={!!ops.length} onDone={async (t) => { setMsg({ kind: "ok", text: t }); router.refresh(); await load(); }} onError={(t) => setMsg({ kind: "error", text: t })} />} /> : <p className="type-support">Cleaning needs editor access to the current version.</p>)}
               {view === "history" && (
                 <div className="space-y-4">
                   {ops.length > 0 && (
@@ -300,6 +316,16 @@ export function DataStudio(props: {
               onRerun={async (a) => { if (!meta) return; setSection("results"); await run(a.method, a.config, { replaces: a.id }); }} />
           )}
         </main>
+        {data && editable && meta && (
+          <PreparePanel key={meta.id} open={panelOpen} onClose={() => setPreparing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} ops={ops} dataset={data} freePlan={limits?.plan === "free"} found={found}
+            skips={props.checks?.skips ?? []} rules={rules} onRules={setRules} protocol={prepareProtocol}
+            onAdd={(o, name) => { addOps(o); showColumn(name); }} onShowColumn={showColumn} onShowRows={showRows}
+            onGo={(to) => {
+              if (to === "analysis") { setSection("analyze"); return; }
+              if (to === "variables" || to === "checks") { setView(to); return; }
+              setCleanForm(to === "combine_datasets" ? "compute" : to); setView("clean");
+            }} />
+        )}
       </div>
     </div>
   );

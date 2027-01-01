@@ -1,3 +1,4 @@
+import { demoPrepare } from "../demo/prepare";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -264,5 +265,14 @@ describe("what the feature pages say matches the app", () => {
 
     const checklists = answer("manuscript-builder", /checklists/);
     for (const c of CHECKLISTS.filter((x) => !x.supersededBy)) expect(checklists, c.name).toMatch(new RegExp(`\\b${c.name} for `));
+  });
+});
+
+describe("preparing data on the Data Studio page", () => {
+  it("shows an example the app answers itself, with the counts it gets", () => {
+    const made = demoPrepare();
+    expect(made.names).toEqual(["cataract_either"]);
+    expect(made.counts.reduce((s, c) => s + c.n, 0)).toBe(180);
+    expect(made.rows.map((r) => r.made)).toEqual([1, 0, null, 1]);
   });
 });

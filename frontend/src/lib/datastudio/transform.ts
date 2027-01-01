@@ -2,7 +2,7 @@
 // version's history and replayed. apply() never mutates its input; it returns a new dataset and a one-line summary.
 
 import { z } from "zod";
-import { evaluate, parseExpr, referencedVariables } from "./expr";
+import { evaluate, MAX_EXPR, parseExpr, referencedVariables } from "./expr";
 import { summarize } from "./engine/describe";
 import { parseDate, parseNumber } from "./parse/infer";
 import { DataError, MEASURES, ROLES, VALID_NAME, VAR_TYPES, colIndex, isMissing, nRows, type Cell, type Dataset, type Variable, type VarType } from "./types";
@@ -23,12 +23,16 @@ export const OperationSchema = z.discriminatedUnion("op", [
       decimals: z.number().int().min(0).max(12).nullable().optional(), protocolLink: z.string().max(500).optional(),
     }).strict(),
   }),
-  z.object({ op: z.literal("compute"), name, expr: z.string().min(1).max(2000), label: z.string().max(256).optional(), overwrite: z.boolean().optional() }),
+  z.object({
+    op: z.literal("compute"), name, expr: z.string().min(1).max(MAX_EXPR), label: z.string().max(256).optional(), overwrite: z.boolean().optional(),
+    // What the new variable is, when the formula alone does not say: a yes/no answer with labels, or a date picked from other dates.
+    valueLabels: z.record(z.string().max(64), z.string().max(256)).optional(), measure: z.enum(MEASURES as [string, ...string[]]).optional(), type: z.literal("date").optional(),
+  }),
   z.object({
     op: z.literal("recode"), source: name, target: name,
     rules: z.array(z.object({ from: z.union([cellValue, z.object({ lo: z.number().nullable(), hi: z.number().nullable() })]), to: cellValue })).min(1).max(500),
     otherwise: z.union([z.literal("copy"), z.literal("missing"), z.object({ value: cellValue })]),
-    valueLabels: z.record(z.string().max(64), z.string().max(256)).optional(),
+    valueLabels: z.record(z.string().max(64), z.string().max(256)).optional(), label: z.string().max(256).optional(), measure: z.enum(MEASURES as [string, ...string[]]).optional(),
   }),
   z.object({ op: z.literal("replace"), name, find: cellValue, replace: cellValue }),
   z.object({ op: z.literal("filter_rows"), expr: z.string().min(1).max(2000) }),
@@ -148,10 +152,11 @@ export function apply(input: Dataset, raw: Operation): { dataset: Dataset; summa
       const vals: Cell[] = [];
       for (let i = 0; i < n; i++) vals.push(evaluate(tree, rowGetter(d, i)));
       const present = vals.filter((v) => v !== null);
-      const type: VarType = present.every((v) => typeof v === "number") ? "numeric" : "string";
-      const col = type === "string" ? vals.map((v) => (v === null ? null : String(v))) : vals;
+      let type: VarType = present.every((v) => typeof v === "number") ? "numeric" : "string";
+      let col = type === "string" ? vals.map((v) => (v === null ? null : String(v))) : vals;
+      if (op.type === "date" && type === "string") { col = convertColumn(col, "date").col; type = "date"; }
       const isBinary = type === "numeric" && present.every((v) => v === 0 || v === 1);
-      upsertColumn(d, op.name, { name: op.name, label: op.label, type, measure: type === "string" || isBinary ? "nominal" : "scale", role: "none", formula: op.expr }, col);
+      upsertColumn(d, op.name, { name: op.name, label: op.label, type, measure: (op.measure as Variable["measure"] | undefined) ?? (type === "string" || isBinary ? "nominal" : "scale"), role: "none", valueLabels: op.valueLabels, formula: op.expr }, col);
       return { dataset: d, summary: `Computed ${op.name} = ${op.expr} (${n - present.length} missing).` };
     }
     case "recode": {
@@ -175,8 +180,8 @@ export function apply(input: Dataset, raw: Operation): { dataset: Dataset; summa
       const type: VarType = present.every((c) => typeof c === "number") ? "numeric" : "string";
       const out = type === "string" ? col.map((c) => (c === null ? null : String(c))) : col;
       const usesRanges = op.rules.some((r) => r.from !== null && typeof r.from === "object");
-      const base: Variable = op.target === op.source ? { ...src, valueLabels: undefined, missingCodes: undefined } : { name: op.target, type, measure: usesRanges ? "ordinal" : "nominal", role: "none", label: src.label ? `${src.label} (recoded)` : undefined };
-      const measure = type === "string" ? "nominal" : base.measure === "scale" ? (usesRanges ? "ordinal" : "nominal") : base.measure;
+      const base: Variable = op.target === op.source ? { ...src, valueLabels: undefined, missingCodes: undefined } : { name: op.target, type, measure: usesRanges ? "ordinal" : "nominal", role: "none", label: op.label ?? (src.label ? `${src.label} (recoded)` : undefined) };
+      const measure = type !== "string" && op.measure ? (op.measure as Variable["measure"]) : type === "string" ? "nominal" : base.measure === "scale" ? (usesRanges ? "ordinal" : "nominal") : base.measure;
       upsertColumn(d, op.target, { ...base, name: op.target, type, measure, valueLabels: op.valueLabels }, out, j);
       return { dataset: d, summary: `Recoded ${op.source} into ${op.target}: ${changed} value(s) matched a rule.` };
     }

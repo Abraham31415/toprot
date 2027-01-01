@@ -19,8 +19,8 @@ const inp = "mt-1 w-full rounded-control border border-line-strong bg-surface px
 const num = (s: string) => (s.trim() === "" ? null : Number(s));
 
 /** Build, preview and add data-management steps. Nothing changes until the steps are saved as a new version. */
-export function CleanPanel({ dataset, onAdd, combine }: { dataset: Dataset; onAdd: (op: Operation) => void; combine?: React.ReactNode }) {
-  const [kind, setKind] = useState<OpKind>("compute");
+export function CleanPanel({ dataset, onAdd, combine, start = "compute" }: { dataset: Dataset; onAdd: (op: Operation) => void; combine?: React.ReactNode; /** The form to open on. */ start?: OpKind }) {
+  const [kind, setKind] = useState<OpKind>(start);
   const [f, setF] = useState<Record<string, string | boolean>>({});
   const [preview, setPreview] = useState<{ summary: string; rows: number; cols: number } | null>(null);
   const [error, setError] = useState<string | null>(null);

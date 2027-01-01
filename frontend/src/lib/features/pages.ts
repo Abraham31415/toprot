@@ -153,6 +153,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
     does: [
       { id: "files", title: "Opens the files you have", text: "Excel, CSV, JSON, Stata and SPSS, with labels kept from Stata and SPSS." },
       { id: "versions", title: "Every change is a new version", text: "Preview a step, save it, and go back to any earlier version." },
+      { id: "prepare", title: "Describe the column you need", text: "Say it in your own words. You see the formula and the counts first, and add it if it is right." },
       { id: "planned", title: "Your protocol's analyses, ready to run", text: "Run fills in the method and variables, and links the result to its objective." },
       { id: "methods", title: "40 statistical methods", text: "From Table 1 and chi-square to survival analysis. Which ones you can run depends on your plan." },
       { id: "charts", title: "Charts for your report", text: "Colour-blind safe or greyscale. Paid plans save them as SVG, or as PNG up to 600 dpi." },
@@ -187,6 +188,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
       { q: "When would I use Data Studio?", a: "When you have collected data for a thesis, an audit or a clinical study and need results for each objective. If you are not sure which test fits, a guide starts from your question and design. It also helps when you have to show how the data was cleaned and analysed." },
       { q: "Which statistical tests are included?", a: "Every plan has descriptive statistics, frequency tables, a normality check, chi-square with Fisher's exact test, t-tests, one-way ANOVA, Mann-Whitney, Wilcoxon, Kruskal-Wallis, correlation and Table 1. Pro adds regression, risk and odds ratios, diagnostic accuracy, ROC curves, reliability, agreement and meta-analysis. Advanced and Teams add Kaplan-Meier, Cox regression, multiple imputation, GEE and mixed models." },
       { q: "Does AI run the statistics?", a: "No. Analyses and charts use fixed statistical methods and never use AI credits. On paid plans, an optional AI analyst can explain a result in words. It receives the computed tables and variable names, not your rows of data, and its numbers are checked against the results." },
+      { q: "Can AI help me prepare the data?", a: "Yes, on paid plans. Describe a column or the checks you need, and AI proposes them from your column names, labels, ranges and counts. Your rows are not sent, and the answers used in a category are sent only if you agree. ToProt calculates every value, and nothing is added until you add it. Combining right and left eye columns, choosing the columns yourself and comparing with your protocol use no AI, and work on every plan." },
       { q: "How do I know the results are right?", a: "Most methods are tested automatically against reference values from SciPy, statsmodels, NumPy or R. Each result also lists its assumptions and warnings, so you can judge whether the method suits your data." },
       { q: "Can it replace SPSS or Stata?", a: "For the methods it includes, yes. It does not run your own R, Stata or Python code, and it has no repeated-measures ANOVA, factor analysis or survey weighting. Paid plans export the dataset to SPSS, Stata and R, so you can continue there." },
       { q: "Do I need a protocol in ToProt first?", a: "No. Create a project, import your data and start. With a protocol, your planned analyses are listed and its variables can be linked to your columns." },
@@ -198,7 +200,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
     calculators: ["chi-square-calculator", "two-sample-t-test", "odds-ratio-calculator", "descriptive-statistics", "simple-logistic-regression", "diagnostic-accuracy-calculator"],
     plans: {
       free: ["Common tests, such as t-tests and chi-square", "Table 1 for your report", "CSV export"],
-      paid: ["Regression, ROC curves and meta-analysis", "Excel, SPSS, Stata and REDCap files", "Charts as SVG or high-resolution PNG"],
+      paid: ["Regression, ROC curves and meta-analysis", "New columns from a description, with AI", "Excel, SPSS, Stata and REDCap files", "Charts as SVG or high-resolution PNG"],
     },
     closing: "Bring in your data.",
   },

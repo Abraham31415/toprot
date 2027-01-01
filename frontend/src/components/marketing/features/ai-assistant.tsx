@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ArrowDown, ArrowRight, BadgeCheck, BookMarked, BrainCircuit, Check, Copy, FileText, FlaskConical, Info, Library, Newspaper, Search, Sparkles, X, type LucideIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { ButtonLink } from "@/components/ds/button";
@@ -295,7 +296,7 @@ export function AssistantPanels({ page }: { page: FeaturePage }) {
           <PanelGrid>
             <Panel point={point("sources")} tone={page.tone} span={7}><PointSources /></Panel>
             <Panel point={point("citations")} tone={page.tone} span={5}><NoStrayCitations /></Panel>
-            <Panel point={point("project")} tone={page.tone} span={12}><ReadsOnly /></Panel>
+            <Panel point={point("project")} tone={page.tone} span={12} more={<p className="type-body mt-1.5 max-lg:mt-3">Preparing a dataset? <Link href="/features/data-studio#prepare" className="font-medium text-primary underline underline-offset-2">Describe the column you need</Link> in Data Studio.</p>}><ReadsOnly /></Panel>
           </PanelGrid>
         </Container>
       </section>

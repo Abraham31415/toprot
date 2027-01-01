@@ -1,4 +1,4 @@
-import { ArrowDown, CheckCircle2, HelpCircle } from "lucide-react";
+import { ArrowDown, ArrowRight, CheckCircle2, HelpCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Chart } from "@/components/datastudio/chart";
 import { Container } from "@/components/ds/layout";
@@ -7,6 +7,7 @@ import { METHODS } from "@/lib/datastudio/engine/registry";
 import { nRows } from "@/lib/datastudio/types";
 import { demoChart, demoCleaningReport, demoOdds, demoRaw, demoResults, demoVersions, tableOf, type OddsRow } from "@/lib/features/demo/analysis";
 import { RAW_FILE } from "@/lib/features/demo/dataset";
+import { demoPrepare, EYE_REQUEST } from "@/lib/features/demo/prepare";
 import { DEMO_OBJECTIVES, DEMO_PLAN } from "@/lib/features/demo/study";
 import type { FeaturePage } from "@/lib/features/pages";
 import { DarkBand, Panel, PanelGrid, Paper, Sheet, Stage, Tag, Visual } from "./kit";
@@ -164,6 +165,41 @@ function CleansWithRecord() {
   );
 }
 
+/** One request from the words to the new column: what was asked, what it would make, and the column in the data. */
+function DescribesColumn() {
+  const made = demoPrepare(), total = made.counts.reduce((s, c) => s + c.n, 0), say = (x: unknown) => (x === 1 ? "Yes" : x === 0 ? "No" : "");
+  const joint = <span className="flex items-center justify-center text-teal-ink"><ArrowRight className="h-5 w-5 max-lg:hidden" /><ArrowDown className="h-5 w-5 lg:hidden" /></span>;
+  const cell = "flex items-center justify-end border-l border-line px-2 py-2 first:border-l-0";
+  return (
+    <Visual
+      className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,0.8fr)_1.5rem_minmax(0,1fr)_1.5rem_minmax(0,1.15fr)]"
+      label={`The request "${EYE_REQUEST}". Data Studio proposes one new column, ${made.names[0]}: ${made.said.join(" ")} It shows the counts first: ${made.counts.map((c) => `${c.label} ${c.n}`).join(", ")}. Once it is added, the column stands beside the two it was made from.`}
+    >
+      <Sheet title="You ask" className="flex flex-col"><div className="flex flex-1 items-center px-4 py-5"><p className="w-full rounded-control border border-line-strong px-3 py-3 text-[15px] font-medium">{EYE_REQUEST}</p></div></Sheet>
+      {joint}
+      <Sheet title="You see what it makes" className="flex flex-col">
+        <div className="flex flex-1 flex-col justify-center gap-3 px-4 py-4">
+          <p className="font-mono text-[13px] font-semibold">{made.names[0]}</p>
+          <p className="text-[13px] leading-snug text-ink-soft">{made.said.join(" ")}</p>
+          <div className="space-y-1.5">{made.counts.map((c) => (
+            <div key={c.label} className="grid grid-cols-[3rem_minmax(0,1fr)_2rem] items-center gap-2 text-[13px]"><span>{c.label}</span><span className="h-2 rounded-full bg-primary/15"><span className="block h-2 rounded-full bg-primary" style={{ width: `${(c.n / total) * 100}%` }} /></span><span className="text-right tabular-nums">{c.n}</span></div>
+          ))}</div>
+          <span className="self-start rounded-control bg-primary px-3 py-1.5 text-[13px] font-medium text-white">Add column</span>
+        </div>
+      </Sheet>
+      {joint}
+      <Sheet title="It joins your data" className="flex flex-col">
+        <div className="grid flex-1 auto-rows-fr text-[12px]">
+          <div className="grid grid-cols-[1fr_1fr_1.35fr] font-mono text-[11px] text-ink-muted"><span className={cell}>cataract_re</span><span className={cell}>cataract_le</span><span className={`${cell} bg-success-bg font-semibold text-success-ink`}>{made.names[0]}</span></div>
+          {made.rows.map((r) => (
+            <div key={r.n} className="grid grid-cols-[1fr_1fr_1.35fr] border-t border-line">{[r.right, r.left].map((x, i) => <span key={i} className={`${cell} ${x === null ? "bg-warning-bg" : ""}`}>{say(x)}</span>)}<span className={`${cell} font-semibold ${r.made === null ? "bg-warning-bg" : "bg-success-bg/50"}`}>{say(r.made)}</span></div>
+          ))}
+        </div>
+      </Sheet>
+    </Visual>
+  );
+}
+
 /** Each planned analysis on one line: the objective, the method the protocol names, and its answer drawn small. */
 function PlannedAnalyses() {
   const freq = tableOf(demoResults.prevalence(), /^Frequencies/), yes = freq.rows.find((r) => r[0] === "Yes")!, share = freq.num(yes, "Percent");
@@ -311,6 +347,7 @@ export function DataStudioPanels({ page }: { page: FeaturePage }) {
           <PanelGrid>
             <Panel point={point("files")} tone={page.tone} span={5}><OpensFiles /></Panel>
             <Panel point={point("versions")} tone={page.tone} span={7}><CleansWithRecord /></Panel>
+            <Panel id="prepare" point={point("prepare")} tone={page.tone} span={12}><DescribesColumn /></Panel>
             <Panel point={point("planned")} tone={page.tone} span={12}><PlannedAnalyses /></Panel>
           </PanelGrid>
         </Container>

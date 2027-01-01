@@ -12,11 +12,10 @@ import { nRows, type Dataset } from "@/lib/datastudio/types";
  * Data checks: rules the data should meet (saved with the dataset), suggestions from valid ranges and the form's skip logic, and
  * records that share an ID. Every problem leads to its rows in the data grid; duplicates can be settled here by keeping one record.
  */
-export function ChecksPanel({ studyId, datasetId, dataset, initial, skips, canWrite, editable, onShowRows, onOps }: {
-  studyId: string; datasetId: string; dataset: Dataset; initial: CheckRule[]; skips: SkipRule[]; canWrite: boolean; editable: boolean;
+export function ChecksPanel({ studyId, datasetId, dataset, rules, onRules, skips, canWrite, editable, onShowRows, onOps }: {
+  studyId: string; datasetId: string; dataset: Dataset; rules: CheckRule[]; onRules: (rules: CheckRule[]) => void; skips: SkipRule[]; canWrite: boolean; editable: boolean;
   onShowRows: (label: string, rows: number[]) => void; onOps: (ops: Operation[]) => void;
 }) {
-  const [rules, setRules] = useState(initial);
   const [name, setName] = useState("");
   const [expr, setExpr] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +29,7 @@ export function ChecksPanel({ studyId, datasetId, dataset, initial, skips, canWr
     const r = await saveChecks(studyId, datasetId, next);
     setSaving(false);
     if (!r.ok) { setError(r.error); return false; }
-    setRules(r.data); return true;
+    onRules(r.data); return true;
   }
   async function add() {
     const rule: CheckRule = { id: `user:${Date.now().toString(36)}`, name: name.trim() || expr.trim(), expr: expr.trim(), source: "user" };
