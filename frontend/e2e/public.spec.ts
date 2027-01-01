@@ -34,6 +34,20 @@ test("the homepage's search opens the Literature page on the visitor's own topic
   await expect(page).toHaveURL("/literature?source=all&keywords=anaemia+in+pregnancy");
 });
 
+test("a question typed on the assistant's page is kept through to sign-up and log in", async ({ page }) => {
+  await page.goto("/features/ai-assistant");
+  const box = page.getByLabel("Your research question"), example = page.getByRole("list", { name: "Example questions" }).getByRole("button").first();
+  const question = (await example.textContent())!;
+  await example.click();
+  await expect(box).toHaveValue(question);
+  await page.getByRole("button", { name: "Search and answer" }).click();
+  await expect(page).toHaveURL(/\/register\?next=/);
+  const next = new URL(page.url()).searchParams.get("next")!;
+  expect(new URL(next, "https://x.test").searchParams.get("ask")).toBe(question);
+  await expect(page.getByText("Your question will be waiting for you.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in" }).last()).toHaveAttribute("href", `/login?next=${encodeURIComponent(next)}`);
+});
+
 test("the homepage works out a sample size, and the calculator opens with the same values", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("tab", { name: "Find papers", exact: true }).focus();

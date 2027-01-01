@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { USER_MESSAGES } from "@/lib/ai/types";
+import { FREE_QUESTION_LOW, FREE_QUESTION_USED } from "@/lib/assistant/free-question";
 import { parseConfirmCostCredits } from "@/lib/ai/cost-confirm";
 import { AiCostConfirm } from "./ai-cost-confirm";
 
@@ -8,7 +9,7 @@ import { AiCostConfirm } from "./ai-cost-confirm";
 // request's "about N credits, run it?" is shown as a Run / Cancel question instead (AiCostConfirm).
 
 const BUY = new Set<string>([USER_MESSAGES.insufficient_credits]);
-const PLANS = new Set<string>([USER_MESSAGES.plan_required]);
+const PLANS = new Set<string>([USER_MESSAGES.plan_required, FREE_QUESTION_USED, FREE_QUESTION_LOW]);
 const TEAM = new Set<string>([
   USER_MESSAGES.team_pool_exhausted, USER_MESSAGES.team_limit_reached, USER_MESSAGES.member_limit_reached, USER_MESSAGES.team_pool_disabled,
   USER_MESSAGES.team_plan_inactive, USER_MESSAGES.team_not_member,

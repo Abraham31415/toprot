@@ -138,7 +138,7 @@ export default function FeaturesPage() {
       </Part>
 
       <Part id="ai-assistant" title="Ask as you work" lead={feature("ai-assistant").summary}>
-        <Panel level="h3" point={{ title: "Ask the literature", text: "An answer from published abstracts, with a quote for each statement. On paid plans." }} tone="cobalt" span={7} more={<Go {...assistant} />}><AnswerGlance /></Panel>
+        <Panel level="h3" point={{ title: "Ask the literature", text: "An answer from published abstracts, with a quote for each statement. One question is free." }} tone="cobalt" span={7} more={<Go {...assistant} />}><AnswerGlance /></Panel>
         <Panel level="h3" point={{ title: "Ask about your own work", text: "Eleven tasks, from sharpening a question to editing a manuscript. Each point shows where it comes from." }} tone="cobalt" span={5}><PointSources /></Panel>
       </Part>
 

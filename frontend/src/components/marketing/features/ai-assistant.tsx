@@ -1,10 +1,15 @@
 import { ArrowDown, ArrowRight, BadgeCheck, BookMarked, BrainCircuit, Check, Copy, FileText, FlaskConical, Info, Library, Newspaper, Search, Sparkles, X, type LucideIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
+import { Breadcrumbs } from "@/components/ds/breadcrumbs";
+import { ButtonLink } from "@/components/ds/button";
 import { Container } from "@/components/ds/layout";
+import { START } from "@/components/marketing/study-fit";
+import { TASK_EXAMPLES } from "@/lib/assistant/tasks";
 import { demoAnswer, demoProtocolReview, demoRedaction, LIT_STEPS, PAPERS, QUESTION, TASK_COUNT, TASK_GROUPS, WRONG } from "@/lib/features/demo/assistant";
 import { DEMO_TITLE } from "@/lib/features/demo/study";
 import type { FeaturePage } from "@/lib/features/pages";
 import type { VerifiedBlock, VerifiedSource } from "@/lib/assistant/answer";
+import { AskBox } from "./ask-box";
 import { DarkBand, Panel, PanelGrid, Paper, Sheet, Stage, Tag, Visual } from "./kit";
 
 // The AI Research Assistant page's visuals. The answers are examples, and each one is called that where it is shown. The papers and the
@@ -12,6 +17,9 @@ import { DarkBand, Panel, PanelGrid, Paper, Sheet, Stage, Tag, Visual } from "./
 
 const paperOf = (s: VerifiedSource) => PAPERS.find((p) => p.id === s.id)!;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+const DATABASES = ["PubMed", "Europe PMC", "OpenAlex"];
+const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 // --- Under the headline: a question, and each statement beside the words it rests on -------------------------------------------------------
 
@@ -56,13 +64,36 @@ const Summary = ({ dark = false }: { dark?: boolean }) => (
   </div>
 );
 
+/** The top of the page, in place of the one the other features share: the headline over a box that takes a real question. */
+export function AssistantTop({ page }: { page: FeaturePage }) {
+  const at = page.h1.indexOf(" that ");
+  return (
+    <section aria-labelledby="page-title" className="bg-[linear-gradient(to_bottom,var(--color-soft),var(--color-canvas)_70%)]">
+      <Container className="pb-4 pt-5 sm:pt-6">
+        <Breadcrumbs items={[{ label: "Features", href: "/features" }, { label: page.name }]} />
+        <div className="mx-auto mt-9 max-w-3xl text-center sm:mt-12">
+          <h1 id="page-title" className="type-hero">{page.h1.slice(0, at)} <span className="text-primary sm:block">{page.h1.slice(at + 1)}</span></h1>
+          <p className="type-lead mx-auto mt-5 max-w-2xl">{page.lead}</p>
+          <div className="mt-8"><AskBox databases={list(DATABASES)} examples={TASK_EXAMPLES.ask_literature} note="Your first question is free with an account." /></div>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <ButtonLink href={START.href} variant="secondary">{START.label}</ButtonLink>
+            <ButtonLink href="/pricing" variant="secondary">Compare plans</ButtonLink>
+          </div>
+          <p className="type-support mt-4">Works at every stage of a project: <a href="#fits" className="font-medium text-primary underline underline-offset-2">see how it connects</a></p>
+        </div>
+        <div className="mt-12 lg:mt-16"><AssistantHero /></div>
+      </Container>
+    </section>
+  );
+}
+
 export function AssistantHero() {
   const { blocks, summary } = demoAnswer();
   return (
     <Stage>
       <Visual label={`A question to the literature: "${QUESTION}" An example answer: ${summary} Beside each statement are the words of the abstract it rests on. ${blocks.map(spoken).join(" ")}`}>
-        <Asked />
-        <div className="my-6 max-w-3xl sm:my-8"><Summary dark /></div>
+        <p className="flex items-start gap-2.5 text-[15px] leading-snug text-white/80 sm:text-base"><Search className="mt-0.5 h-4 w-4 flex-none" />{QUESTION}</p>
+        <div className="mb-6 mt-5 max-w-3xl sm:mb-8"><Summary dark /></div>
         <div className="grid gap-y-3 lg:grid-cols-[minmax(0,1fr)_3rem_minmax(0,1.25fr)] lg:gap-y-5">
           {blocks.map((b) => (
             <Fragment key={b.heading}>
@@ -95,7 +126,6 @@ export function AnswerGlance() {
 
 // --- The panels --------------------------------------------------------------------------------------------------------------------------
 
-const DATABASES = ["PubMed", "Europe PMC", "OpenAlex"];
 const Tick = ({ className = "bg-success-ink" }: { className?: string }) => <span className={`flex h-[1.125rem] w-[1.125rem] flex-none items-center justify-center rounded-full text-white ${className}`}><Check className="h-3 w-3" strokeWidth={3.5} /></span>;
 
 function FindsPapers() {
