@@ -6,10 +6,12 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { AiCallFailure, USER_MESSAGES, runAiOperation } from "@/lib/ai";
-import { loadConfig } from "@/lib/ai/ledger";
+import { loadConfig, projectFundingTeam } from "@/lib/ai/ledger";
 import { isUuid } from "@/lib/refs/validate";
 import { messagesRequest, runAgent, type CreateFn } from "@/lib/assistant/agent";
 import { NO_ANSWER, NO_ANSWER_SAVED, newEvidence, onlyConfirmed, reviewStrict, verifiedFromText, verifyFinalAnswer, type VerifiedAnswer } from "@/lib/assistant/answer";
+import { FREE_QUESTION_LOW, FREE_QUESTION_USED } from "@/lib/assistant/free-question";
+import { literatureAccess } from "@/lib/assistant/literature-access";
 import { knownRefsFor, supabaseProjectData } from "@/lib/assistant/data";
 import { loadAssistantLimits } from "@/lib/assistant/limits";
 import { buildSystem } from "@/lib/assistant/prompts";
@@ -128,6 +130,10 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
     if ((threads ?? 0) >= limits.maxThreads) return { error: "You have the maximum number of conversations. Delete some to start a new one." };
   }
 
+  // ---- Ask the literature: on the paid plans, and once on the Free plan. ai_reserve enforces it; here it is only explained. ----
+  const access = task.feature ? await literatureAccess(admin, user.id) : null;
+  if ((access?.state === "used" || access?.state === "low") && !(await projectFundingTeam(admin, user.id, studyId))) return { error: access.state === "used" ? FREE_QUESTION_USED : FREE_QUESTION_LOW };
+
   // ---- Route ----
   const card = [
     studyTitle ? `Project: ${studyTitle} (id ${studyId})` : "No project selected.",
@@ -173,7 +179,7 @@ export async function askAssistant(input: AskInput, onStep?: OnStep): Promise<As
   const began = Date.now();
   const outcome = await runAiOperation({
     db: admin, userId: user.id, feature: route.featureKey, idempotencyKey: input.idempotencyKey, studyId,
-    inputChars: reserveChars, untrustedText: message, timeoutMs: task.feature ? LITERATURE_TIMEOUT_MS : TIMEOUT_MS,
+    inputChars: reserveChars, untrustedText: message, timeoutMs: task.feature ? LITERATURE_TIMEOUT_MS : TIMEOUT_MS, maxHoldMicroUsd: access?.holdMicroUsd,
     call: async ({ model, maxOutputTokens, signal, guard }) => {
       const run = await runAgent({
         create, model, effort: TIER_EFFORT[route.tier], system, initialUser: userText, history, tools: route.tools,

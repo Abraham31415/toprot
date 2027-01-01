@@ -97,6 +97,16 @@ describe("the feature page route", () => {
     }
   });
 
+  it("opens the assistant's page with a question box that works as a plain form", async () => {
+    const html = await page("ai-assistant"), form = html.slice(html.indexOf("<form"), html.indexOf("</form>"));
+    expect(form).toMatch(/^<form[^>]* action="\/ask" method="get"/);
+    expect(form).toMatch(/<textarea[^>]*name="q"/);
+    expect(form).toContain("Search and answer");
+    expect(html).toContain("Your first question is free with an account.");
+    expect(html.replace(/<[^>]+>/g, "")).toContain("An AI research assistant that shows its sources");
+    for (const p of FEATURE_PAGES.filter((x) => x.slug !== "ai-assistant")) expect(await page(p.slug), p.slug).not.toContain('action="/ask"');
+  });
+
   it("names Zotero sync and the cloud drives only while they are switched on", async () => {
     vi.stubEnv("SECRETS_KEY", "");
     for (const p of FEATURE_PAGES) expect(await render(p.slug), p.slug).not.toMatch(/Zotero sync|Google Drive|OneDrive|\{drives\}/);

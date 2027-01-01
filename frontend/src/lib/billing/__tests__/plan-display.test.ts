@@ -52,6 +52,16 @@ describe("pricing display", () => {
     expect(tm.renewal).toMatch(/unused ones expire at the end of the period/);
   });
 
+  it("shows the one free question to the literature beside the plans that include it", () => {
+    const withIt: Catalog = { ...catalog, plans: catalog.plans.map((p) => (p.isPaid ? { ...p, aiFeatures: [...p.aiFeatures, "assistant_literature"] } : p)) };
+    expect(comparisonTable(withIt, team).rows.find((r) => r.label === "Ask the literature")!.values).toEqual(["1 question", true, true, true]);
+    const [free, pro] = planCards(withIt, team);
+    expect(free.adds).toContain("One question to the literature, answered with quotes");
+    expect(pro.adds.join()).toContain("Ask the literature");
+    // Not promised by a catalog where no plan has the feature.
+    expect(planCards(catalog, team)[0].adds.join()).not.toMatch(/literature, answered/);
+  });
+
   it("describes Data Studio access from the statistical entitlements", () => {
     const [free, pro, adv, tm] = planCards(catalog, team);
     expect(free.statistics).toMatch(/Essential descriptive and common inferential/);

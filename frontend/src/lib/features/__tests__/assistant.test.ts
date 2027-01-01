@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SOURCE_NOTES } from "@/components/marketing/features/ai-assistant";
 import { numbersMissing } from "@/lib/evidence/fill";
+import { PUBLIC_QUESTION_CHARS, QUESTION_CREDITS } from "@/lib/assistant/free-question";
 import { DEFAULT_LIMITS } from "@/lib/assistant/limits";
 import { routeRequest } from "@/lib/assistant/router";
 import { getTask, PROJECT_TASKS } from "@/lib/assistant/tasks";
@@ -92,8 +93,9 @@ describe("what the assistant's page says matches the app", () => {
     expect(text).toContain(`${DEFAULT_LIMITS.maxMessageChars.toLocaleString("en-GB")} characters and ${DEFAULT_LIMITS.maxDocuments} PDFs`);
     const box = view.match(/id="as-question"[^>]*maxLength=\{(\d+)\}/)![1];
     expect(text).toContain(`up to ${Number(box).toLocaleString("en-GB")} characters`);
-    const [, from, to] = view.match(/Usually (\d+) to (\d+) credits\. Paid plans\./)!;
-    expect(answer(/free\?$/)).toContain(`usually takes ${from} to ${to} credits`);
+    expect(answer(/free\?$/)).toContain(`usually takes ${QUESTION_CREDITS.from} to ${QUESTION_CREDITS.to} credits`);
+    expect(answer(/free\?$/)).toContain(`while you still have ${QUESTION_CREDITS.to} left`);
+    expect(PUBLIC_QUESTION_CHARS).toBeLessThanOrEqual(Number(box));
   });
 
   it("puts each part under the plan that has it", () => {
@@ -102,8 +104,12 @@ describe("what the assistant's page says matches the app", () => {
     expect(rows[0]).toBe("array['protocol_review', 'assistant_light', 'assistant_standard']");
     expect(rows[1]).toContain("'assistant_deep'");
     expect(read(migrations, "20270330090000_assistant_literature.sql")).toMatch(/array_append\(ai_features, 'assistant_literature'\)\s+where is_paid/);
-    expect(page.plans.paid.slice(0, 2)).toEqual(["Ask the literature", "Deep mode, with a stronger model"]);
-    expect(answer(/free\?$/)).toMatch(/Ask the literature and Deep mode need a paid plan/);
+    expect(page.plans.paid.slice(0, 2)).toEqual(["More questions to the literature", "Deep mode, with a stronger model"]);
+    expect(answer(/free\?$/)).toMatch(/More questions and Deep mode need a paid plan/);
+    // One question on the Free plan, from the credits it already has.
+    expect(read(migrations, "20270401090000_free_literature_question.sql")).toMatch(/p_feature = 'assistant_literature' and public\.assistant_literature_access\(p_user\) = 'free'/);
+    expect(page.plans.free).toContain("One question to the literature");
+    expect(answer(/free\?$/)).toMatch(/also ask the literature one question, paid from those credits/);
     const asked = { task: "protocol_review" as const, messageChars: 400, contextChars: 6000, documentCount: 1, thorough: true };
     expect(routeRequest({ ...asked, deepAllowed: false }, true, true, false)).toMatchObject({ tier: "standard", downgraded: true });
     expect(routeRequest({ ...asked, deepAllowed: true }, true, true, false).tier).toBe("deep");

@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { AiButton, AiError, AiModeSwitch } from "@/components/ai";
 import type { AiMode } from "@/lib/ai/modes";
 import { deleteThread, getThread, listThreads, type ProjectOptions } from "@/app/assistant/actions";
+import { QUESTION_CREDITS, type LiteratureState } from "@/lib/assistant/free-question";
 import { streamAsk } from "@/lib/assistant/progress";
 import { getTask, PROJECT_TASKS, TASK_EXAMPLES, type TaskId } from "@/lib/assistant/tasks";
 import type { AssistantMessage, ThreadSummary } from "@/lib/assistant/types";
@@ -12,7 +14,25 @@ import { AnswerCard } from "./answer-card";
 
 const field = "w-full min-w-0 rounded-md border border-navy/25 bg-white px-3 py-2 text-sm text-navy outline-none focus:border-cobalt focus:ring-2 focus:ring-cobalt/20";
 
-export function AssistantView({ initialThreads, options }: { initialThreads: ThreadSummary[]; options: ProjectOptions }) {
+/** What a question to the literature costs this account, or why it cannot ask one. */
+function LiteratureCost({ access }: { access: LiteratureState }) {
+  const usual = `${QUESTION_CREDITS.from} to ${QUESTION_CREDITS.to}`, plans = <Link href="/pricing" className="font-medium text-cobalt-dark underline">See plans</Link>;
+  if (access === "plan") return <span>Usually {usual} credits.</span>;
+  if (access === "free") return <span><strong className="font-semibold text-navy">You have one free question.</strong> It uses your free credits, usually {usual}.</span>;
+  if (access === "used") return <span>You have used your free question. {plans}</span>;
+  if (access === "low") return <span>Your free question needs {QUESTION_CREDITS.to} credits, and you have fewer left. {plans}</span>;
+  return <span>Usually {usual} credits. Paid plans.</span>;
+}
+
+type Props = {
+  initialThreads: ThreadSummary[]; options: ProjectOptions;
+  /** Whether this account may ask the literature: on its plan, or with its one free question. */
+  literature?: LiteratureState;
+  /** A question brought from the public page. It waits in the box until the person sends it. */
+  initialQuestion?: string;
+};
+
+export function AssistantView({ initialThreads, options, literature: access = "unknown", initialQuestion = "" }: Props) {
   const [threads, setThreads] = useState(initialThreads);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
@@ -24,7 +44,8 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
   const [showPast, setShowPast] = useState(false);
   const [text, setText] = useState("");
   // Ask the literature has its own box, so a question for the databases is never mixed up with a request about the project.
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(initialQuestion);
+  const [litAccess, setLitAccess] = useState(access);
   const [litStudy, setLitStudy] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -88,7 +109,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
       (label) => setSteps((s) => (s.at(-1) === label ? s : [...s, label].slice(-5))),
     );
     if ("error" in r) { setError(r.error); setMessages((m) => m.filter((x) => x !== optimistic)); return; }
-    if (literature) setQuestion(""); else setText("");
+    if (literature) { setQuestion(""); setLitAccess((a) => (a === "free" ? "used" : a)); } else setText("");
     setMessages((m) => [...m, r.message]);
     if (!thread && r.threadId) { setThreadId(r.threadId); setThreads(await listThreads()); }
   });
@@ -101,7 +122,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
       <p className="mt-0.5 text-xs text-navy/65">{getTask("ask_literature")!.description}</p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <label htmlFor="as-question" className="sr-only">Your question for the literature</label>
-        <input id="as-question" type="search" enterKeyHint="search" className={`${field} sm:flex-1`} maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={inLiterature ? "Ask a follow-up question" : getTask("ask_literature")!.placeholder} />
+        <input id="as-question" autoFocus={!!initialQuestion} type="search" enterKeyHint="search" className={`${field} sm:flex-1`} maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={inLiterature ? "Ask a follow-up question" : getTask("ask_literature")!.placeholder} />
         <AiButton type="submit" label="Search and answer" busyLabel="Searching..." busy={pending && asking === "ask_literature"} tone="primary" size="md" disabled={pending || !question.trim()} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-navy/65">
@@ -113,7 +134,7 @@ export function AssistantView({ initialThreads, options }: { initialThreads: Thr
             </select>
           </label>
         )}
-        <span>Usually 40 to 120 credits. Paid plans.</span>
+        <LiteratureCost access={litAccess} />
       </div>
       {messages.length === 0 && !question && (
         <div className="mt-3 flex flex-wrap gap-2">

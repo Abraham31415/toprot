@@ -61,7 +61,7 @@ export default async function FeaturePage({ params }: Props) {
   if (!p) notFound();
   const url = `${SITE_URL}${featureHref(p.slug)}`;
   const calculators = p.calculators.flatMap((slug) => toolAt(slug) ?? []);
-  const stage = p.stage === "every" ? null : stageAround(p.stage).stage, { Hero, Panels } = FEATURE_VISUALS[p.slug];
+  const stage = p.stage === "every" ? null : stageAround(p.stage).stage, { Top, Hero, Panels } = FEATURE_VISUALS[p.slug];
 
   return (
     <PageShell>
@@ -98,6 +98,7 @@ export default async function FeaturePage({ params }: Props) {
         }}
       />
 
+      {Top ? <Top page={p} /> : (
       <section aria-labelledby="page-title" className="bg-[linear-gradient(to_bottom,var(--color-soft)_60%,var(--color-canvas)_60%)]">
         <Container className="pt-5 sm:pt-6">
           <Breadcrumbs items={[{ label: "Features", href: "/features" }, { label: p.name }]} />
@@ -120,6 +121,7 @@ export default async function FeaturePage({ params }: Props) {
           <div className="mt-10 lg:mt-14"><Hero /></div>
         </Container>
       </section>
+      )}
 
       <Panels page={p} />
 

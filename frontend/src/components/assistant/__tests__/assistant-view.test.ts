@@ -33,6 +33,21 @@ describe("AI assistant: Ask the literature", () => {
   });
 });
 
+describe("AI assistant: who may ask the literature", () => {
+  const draw = (literature?: "plan" | "free" | "used" | "low", initialQuestion?: string) => renderToStaticMarkup(createElement(AssistantView, { initialThreads: [], options, literature, initialQuestion }));
+  it("says what a question costs, and where the plans are once the free one is gone", () => {
+    expect(draw("plan")).toContain("Usually 40 to 120 credits.");
+    expect(draw("plan")).not.toMatch(/Paid plans|free question/);
+    expect(draw("free")).toContain("You have one free question.");
+    expect(draw("used")).toMatch(/You have used your free question\..*href="\/pricing"/);
+    expect(draw("low")).toMatch(/Your free question needs 120 credits.*href="\/pricing"/);
+    expect(draw()).toContain("Paid plans.");
+  });
+  it("puts a question from the public page in its box, without sending it", () => {
+    expect(draw("free", "Is myopia rising?")).toMatch(/<input id="as-question"[^>]*value="Is myopia rising\?"/);
+  });
+});
+
 describe("AI assistant: one look with the rest of ToProt", () => {
   const html = renderToStaticMarkup(createElement(AssistantView, { initialThreads: threads, options }));
   it("offers Standard or Deep instead of a thorough checkbox and a tier name", () => {

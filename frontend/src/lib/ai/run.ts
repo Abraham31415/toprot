@@ -56,6 +56,11 @@ export interface RunOptions<T> {
    * confirm_cost and nothing is reserved or run.
    */
   confirmedMaxCredits?: number;
+  /**
+   * Hold at most this much (micro-USD) of the person's own credits, and stop the run when it has cost that. For a request whose worst case
+   * is more than the account has, though its usual cost is not (the free question to the literature). Not used when a team pays.
+   */
+  maxHoldMicroUsd?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 90_000;
@@ -148,6 +153,7 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
     }
     log("ai_over_cap_confirmed", { userId, feature, model: chosen.model.model_id, credits });
   }
+  const hold = teamId || !(opts.maxHoldMicroUsd && opts.maxHoldMicroUsd > 0) ? chosen.worstCaseMicroUsd : Math.min(chosen.worstCaseMicroUsd, Math.floor(opts.maxHoldMicroUsd));
   let r: ledger.ReserveOk | ledger.ReserveFail;
   try {
     r = teamId
@@ -157,7 +163,7 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
           key: idempotencyKey,
           feature,
           model: chosen.model.model_id,
-          reserveMicroUsd: chosen.worstCaseMicroUsd,
+          reserveMicroUsd: hold,
         });
   } catch (e) {
     log("ai_reserve_error", { userId, feature, err: String(e) });
@@ -170,8 +176,8 @@ export async function runAiOperation<T>(opts: RunOptions<T>): Promise<AiOutcome<
   const reserved = r;
 
   const eventId = reserved.eventId;
-  // The guard allows up to the reserved worst case: the feature ceiling, or the higher cost the person confirmed.
-  const guard = new BudgetGuard(config.feature, chosen.model, chosen.worstCaseMicroUsd);
+  // The guard allows up to what is held: the worst case (the feature ceiling, or the higher cost the person confirmed) or the lower hold.
+  const guard = new BudgetGuard(config.feature, chosen.model, hold);
   const controller = new AbortController();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;

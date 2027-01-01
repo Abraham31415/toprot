@@ -67,9 +67,9 @@ export function sizeText(bytes: number): string {
 /** Names for AI features (ai_features.feature_key), in comparison order. Which plan has which comes from plans.ai_features. */
 const WRITING_AI = ["writing_rewrite", "writing_review", "writing_support", "writing_consistency", "writing_draft", "writing_complete", "writing_ideas", "writing_reporting", "writing_journal_fit"];
 const DEEP = ["assistant_deep", "protocol_review_deep", "writing_review_deep", "writing_draft_deep", "writing_reporting_deep", "writing_consistency_deep", "pdf_qa_deep", "pdf_compare_deep", "data_analyst_deep", "writing_journal_fit_deep"];
-const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string }[] = [
+const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string; /** What the Free plan has of a feature that only paid plans include. */ free?: { table: string; card: string } }[] = [
   { keys: ["assistant_light", "assistant_standard"], label: "AI research assistant", short: "AI research assistant" },
-  { keys: ["assistant_literature"], label: "Ask the literature", short: "Ask the literature", hint: "Searches PubMed, Europe PMC and OpenAlex and answers from the abstracts, each statement with a quote checked word for word" },
+  { keys: ["assistant_literature"], label: "Ask the literature", short: "Ask the literature", hint: "Searches PubMed, Europe PMC and OpenAlex and answers from the abstracts, each statement with a quote checked word for word", free: { table: "1 question", card: "One question to the literature, answered with quotes" } },
   { keys: ["protocol_review"], label: "AI protocol review", short: "protocol review" },
   { keys: ["protocol_suggest"], label: "Protocol field suggestions", short: "protocol field suggestions", hint: "Suggested wording for objectives, criteria, variables, methods and ethics" },
   { keys: WRITING_AI, label: "Writing AI", short: "Writing AI", hint: "Rewrites, reviews, drafts, supporting sources, methods and reporting checks, journal fit reviews, section ideas and next sentence" },
@@ -93,13 +93,14 @@ const EXPORT_NAME: Record<string, string> = { csv: "CSV", svg: "SVG", png: "PNG"
 const exportName = (e: string) => EXPORT_NAME[e] ?? e.toUpperCase();
 
 /** What a plan adds to the one before it (or, for the first plan, what it includes). Only differences that the data shows are listed. */
-function planAdds(p: PlanView, prev: PlanView | undefined, limits: LimitsByPlan, more: MoreLimits): string[] {
+function planAdds(p: PlanView, prev: PlanView | undefined, limits: LimitsByPlan, more: MoreLimits, all: PlanView[]): string[] {
   const key = p.key as PlanKey, prevKey = prev?.key as PlanKey | undefined;
   const out: string[] = prev ? [] : [...EVERYONE];
   if (p.audience === "team") out.push(...TEAM_ADDS);
   const newAi = AI_FEATURES.filter((f) => hasFeature(p, f) && !hasFeature(prev, f));
   const assistant = newAi.filter((f) => !f.keys.includes("data_analyst")).map((f) => f.short);
   if (assistant.length) out.push(sentence(list(assistant)));
+  if (!p.isPaid) out.push(...AI_FEATURES.flatMap((f) => (f.free && !hasFeature(p, f) && all.some((x) => hasFeature(x, f)) ? [f.free.card] : [])));
   if (newAi.some((f) => f.keys.includes("data_analyst"))) out.push(AI_FEATURES.find((f) => f.keys.includes("data_analyst"))!.label);
   const tier = PLAN_METHOD_TIER[key];
   if (tier && (!prevKey || PLAN_METHOD_TIER[prevKey] !== tier)) out.push(TIER_HIGHLIGHT[tier].text);
@@ -175,7 +176,7 @@ export function planCard(p: PlanView, catalog: Catalog, team: TeamTerms, opts: {
     annualUsd: p.isPaid ? usdAnnual(p)?.amount ?? null : null,
     figures: planFigures(p, team, limits, more),
     buildsOn: opts.prev?.name ?? null,
-    adds: planAdds(p, opts.prev, limits, more),
+    adds: planAdds(p, opts.prev, limits, more, catalog.plans),
   };
 }
 
@@ -243,7 +244,7 @@ export function comparisonTable(catalog: Catalog, team: TeamTerms, opts: { hideU
       ...(hasTeam ? [{ group: "AI", label: "Credits per extra seat", values: pick((c) => (c.audience === "team" ? `${num(team.seatCredits)} a month` : false)) }] : []),
       { group: "AI", label: "Credit renewal", hint: "Unused plan credits do not roll over.", values: pick((c) => (view(c).isPaid ? "Monthly" : "One-time")) },
       { group: "AI", label: "Extra credit packs", hint: "Prepaid top-ups for paid plans.", values: pick((c) => view(c).isPaid) },
-      ...AI_FEATURES.filter((f) => cards.some((c) => hasFeature(view(c), f))).map((f) => ({ group: "AI", label: f.label, hint: f.hint, values: pick((c) => hasFeature(view(c), f)) })),
+      ...AI_FEATURES.filter((f) => cards.some((c) => hasFeature(view(c), f))).map((f) => ({ group: "AI", label: f.label, hint: f.hint, values: pick((c) => hasFeature(view(c), f) || (!view(c).isPaid && f.free?.table) || false) })),
       { group: "Projects and data", label: "Projects", values: pick((c) => { const m = view(c).maxProjects; return m === null ? (c.audience === "team" ? (teamCap ? num(teamCap) : "Unlimited (fair use)") : "Unlimited") : num(m); }) },
       ...(hasLimits ? [
         dataRow("Datasets per project", (l) => num(l.max_datasets_per_project)),
