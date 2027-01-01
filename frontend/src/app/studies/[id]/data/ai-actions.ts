@@ -7,7 +7,7 @@ import { USER_MESSAGES, runAiOperation } from "@/lib/ai";
 import { effortFor, featureFor } from "@/lib/ai/modes";
 import { callText } from "@/lib/ai/structured";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { ANALYST_SYSTEM, FIX_SYSTEM, OBJECTIVE_TASK, TASK_LABEL, resultForPrompt, studyContextForPrompt, untracedNumbers, type AnalystTask, type StudyContext } from "@/lib/datastudio/ai";
+import { FIX_SYSTEM, OBJECTIVE_TASK, TASK_LABEL, analystSystem, resultForPrompt, studyContextForPrompt, untracedNumbers, type AnalystTask, type StudyContext } from "@/lib/datastudio/ai";
 import type { AnalysisResult } from "@/lib/datastudio/engine/common";
 import { newestOfEach } from "@/lib/datastudio/planned";
 import { loadReportProtocol } from "@/lib/writing/protocol-snapshot";
@@ -78,7 +78,7 @@ export async function askAnalyst(studyId: string, analysisId: string, task: Anal
   const sent = `${ctx ? `STUDY CONTEXT (from the protocol):\n${ctx}\n\n` : ""}${result}`;
   const q = question.replace(/\s+/g, " ").trim().slice(0, 800);
   const user = `${PREAMBLE}:\n<result>\n${sent}\n</result>\n\nTASK: ${TASK_LABEL[task]}.${q ? `\nThe researcher adds: ${q}` : ""}`;
-  const outcome = await ask(a.userId, studyId, idempotencyKey, mode, ANALYST_SYSTEM, user, q);
+  const outcome = await ask(a.userId, studyId, idempotencyKey, mode, analystSystem(task), user, q);
   if (!outcome.ok) return { ok: false, error: outcome.message ?? USER_MESSAGES.provider_error };
   return { ok: true, data: { text: outcome.value, untraced: untracedNumbers(outcome.value, sent), sent, task, analyses: [{ id: r.id, tables: tablesOf(r) }] } };
 }
@@ -96,7 +96,7 @@ export async function draftObjectiveResults(studyId: string, objectiveRef: strin
   const parts = await Promise.all(rows.map(resultText));
   const sent = `${ctx ? `STUDY CONTEXT (from the protocol):\n${ctx}\n\n` : ""}${parts.join("\n\n")}`;
   const user = `${PREAMBLE}:\n<result>\n${sent}\n</result>\n\nTASK: ${OBJECTIVE_TASK}`;
-  const outcome = await ask(a.userId, studyId, idempotencyKey, mode, ANALYST_SYSTEM, user, "");
+  const outcome = await ask(a.userId, studyId, idempotencyKey, mode, analystSystem("objective"), user, "");
   if (!outcome.ok) return { ok: false, error: outcome.message ?? USER_MESSAGES.provider_error };
   return { ok: true, data: { text: outcome.value, untraced: untracedNumbers(outcome.value, sent), sent, task: "objective", analyses: rows.map((r) => ({ id: r.id, tables: tablesOf(r) })) } };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { numbersIn, resultForPrompt, untracedNumbers } from "../ai";
+import { ANALYST_SYSTEM, analystSystem, numbersIn, resultForPrompt, untracedNumbers } from "../ai";
 import { runAnalysis } from "../engine/run";
 import type { Dataset } from "../types";
 
@@ -31,5 +31,20 @@ describe("AI analyst grounding", () => {
     // Truncating instead of rounding gives a number that is not in the result.
     expect(untracedNumbers(`${(Math.trunc(diff * 1000) / 1000).toFixed(3)}`, sent).length).toBe(Number((Math.trunc(diff * 1000) / 1000).toFixed(3)) === Number(diff.toFixed(3)) ? 0 : 1);
     expect(untracedNumbers("The odds ratio was 7.31 (p = 0.0042).", sent)).toEqual(["7.31", "0.0042"]);
+  });
+});
+
+describe("how manuscript text is written", () => {
+  it("adds a writing style to the tasks that go into a manuscript, and leaves the explaining tasks alone", () => {
+    for (const t of ["results", "objective"] as const) expect(analystSystem(t)).toContain("Results section style");
+    expect(analystSystem("methods")).toContain("Statistical methods subsection");
+    expect(analystSystem("caption")).toContain("short title");
+    for (const t of ["interpret", "assumptions", "next_steps"] as const) expect(analystSystem(t)).toBe(ANALYST_SYSTEM);
+    expect(analystSystem("results").startsWith(ANALYST_SYSTEM)).toBe(true);
+  });
+  it("lets rounded figures through the number check, and still flags a figure the writer worked out", () => {
+    const source = "n 348 | mean 31.529 | SD 22.364 | median 19.000 | Q1 14.000 | Q3 50.000 | min 8.000 | max 93.000";
+    expect(untracedNumbers("A total of 348 participants were included. Median age was 19 years (IQR 14 to 50; range 8 to 93); mean 31.5 (SD 22.4).", source)).toEqual([]);
+    expect(untracedNumbers("The mean exceeded the median by 12.5 years.", source)).toEqual(["12.5"]);
   });
 });
