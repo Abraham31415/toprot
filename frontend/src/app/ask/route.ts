@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 export function GET(request: Request) {
   const question = cleanQuestion(new URL(request.url).searchParams.get("q"), PUBLIC_QUESTION_CHARS);
-  return handOff(request, question ? assistantPath(question) : null, "/features/ai-assistant");
+  return handOff(question ? assistantPath(question) : null, "/features/ai-assistant");
 }

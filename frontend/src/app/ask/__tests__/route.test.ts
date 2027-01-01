@@ -6,7 +6,9 @@ const getUser = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
 const go = async (q: string | null) => {
   const res = await GET(new Request(`https://www.toprot.org/ask${q === null ? "" : `?${new URLSearchParams({ q })}`}`));
-  return { res, to: new URL(res.headers.get("location")!) };
+  // The address comes without a host; the browser reads it against the one it is on.
+  expect(res.headers.get("location")).toMatch(/^\/(?!\/)/);
+  return { res, to: new URL(res.headers.get("location")!, "https://www.toprot.org") };
 };
 const Q = "Does community health worker follow-up improve tuberculosis treatment & completion?";
 

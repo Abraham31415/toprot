@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 
 export function GET(request: Request) {
   const title = cleanTitle(new URL(request.url).searchParams.get("title"));
-  return handOff(request, title ? newProjectPath(title) : null, "/features/protocol-builder");
+  return handOff(title ? newProjectPath(title) : null, "/features/protocol-builder");
 }

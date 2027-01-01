@@ -9,10 +9,9 @@ async function signedIn(): Promise<boolean> {
 }
 
 /** `path`: the screen with the text in it, or null when nothing was typed, which goes back to `back`. */
-export async function handOff(request: Request, path: string | null, back: string): Promise<NextResponse> {
+export async function handOff(path: string | null, back: string): Promise<NextResponse> {
   const to = !path ? back : (await signedIn()) ? path : `/register?${new URLSearchParams({ next: path })}`;
-  const res = NextResponse.redirect(new URL(to, request.url), 303);
-  res.headers.set("Cache-Control", "no-store");
-  res.headers.set("X-Robots-Tag", "noindex");
-  return res;
+  // The address is sent without a host, so the browser stays on the one it used and keeps its session. One built from the request can
+  // name another: the test server answers someone on 127.0.0.1 with "localhost", where they are signed out.
+  return new NextResponse(null, { status: 303, headers: { Location: to, "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 }
