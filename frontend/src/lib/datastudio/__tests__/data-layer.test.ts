@@ -91,6 +91,16 @@ describe("xlsx reader", () => {
 });
 
 describe("codec", () => {
+  it("opens every dataset it saves, however long its texts are", async () => {
+    const long = "A long text. ".repeat(1000);
+    const d: Dataset = { variables: [{ name: "a", type: "string", measure: "nominal", label: long, formula: long, protocolLink: long, valueLabels: { [long]: long }, missingCodes: [long] }], columns: [[long, null]] };
+    const { gz, checksum } = await encodeDataset(d);
+    expect(await decodeDataset(gz, checksum)).toEqual(d);
+  });
+  it("refuses to save what it could not open again, and names the variable", async () => {
+    const d: Dataset = { variables: [{ name: "age", type: "numeric", measure: "scale", validMin: NaN }], columns: [[1]] };
+    await expect(encodeDataset(d)).rejects.toThrow(/"age"/);
+  });
   it("round-trips and gives the same checksum for the same data, and detects tampering", async () => {
     const d = ds({ a: [1, 2, null], b: ["x", null, "z"] });
     const e1 = await encodeDataset(d), e2 = await encodeDataset(JSON.parse(JSON.stringify(d)));

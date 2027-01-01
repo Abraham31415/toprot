@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { apply } from "../../transform";
+import { decodeDataset, encodeDataset } from "../../codec";
+import { apply, OperationSchema } from "../../transform";
 import type { Cell, Dataset } from "../../types";
 import { build, type Draft } from "../build";
 import { asFinding, describeColumns, findingExpr, readYes } from "../columns";
@@ -47,6 +48,20 @@ describe("an examination of both eyes in a wide dataset", () => {
     const r = build(d, draftOf(p));
     // 30 patients have one finding each. Patient 4 has none, with a part that could not be seen.
     expect(r).toMatchObject({ ok: true, built: { counts: [{ label: "No", n: 29 }, { label: "Yes", n: 30 }, { label: "Not known", n: 1 }], warnings: [] } });
+  });
+  it("can be saved and opened again with the new column", async () => {
+    // Each part has two normal answers and one that is not known, and a blank counts as no: a formula of a few thousand characters.
+    const cells = ["Normal", "No abnormality detected", "Could not be examined", "Scarring", null];
+    const exam = table(Object.fromEntries(EXAM.map((c, k) => [c, { cells: cells.map((_, i) => cells[k ? (i === 3 ? 0 : i) : i]) }])));
+    const r = build(exam, { ...draftOf(readPlan(any([{ columns: EXAM, no: ["Normal", "No abnormality detected"], not_known: ["Could not be examined"] }]), exam, { answersOf: EXAM })), blank: "no" } as Draft);
+    if (!r.ok) throw new Error(r.error);
+    const step = OperationSchema.parse(r.built.op), after = apply(exam, step).dataset, made = after.variables.at(-1)!;
+    expect(made.formula!.length).toBeGreaterThan(2000);
+    expect(after.columns.at(-1)).toEqual([0, 0, null, 1, 0]);
+    const { gz, checksum } = await encodeDataset(after);
+    const opened = await decodeDataset(gz, checksum);
+    expect(opened.columns).toEqual(after.columns);
+    expect(opened.variables.at(-1)!.formula).toBe(made.formula);
   });
   it("stays under the feature's limit with everything at its largest", () => {
     const long = (s: string, n: number) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
