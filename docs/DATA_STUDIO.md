@@ -382,6 +382,10 @@ schema has no way to say so.
 | `send.ts` | What is sent to AI |
 | `plan.ts` | The instructions, the plan's schema, and reading the answer |
 
+**Findings.** An examination is often a category for each part of each eye, such as "Normal", "Opacity" or "Not assessable". AI says only which
+answers mean nothing was found and which mean not known, for columns whose answers it was sent. Every other answer counts as yes. The card
+lists those answers under each column, and the person can change what any of them means, in both eyes at once.
+
 **Blanks.** "Any of these", a composite outcome and a count ask what a blank means, and never assume. "Not examined" and the like are answers,
 so they stay not known either way. A code declared as missing (99 Refused) reads as blank everywhere in Data Studio; when a blank counts as
 no, so does it, and the card says how many. Either eye is not known when one eye is no and the other blank. Worse and better eye need both.
@@ -389,8 +393,10 @@ no, so does it, and the card says how many. Either eye is not known when one eye
 **What is sent** (`whatIsSent`): for each column its name, label and type, the range of a number, how many cells are filled and blank, how many
 are yes, how many different answers. From the protocol: design, question, and variables except identifiers. Never a row. Columns that look
 like an ID, name, date of birth, phone number, address or free text are left out with their names. The answers of a category are sent only
-after the person agrees, with the exact lines shown first. At most 160 columns go, those the request names first, and the panel says how
-many were left out. `/terms#ai-data-studio` and the privacy page say the same, so change them together.
+after the person agrees, with the exact lines shown first. All the
+answers agreed to go at once, up to 60 columns. In a wide dataset the descriptions get shorter, then the least relevant columns go by name
+only; a right and a left eye column always stay together, and a request about eyes puts them first. The panel says when some were left out.
+`/terms#ai-data-studio` and the privacy page say the same, so change them together.
 
 **Credits.** Feature `data_prepare` (migration `20270402090000_data_prepare.sql`), paid plans only, Standard mode only. Both eyes, the protocol
 comparison, rows that break a check, and choosing the columns or groups yourself use no AI on any plan. Without the migration the panel

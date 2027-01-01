@@ -193,6 +193,24 @@ export function yesExpr(c: ColumnInfo, blankIsNo = false): string {
   return blankIsNo ? `ifelse(is_missing(${ref(c.name)}), 0, ${e})` : e;
 }
 
+/**
+ * A category read as a yes/no answer: the answers that mean nothing was found, those that mean not known, and every other answer as yes.
+ * Null when an answer named is not there, so nothing is read by guessing.
+ */
+export function asFinding(c: ColumnInfo, no: string[], unknown: string[]): ColumnInfo | null {
+  const all = c.answers.map((a) => a.value);
+  if (c.kind !== "category" || !all.length || [...no, ...unknown].some((x) => !all.includes(x)) || no.some((x) => unknown.includes(x))) return null;
+  return { ...c, yesNo: { yes: all.filter((x) => !no.includes(x) && !unknown.includes(x)), no, unknown } };
+}
+/** 1 for a finding, 0 for none, missing when blank or not known. Written from the answers that are not findings, which are the few. */
+export function findingExpr(c: ColumnInfo, blankIsNo = false): string {
+  const { no, unknown } = c.yesNo!, name = ref(c.name);
+  const not = (xs: string[]) => xs.map((x) => `${name} != ${literal(c.variable, x)}`).join(" and ");
+  const found = no.length ? `(${not(no)})` : `(not is_missing(${name}))`;
+  const e = unknown.length ? `ifelse(${oneOf(c, unknown)}, ${MISSING}, ${found})` : no.length ? found : `ifelse(is_missing(${name}), ${MISSING}, 1)`;
+  return blankIsNo ? (unknown.length ? `ifelse(is_missing(${name}), 0, ${e})` : `coalesce(${e}, 0)`) : e;
+}
+
 /** A cell read by a yes/no column: 1, 0, or null when blank or not known. */
 export function readYes(c: ColumnInfo, cell: Cell): 1 | 0 | null {
   if (isMissing(c.variable, cell)) return null;

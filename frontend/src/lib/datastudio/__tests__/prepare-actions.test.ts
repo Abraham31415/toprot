@@ -19,7 +19,7 @@ const ID = "11111111-1111-4111-8111-111111111111", KEY = "key-12345678";
 const input = { request: "Any chronic disease: diabetes, hypertension or HIV", task: "any" as string | null, answersOf: [] as string[], replies: [] as { question: string; answer: string }[] };
 const go = (over: object = {}, ops: unknown[] = []) => prepareWithAi(ID, ID, ID, ops as never, { ...input, ...over }, KEY);
 const plan = (over: object) => ({ outcome: "plan", message: "", choices: [], answers_for: [], nearest: "none", steps: [], checks: [], ...over });
-const step = { action: "any_of", name: "chronic", label: "Chronic disease", columns: ["diabetes", "hypertension", "hiv"], conditions: [], expr: "", groups: [], ordered: false, cuts: [], cut_labels: [], separator: "none" };
+const step = { action: "any_of", name: "chronic", label: "Chronic disease", columns: ["diabetes", "hypertension", "hiv"], conditions: [], findings: [], expr: "", groups: [], ordered: false, cuts: [], cut_labels: [], separator: "none" };
 beforeEach(() => { process.env.ANTHROPIC_API_KEY = "x"; Object.assign(t, { access: { ok: true }, asked: null, user: "", outcome: null, checks: [], model: plan({ steps: [step] }) }); });
 
 describe("prepareWithAi", () => {
@@ -49,7 +49,7 @@ describe("prepareWithAi", () => {
     expect(r.ok && r.plan.kind === "steps" && r.plan.checks.map((c) => c.expr)).toEqual(["age >= 18"]);
   });
   it("spends nothing on a bad request, without write access, or passes on a plan refusal", async () => {
-    for (const bad of [{ request: " " }, { task: "delete" }, { answersOf: ["a", "b", "c", "d"] }, { request: "x".repeat(900) }]) expect((await go(bad)).ok).toBe(false);
+    for (const bad of [{ request: " " }, { task: "delete" }, { answersOf: Array.from({ length: 61 }, (_, i) => `c${i}`) }, { request: "x".repeat(900) }]) expect((await go(bad)).ok).toBe(false);
     t.access = { ok: false, error: "Read only" };
     expect(await go()).toEqual({ ok: false, error: "Read only" });
     expect(t.asked).toBeNull();

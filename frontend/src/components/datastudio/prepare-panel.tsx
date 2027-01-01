@@ -12,7 +12,7 @@ import { describeColumns, freeName } from "@/lib/datastudio/prepare/columns";
 import { eyePairs, type EyePair } from "@/lib/datastudio/prepare/eyes";
 import type { Nearest } from "@/lib/datastudio/prepare/plan";
 import { findings, ruleChecks, type Finding } from "@/lib/datastudio/prepare/rules";
-import { answerLines, canSendAnswers, MAX_REQUEST, type Sendable } from "@/lib/datastudio/prepare/send";
+import { answersText, canSendAnswers, MAX_REQUEST, type Sendable } from "@/lib/datastudio/prepare/send";
 import { columnsNamed, eyesAsked, fillFor, rulesTask, stillTask, TASK_GROUPS, type TaskId } from "@/lib/datastudio/prepare/tasks";
 import { OP_LABEL, type Operation } from "@/lib/datastudio/transform";
 import type { Dataset } from "@/lib/datastudio/types";
@@ -164,6 +164,8 @@ export function PreparePanel(p: {
   const categories = screen.at === "column" ? describeColumns(dataset).filter((c) => c.kind === "category" && canSendAnswers(c)) : [];
   const info = new Map(describeColumns(dataset).map((c) => [c.name, c]));
   const nothing = screen.at === "work" && !screen.items.length && !screen.eyes && !screen.checks && !screen.protocol;
+  // With answers already agreed to, so the request holds both and the list shown is all of it.
+  const toSend = screen.at === "answers" ? answersText(dataset, [...answersOf, ...screen.columns]) : null;
   const mine = task ? MYSELF[task] : undefined;
   const ready = text.trim().length >= 3;
 
@@ -224,10 +226,11 @@ export function PreparePanel(p: {
           )}
           {screen.at === "answers" && (
             <div className="space-y-3">
-              <p className="text-sm text-ink">AI needs the answers used in {screen.columns.map((n) => info.get(n)?.label ?? n).join(", ")}. {screen.why}</p>
+              <p className="text-sm text-ink">AI needs the answers used in {toSend!.columns.length > 3 ? `${toSend!.columns.length} columns` : toSend!.columns.map((n) => info.get(n)?.label ?? n).join(", ")}. {screen.why}</p>
               <div className="rounded-control border border-line"><p className="border-b border-line px-3 py-1.5 text-xs font-medium text-ink">This will be sent, with how many rows have each:</p>
-                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-3 py-2 text-xs text-ink">{screen.columns.map((n) => { const c = info.get(n); return canSendAnswers(c) ? `${n}\n${answerLines(c).join("\n")}` : ""; }).join("\n")}</pre></div>
-              <div className="flex flex-wrap gap-2"><AiButton tone="primary" size="md" label="Send and prepare" busyLabel="Preparing..." busy={busy} onClick={() => void ask([...new Set([...answersOf, ...screen.columns])].slice(-3), replies)} />
+                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-3 py-2 text-xs text-ink">{toSend!.text}</pre></div>
+              {toSend!.left.length > 0 && <Warn>Not enough room in one request for {toSend!.left.join(", ")}. {toSend!.left.length === 1 ? "It is" : "They are"} left out.</Warn>}
+              <div className="flex flex-wrap gap-2"><AiButton tone="primary" size="md" label="Send and prepare" busyLabel="Preparing..." busy={busy} onClick={() => void ask(toSend!.columns, replies)} />
                 {task === "group" ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => myself(screen.columns[0])}>Make the groups myself</Button> : <Button size="sm" variant="secondary" disabled={busy} onClick={restart}>Do not send</Button>}</div>
             </div>
           )}

@@ -6,8 +6,8 @@ import { AiLabel } from "@/components/ai";
 import { Button } from "@/components/ds";
 import { saveChecks } from "@/app/studies/[id]/data/actions";
 import { runCheck, type CheckRule } from "@/lib/datastudio/checks";
-import { build, draftName, EYE_RESULTS, eyeDrafts, SMALL, withName, worseIsHigher, type BuildResult, type Built, type Draft, type EyeResult, type Group } from "@/lib/datastudio/prepare/build";
-import { countOf, describeColumns, rowUnit, type ColumnInfo } from "@/lib/datastudio/prepare/columns";
+import { build, draftName, EYE_RESULTS, eyeDrafts, SMALL, withName, worseIsHigher, type BuildResult, type Built, type Draft, type EyeResult, type Group, type Part } from "@/lib/datastudio/prepare/build";
+import { asFinding, countOf, describeColumns, rowUnit, type ColumnInfo } from "@/lib/datastudio/prepare/columns";
 import { eyePairs, type EyePair } from "@/lib/datastudio/prepare/eyes";
 import { compareProtocol } from "@/lib/datastudio/prepare/rules";
 import type { Nearest } from "@/lib/datastudio/prepare/plan";
@@ -104,10 +104,33 @@ export function StepCard({ item, result, waits, dataset, onChange, onAdd, onLeav
 
 const yesCount = (c: ColumnInfo) => c.answers.reduce((s, a) => s + (c.yesNo!.yes.includes(a.value) ? a.count : 0), 0);
 
+type Finding = Extract<Part, { column: string }> & { no: string[] };
+const READ = [["yes", "Yes"], ["no", "No"], ["unknown", "Not known"]] as const;
+
+/** One examination column: the answers that count as yes, and a way to change what each answer means. */
+function FindingRow({ c, part, on, both, onTick, onRead }: { c: ColumnInfo; part: Finding; on: boolean; /** The other eye's column, which changes with this one. */ both: string | null; onTick: (on: boolean) => void; onRead: (value: string, as: (typeof READ)[number][0]) => void }) {
+  const r = asFinding(c, part.no, part.unknown ?? [])?.yesNo, say = (x: string) => c.variable.valueLabels?.[x] ?? x;
+  if (!r) return null;
+  const n = c.answers.reduce((s, a) => s + (r.yes.includes(a.value) ? a.count : 0), 0);
+  return (
+    <li className="py-0.5">
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={on} onChange={(e) => onTick(e.target.checked)} />
+        <span className="min-w-0 flex-1 break-words text-ink">{c.label}{c.label !== c.name && <span className="type-caption"> {c.name}</span>}</span>
+        <span className="flex-none text-right text-xs tabular-nums text-ink-soft">{fmt(n)} yes{c.blank ? <span className="block text-ink-muted">{fmt(c.blank)} blank</span> : null}</span></label>
+      <details className="ml-5 text-xs text-ink-soft"><summary className="cursor-pointer break-words">{r.yes.length ? `Yes: ${r.yes.map(say).join(", ")}` : "No answer counts as yes"}</summary>
+        {both && <p className="mt-1 text-ink-muted">A change here also applies to {both}.</p>}
+        <ul className="mt-1 space-y-1">{c.answers.map((a) => (
+          <li key={a.value} className="flex items-center gap-2"><span className="min-w-0 flex-1 break-words text-ink">{say(a.value)} <span className="text-ink-muted">({fmt(a.count)})</span></span>
+            <select aria-label={`${say(a.value)} in ${c.name}`} value={r.no.includes(a.value) ? "no" : r.unknown.includes(a.value) ? "unknown" : "yes"} onChange={(e) => onRead(a.value, e.target.value as (typeof READ)[number][0])} className="rounded border border-line-strong bg-surface px-1 py-0.5 text-xs">{READ.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></li>
+        ))}</ul></details>
+    </li>
+  );
+}
+
 /** Which yes/no columns count, with how many have each, and what a blank means. */
 function PartsEditor({ draft, dataset, onChange, asking }: { draft: Extract<Draft, { parts: unknown }>; dataset: Dataset; onChange: (d: Draft) => void; asking: boolean }) {
   // The columns first proposed stay on top when they are unticked, and proposed conditions can be ticked again.
-  const [first] = useState(draft.parts);
+  const [first, setFirst] = useState(draft.parts);
   const [all, setAll] = useState(draft.parts.length < 2);
   const [find, setFind] = useState("");
   const options = describeColumns(dataset).filter((c) => c.kind === "yesno" && c.name !== draft.name);
@@ -116,6 +139,19 @@ function PartsEditor({ draft, dataset, onChange, asking }: { draft: Extract<Draf
   const q = find.trim().toLowerCase(), rest = options.filter((c) => !top.includes(c) && (!q || `${c.name} ${c.label}`.toLowerCase().includes(q)));
   const setParts = (parts: typeof draft.parts) => onChange({ ...draft, parts });
   const unit = rowUnit(dataset).many;
+  const info = new Map(describeColumns(dataset).map((c) => [c.name, c]));
+  const findings = first.filter((p): p is Finding => "column" in p && !!p.no);
+  const pairs = useMemo(() => new Map(eyePairs(dataset).flatMap((p) => [[p.right, p.left], [p.left, p.right]])), [dataset]);
+  const other = (name: string) => { const o = pairs.get(name); return o && findings.some((f) => f.column === o) ? o : null; };
+  /** Reads an answer another way, in both eyes when both are listed, whether or not the column is ticked now. */
+  const readAs = (name: string, value: string, as: (typeof READ)[number][0]) => {
+    const to = <P extends Part>(p: P): P => {
+      if (!("column" in p) || !p.no || (p.column !== name && p.column !== other(name)) || !info.get(p.column)?.answers.some((a) => a.value === value)) return p;
+      const no = p.no.filter((x) => x !== value), unknown = (p.unknown ?? []).filter((x) => x !== value);
+      return { ...p, no: as === "no" ? [...no, value] : no, unknown: as === "unknown" ? [...unknown, value] : unknown };
+    };
+    setFirst(first.map(to)); setParts(draft.parts.map(to));
+  };
   const row = (c: ColumnInfo) => (
     <li key={c.name}><label className="flex items-start gap-2 py-0.5 text-sm"><input type="checkbox" className="mt-1" checked={inDraft(c.name)} onChange={(e) => setParts(e.target.checked ? [...draft.parts, { column: c.name }] : draft.parts.filter((p) => !("column" in p && p.column === c.name)))} />
       <span className="min-w-0 flex-1 break-words text-ink">{c.label}{c.label !== c.name && <span className="type-caption"> {c.name}</span>}</span>
@@ -124,9 +160,12 @@ function PartsEditor({ draft, dataset, onChange, asking }: { draft: Extract<Draf
   return (
     <fieldset className="space-y-2">
       <legend className="type-label">{draft.kind === "count" ? "Count these" : "Yes when any of these is yes"}</legend>
-      {!options.length && <p className="text-sm text-ink-soft">This dataset has no yes/no columns. Columns coded 1 and 2 need labels first, so it is clear which one means yes. Add them in Variables.</p>}
+      {!options.length && !findings.length && <p className="text-sm text-ink-soft">This dataset has no yes/no columns. Columns coded 1 and 2 need labels first, so it is clear which one means yes. Add them in Variables.</p>}
       <ul>
         {top.map(row)}
+        {findings.map((f) => { const c = info.get(f.column); return c && (
+          <FindingRow key={f.column} c={c} part={f} on={inDraft(f.column)} both={other(f.column)} onTick={(on) => setParts(on ? [...draft.parts, f] : draft.parts.filter((p) => !("column" in p && p.column === f.column)))} onRead={(value, as) => readAs(f.column, value, as)} />
+        ); })}
         {first.map((p, i) => "expr" in p && (
           <li key={`x${i}`}><label className="flex items-start gap-2 py-0.5 text-sm"><input type="checkbox" className="mt-1" checked={draft.parts.includes(p)} onChange={(e) => setParts(e.target.checked ? [...draft.parts, p] : draft.parts.filter((x) => x !== p))} /><span className="text-ink">{p.label || p.expr}</span></label></li>
         ))}
