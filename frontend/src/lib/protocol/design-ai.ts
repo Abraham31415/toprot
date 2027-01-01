@@ -1,5 +1,6 @@
 "use server";
 
+import { SCIENTIFIC_STYLE } from "@/lib/ai/style";
 import { projectIdOrNull } from "@/lib/ai/funding";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
@@ -30,7 +31,9 @@ Rules:
 - Be specific to THIS study: its design, objectives, population, sites and country, variables and sample size. Never write generic text that would fit any study.
 - Keep everything consistent with what is already written elsewhere in the protocol.
 - Never invent numbers, prevalence figures, citations, approval or registration numbers, names of people, or facts about a patient. Where a figure is needed, write a placeholder in square brackets such as [number of patients seen per month].
-- No preamble, headings, markdown or bullet characters inside strings.`;
+- No preamble, headings, markdown or bullet characters inside strings.
+
+${SCIENTIFIC_STYLE}`;
 
 const CHECK_SYSTEM = `You check the design-specific methods of a health research protocol before it goes to a supervisor or ethics committee. You are not an approver: never call the protocol good, sound, acceptable or adequate, and never give a score or verdict.
 

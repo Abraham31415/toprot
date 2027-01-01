@@ -1,5 +1,6 @@
 "use server";
 
+import { SCIENTIFIC_STYLE } from "@/lib/ai/style";
 import { projectIdOrNull } from "@/lib/ai/funding";
 import { protocolSnapshotText as snapshotText } from "./snapshot-text";
 import Anthropic from "@anthropic-ai/sdk";
@@ -19,7 +20,9 @@ Rules:
 - Objectives are SMART: each starts with "To" and an action verb (determine, describe, assess, estimate, compare, identify), names the measurable outcome, the population and the setting. For observational studies use one general objective and 2 to 4 specific objectives; the specific objectives together must fully answer the general one.
 - Keep everything consistent with what is already written in other sections, and with the study design.
 - Never invent numbers, prevalence figures, citations, approval numbers or names. Where a figure from the literature or the site is needed, write a placeholder in square brackets such as [prevalence from literature] or [number of patients seen per month].
-- If the protocol so far is too sparse to say anything specific, still return your best suggestions based on the title, and keep them short.`;
+- If the protocol so far is too sparse to say anything specific, still return your best suggestions based on the title, and keep them short.
+
+${SCIENTIFIC_STYLE}`;
 
 const TextSchema = z.object({
   options: z.array(z.string().describe("A complete, ready-to-use value for the field.")).min(1).max(3),
