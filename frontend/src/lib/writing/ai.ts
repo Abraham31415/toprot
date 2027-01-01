@@ -1,3 +1,4 @@
+import { EDITING_STYLE, SCIENTIFIC_STYLE } from "@/lib/ai/style";
 import { z } from "zod";
 import { citeSplit } from "@/lib/protocol/background-cites";
 import { locateQuote } from "@/lib/pdf/qa";
@@ -148,7 +149,9 @@ Rules:
 - Never add citations, author names with years, DOIs, or references of any kind.
 - Keep technical terms, variable names and abbreviations as the author wrote them, unless the task is a translation.
 - Unless the task is a translation, write in the same language and spelling variety (for example British or American English) as the passage.
-- "changes" lists up to 5 short notes on what you changed and why, for the author to learn from. Write them in English unless the passage is in another language.`;
+- "changes" lists up to 5 short notes on what you changed and why, for the author to learn from. Write them in English unless the passage is in another language.
+
+${EDITING_STYLE}`;
 
 export const RewriteSchema = z.object({
   rewrite: z.string().describe("The rewritten passage, as plain text"),
@@ -335,7 +338,9 @@ Rules:
 - Never write author names with years, DOIs, reference lists or citations in the text. Citations are added from the source numbers you list.
 - If the material is not enough for part of the section, say so in "gaps" instead of writing it. Do not pad.
 - When an OUTLINE is given, the author chose those points and their order: cover each point once, in that order, grouping closely related points into one paragraph and opening each paragraph with its main point. Add nothing beyond the outline except sentences that link one point to the next. A point the material cannot support goes in "gaps", not in the draft.
-- At most 8 paragraphs.`;
+- At most 8 paragraphs.
+
+${SCIENTIFIC_STYLE}`;
 
 export const DraftSchema = z.object({
   paragraphs: z.array(z.object({
@@ -506,7 +511,9 @@ Rules:
 - At most 45 words. Match the author's tense, person and spelling (British or American).
 - Say only what a numbered source says. List the numbers of the sources it relies on. Copy numbers exactly as they appear in the source.
 - Never write author names with years, DOIs or citations in the text. Citations are added from the source numbers you list.
-- Do not repeat what the passage already says. If no source supports a useful continuation, return an empty text and no sources.`;
+- Do not repeat what the passage already says. If no source supports a useful continuation, return an empty text and no sources.
+
+${SCIENTIFIC_STYLE}`;
 
 export const CompleteSchema = z.object({
   text: z.string().describe("The words to add after the cursor, or empty"),
