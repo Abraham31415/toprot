@@ -4,6 +4,7 @@
 // come only from running the checked settings in ToProt's engine. Pure, for tests.
 
 import { z } from "zod";
+import { DEFAULT_CUTOFF, FACTOR_MEASURE, PER_COEFFICIENT, isFactorTable, modelRoom, roomLine, ruleOf } from "../engine/adjust";
 import { ChartItemSchema, chartLabel, readChart } from "../chart-ai";
 import type { ChartSpec } from "../chart-builder";
 import { canUseMethod } from "../entitlements";
@@ -28,6 +29,8 @@ export const AnalysePlanSchema = z.object({
     reason: z.string(), check_first: z.string(),
     outcome: z.string(), event: z.string(), exposure: z.string(), by: z.string(), time: z.string(),
     variables: z.array(z.string()), factors: z.array(z.string()), adjusted: z.array(z.string()), tests: z.array(z.string()),
+    /** How the adjusted set of a factors table was chosen: protocol (main exposure and confounders), p (crude p below 0.2), all, pick. */
+    adjust_rule: z.enum(["protocol", "p", "all", "pick", ""]),
   })),
   /** At most one figure per objective, where a figure helps; drawn by ToProt from the data. */
   figures: z.array(ChartItemSchema.extend({ objective_ref: z.string() })),
@@ -60,7 +63,7 @@ export const MAX_PROPOSALS = 14;
 const one = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
 
 /** A proposal's fields as the chosen method's own settings. Only keys the method has are set, and only when something was given. */
-export function toParams(method: string, x: Pick<RawItem, "outcome" | "event" | "exposure" | "by" | "time" | "variables" | "factors" | "adjusted" | "tests">): Record<string, unknown> {
+export function toParams(method: string, x: Pick<RawItem, "outcome" | "event" | "exposure" | "by" | "time" | "variables" | "factors" | "adjusted" | "tests"> & { adjust_rule?: RawItem["adjust_rule"] }): Record<string, unknown> {
   const def = METHOD_BY_ID.get(method);
   const p: Record<string, unknown> = {};
   if (!def) return p;
@@ -75,7 +78,8 @@ export function toParams(method: string, x: Pick<RawItem, "outcome" | "event" | 
       case "by": return x.by || (method === "table1" || method === "describe" || method === "findings_table" ? x.exposure : "");
       case "variables": return x.variables;
       case "factors": case "predictors": return x.factors;
-      case "adjusted": return x.adjusted;
+      case "adjusted": return x.adjust_rule === "p" ? [] : x.adjust_rule === "all" ? x.factors : x.adjusted;
+      case "adjustRule": return x.adjust_rule || (x.adjusted.length ? "pick" : "");
       case "tests": return x.tests;
       default: return undefined;
     }
@@ -108,7 +112,13 @@ export function readAnalysePlan(raw: Omit<RawAnalysePlan, "figures"> & { figures
     const key = `${objectiveRef}|${it.method}|${JSON.stringify(params)}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    proposals.push({ objectiveRef, method: it.method, methodLabel: def.label, params, reason: one(it.reason, 300), checkFirst: one(it.check_first, 300), locked: !canUseMethod(opts.tier, it.method), from: "ai" });
+    // A model too large for the events is kept, with its room said first, so the person can trim it before running.
+    let checkFirst = one(it.check_first, 300);
+    if (isFactorTable(it.method) && ruleOf(params) !== "p") {
+      const room = modelRoom(d, params, FACTOR_MEASURE[it.method], (params.adjusted as string[] | undefined) ?? []);
+      if (room && room.per < PER_COEFFICIENT) checkFirst = [roomLine(room, FACTOR_MEASURE[it.method]), checkFirst].filter(Boolean).join(" ");
+    }
+    proposals.push({ objectiveRef, method: it.method, methodLabel: def.label, params, reason: one(it.reason, 300), checkFirst, locked: !canUseMethod(opts.tier, it.method), from: "ai" });
   }
   // Figures: one per objective, each drawn once from the data to check it.
   const figures: FigureProposal[] = [], drawn = new Set<string>();
@@ -154,7 +164,8 @@ export function proposalSummary(p: Pick<Proposal, "params">, labelOf: (name: str
     Array.isArray(x.tests) && x.tests.length && `tests: ${list(x.tests)}`,
     Array.isArray(x.variables) && x.variables.length && list(x.variables),
     x.by && `by ${labelOf(String(x.by))}`,
-    Array.isArray(x.adjusted) && x.adjusted.length && `adjusted for ${list(x.adjusted)}`,
+    x.adjustRule === "p" ? `adjusted for factors with a crude p-value below ${(x.cutoff as number | undefined) ?? DEFAULT_CUTOFF}`
+      : Array.isArray(x.adjusted) && x.adjusted.length && `adjusted for ${list(x.adjusted)}${x.adjustRule === "protocol" ? " (the protocol's confounders)" : ""}`,
   ].filter(Boolean);
   return bits.join(", ");
 }

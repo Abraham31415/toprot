@@ -327,7 +327,7 @@ export function DataStudio(props: {
                 onOpen={(it) => { if (it.result) { const a = analyses.find((x) => x.id === it.result!.id); if (a) { setCurrent(a); setSection("results"); } } }}
                 onRerun={(it) => { const a = it.result && analyses.find((x) => x.id === it.result!.id); if (a) void run(a.method, a.config, { replaces: a.id }); }} />
               <AnalysisPanel key={panelKey} dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} unsaved={ops.length} saving={saving} onSave={save} running={running} onRun={run}
-                preset={preset} onClearPreset={() => setPreset(null)} roleDefaults={roles?.outcome ? (m) => rolePrefill(m, roles) : undefined}
+                preset={preset} onClearPreset={() => setPreset(null)} roleDefaults={roles?.outcome ? (m) => rolePrefill(m, roles) : undefined} roles={roles && (roles.exposures.length || roles.covariates.length) ? roles : null}
                 recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
             </div>
           ) : section === "visualize" ? (
