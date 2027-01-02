@@ -95,3 +95,17 @@ ${chartLines()}
 - Typical figures: a measurement by groups as box (or means), the distribution of a key measurement as histogram, a yes/no outcome across categories as bar with stat "percent", two measurements as scatter.
 - Fill only the fields the chart uses: x (histogram, qq, scatter X axis, bar categories), y (box, means, scatter Y axis, bar mean), group (bar, box, means), variables (heatmap), stat (bar), fit (scatter); leave the others as "", [] or false. objective_ref as for items. reason: one plain sentence.
 - figures may be empty.`;
+
+// --- Follow-up questions about the plan on screen ------------------------------------------------------------------------------------
+
+export const MAX_QUESTION = 500;
+/** One line of the plan on screen: its objective, method, columns and reason. */
+export type PlanLine = { objective: string; method: string; summary: string; reason: string };
+export function planText(lines: PlanLine[]): string {
+  if (!lines.length) return "(empty)";
+  return lines.map((l, i) => `${i + 1}. [${l.objective || "no objective"}] ${l.method}: ${l.summary}${l.reason ? `. Reason given: ${l.reason}` : ""}`).join("\n");
+}
+export const FOLLOW_UP_RULES = `FOLLOW-UP: the researcher is looking at the CURRENT PLAN and asks a QUESTION about it. This time:
+- message is your answer: two to five plain sentences, from the protocol, the columns, the analysis log and the rules above. Say why a column or method was or was not chosen, and what the events per coefficient allow. Never give a result: nothing has been run.
+- items holds only analyses that change or are added because of the question (for example "add smoking status" or a smaller adjusted model), with their objective_ref, complete as in a full plan. Leave items empty when the answer changes nothing. The researcher decides whether to use them; nothing runs by itself.
+- figures is empty.`;

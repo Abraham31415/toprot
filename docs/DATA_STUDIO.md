@@ -478,6 +478,11 @@ Studio chart. Each is checked by drawing it once from the data (`readChart` in `
 left out with its reason. "Draw" opens the Visualization Studio with it set up. Factors tables and models get no separate figure: their
 forest plot comes with the result, and the panel says so under them.
 
+**Follow-up questions.** Step 2 has "Ask about this plan" (`askAboutPlan` in `analyse-actions.ts`, `FOLLOW_UP_RULES` and `planText` in
+`analyse/send.ts`). It sends the same column details and analysis log, the plan on screen as text and the last four turns, and returns an
+answer plus any changed or added items, checked by `readAnalysePlan`. A change is shown under its answer and joins the plan only when
+the person presses "Add to the plan" (it replaces a not-yet-run row for the same objective and method). Metered as `data_analyse`.
+
 ## 14. Describe your chart
 
 A box at the top of the Visualization Studio. The person writes what they want to see ("age by ocular finding"); AI picks the chart type

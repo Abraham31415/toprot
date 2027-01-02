@@ -1,5 +1,6 @@
 "use client";
 
+import { creditsText } from "@/lib/ai/credits-text";
 import { useMemo, useRef, useState } from "react";
 import { Download, Save } from "lucide-react";
 import { AiButton, AiError } from "@/components/ai";
@@ -69,7 +70,7 @@ export function Visualize({ dataset, canExport, onSave, canSave, objectives = []
           {chose && (
             <div className="text-sm text-ink-soft">
               <p><span className="font-medium text-ink">AI chose: {CHART_KINDS.find((c) => c.kind === chose.kind)?.label}.</span> {chose.reason}</p>
-              {chose.sent && <details className="mt-1 text-xs text-ink-muted"><summary className="cursor-pointer">What was sent to AI, {chose.credits} credit{chose.credits === 1 ? "" : "s"}</summary><pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-canvas p-2 text-ink">{chose.sent}</pre></details>}
+              {chose.sent && <details className="mt-1 text-xs text-ink-muted"><summary className="cursor-pointer">What was sent to AI, {creditsText(chose.credits ?? 0)}</summary><pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-canvas p-2 text-ink">{chose.sent}</pre></details>}
             </div>
           )}
         </form>
