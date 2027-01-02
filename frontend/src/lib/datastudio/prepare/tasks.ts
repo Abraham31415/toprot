@@ -1,12 +1,13 @@
 // The tasks in "Prepare with AI". Only what works is listed. Pure, for tests.
 
+import type { Definition } from "@/lib/protocol/front-matter";
 import type { ProtocolVar } from "../protocol-vars";
 import type { Dataset } from "../types";
 import { describeColumns, words } from "./columns";
 import type { EyeResult } from "./build";
 import { eyePairs, type EyePair } from "./eyes";
 
-export type TaskId = "any" | "eyes" | "composite" | "first" | "group" | "count" | "checks" | "conflicts" | "protocol";
+export type TaskId = "any" | "eyes" | "composite" | "first" | "group" | "count" | "definitions" | "checks" | "conflicts" | "protocol" | "ready" | "codes";
 export type Task = { id: TaskId; label: string; /** Whether fixed rules answer it, or AI helps to choose. */ by: "rules" | "ai" };
 export const TASK_GROUPS: { id: "combine" | "validate"; label: string; tasks: Task[] }[] = [
   {
@@ -14,12 +15,14 @@ export const TASK_GROUPS: { id: "combine" | "validate"; label: string; tasks: Ta
       { id: "any", label: "Any of these conditions", by: "ai" }, { id: "eyes", label: "Combine both eyes", by: "rules" },
       { id: "composite", label: "Composite outcome", by: "ai" }, { id: "first", label: "Merge columns that hold the same thing", by: "ai" },
       { id: "group", label: "Group small categories", by: "ai" }, { id: "count", label: "Count conditions", by: "ai" },
+      { id: "definitions", label: "Groups my definitions set", by: "ai" },
     ],
   },
   {
     id: "validate", label: "Validate", tasks: [
       { id: "checks", label: "Suggest checks", by: "ai" }, { id: "conflicts", label: "Find contradicting answers", by: "ai" },
-      { id: "protocol", label: "Compare with the protocol", by: "rules" },
+      { id: "ready", label: "Ready for each objective", by: "rules" }, { id: "protocol", label: "Compare with the protocol", by: "rules" },
+      { id: "codes", label: "Questionnaire labels and missing codes", by: "rules" },
     ],
   },
 ];
@@ -29,7 +32,7 @@ export const isTask = (x: unknown): x is TaskId => TASKS.some((t) => t.id === x)
 const some = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /** What a task puts in the box, using this dataset's own columns. The person edits it before anything runs. */
-export function fillFor(task: TaskId, d: Dataset, protocolVars: ProtocolVar[] = [], column?: string): string {
+export function fillFor(task: TaskId, d: Dataset, protocolVars: ProtocolVar[] = [], column?: string, definitions: Definition[] = []): string {
   const info = describeColumns(d), paired = new Set(eyePairs(d).flatMap((p) => [p.right, p.left]));
   const yn = info.filter((c) => c.kind === "yesno" && !paired.has(c.name)).slice(0, 4).map((c) => c.label);
   const named = yn.length >= 2 ? yn : null;
@@ -46,6 +49,12 @@ export function fillFor(task: TaskId, d: Dataset, protocolVars: ProtocolVar[] = 
     case "checks": return "Suggest checks for this dataset";
     case "conflicts": return "Find answers that contradict each other, and dates in the wrong order";
     case "protocol": return "Compare this dataset with my protocol's variables";
+    case "ready": return "Check the data is ready for each objective's analysis";
+    case "codes": return "Add the questionnaire's labels and missing codes";
+    case "definitions": {
+      const c = column ? info.find((x) => x.name === column) : undefined, d1 = definitions.find((x) => x.term.trim());
+      return c ? `Make the groups my protocol's operational definitions set for ${c.label}` : d1 ? `Make the groups my protocol's operational definitions set, such as ${d1.term.trim()}` : "Make the groups my protocol's operational definitions set";
+    }
   }
 }
 
@@ -65,6 +74,8 @@ export function rulesTask(text: string, d: Dataset): TaskId | null {
     if (!/\b(any|or|and not|only if|when|unless|than|above|below|over|under|before|after|if)\b/.test(t.replace(/\b(right|left|either|better|worse) (or|and) (the )?(right|left|both|better|worse)\b/g, ""))) return "eyes";
   }
   if (/\bcompare\b/.test(t) && /\bprotocol\b/.test(t)) return "protocol";
+  if (/\bready\b/.test(t) && /\bobjectives?\b/.test(t)) return "ready";
+  if (/\b(labels?|codes?|codebook)\b/.test(t) && /\b(questionnaire|codebook|missing codes?)\b/.test(t) && !/\b(group|make|new)\b/.test(t)) return "codes";
   return null;
 }
 

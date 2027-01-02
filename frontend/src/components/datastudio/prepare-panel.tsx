@@ -11,28 +11,34 @@ import { build, withBuilt, type BuildResult, type Draft, type EyeResult } from "
 import { describeColumns, freeName } from "@/lib/datastudio/prepare/columns";
 import { eyePairs, type EyePair } from "@/lib/datastudio/prepare/eyes";
 import type { Nearest } from "@/lib/datastudio/prepare/plan";
+import type { PlannedItem } from "@/lib/datastudio/planned";
+import type { Fix, Roles } from "@/lib/datastudio/prepare/ready";
 import { findings, ruleChecks, type Finding } from "@/lib/datastudio/prepare/rules";
+import type { ObjectiveOption } from "@/lib/protocol/objective-links";
 import { answersText, canSendAnswers, MAX_REQUEST, type Sendable } from "@/lib/datastudio/prepare/send";
 import { columnsNamed, eyesAsked, fillFor, rulesTask, stillTask, TASK_GROUPS, type TaskId } from "@/lib/datastudio/prepare/tasks";
 import { OP_LABEL, type Operation } from "@/lib/datastudio/transform";
 import type { Dataset } from "@/lib/datastudio/types";
-import { ChecksCard, EyesCard, ProtocolCard, StepCard, Warn, type Item } from "./prepare-cards";
+import { ChecksCard, CodesCard, EyesCard, ProtocolCard, ReadyCard, StepCard, Warn, type Item } from "./prepare-cards";
 import type { ProtocolVarsProp } from "./protocol-links";
 
 // "Prepare with AI": a panel beside the data. The person says what they need, AI or fixed rules propose it, ToProt counts what it would
 // make, and only a step the person adds joins the unsaved steps. See docs/DATA_STUDIO.md.
 
 /** What fixed rules find in the data, worked out when the browser is idle so the page opens first. */
-export function useFindings(dataset: Dataset | null, skips: SkipRule[] | undefined, saved: CheckRule[], protocol: ProtocolVarsProp | null): Finding[] {
+export function useFindings(dataset: Dataset | null, skips: SkipRule[] | undefined, saved: CheckRule[], protocol: ProtocolVarsProp | null, plan: PlanProp | null = null): Finding[] {
   const [found, setFound] = useState<Finding[]>([]);
   useEffect(() => {
     if (!dataset) return;
-    const go = () => setFound(findings({ dataset, skips: skips ?? [], saved, protocol }, (t, c) => fillFor(t, dataset, protocol?.vars, c)));
+    const go = () => setFound(findings({ dataset, skips: skips ?? [], saved, protocol, plan }, (t, c) => fillFor(t, dataset, protocol?.vars, c, protocol?.definitions)));
     const t = setTimeout(go, 400);
     return () => clearTimeout(t);
-  }, [dataset, skips, saved, protocol]);
+  }, [dataset, skips, saved, protocol, plan]);
   return dataset ? found : [];
 }
+
+/** The protocol's planned analyses and objectives, for "Ready for each objective". */
+export type PlanProp = { items: PlannedItem[]; objectives: ObjectiveOption[]; roles: Roles | null };
 
 const BUTTON = "prepare-with-ai";
 /** The one line this adds to the page. */
@@ -51,9 +57,10 @@ type Screen =
   | { at: "question"; question: string; choices: string[] }
   | { at: "answers"; columns: string[]; why: string }
   | { at: "no"; message: string; nearest: Nearest }
-  | { at: "work"; items: Item[]; eyes: { pairs: EyePair[]; results: EyeResult[] } | null; checks: CheckRule[] | null; protocol: boolean; left: string[]; ai: boolean };
+  | { at: "work"; items: Item[]; eyes: { pairs: EyePair[]; results: EyeResult[] } | null; checks: CheckRule[] | null; protocol: boolean; ready: boolean; codes: boolean; left: string[]; ai: boolean };
 type Work = Extract<Screen, { at: "work" }>;
-const WORK: Work = { at: "work", items: [], eyes: null, checks: null, protocol: false, left: [], ai: false };
+const WORK: Work = { at: "work", items: [], eyes: null, checks: null, protocol: false, ready: false, codes: false, left: [], ai: false };
+const BY_RULES = new Set<TaskId>(["eyes", "protocol", "ready", "codes"]);
 
 const MYSELF: Partial<Record<TaskId, string>> = { any: "Choose the columns myself", composite: "Choose the columns myself", count: "Choose the columns myself", first: "Choose the columns myself", group: "Make the groups myself", checks: "Use fixed rules only", conflicts: "Use fixed rules only" };
 const PLACE: Partial<Record<Nearest, string>> = { variables: "Variables", checks: "Checks", combine_datasets: "Clean and transform", analysis: "Statistical Laboratory" };
@@ -62,7 +69,7 @@ const beside = () => window.matchMedia("(min-width: 1024px)").matches;
 
 export function PreparePanel(p: {
   open: boolean; onClose: () => void; studyId: string; datasetId: string; versionId: string; ops: Operation[]; dataset: Dataset; freePlan: boolean; found: Finding[];
-  skips: SkipRule[]; rules: CheckRule[]; onRules: (r: CheckRule[]) => void; protocol: ProtocolVarsProp | null;
+  skips: SkipRule[]; rules: CheckRule[]; onRules: (r: CheckRule[]) => void; protocol: ProtocolVarsProp | null; plan: PlanProp | null;
   onAdd: (ops: Operation[], firstColumn: string) => void; onShowColumn: (name: string) => void; onShowRows: (label: string, rows: number[]) => void; onGo: (to: Exclude<Nearest, "none">) => void;
 }) {
   const { dataset } = p;
@@ -83,7 +90,7 @@ export function PreparePanel(p: {
   useEffect(() => { body.current?.scrollTo({ top: 0 }); if (isOpen) title.current?.focus({ preventScroll: true }); }, [isOpen, screen.at]);
 
   const task = chosen && stillTask(text, chosen.fill) ? chosen.task : null;
-  const byRules = task === "eyes" || task === "protocol" ? task : task === null ? rulesTask(text, dataset) : null;
+  const byRules = task && BY_RULES.has(task) ? task : task === null ? rulesTask(text, dataset) : null;
   const free = !!byRules || (!!task && !!chosen?.free);
   const close = () => { p.onClose(); document.getElementById(BUTTON)?.focus(); };
   const away = () => { if (!beside()) p.onClose(); };
@@ -102,6 +109,8 @@ export function PreparePanel(p: {
     setError(null);
     if (byRules === "eyes") { setScreen({ ...WORK, eyes: eyesAsked(text, eyePairs(dataset)) }); return; }
     if (byRules === "protocol") { setScreen({ ...WORK, protocol: true }); return; }
+    if (byRules === "ready") { setScreen({ ...WORK, ready: true }); return; }
+    if (byRules === "codes") { setScreen({ ...WORK, codes: true }); return; }
     if (free) { myself(); return; }
     if (task === "group") { const c = categoryNamed(); if (c) askToSend(c); else setScreen({ at: "column" }); return; }
     void ask([], []);
@@ -163,7 +172,13 @@ export function PreparePanel(p: {
 
   const categories = screen.at === "column" ? describeColumns(dataset).filter((c) => c.kind === "category" && canSendAnswers(c)) : [];
   const info = new Map(describeColumns(dataset).map((c) => [c.name, c]));
-  const nothing = screen.at === "work" && !screen.items.length && !screen.eyes && !screen.checks && !screen.protocol;
+  const nothing = screen.at === "work" && !screen.items.length && !screen.eyes && !screen.checks && !screen.protocol && !screen.ready && !screen.codes;
+  /** A step that makes a planned analysis ready: the request goes in the box, and the person presses Prepare. */
+  const fix = (f: Fix) => {
+    restart();
+    if (f.task === "protocol") { choose("protocol", fillFor("protocol", dataset)); setScreen({ ...WORK, protocol: true }); return; }
+    setChosen(null); setText(f.fill);
+  };
   // With answers already agreed to, so the request holds both and the list shown is all of it.
   const toSend = screen.at === "answers" ? answersText(dataset, [...answersOf, ...screen.columns]) : null;
   const mine = task ? MYSELF[task] : undefined;
@@ -197,7 +212,7 @@ export function PreparePanel(p: {
                 ))}</ul>
               </section>
             )}
-            <Tasks busy={busy} onPick={(t) => choose(t, fillFor(t, dataset, p.protocol?.vars))} />
+            <Tasks busy={busy} onPick={(t) => choose(t, fillFor(t, dataset, p.protocol?.vars, undefined, p.protocol?.definitions))} />
             <Hint>
               <p>Say what you need in your own words, or pick a task and change the text. You see the result and its counts first, and add only what you want.</p>
               <p>A step you add joins your unsaved steps. Undo removes it, and Save version keeps it. Your existing columns stay as they are.</p>
@@ -248,6 +263,8 @@ export function PreparePanel(p: {
               {screen.eyes && <EyesCard start={screen.eyes} dataset={dataset} onGo={go} onAdd={(ops, name) => { add(ops, name); setScreen({ ...screen, eyes: null, items: [...screen.items, ...ops.flatMap((o) => (o.op === "compute" ? [{ ...item({ kind: "formula", name: o.name, label: o.label ?? "", expr: o.expr, valueLabels: o.valueLabels }, false), added: [o.name] }] : []))] }); }} />}
               {screen.checks && <ChecksCard studyId={p.studyId} datasetId={p.datasetId} dataset={dataset} proposed={screen.checks} ai={screen.ai} rules={p.rules} onRules={p.onRules} onShowRows={showRows} onGo={go} />}
               {screen.protocol && <ProtocolCard dataset={dataset} protocol={p.protocol} onGo={go} />}
+              {screen.ready && <ReadyCard dataset={dataset} planned={p.plan?.items ?? []} objectives={p.plan?.objectives ?? []} roles={p.plan?.roles ?? null} protocol={p.protocol} onFix={fix} onGo={go} />}
+              {screen.codes && <CodesCard studyId={p.studyId} dataset={dataset} onAdd={add} onGo={go} />}
               {nothing && <p className="text-sm text-ink">Nothing is left to add.</p>}
               {screen.left.length > 0 && <Warn>{screen.left.length === 1 ? "One part of the plan was left out" : `${screen.left.length} parts of the plan were left out`}: {screen.left.join(" ")}</Warn>}
             </>

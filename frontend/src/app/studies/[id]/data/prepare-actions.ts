@@ -14,6 +14,7 @@ import { getVersion, loadVersionData } from "@/lib/datastudio/server";
 import { applyAll, OperationSchema, type Operation } from "@/lib/datastudio/transform";
 import { DataError, type Dataset } from "@/lib/datastudio/types";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { cleanFrontMatter } from "@/lib/protocol/front-matter";
 import { loadReportProtocol } from "@/lib/writing/protocol-snapshot";
 
 // "Prepare with AI" in Data Studio (lib/datastudio/prepare). The dataset is loaded here and never taken from the browser, and what goes to
@@ -35,7 +36,8 @@ async function protocolOf(supabase: Supa, studyId: string): Promise<ProtocolCont
     if (!p) return {};
     const { data } = await supabase.from("protocol_variables").select("variable_slug, variable_name, variable_type, role, unit, description").eq("protocol_version_id", p.versionId).order("display_order");
     const rows = (data ?? []) as { variable_slug: string; variable_name: string; variable_type: string; role: string; unit: string | null; description: string | null }[];
-    return { design: p.snapshot.study_design ?? null, question: p.snapshot.research_question ?? null, vars: rows.map((v) => ({ slug: v.variable_slug, name: v.variable_name, type: v.variable_type, role: v.role, unit: v.unit, description: v.description })) };
+    return { design: p.snapshot.study_design ?? null, question: p.snapshot.research_question ?? null, vars: rows.map((v) => ({ slug: v.variable_slug, name: v.variable_name, type: v.variable_type, role: v.role, unit: v.unit, description: v.description })),
+      definitions: cleanFrontMatter((p.snapshot as { front_matter?: unknown }).front_matter).definitions ?? [] };
   } catch { return {}; }
 }
 

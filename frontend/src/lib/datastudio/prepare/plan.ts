@@ -60,6 +60,7 @@ Actions. Each step makes new columns and never changes an existing one:
 - any_of: one yes/no column, yes when any listed condition is yes. List yes/no columns in columns. Put a condition that is not a yes/no column in conditions, as a label and an expr.
   For a category column, such as an examination that says "Normal" or names what was seen, use findings: one entry for each set of columns read the same way, with no (the exact answers that mean nothing was found) and not_known (answers that mean it was not seen, tested or recorded). Every other answer in those columns counts as yes, so do not list it. Use findings only for columns whose answers are listed, and never write such a column as a condition.
 - composite: as any_of, for an outcome made of several events. When the protocol defines the outcome, follow that definition and nothing else.
+When the protocol gives operational definitions, a step that makes one of the defined things follows that definition: its cut-offs, its groups and its name. Do not invent other cut-offs when a definition gives them.
 - count_of: how many of the listed conditions are yes.
 - both_eyes: list the right and left eye columns in columns. ToProt makes either eye, both eyes, which eye, and the better and worse eye.
 - first_filled: one column from several that hold the same thing. List them in order of trust.
@@ -89,6 +90,9 @@ const ABOUT: Record<TaskId, string> = {
   checks: "Propose checks only, no steps: impossible or very unlikely values, and answers that must agree with each other.",
   conflicts: "Propose checks only, no steps: pairs of answers that cannot both be true, and dates that must come in order.",
   protocol: "Propose checks only, no steps.",
+  definitions: "For each operational definition under FROM THE PROTOCOL that sets groups or cut-offs for a listed column, make the step that applies it: bands for a number, group for a category whose answers are listed, formula for a definition that combines columns. Use the definition's own cut-offs and names exactly, and say in each label which definition it follows. Leave out a definition that no listed column can make.",
+  ready: "Propose checks only, no steps.",
+  codes: "Propose checks only, no steps.",
 };
 
 /** The request as the person wrote it, with the task and the questions already answered. */

@@ -9,6 +9,10 @@ import type { ProtocolVar } from "../protocol-vars";
 import type { Dataset } from "../types";
 import { countOf, describeColumns, ref, rowUnit, words, type ColumnInfo } from "./columns";
 import { eyePairs } from "./eyes";
+import type { Definition } from "@/lib/protocol/front-matter";
+import type { ObjectiveOption } from "@/lib/protocol/objective-links";
+import type { PlannedItem } from "../planned";
+import { definitionFor, methodName, readiness, type Roles } from "./ready";
 import type { TaskId } from "./tasks";
 
 /** The usual order of dates in a patient's care. Two dates on the same step are not compared. */
@@ -83,17 +87,35 @@ export type Finding = {
   /** Fixed rules already have the answer, so it uses no AI credits. */
   free?: boolean;
 };
-export type FoundInput = { dataset: Dataset; skips: SkipRule[]; saved: CheckRule[]; protocol?: { vars: ProtocolVar[]; links: { slug: string; column: string }[]; elsewhere: Record<string, string> } | null };
+export type FoundInput = {
+  dataset: Dataset; skips: SkipRule[]; saved: CheckRule[];
+  protocol?: { vars: ProtocolVar[]; links: { slug: string; column: string }[]; elsewhere: Record<string, string>; definitions?: Definition[] } | null;
+  /** The protocol's planned analyses and objectives, to say whether each is ready. */
+  plan?: { items: PlannedItem[]; objectives: ObjectiveOption[]; roles: Roles | null } | null;
+};
+
+/** Whether a definition sets groups or cut-offs: it has a number, or speaks of groups, categories or levels. */
+const SETS_GROUPS = /\d|\b(group|groups|grouped|categor\w*|band\w*|class\w*|grade\w*|level\w*|mild|moderate|severe|normal|low|high)\b/i;
+
+/** Numbers that are really codes: a few whole numbers and no labels saying what they mean. */
+export function unlabelledCodes(d: Dataset): ColumnInfo[] {
+  return describeColumns(d).filter((c) => c.kind !== "private" && c.variable.type === "numeric" && c.variable.measure !== "scale" && !Object.keys(c.variable.valueLabels ?? {}).length
+    && c.distinct >= 2 && c.distinct <= 12 && c.answers.every((a) => /^-?\d+$/.test(a.value)));
+}
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
 
 /** At most three things worth doing, most useful first. */
-export function findings({ dataset: d, skips, saved, protocol }: FoundInput, fills: (t: TaskId, column?: string) => string): Finding[] {
+export function findings({ dataset: d, skips, saved, protocol, plan }: FoundInput, fills: (t: TaskId, column?: string) => string): Finding[] {
   const out: Finding[] = [];
   const info = describeColumns(d), unit = rowUnit(d);
   if (!d.variables.length || !info.some((c) => c.filled)) return out;
   const add = (task: TaskId, text: string, column?: string) => out.push({ id: `${task}:${column ?? ""}`, task, text, column, fill: fills(task, column) });
 
+  if (plan?.items.length) {
+    const open = readiness(d, plan.items, plan.objectives, plan.roles, protocol?.definitions ?? [], {}).flatMap((o) => o.items.map((i) => ({ i, o })).filter((x) => x.i.state === "fix"));
+    if (open.length) out.push({ id: "ready:", task: "ready", free: true, fill: fills("ready"), text: open.length === 1 ? `One planned analysis is not ready yet: ${methodName(open[0].i.methodLabel)} for ${open[0].o.title.split(":")[0]}.` : `${open.length} planned analyses are not ready yet, such as ${methodName(open[0].i.methodLabel)} for ${open[0].o.title.split(":")[0]}.` });
+  }
   if (unit.eyeRows) add("eyes", "Each eye has its own row. To combine right and left, give each patient one row first.");
   const pairs = eyePairs(d).filter((p) => p.kind === "yesno" || p.kind === "number");
   if (pairs.length) add("eyes", pairs.length === 1 ? `${pairs[0].label} is recorded for the right and the left eye. Combine them.` : `${pairs.length} things are recorded for the right and the left eye, such as ${pairs[0].label}. Combine them.`);
@@ -118,6 +140,17 @@ export function findings({ dataset: d, skips, saved, protocol }: FoundInput, fil
     // Nothing in common means this dataset is for something else, not that every variable was forgotten.
     if (gone.length && m.found.length) add("protocol", `${plural(gone.length, "protocol variable")} ${gone.length === 1 ? "has" : "have"} no column here, such as ${gone[0].variable.name}.`);
   }
+
+  // An operational definition that sets groups for a column here.
+  const defs = (protocol?.definitions ?? []).filter((x) => SETS_GROUPS.test(x.definition));
+  if (defs.length) {
+    const names = (c: ColumnInfo) => [c.name, c.label, ...(protocol?.vars.filter((v) => protocol.links.some((l) => l.slug === v.slug && l.column === c.name)).map((v) => v.name) ?? [])];
+    const hit = info.filter((c) => c.kind === "number" || c.kind === "category").map((c) => ({ c, def: definitionFor(names(c), defs) })).find((x) => x.def);
+    if (hit) add("definitions", `Your protocol defines ${hit.def!.term.trim()}. Make those groups from ${hit.c.label}.`, hit.c.name);
+  }
+
+  const codes = unlabelledCodes(d);
+  if (codes.length >= 2) out.push({ id: "codes:", task: "codes", free: true, fill: fills("codes"), text: `${codes.length} columns hold codes with no labels, such as ${codes[0].label}. Label them from your questionnaire.` });
 
   const inPairs = new Set(eyePairs(d).flatMap((p) => [p.right, p.left]));
   const yn = info.filter((c) => c.kind === "yesno" && !inPairs.has(c.name));

@@ -10,6 +10,7 @@ import { questionsOf } from "@/lib/data-collection/entry";
 import { skipChecks } from "@/lib/data-collection/to-dataset";
 import { cleanRules } from "@/lib/datastudio/checks";
 import { cleanAnalysisPlan, objectiveOptions, type LinkableObjective } from "@/lib/protocol/objective-links";
+import { cleanFrontMatter } from "@/lib/protocol/front-matter";
 
 export const metadata = { title: "Data Studio" };
 // Analyses run as server actions from this page; the heaviest (resampling, multiple imputation) are budgeted to finish well inside this.
@@ -28,7 +29,7 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
     db.from("ds_versions").select("id, version_no, change_description, created_at, n_rows, n_cols, checksum, operations, created_by").eq("dataset_id", datasetId).order("version_no", { ascending: false }),
     // Every column, so objective_ref comes along once its migration is applied, and nothing breaks before.
     db.from("ds_analyses").select("*").eq("dataset_id", datasetId).order("created_at", { ascending: false }).limit(100),
-    db.from("protocol_versions").select("id, study_design, analysis_plan").eq("study_id", id).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle(),
+    db.from("protocol_versions").select("id, study_design, analysis_plan, front_matter").eq("study_id", id).in("status", ["draft", "registered"]).order("version_number", { ascending: false }).limit(1).maybeSingle(),
   ]);
   // The current protocol's objectives, which a saved result can be linked to. Before the research questions migration they have
   // no ref, so the list is empty and the link control stays hidden.
@@ -61,6 +62,8 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
     vars: ((variableRows ?? []) as VarRow[]).map((v) => ({ slug: v.variable_slug, name: v.variable_name, type: v.variable_type, role: v.role, unit: v.unit, description: v.description })),
     links: plan.mappings,
     elsewhere: Object.fromEntries(allMaps.filter((m) => m.dataset_id !== datasetId).map((m) => [m.variable_slug, (all ?? []).find((d) => d.id === m.dataset_id)?.name ?? "another dataset"])),
+    // The operational definitions, so Prepare with AI can make the groups they set.
+    definitions: cleanFrontMatter((protocol as { front_matter?: unknown } | null)?.front_matter).definitions ?? [],
   };
   const objectives = objectiveOptions((objectiveRows ?? []) as LinkableObjective[], objectiveLabels(protocol?.study_design ?? ""));
   if (!ds) notFound();
