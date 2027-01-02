@@ -3,6 +3,7 @@
 // columns (IDs, names, dates of birth, contacts, free text) are left out whole. Without a project, the person's aim and main outcome
 // stand in for the objectives. Pure, so a test can hold it to this.
 
+import { chartLines } from "../chart-ai";
 import { describeColumns, rowUnit, type ColumnInfo } from "../prepare/columns";
 import { columnLine, oneLine } from "../prepare/send";
 import type { ProtocolVar } from "../protocol-vars";
@@ -78,4 +79,12 @@ How to plan:
 - reason: one plain sentence saying why this method fits this objective and these columns.
 - check_first: one plain sentence naming the assumption or data check the researcher should look at first (for example, at least 10 events per factor, or whether the measurement is skewed), or "".
 - message: one or two plain sentences for the researcher: what the plan covers and anything it could not cover. Never report a result or a number from the data.
-- At most 14 items.`;
+- At most 14 items.
+
+Figures:
+- In figures, propose at most one figure per objective, and only where a figure helps a reader more than the table, from these charts (kind: name. what it needs):
+${chartLines()}
+- Do not propose a figure for an objective answered by associated_factors, prevalence_ratios, factors_continuous, hazard_ratios, logistic_regression, linear_regression or cox: its forest plot comes with the result. Kaplan-Meier curves come with kaplan_meier.
+- Typical figures: a measurement by groups as box (or means), the distribution of a key measurement as histogram, a yes/no outcome across categories as bar with stat "percent", two measurements as scatter.
+- Fill only the fields the chart uses: x (histogram, qq, scatter X axis, bar categories), y (box, means, scatter Y axis, bar mean), group (bar, box, means), variables (heatmap), stat (bar), fit (scatter); leave the others as "", [] or false. objective_ref as for items. reason: one plain sentence.
+- figures may be empty.`;

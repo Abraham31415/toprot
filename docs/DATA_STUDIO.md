@@ -472,3 +472,16 @@ column. The aim and the typed extra request are capped at 400 and 600 characters
 
 **Credits.** Feature `data_analyse` (migration `20270403090000_data_analyse.sql`), paid plans only. "Use the protocol's plan", changing a
 proposal and running it use no AI.
+
+**Figures.** The plan may add at most one figure per objective where a figure helps (`figures` in `AnalysePlanSchema`), as a Visualization
+Studio chart. Each is checked by drawing it once from the data (`readChart` in `lib/datastudio/chart-ai.ts`); one that cannot be drawn is
+left out with its reason. "Draw" opens the Visualization Studio with it set up. Factors tables and models get no separate figure: their
+forest plot comes with the result, and the panel says so under them.
+
+## 14. Describe your chart
+
+A box at the top of the Visualization Studio. The person writes what they want to see ("age by ocular finding"); AI picks the chart type
+and columns with a one-line reason (`suggestChart` in `chart-actions.ts`, `CHART_SYSTEM` in `chart-ai.ts`). ToProt draws it once on the
+server to check it, then the form is filled and the chart drawn from the data in the browser; the person adjusts it as usual. Sent: the
+request and the column lines (`chartText`), the columns the request names first, never a row or a private column. Metered as
+`data_analyse` (no new feature or SQL). On a phone the chart shows above its settings.

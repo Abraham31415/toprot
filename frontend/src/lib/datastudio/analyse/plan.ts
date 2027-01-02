@@ -4,6 +4,8 @@
 // come only from running the checked settings in ToProt's engine. Pure, for tests.
 
 import { z } from "zod";
+import { ChartItemSchema, chartLabel, readChart } from "../chart-ai";
+import type { ChartSpec } from "../chart-builder";
 import { canUseMethod } from "../entitlements";
 import { validateParams } from "../engine/params";
 import { METHOD_BY_ID } from "../engine/registry";
@@ -27,6 +29,8 @@ export const AnalysePlanSchema = z.object({
     outcome: z.string(), event: z.string(), exposure: z.string(), by: z.string(), time: z.string(),
     variables: z.array(z.string()), factors: z.array(z.string()), adjusted: z.array(z.string()), tests: z.array(z.string()),
   })),
+  /** At most one figure per objective, where a figure helps; drawn by ToProt from the data. */
+  figures: z.array(ChartItemSchema.extend({ objective_ref: z.string() })),
 });
 export type RawAnalysePlan = z.infer<typeof AnalysePlanSchema>;
 type RawItem = RawAnalysePlan["items"][number];
@@ -39,7 +43,18 @@ export type Proposal = {
   /** From the protocol's planned analyses (fixed rules, no AI), or proposed by AI. */
   from: "plan" | "ai";
 };
-export type AnalysePlan = { message: string; proposals: Proposal[]; /** Proposals left out, with why. */ left: string[] };
+/** A figure for an objective: the Visualization Studio's settings, checked by drawing it once from the data. */
+export type FigureProposal = { objectiveRef: string | null; spec: ChartSpec; label: string; reason: string };
+export type AnalysePlan = { message: string; proposals: Proposal[]; figures: FigureProposal[]; /** Proposals and figures left out, with why. */ left: string[] };
+
+export const MAX_FIGURES = 8;
+
+/** The figure a method's result already draws, so no separate figure is needed: the forest plot of a factors table or a model. */
+export function drawsWith(method: string): string | null {
+  if (["associated_factors", "prevalence_ratios", "factors_continuous", "hazard_ratios", "logistic_regression", "linear_regression", "cox"].includes(method)) return "a forest plot";
+  if (method === "kaplan_meier") return "survival curves";
+  return null;
+}
 
 export const MAX_PROPOSALS = 14;
 const one = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
@@ -77,7 +92,7 @@ export function toParams(method: string, x: Pick<RawItem, "outcome" | "event" | 
  * The AI's plan, checked against the dataset. A proposal whose settings validateParams refuses is left out with the reason; one for an
  * objective the protocol does not have keeps no objective link; a method the plan does not include stays, marked as locked.
  */
-export function readAnalysePlan(raw: RawAnalysePlan, d: Dataset, opts: { tier: unknown; objectives: string[] }): AnalysePlan {
+export function readAnalysePlan(raw: Omit<RawAnalysePlan, "figures"> & { figures?: RawAnalysePlan["figures"] }, d: Dataset, opts: { tier: unknown; objectives: string[] }): AnalysePlan {
   const refs = new Set(opts.objectives), left: string[] = [], proposals: Proposal[] = [], seen = new Set<string>();
   for (const it of raw.items) {
     if (proposals.length >= MAX_PROPOSALS) { left.push("More proposals than fit one plan; ask again for the rest."); break; }
@@ -95,7 +110,18 @@ export function readAnalysePlan(raw: RawAnalysePlan, d: Dataset, opts: { tier: u
     seen.add(key);
     proposals.push({ objectiveRef, method: it.method, methodLabel: def.label, params, reason: one(it.reason, 300), checkFirst: one(it.check_first, 300), locked: !canUseMethod(opts.tier, it.method), from: "ai" });
   }
-  return { message: one(raw.message, 600), proposals, left };
+  // Figures: one per objective, each drawn once from the data to check it.
+  const figures: FigureProposal[] = [], drawn = new Set<string>();
+  for (const f of raw.figures ?? []) {
+    if (figures.length >= MAX_FIGURES) break;
+    const objectiveRef = refs.has(f.objective_ref) ? f.objective_ref : null;
+    if (drawn.has(objectiveRef ?? "")) continue;
+    const c = readChart(f, d);
+    if (!c.ok) { left.push(`Figure, ${c.error}`); continue; }
+    drawn.add(objectiveRef ?? "");
+    figures.push({ objectiveRef, spec: c.spec, label: chartLabel(c.spec.kind), reason: c.reason });
+  }
+  return { message: one(raw.message, 600), proposals, figures, left };
 }
 
 /**

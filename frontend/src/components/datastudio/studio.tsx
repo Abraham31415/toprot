@@ -34,7 +34,7 @@ import type { CheckRule, SkipRule } from "@/lib/datastudio/checks";
 import { cleaningReport } from "@/lib/datastudio/cleaning-report";
 import { ProfileView } from "./profile-view";
 import { DEFAULT_REPORT, ResultView, type ReportStyle } from "./result-view";
-import { Visualize } from "./visualize";
+import { Visualize, type ChartPreset } from "./visualize";
 import { download } from "./chart";
 import { ExportMenu } from "./export-menu";
 import { SaveToCloud } from "@/components/cloud/save-to-cloud";
@@ -94,6 +94,8 @@ export function DataStudio(props: {
   const [preparing, setPreparing] = useState(start.panel === "prepare");
   // "Analyse with AI": the panel beside the Statistical Laboratory.
   const [analysing, setAnalysing] = useState(start.panel === "analyse");
+  // A figure Analyse with AI proposed, opened in the Visualization Studio to draw from the data.
+  const [vizPreset, setVizPreset] = useState<(ChartPreset & { at: number }) | null>(null);
   const [cleanForm, setCleanForm] = useState<Operation["op"]>("compute");
   const [focus, setFocus] = useState<{ name: string; at: number } | null>(null);
   const [rules, setRules] = useState(props.checks?.rules ?? []);
@@ -329,7 +331,7 @@ export function DataStudio(props: {
                 recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
             </div>
           ) : section === "visualize" ? (
-            <Visualize dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
+            <Visualize key={vizPreset?.at ?? 0} preset={vizPreset} ai={editable && meta ? { studyId, datasetId, versionId: meta.id, freePlan: limits?.plan === "free" } : null} dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
               onSave={async (spec, title, objectiveRef) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec, objectiveRef); setMsg(r.ok ? { kind: "ok", text: "Chart saved to the project. In Writing, use Insert Data Studio chart to place it as a linked figure." } : { kind: "error", text: r.error }); }} />
           ) : (
             <Results studyId={studyId} analyses={analyses} current={current} setCurrent={setCurrent} report={report} setReport={setReport} canWrite={props.canWrite} isOwner={props.isOwner}
@@ -345,7 +347,7 @@ export function DataStudio(props: {
           <AnalysePanel key={`analyse-${meta.id}`} open={analyseOpen} onClose={() => setAnalysing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} dataset={data} tier={tier} freePlan={limits?.plan === "free"}
             objectives={props.objectives ?? []} planned={planned} roles={roles} canRun={props.canWrite && !viewingOld} unsaved={ops.length}
             onChange={(x) => { setPanelKey((k) => k + 1); setPreset({ method: x.method, params: x.params, objectiveRef: x.objectiveRef, objectiveLabel: x.objectiveRef ? objectiveName(x.objectiveRef) : "", note: x.reason }); }}
-            onRun={runProposal} onOpen={(id) => { const a = analyses.find((x) => x.id === id); if (a) { setCurrent(a); setSection("results"); } }} />
+            onRun={runProposal} onDraw={(f) => { setVizPreset({ spec: f.spec, objectiveRef: f.objectiveRef, reason: f.reason, at: Date.now() }); setSection("visualize"); }} onOpen={(id) => { const a = analyses.find((x) => x.id === id); if (a) { setCurrent(a); setSection("results"); } }} />
         )}
         {data && editable && meta && (
           <PreparePanel key={meta.id} open={panelOpen} onClose={() => setPreparing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} ops={ops} dataset={data} freePlan={limits?.plan === "free"} found={found}
