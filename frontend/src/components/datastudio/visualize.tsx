@@ -7,7 +7,7 @@ import { AiButton, AiError } from "@/components/ai";
 import { Button } from "@/components/ds";
 import { suggestChart, type ChartResponse } from "@/app/studies/[id]/data/chart-actions";
 import { MAX_CHART_REQUEST } from "@/lib/datastudio/chart-ai";
-import { buildChart, CHART_KINDS, type ChartSpec } from "@/lib/datastudio/chart-builder";
+import { buildChart, CHART_KINDS, YESNO_DISPLAYS, type ChartSpec, type YesNoDisplay } from "@/lib/datastudio/chart-builder";
 import { DEFAULT_STYLE, PALETTES, type ChartStyle, type Palette } from "@/lib/datastudio/chart-style";
 import type { Dataset } from "@/lib/datastudio/types";
 import { Chart, download, pngBlob, svgString } from "./chart";
@@ -56,9 +56,10 @@ export function Visualize({ dataset, canExport, onSave, canSave, objectives = []
   const s = { ...DEFAULT_STYLE, ...style };
   const nums = dataset.variables.filter((v) => v.type === "numeric").map((v) => v.name);
   const all = dataset.variables.filter((v) => v.type !== "date").map((v) => v.name);
+  const name = useMemo(() => { const m = new Map(dataset.variables.map((v) => [v.name, v.label?.trim() || v.name])); return (n: string) => m.get(n) ?? n; }, [dataset]);
   const inp = "mt-1 w-full rounded-control border border-line-strong bg-surface px-2 py-1.5 text-sm";
   const pick = (k: keyof ChartSpec, opts: string[], label: string, optional = false) => (
-    <label className="type-label">{label}<select value={(spec[k] as string) ?? ""} onChange={(e) => setSpec({ ...spec, [k]: e.target.value || undefined })} className={inp}><option value="">{optional ? "None" : "Choose…"}</option>{opts.map((o) => <option key={o}>{o}</option>)}</select></label>
+    <label className="type-label">{label}<select value={(spec[k] as string) ?? ""} onChange={(e) => setSpec({ ...spec, [k]: e.target.value || undefined })} className={inp}><option value="">{optional ? "None" : "Choose…"}</option>{opts.map((o) => <option key={o} value={o}>{name(o)}</option>)}</select></label>
   );
   const st = <K extends keyof ChartStyle>(k: K, v: ChartStyle[K] | undefined) => setStyle((x) => ({ ...x, [k]: v }));
 
@@ -92,7 +93,8 @@ export function Visualize({ dataset, canExport, onSave, canSave, objectives = []
           {spec.kind === "bar" && <>{pick("x", all, "Categories")}{pick("group", all, "Group by", true)}<label className="type-label">Show<select value={spec.stat ?? "count"} onChange={(e) => setSpec({ ...spec, stat: e.target.value as ChartSpec["stat"] })} className={inp}><option value="count">Counts</option><option value="percent">Percent within group</option><option value="mean">Mean of a variable</option></select></label>{spec.stat === "mean" && pick("y", nums, "Variable to average")}</>}
           {(spec.kind === "box" || spec.kind === "means") && <>{pick("y", nums, "Variable")}{pick("group", all, "Group by", true)}</>}
           {spec.kind === "scatter" && <>{pick("x", nums, "X axis")}{pick("y", nums, "Y axis")}<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!spec.fit} onChange={(e) => setSpec({ ...spec, fit: e.target.checked })} />Least-squares line</label></>}
-          {spec.kind === "heatmap" && <><label className="type-label">Variables<select multiple value={spec.variables ?? []} onChange={(e) => setSpec({ ...spec, variables: [...e.target.selectedOptions].map((o) => o.value) })} className={`${inp} h-32`}>{nums.map((n) => <option key={n}>{n}</option>)}</select></label><label className="type-label">Coefficient<select value={spec.method ?? "pearson"} onChange={(e) => setSpec({ ...spec, method: e.target.value as "pearson" })} className={inp}><option value="pearson">Pearson</option><option value="spearman">Spearman</option></select></label></>}
+          {spec.kind === "heatmap" && <><label className="type-label">Variables<select multiple value={spec.variables ?? []} onChange={(e) => setSpec({ ...spec, variables: [...e.target.selectedOptions].map((o) => o.value) })} className={`${inp} h-32`}>{nums.map((n) => <option key={n} value={n}>{name(n)}</option>)}</select></label><label className="type-label">Coefficient<select value={spec.method ?? "pearson"} onChange={(e) => setSpec({ ...spec, method: e.target.value as "pearson" })} className={inp}><option value="pearson">Pearson</option><option value="spearman">Spearman</option></select></label></>}
+          {spec.kind === "yesno" && <><label className="type-label">Yes/no variables<select multiple value={spec.variables ?? []} onChange={(e) => setSpec({ ...spec, variables: [...e.target.selectedOptions].map((o) => o.value) })} className={`${inp} h-40`}>{all.filter((n) => n !== spec.group).map((n) => <option key={n} value={n}>{name(n)}</option>)}</select></label>{pick("group", all, "Group by", true)}<label className="type-label">Show as<select value={spec.display ?? "dots"} onChange={(e) => setSpec({ ...spec, display: e.target.value as YesNoDisplay })} className={inp}>{YESNO_DISPLAYS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label></>}
         </fieldset>
         <fieldset className="grid grid-cols-2 gap-3 rounded-control border border-line p-3">
           <legend className="px-1 text-sm font-semibold text-ink">Appearance</legend>

@@ -76,7 +76,7 @@ export const VARIABLE = {
   name: "Time outdoors", role: "Exposure", listed: plain(ours), heading: plain(listed[at - 2]), linked: DEMO_VARIABLES.length,
   after: [{ ...listed[at], content: others }, ...listed.slice(at + 1), ...buildBlockContent("outcome_definition", DEMO_PROTOCOL)],
   mean: "2.35", sd: "0.81",
-  chart: { kind: "histogram", title: "Distribution of time_outdoors", variable: "time_outdoors", bins: [3, 5, 23, 61, 109, 89, 72, 42, 14, 2, 1].map((count, i) => ({ lo: (i * 5) / 11, hi: ((i + 1) * 5) / 11, count })), normal: { mean: 2.352731591448931, sd: 0.8097168209727813, n: 421 } } satisfies ChartData as ChartData,
+  chart: { kind: "histogram", title: "Distribution of Time outdoors (hours a day)", variable: "Time outdoors (hours a day)", bins: [3, 5, 23, 61, 109, 89, 72, 42, 14, 2, 1].map((count, i) => ({ lo: (i * 5) / 11, hi: ((i + 1) * 5) / 11, count })), normal: { mean: 2.352731591448931, sd: 0.8097168209727813, n: 421 } } satisfies ChartData as ChartData,
 };
 
 /** The analysis planned for the second objective, and the methods' sentence that names its test. */

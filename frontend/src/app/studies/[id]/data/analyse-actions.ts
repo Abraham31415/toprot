@@ -7,7 +7,7 @@ import { isUuid } from "@/lib/collab/roles";
 import { UNTRUSTED_SYSTEM_NOTICE, runAiOperation, wrapUntrusted } from "@/lib/ai";
 import { callStructured } from "@/lib/ai/structured";
 import { loadLog } from "@/lib/datastudio/log-server";
-import { AnalysePlanSchema, readAnalysePlan, type AnalysePlan, type Proposal } from "@/lib/datastudio/analyse/plan";
+import { AnalysePlanSchema, readAnalysePlan, type AnalysePlan, type FigureProposal, type Proposal } from "@/lib/datastudio/analyse/plan";
 import { ANALYSE_SYSTEM, FOLLOW_UP_RULES, MAX_AIM, MAX_EXTRA, MAX_QUESTION, analyseText, planText, type AnalyseContext, type PlanLine } from "@/lib/datastudio/analyse/send";
 import { methodIdOf } from "@/lib/datastudio/planned";
 import { getVersion, loadVersionData, projectLimits } from "@/lib/datastudio/server";
@@ -76,7 +76,7 @@ export async function analyseWithAi(studyId: string, datasetId: string, versionI
   return { ok: true, plan: outcome.value, sent: user, private: sent.private, more: sent.more, credits: outcome.chargedCredits };
 }
 
-export type PlanAnswer = { ok: true; answer: string; changes: Proposal[]; left: string[]; sent: string; credits: number } | { ok: false; error: string };
+export type PlanAnswer = { ok: true; answer: string; changes: Proposal[]; figures: FigureProposal[]; left: string[]; sent: string; credits: number } | { ok: false; error: string };
 const Ask = z.object({
   question: z.string().trim().min(2).max(MAX_QUESTION),
   plan: z.array(z.object({ objective: z.string().max(300), method: z.string().max(80), summary: z.string().max(600), reason: z.string().max(400) })).max(30),
@@ -109,9 +109,9 @@ export async function askAboutPlan(studyId: string, datasetId: string, versionId
     db: createAdminClient(), userId: a.userId, feature: "data_analyse", idempotencyKey, studyId, inputChars: system.length + user.length, untrustedText: `${sent.text}\n${log}\n${plan}\n${earlier}\n${q.data.question}`, timeoutMs: 55_000,
     call: async ({ model, maxOutputTokens, signal }) => {
       const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: AnalysePlanSchema, effort: "medium", signal });
-      return { value: readAnalysePlan({ ...r.value, figures: [] }, data, { tier: limits.method_tier, objectives: ctx.objectives.map((o) => o.ref) }), usage: r.usage };
+      return { value: readAnalysePlan(r.value, data, { tier: limits.method_tier, objectives: ctx.objectives.map((o) => o.ref) }), usage: r.usage };
     },
   });
   if (!outcome.ok) return { ok: false, error: outcome.message };
-  return { ok: true, answer: outcome.value.message, changes: outcome.value.proposals, left: outcome.value.left, sent: user, credits: outcome.chargedCredits };
+  return { ok: true, answer: outcome.value.message, changes: outcome.value.proposals, figures: outcome.value.figures, left: outcome.value.left, sent: user, credits: outcome.chargedCredits };
 }

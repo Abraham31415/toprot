@@ -32,6 +32,11 @@ export type ChartData =
     }
   | { kind: "funnel"; title: string; points: { x: number; se: number; label: string }[]; center: number; log: boolean; xLabel: string }
   | { kind: "heatmap"; title: string; labels: string[]; values: (number | null)[][] }
+  | {
+      /** The percentage with each of several yes/no variables, overall or by group, with Wilson 95% CIs: as dots, bars or a heatmap. */
+      kind: "prevalence"; title: string; display: "dots" | "bars" | "heatmap"; items: string[]; xLabel: string;
+      groups: { name: string; cells: ({ pct: number; lo: number; hi: number; yes: number; n: number } | null)[] }[];
+    }
   | { kind: "bland_altman"; title: string; points: [number, number][]; bias: number; loaLo: number; loaHi: number };
 
 /**

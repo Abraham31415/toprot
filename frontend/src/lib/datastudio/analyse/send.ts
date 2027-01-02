@@ -3,7 +3,7 @@
 // columns (IDs, names, dates of birth, contacts, free text) are left out whole. Without a project, the person's aim and main outcome
 // stand in for the objectives. Pure, so a test can hold it to this.
 
-import { chartLines } from "../chart-ai";
+import { CHART_FIT, chartLines } from "../chart-ai";
 import { describeColumns, rowUnit, type ColumnInfo } from "../prepare/columns";
 import { columnLine, oneLine } from "../prepare/send";
 import type { ProtocolVar } from "../protocol-vars";
@@ -92,8 +92,9 @@ Figures:
 - In figures, propose at most one figure per objective, and only where a figure helps a reader more than the table, from these charts (kind: name. what it needs):
 ${chartLines()}
 - Do not propose a figure for an objective answered by associated_factors, prevalence_ratios, factors_continuous, hazard_ratios, logistic_regression, linear_regression or cox: its forest plot comes with the result. Kaplan-Meier curves come with kaplan_meier.
-- Typical figures: a measurement by groups as box (or means), the distribution of a key measurement as histogram, a yes/no outcome across categories as bar with stat "percent", two measurements as scatter.
-- Fill only the fields the chart uses: x (histogram, qq, scatter X axis, bar categories), y (box, means, scatter Y axis, bar mean), group (bar, box, means), variables (heatmap), stat (bar), fit (scatter); leave the others as "", [] or false. objective_ref as for items. reason: one plain sentence.
+${CHART_FIT}
+- A yes/no outcome across the categories of one factor: bar with stat "percent". Several yes/no findings or diagnoses by a group: one yesno figure, not one bar chart each.
+- objective_ref as for items. reason: one plain sentence.
 - figures may be empty.`;
 
 // --- Follow-up questions about the plan on screen ------------------------------------------------------------------------------------
@@ -108,4 +109,4 @@ export function planText(lines: PlanLine[]): string {
 export const FOLLOW_UP_RULES = `FOLLOW-UP: the researcher is looking at the CURRENT PLAN and asks a QUESTION about it. This time:
 - message is your answer: two to five plain sentences, from the protocol, the columns, the analysis log and the rules above. Say why a column or method was or was not chosen, and what the events per coefficient allow. Never give a result: nothing has been run.
 - items holds only analyses that change or are added because of the question (for example "add smoking status" or a smaller adjusted model), with their objective_ref, complete as in a full plan. Leave items empty when the answer changes nothing. The researcher decides whether to use them; nothing runs by itself.
-- figures is empty.`;
+- figures: when the QUESTION asks for a chart, graph or figure, the one chart that best shows it (rules under Figures above, including for objectives whose result draws its own plot), with its objective_ref; otherwise empty. Never answer that the chart cannot be made when a chart in the list fits: propose it.`;

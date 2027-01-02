@@ -17,6 +17,7 @@ export const ChartItemSchema = z.object({
   kind: z.enum(KINDS),
   x: z.string(), y: z.string(), group: z.string(), variables: z.array(z.string()),
   stat: z.enum(["count", "percent", "mean", ""]), fit: z.boolean(),
+  display: z.enum(["dots", "bars", "heatmap", ""]),
   reason: z.string(),
 });
 export type RawChart = z.infer<typeof ChartItemSchema>;
@@ -43,6 +44,7 @@ export function toChartSpec(raw: RawChart, d: Dataset): ChartSpec {
     case "box": case "means": spec.y = col(raw.y); spec.group = col(raw.group); break;
     case "scatter": spec.x = col(raw.x); spec.y = col(raw.y); spec.fit = raw.fit; break;
     case "heatmap": spec.variables = [...new Set(raw.variables.map((v) => col(v)).filter((v): v is string => !!v))]; break;
+    case "yesno": spec.variables = [...new Set(raw.variables.map((v) => col(v)).filter((v): v is string => !!v))]; spec.group = col(raw.group); spec.display = raw.display || "dots"; break;
   }
   buildChart(spec, d);
   return spec;
@@ -80,6 +82,12 @@ export function chartText(d: Dataset, request: string): { text: string; columns:
   return { text: parts.join("\n\n"), columns: chosen.map((c) => c.name), private: all.length - open.length, more: open.length - chosen.length - names.length };
 }
 
+/** How to pick the chart that fits, shared by "Describe your chart" and the figures in Analyse with AI. */
+export const CHART_FIT = `- Pick the chart type that fits the question and the kinds of columns, never a weaker one: every request for a chart gets the best-fitting chart from the list. Never answer that a chart can show only one variable at a time when one chart here shows them all.
+- A measurement by groups: box (or means for means with 95% confidence intervals). The distribution of one measurement: histogram. Two measurements: scatter, with fit true when a trend line helps. One category variable, or one by a group: bar, with stat "percent" to compare groups of different sizes, or "count". Many measurements against each other: heatmap with them in variables.
+- Several yes/no variables (findings, diagnoses, symptoms, signs), overall or by a group: yesno with all of them in variables and the group in group. display "dots" (dots with 95% CIs, the default), "bars", or "heatmap" when there are many variables and many groups.
+- Fill only the fields the chart uses: x (histogram, qq, scatter X axis, bar categories), y (box, means, scatter Y axis, bar mean), group (bar, box, means, yesno), variables (heatmap, yesno), stat (bar), fit (scatter), display (yesno). Leave the others as "", [] or false.`;
+
 export const CHART_SYSTEM = `You choose a chart for a health researcher in ToProt's Visualization Studio. You never see the rows and never draw or calculate anything: you pick the chart type and the columns, and ToProt draws the chart from the data, checks it, and the researcher adjusts it.
 
 Charts you may use (kind: name. what it needs):
@@ -87,7 +95,6 @@ ${chartLines()}
 
 Rules:
 - Pick the one chart that best shows what REQUEST describes, with the columns it names or means. Use only column names listed under COLUMNS, copied exactly.
-- A measurement by groups: box (or means for means with 95% confidence intervals). The distribution of one measurement: histogram. Two measurements: scatter, with fit true when a trend line helps. Categories, or categories by a group: bar, with stat "percent" to compare groups of different sizes, or "count". Many measurements against each other: heatmap with them in variables.
-- Fill only the fields the chart uses: x (histogram, qq, scatter X axis, bar categories), y (box, means, scatter Y axis, bar mean), group (bar, box, means), variables (heatmap), stat (bar), fit (scatter). Leave the others as "", [] or false.
+${CHART_FIT}
 - reason: one plain sentence saying why this chart fits. Never state a number from the data.
-- message: "" unless the request cannot be shown with these columns; then say so in one plain sentence and still return the closest chart.`;
+- message: "" unless the request cannot be shown with these columns; then say in one plain sentence which chart would fit and still return the closest chart.`;
