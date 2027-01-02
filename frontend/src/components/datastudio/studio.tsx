@@ -128,7 +128,6 @@ export function DataStudio(props: {
   const analyseOpen = analysing && editable && section === "analyze";
   const sideOpen = panelOpen || analyseOpen;
   const prepareProtocol = useMemo(() => (props.protocolVars ? { ...props.protocolVars, links } : null), [props.protocolVars, links]);
-  const found = useFindings(editable ? data : null, props.checks?.skips, rules, prepareProtocol);
   const showColumn = (name: string) => { setOnly(null); setView("grid"); setFocus((f) => ({ name, at: (f?.at ?? 0) + 1 })); };
 
   useEffect(() => {
@@ -194,6 +193,8 @@ export function DataStudio(props: {
     analyses: analyses.filter((a) => a.status === "completed"), currentVersionId: latest?.id ?? null,
   }) : []), [data, props.plan, analyses, latest?.id, links]);
   const roles = useMemo(() => (data && props.protocolVars ? roleColumns(props.protocolVars.vars, links, data.variables.map((v) => v.name)) : null), [data, props.protocolVars, links]);
+  const preparePlan = useMemo(() => (planned.length ? { items: planned, objectives: props.objectives ?? [], roles } : null), [planned, props.objectives, roles]);
+  const found = useFindings(editable ? data : null, props.checks?.skips, rules, prepareProtocol, preparePlan);
   function runPlanned(it: PlannedItem) {
     if (!it.methodId) return;
     const note = [it.outcomeName && `${it.outcomeName}`, it.exposureName && `by ${it.exposureName}`].filter(Boolean).join(" ");
@@ -340,7 +341,7 @@ export function DataStudio(props: {
         )}
         {data && editable && meta && (
           <PreparePanel key={meta.id} open={panelOpen} onClose={() => setPreparing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} ops={ops} dataset={data} freePlan={limits?.plan === "free"} found={found}
-            skips={props.checks?.skips ?? []} rules={rules} onRules={setRules} protocol={prepareProtocol}
+            skips={props.checks?.skips ?? []} rules={rules} onRules={setRules} protocol={prepareProtocol} plan={preparePlan}
             onAdd={(o, name) => { addOps(o); showColumn(name); }} onShowColumn={showColumn} onShowRows={showRows}
             onGo={(to) => {
               if (to === "analysis") { setSection("analyze"); return; }

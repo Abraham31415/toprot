@@ -2,6 +2,7 @@
 // protocol. No row is ever sent, and ID columns, names, dates of birth, phone numbers, addresses and free text are left out whole,
 // their names too. The answers of a category go only when the person agreed to send that column's. Pure, so a test can hold it to this.
 
+import type { Definition } from "@/lib/protocol/front-matter";
 import type { ProtocolVar } from "../protocol-vars";
 import type { Dataset } from "../types";
 import { describeColumns, rowUnit, words, type ColumnInfo } from "./columns";
@@ -9,7 +10,7 @@ import { eyePairs } from "./eyes";
 import { columnsNamed, type TaskId } from "./tasks";
 
 /** Columns and answers share this room, so a request stays under the feature's max_input_chars. Answers come first: the person agreed to them. */
-const MAX_DATA_CHARS = 17_500, MAX_COLUMN_CHARS = 13_000, MAX_ANSWER_CHARS = 11_000, MAX_PROTOCOL_CHARS = 3_000;
+const MAX_DATA_CHARS = 17_500, MAX_COLUMN_CHARS = 13_000, MAX_ANSWER_CHARS = 11_000, MAX_PROTOCOL_CHARS = 3_000, MAX_DEFINITION_CHARS = 2_000;
 export const MAX_REQUEST = 800;
 /** Columns whose answers can be sent with one request: both eyes of a full examination. */
 export const MAX_ANSWER_COLUMNS = 60;
@@ -17,10 +18,10 @@ export const MAX_ANSWER_COLUMNS = 60;
 export const oneLine = (s: unknown, max: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 export type Sendable = { request: string; task: TaskId | null; /** Columns whose answers the person agreed to send. */ answersOf: string[]; /** Questions already asked, with what the person chose. */ replies: { question: string; answer: string }[] };
-export type ProtocolContext = { design?: string | null; question?: string | null; vars?: ProtocolVar[] };
+export type ProtocolContext = { design?: string | null; question?: string | null; vars?: ProtocolVar[]; /** The protocol's operational definitions (front matter). */ definitions?: Definition[] };
 export type Sent = { text: string; /** Columns described, and how many were not: private, or beyond the limit. */ columns: string[]; /** Sent by name only, when a wide dataset does not fit. */ names: string[]; private: number; more: number };
 
-const TASK_KINDS: Partial<Record<TaskId, ColumnInfo["kind"][]>> = { any: ["yesno", "category"], count: ["yesno", "category"], group: ["category"] };
+const TASK_KINDS: Partial<Record<TaskId, ColumnInfo["kind"][]>> = { any: ["yesno", "category"], count: ["yesno", "category"], group: ["category"], definitions: ["number", "category", "yesno"] };
 
 /** One column as a line of text. Never a value from a row: a range and counts for numbers, how many different answers for a category. */
 export function columnLine(c: ColumnInfo, short = false): string {
@@ -68,6 +69,15 @@ export function protocolLines(p: ProtocolContext): string {
     if (out.join("\n").length + l.length > MAX_PROTOCOL_CHARS) break;
     out.push(l);
   }
+  // Operational definitions have their own room, so a long list of variables never pushes them out.
+  const defs: string[] = [];
+  for (const d of p.definitions ?? []) {
+    if (!d.term.trim() || !d.definition.trim()) continue;
+    const l = `- ${oneLine(d.term, 100)}: ${oneLine(d.definition, 400)}`;
+    if (defs.join("\n").length + l.length > MAX_DEFINITION_CHARS) break;
+    defs.push(l);
+  }
+  if (defs.length) out.push(`Operational definitions:\n${defs.join("\n")}`);
   return out.join("\n");
 }
 

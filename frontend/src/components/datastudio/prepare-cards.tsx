@@ -1,10 +1,14 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
-import { ArrowUp, CheckCircle2, X } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { AlertCircle, ArrowUp, CheckCircle2, X } from "lucide-react";
 import { AiLabel } from "@/components/ai";
 import { Button } from "@/components/ds";
-import { saveChecks } from "@/app/studies/[id]/data/actions";
+import { listCodebooks, saveChecks } from "@/app/studies/[id]/data/actions";
+import { labelOps, type Codebook } from "@/lib/datastudio/codebook";
+import type { PlannedItem } from "@/lib/datastudio/planned";
+import { readiness, type Fix, type Roles } from "@/lib/datastudio/prepare/ready";
+import type { ObjectiveOption } from "@/lib/protocol/objective-links";
 import { runCheck, type CheckRule } from "@/lib/datastudio/checks";
 import { build, draftName, EYE_RESULTS, eyeDrafts, SMALL, withName, worseIsHigher, type BuildResult, type Built, type Draft, type EyeResult, type Group, type Part } from "@/lib/datastudio/prepare/build";
 import { asFinding, countOf, describeColumns, rowUnit, type ColumnInfo } from "@/lib/datastudio/prepare/columns";
@@ -349,6 +353,69 @@ export function ProtocolCard({ dataset, protocol, onGo }: { dataset: Dataset; pr
       {part(`Same name, not linked yet (${unlinked.length})`, unlinked.map((f) => <li key={f.variable.slug}>{f.variable.name}: <span className="text-ink">{f.column}</span></li>))}
       {part(`Here, not in the protocol (${m.extra.length})`, m.extra.map((n) => <li key={n} className="break-all">{n}</li>), false)}
       {(unlinked.length > 0 || m.missing.length > 0) && <Button size="sm" variant="secondary" onClick={() => onGo("variables")}>Link them in Variables</Button>}
+    </section>
+  );
+}
+
+/** Each objective's planned analyses: ready, already run, or the step that would make it ready. No AI. */
+export function ReadyCard({ dataset, planned, objectives, roles, protocol, onFix, onGo }: {
+  dataset: Dataset; planned: PlannedItem[]; objectives: ObjectiveOption[]; roles: Roles | null; protocol: ProtocolVarsProp | null;
+  onFix: (fix: Fix) => void; onGo: (to: Exclude<Nearest, "none">) => void;
+}) {
+  const names = useMemo(() => Object.fromEntries((protocol?.links ?? []).map((l) => [l.column, protocol?.vars.find((v) => v.slug === l.slug)?.name ?? ""])), [protocol]);
+  const list = useMemo(() => readiness(dataset, planned, objectives, roles, protocol?.definitions ?? [], names), [dataset, planned, objectives, roles, protocol, names]);
+  if (!planned.length) return <section className={card}><p className="text-sm text-ink">{objectives.length ? "The protocol plans no analysis yet. Add them in the protocol's analysis plan, then check again." : "This dataset has no protocol with objectives to check against."}</p></section>;
+  const ready = list.flatMap((o) => o.items).filter((i) => i.state !== "fix").length, all = list.flatMap((o) => o.items).length;
+  return (
+    <section className={card}>
+      <p className="text-sm text-ink">{ready === all ? `All ${many(all, "planned analysis", "planned analyses")} can run.` : `${fmt(ready)} of ${many(all, "planned analysis", "planned analyses")} can run.`}</p>
+      {list.map((o) => (
+        <div key={o.ref || "none"} className="space-y-1.5">
+          <h4 className="text-xs font-medium text-ink">{o.title}</h4>
+          {!o.items.length && <p className="type-caption">No analysis planned.</p>}
+          <ul className="space-y-1.5">{o.items.map((i) => (
+            <li key={i.index} className="flex items-start gap-2 text-sm">
+              {i.state === "fix" ? <AlertCircle className="mt-0.5 h-4 w-4 flex-none text-warning-ink" aria-label="Not ready" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 flex-none text-success-ink" aria-label={i.state === "done" ? "Done" : "Ready"} />}
+              <div className="min-w-0 flex-1"><p className="text-ink">{i.methodLabel}</p><p className="text-xs text-ink-soft">{i.text}</p>
+                {i.fix && <button type="button" onClick={() => onFix(i.fix!)} className={link}>{i.fix.task === "protocol" ? "Compare with the protocol" : "Make it ready"}</button>}</div>
+            </li>
+          ))}</ul>
+        </div>
+      ))}
+      {ready < all && <p className="type-caption">A column you make here is not linked to the protocol yet. Link it in Variables so the planned analysis uses it.</p>}
+      {ready < all && <Button size="sm" variant="secondary" onClick={() => onGo("variables")}>Open Variables</Button>}
+    </section>
+  );
+}
+
+/** Labels and missing codes from the project's questionnaires or protocol, for every column that matches, in one step. No AI. */
+export function CodesCard({ studyId, dataset, onAdd, onGo }: { studyId: string; dataset: Dataset; onAdd: (ops: Operation[], name: string) => void; onGo: (to: Exclude<Nearest, "none">) => void }) {
+  const [books, setBooks] = useState<Codebook[] | null>(null), [error, setError] = useState<string | null>(null);
+  const [pick, setPick] = useState(""), [added, setAdded] = useState(false);
+  useEffect(() => {
+    let live = true;
+    listCodebooks(studyId).then((r) => { if (!live) return; if (r.ok) setBooks(r.data); else setError(r.error); }).catch(() => live && setError("The codebooks could not be loaded."));
+    return () => { live = false; };
+  }, [studyId]);
+  // The codebook that labels most columns first.
+  const ranked = useMemo(() => (books ?? []).map((b) => ({ b, ...labelOps(dataset, b.entries) })).sort((a, b) => b.matched.length - a.matched.length), [books, dataset]);
+  const cur = ranked.find((x) => x.b.id === pick) ?? ranked[0];
+  if (error) return <section className={card}><Problem>{error}</Problem></section>;
+  if (!books) return <section className={card}><p className="text-sm text-ink-soft">Reading your questionnaires…</p></section>;
+  if (!cur || !cur.ops.length) return (
+    <section className={card}><p className="text-sm text-ink">{books.length ? "No column matches a variable in your questionnaires or protocol, or the labels are already there." : "This project has no questionnaire or protocol variables to label from."}</p>
+      <Button size="sm" variant="secondary" onClick={() => onGo("variables")}>Label them in Variables</Button></section>
+  );
+  const info = new Map(describeColumns(dataset).map((c) => [c.name, c]));
+  const missing = cur.ops.filter((o) => o.op === "set_variable" && "missingCodes" in (o as { patch: object }).patch).length;
+  return (
+    <section className={card}>
+      {ranked.length > 1 && <label className="type-label block">From
+        <select value={cur.b.id} onChange={(e) => { setPick(e.target.value); setAdded(false); }} className={`mt-1 w-full ${box}`}>{ranked.map((x) => <option key={x.b.id} value={x.b.id}>{x.b.title} ({x.matched.length})</option>)}</select></label>}
+      <p className="text-sm text-ink">{many(cur.matched.length, "column")} get{cur.matched.length === 1 ? "s" : ""} labels{missing ? `, and ${fmt(missing)} get${missing === 1 ? "s" : ""} missing codes such as 88 Don't know and 99 Refused` : ""}.</p>
+      <p className="text-xs text-ink-soft">{cur.matched.slice(0, 8).map((n) => info.get(n)?.label ?? n).join(", ")}{cur.matched.length > 8 ? `, and ${fmt(cur.matched.length - 8)} more` : ""}</p>
+      {added ? <p className="flex items-center gap-1 text-sm text-success-ink"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Added to your unsaved steps.</p>
+        : <Button size="sm" onClick={() => { onAdd(cur.ops, cur.matched[0]); setAdded(true); }}>Add the labels</Button>}
     </section>
   );
 }

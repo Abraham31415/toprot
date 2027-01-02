@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Link2 } from "lucide-react";
+import type { Definition } from "@/lib/protocol/front-matter";
 import { Hint } from "@/components/ds/hint";
 import { saveVariableMapping } from "@/app/studies/[id]/data/actions";
 import type { ProtocolVar } from "@/lib/datastudio/protocol-vars";
@@ -9,7 +10,7 @@ import type { ProtocolVar } from "@/lib/datastudio/protocol-vars";
 const ROLE_ORDER = ["outcome", "exposure", "covariate", "identifier", "other"];
 const ROLE_LABEL: Record<string, string> = { outcome: "Outcome", exposure: "Exposure", covariate: "Covariate", identifier: "Identifier", other: "Other" };
 
-export type ProtocolVarsProp = { vars: ProtocolVar[]; links: { slug: string; column: string }[]; elsewhere: Record<string, string> };
+export type ProtocolVarsProp = { vars: ProtocolVar[]; links: { slug: string; column: string }[]; elsewhere: Record<string, string>; /** The protocol's operational definitions. */ definitions?: Definition[] };
 
 /**
  * The protocol's variables beside this dataset's columns: what each column measures (its protocol name, role and definition) and

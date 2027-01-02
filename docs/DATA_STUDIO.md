@@ -423,6 +423,22 @@ answers agreed to go at once, up to 60 columns. In a wide dataset the descriptio
 only; a right and a left eye column always stay together, and a request about eyes puts them first. The panel says when some were left out.
 `/terms#ai-data-studio` and the privacy page say the same, so change them together.
 
+**Ready for each objective** (`ready.ts`, task `ready`, no AI). Each planned analysis of the protocol is filled the way Data Studio fills
+it (the planned outcome and exposure, with the protocol's exposures and covariates as factors) and its columns are held to what the method
+needs with `fitsFilter` and `validateParams`, the same checks a run uses. The card lists each objective with its analyses as ready, already
+run, or what is wrong: a yes/no outcome with four answers, an age with too many values to compare groups, acuity written as text, a variable
+with no column. Where a step fixes it, "Make it ready" puts the request in the box ("Group the answers of Visual impairment into yes and
+no, as my protocol defines Visual impairment") and the person presses Prepare as usual. A column made here still has to be linked to the
+protocol variable in Variables. "Found in your data" lists the count of analyses that are not ready first.
+
+**Groups from operational definitions** (task `definitions`). The protocol's operational definitions (front matter) are sent under FROM THE
+PROTOCOL in their own room (2,000 characters), and the instructions say a step that makes a defined thing follows its cut-offs, groups and
+name. "Found in your data" offers the groups when a definition that sets groups or cut-offs matches a number or category column by name.
+
+**Questionnaire labels and missing codes** (task `codes`, no AI). The same codebooks as the Variables view (`codebook.ts`: each saved
+questionnaire and the protocol variables), the one that labels most columns first, added as one step. "Found in your data" offers it when
+two or more number columns hold a few whole numbers with no labels.
+
 **Credits.** Feature `data_prepare` (migration `20270402090000_data_prepare.sql`), paid plans only, Standard mode only. Both eyes, the protocol
 comparison, rows that break a check, and choosing the columns or groups yourself use no AI on any plan. Without the migration the panel
 works and only the AI part says it is not available.

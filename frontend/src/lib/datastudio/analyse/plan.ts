@@ -7,8 +7,8 @@ import { z } from "zod";
 import { canUseMethod } from "../entitlements";
 import { validateParams } from "../engine/params";
 import { METHOD_BY_ID } from "../engine/registry";
-import { prefillParams, type PlannedItem } from "../planned";
-import { rolePrefill } from "../protocol-vars";
+import type { PlannedItem } from "../planned";
+import { plannedParams } from "../prepare/ready";
 import { DataError, type Dataset } from "../types";
 
 /** The methods a proposal may use: the ones a thesis's results chapter is built from, each filled from the same few fields below. */
@@ -107,21 +107,7 @@ export function planFromProtocol(items: PlannedItem[], d: Dataset, tier: unknown
   for (const it of items) {
     if (!it.methodId || it.state !== "not_run") continue;
     try {
-      const filled = prefillParams(it.methodId, it.outcomeColumn, it.exposureColumn);
-      if (roles) {
-        // Only the lists take the protocol's roles (the factors, the predictors, the adjusted model), so a planned frequency table
-        // of the outcome stays the outcome alone.
-        if (it.outcomeColumn) {
-          const more = rolePrefill(it.methodId, { outcome: it.outcomeColumn, exposures: [...new Set([...(it.exposureColumn ? [it.exposureColumn] : []), ...roles.exposures])], covariates: roles.covariates });
-          for (const k of ["factors", "adjusted", "predictors"]) if (Array.isArray(more[k]) && (more[k] as unknown[]).length) filled[k] = more[k];
-        }
-        // A characteristics table planned with no variables describes the protocol's exposures and covariates (and the outcome).
-        if ((it.methodId === "table1" || it.methodId === "describe") && !(Array.isArray(filled.variables) && filled.variables.length)) {
-          const cols = new Set(d.variables.map((v) => v.name));
-          const vars = [...new Set([...roles.exposures, ...roles.covariates, ...(it.outcomeColumn ? [it.outcomeColumn] : [])])].filter((c) => cols.has(c) && c !== filled.by);
-          if (vars.length) filled.variables = vars;
-        }
-      }
+      const filled = plannedParams(it, d, roles ?? null);
       const { params } = validateParams(it.methodId, filled, d);
       out.push({ objectiveRef: it.objectiveRef || null, method: it.methodId, methodLabel: it.methodLabel, params, reason: "Planned in the protocol.", checkFirst: "", locked: !canUseMethod(tier, it.methodId), from: "plan" });
     } catch (e) { if (!(e instanceof DataError)) throw e; }
