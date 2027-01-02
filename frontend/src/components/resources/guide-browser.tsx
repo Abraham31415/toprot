@@ -8,7 +8,7 @@ import { IconWrapper, type Tone } from "@/components/ds/icons";
 import { categoryFromSearch, countByCategory, findGuides, isGuideQuestion, type GuideCard } from "@/lib/resources/browse";
 import { HERO_BOX, HERO_BUTTON, HERO_EXAMPLE, HERO_INPUT, SearchHero } from "@/components/marketing/search-hero";
 import { Container } from "@/components/ds/layout";
-import { AiGuideFinder, GuidePickPanel, useGuidePick } from "./ai-guide-finder";
+import { GuidePickPanel, useGuidePick } from "./ai-guide-finder";
 import { AiButton } from "@/components/ai";
 import { Hint } from "@/components/ds/hint";
 
@@ -69,9 +69,9 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
   // A study question that names no guide: the results are the guides that fit what it asks, and AI is offered with them.
   const asQuestion = found.asQuestion;
   const question = guides.length > 0 && !!query.trim() && (asQuestion || isGuideQuestion(query));
-  const finder = question ? <AiGuideFinder query={query} /> : null;
+  const pick = useGuidePick(query, setQuery);
+  const finder = question ? <GuidePickPanel s={pick} /> : null;
   // AI is asked from the search box itself, with a button beside Search when the search reads like a study question.
-  const pick = useGuidePick(query);
   // Search (the button or Enter) lifts the best matches to the top, marked as such, and brings them into view. Guides still filter as you type.
   const [submitted, setSubmitted] = useState<string | null>(null);
   const best = !!query.trim() && submitted === query.trim() && results.length > 0;
@@ -213,6 +213,7 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
           )}
         </SearchHero>
         <div id="guide-results" className="scroll-mt-20"><Container className="pb-4 pt-8">{hero.notice}{body}</Container></div>
+        {pick.dialog}
       </>
     );
   }
@@ -230,6 +231,7 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
         </form>
       )}
       {finder && <div className="max-w-2xl">{finder}</div>}
+      {pick.dialog}
       {body}
     </div>
   );

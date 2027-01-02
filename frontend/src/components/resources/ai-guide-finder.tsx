@@ -7,28 +7,32 @@ import { AiButton, AiError, AiLabel } from "@/components/ai";
 import { Hint } from "@/components/ds/hint";
 import { pickGuideWithAi } from "@/app/tools/ai-actions";
 import { hasSession } from "@/lib/supabase/has-session";
+import { useSignIn } from "@/components/auth/use-sign-in";
 import type { GuidePick } from "@/lib/resources/guide-pick";
 
 // "Ask AI which guide fits" under the Resources search, when the search reads like a study question: one guide, and the tool that puts
-// it into practice. Signed-out visitors see a one-line invitation to sign in.
+// it into practice. Signed-out visitors sign in over the page and the pick carries on (components/auth/sign-in-dialog.tsx).
 
 /** The pick's state for a search, so the button can sit in the search box and the answer under it. */
-export function useGuidePick(query: string) {
+/** `setQuery` puts the search back when the person returns from signing in with Google or Microsoft, because this page's address does not hold it. */
+export function useGuidePick(query: string, setQuery?: (q: string) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [pick, setPick] = useState<{ q: string; p: GuidePick } | null>(null);
   const q = query.replace(/\s+/g, " ").trim();
   const shown = pick && pick.q === q ? pick.p : null;
+  const auth = useSignIn<{ q: string }>("guide-pick", (kept) => { if (kept?.q) { setQuery?.(kept.q); void ask(kept.q); } });
 
-  async function ask() {
+  async function ask(asked: string = q) {
     setError(null);
     setBusy(true);
     try {
-      if (!(await hasSession())) { setSignIn(true); return; }
-      const r = await pickGuideWithAi(q, crypto.randomUUID());
-      if (r.ok) setPick({ q, p: r.pick });
-      else if (r.signIn) setSignIn(true);
+      const gate = () => { setSignIn(true); auth.ask("to let AI pick the guide for you", { q: asked }, () => { setSignIn(false); void ask(asked); }); };
+      if (!(await hasSession())) { gate(); return; }
+      const r = await pickGuideWithAi(asked, crypto.randomUUID());
+      if (r.ok) { setSignIn(false); setPick({ q: asked, p: r.pick }); }
+      else if (r.signIn) gate();
       else setError(r.error);
     } catch {
       setError("Could not reach the server. Try again.");
@@ -37,14 +41,13 @@ export function useGuidePick(query: string) {
     }
   }
 
-  return { q, busy, error, signIn, shown, ask };
+  return { q, busy, error, signIn, shown, ask: () => ask(), reopen: () => auth.ask("to let AI pick the guide for you", { q }, () => { setSignIn(false); void ask(q); }), dialog: auth.dialog };
 }
 export type GuidePickState = ReturnType<typeof useGuidePick>;
 
 /** The sign-in line, the error and AI's suggestion; with `button`, also the "Ask AI which guide fits" button and its hint. */
 export function GuidePickPanel({ s, button = true }: { s: GuidePickState; button?: boolean }) {
-  const { busy, error, signIn, shown, ask } = s;
-  const next = encodeURIComponent("/resources");
+  const { busy, error, signIn, shown, ask, reopen } = s;
   return (
     <div className="mt-3 text-left" aria-live="polite">
       {button && !shown && !signIn && (
@@ -57,8 +60,7 @@ export function GuidePickPanel({ s, button = true }: { s: GuidePickState; button
       )}
       {signIn && !shown && (
         <p className="px-1 text-sm text-navy">
-          <a href={`/login?next=${next}`} className="font-medium text-cobalt underline">Sign in</a> or{" "}
-          <a href={`/register?next=${next}`} className="font-medium text-cobalt underline">create a free account</a> to let AI pick the guide for you.
+          <button type="button" onClick={reopen} className="font-medium text-cobalt underline">Sign in or create a free account</button> to let AI pick the guide for you.
         </p>
       )}
       <AiError message={error} className="mt-2" />
@@ -85,8 +87,4 @@ export function GuidePickPanel({ s, button = true }: { s: GuidePickState; button
       )}
     </div>
   );
-}
-
-export function AiGuideFinder({ query }: { query: string }) {
-  return <GuidePickPanel s={useGuidePick(query)} />;
 }

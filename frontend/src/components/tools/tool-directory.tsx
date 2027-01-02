@@ -7,7 +7,7 @@ import {
   type DirCategoryId, type DirFilter, type DirItem,
 } from "@/lib/tools/directory-core";
 import { TOOL_ICONS } from "./tool-icons";
-import { AiToolFinder, ToolPickPanel, useToolPick } from "./ai-tool-finder";
+import { ToolPickPanel, useToolPick } from "./ai-tool-finder";
 import { AiButton } from "@/components/ai";
 import { Hint } from "@/components/ds/hint";
 import { HERO_BOX, HERO_BUTTON, HERO_EXAMPLE, HERO_INPUT, SearchHero } from "@/components/marketing/search-hero";
@@ -107,9 +107,9 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
     : cat ? `${results.length} ${cat.name} tools` : `${results.length} tools in ${DIR_CATEGORIES.length} categories`;
 
   const question = searching && (asQuestion || looksLikeQuestion(filter.query, counts.all));
-  const finder = question ? <AiToolFinder query={filter.query} /> : null;
-  // AI is asked from the search box itself, with a button beside Search when the search reads like a study question.
   const pick = useToolPick(filter.query);
+  const finder = question ? <ToolPickPanel s={pick} /> : null;
+  // AI is asked from the search box itself, with a button beside Search when the search reads like a study question.
   // Search (the button or Enter) lifts the best few matches to the top of the results, marked as such, and brings them into view.
   // Results still filter as you type; a new search word clears the mark until Search is pressed again.
   const [submitted, setSubmitted] = useState<string | null>(null);
@@ -299,6 +299,7 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
           )}
         </SearchHero>
         <div id="tool-results" className="scroll-mt-20"><Container className="pb-6 pt-6">{rest}</Container></div>
+        {pick.dialog}
       </>
     );
   }
@@ -316,6 +317,7 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
 
       {!filter.query && <p className="mt-1.5 px-1 text-xs text-ink-soft">Try odds ratio, t-test or power, or describe your study question.</p>}
       {finder}
+      {pick.dialog}
 
       {rest}
     </div>

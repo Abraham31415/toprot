@@ -8,10 +8,11 @@ import { Hint } from "@/components/ds/hint";
 import { pickToolWithAi } from "@/app/tools/ai-actions";
 import { browserStorage, defaultValues, writeDraft } from "@/lib/tools/draft";
 import { prefillKey } from "@/lib/tools/ai/prefill";
+import { useSignIn } from "@/components/auth/use-sign-in";
 import type { ToolPick } from "@/lib/tools/ai/pick";
 
-// "Which tool do I need" under the Research Toolkit search. Shown when the search reads like a study question. Signed-out visitors see a
-// one-line invitation to sign in; signed-in people get one suggested calculator with the inputs their description stated, which open
+// "Which tool do I need" under the Research Toolkit search. Shown when the search reads like a study question. Signed-out visitors sign in
+// over the page and the pick carries on (components/auth/sign-in-dialog.tsx); signed-in people get one suggested calculator with the inputs their description stated, which open
 // in the calculator for them to check. The calculator computes; AI only chooses and fills.
 
 
@@ -35,15 +36,18 @@ export function useToolPick(query: string) {
   const [pick, setPick] = useState<{ q: string; p: ToolPick } | null>(null);
   const q = query.replace(/\s+/g, " ").trim();
   const shown = pick && pick.q === q ? pick.p : null;
+  // Signing in opens over the page; once signed in the pick carries on. After Google or Microsoft, the search is back in the address.
+  const auth = useSignIn<{ q: string }>("tool-pick", (kept) => { if (kept?.q) void ask(kept.q); });
 
-  async function ask() {
+  async function ask(asked: string = q) {
     setError(null);
     setBusy(true);
     try {
-      if (!(await hasSession())) { setSignIn(true); return; }
-      const r = await pickToolWithAi(q, crypto.randomUUID());
-      if (r.ok) setPick({ q, p: r.pick });
-      else if (r.signIn) setSignIn(true);
+      const gate = () => { setSignIn(true); auth.ask("to let AI pick the tool for you", { q: asked }, () => { setSignIn(false); void ask(asked); }); };
+      if (!(await hasSession())) { gate(); return; }
+      const r = await pickToolWithAi(asked, crypto.randomUUID());
+      if (r.ok) { setSignIn(false); setPick({ q: asked, p: r.pick }); }
+      else if (r.signIn) gate();
       else setError(r.error);
     } catch {
       setError("Could not reach the server. Try again.");
@@ -52,14 +56,13 @@ export function useToolPick(query: string) {
     }
   }
 
-  return { q, busy, error, signIn, shown, ask };
+  return { q, busy, error, signIn, shown, ask: () => ask(), reopen: () => auth.ask("to let AI pick the tool for you", { q }, () => { setSignIn(false); void ask(q); }), dialog: auth.dialog };
 }
 export type ToolPickState = ReturnType<typeof useToolPick>;
 
 /** The sign-in line, the error and AI's suggestion; with `button`, also the "Ask AI which tool fits" button and its hint. */
 export function ToolPickPanel({ s, button = true }: { s: ToolPickState; button?: boolean }) {
-  const { q, busy, error, signIn, shown, ask } = s;
-  const next = encodeURIComponent(`/tools?q=${encodeURIComponent(q)}`);
+  const { busy, error, signIn, shown, ask, reopen } = s;
   return (
     <div className="mt-2 px-1" aria-live="polite">
       {button && !shown && !signIn && (
@@ -73,8 +76,7 @@ export function ToolPickPanel({ s, button = true }: { s: ToolPickState; button?:
       )}
       {signIn && !shown && (
         <p className="text-sm text-navy">
-          <a href={`/login?next=${next}`} className="font-medium text-cobalt underline">Sign in</a> or{" "}
-          <a href={`/register?next=${next}`} className="font-medium text-cobalt underline">create a free account</a> to let AI pick the tool for you.
+          <button type="button" onClick={reopen} className="font-medium text-cobalt underline">Sign in or create a free account</button> to let AI pick the tool for you.
         </p>
       )}
       <AiError message={error} className="mt-2" />
@@ -102,8 +104,4 @@ export function ToolPickPanel({ s, button = true }: { s: ToolPickState; button?:
       )}
     </div>
   );
-}
-
-export function AiToolFinder({ query }: { query: string }) {
-  return <ToolPickPanel s={useToolPick(query)} />;
 }

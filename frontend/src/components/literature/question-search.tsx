@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { Check, Search, Sparkles, X } from "lucide-react";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
 import { Hint } from "@/components/ds/hint";
@@ -30,7 +29,11 @@ function MeshChip({ m }: { m: MeshCheck }) {
   );
 }
 
-export function QuestionSearch({ signedIn, loginHref, onRun }: { signedIn: boolean | null; loginHref: string; onRun: (r: QuestionRun) => void }) {
+export function QuestionSearch({ signedIn, onRun, onSignIn, resumeQuestion = null }: { signedIn: boolean | null; onRun: (r: QuestionRun) => void;
+  /** Opens the sign-in panel over the page; `then` builds the search once signed in there. */
+  onSignIn: (question: string, then: () => void) => void;
+  /** The question typed before signing in elsewhere (Google, Microsoft): put back and the search built from it. */
+  resumeQuestion?: string | null }) {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [cost, setCost] = useState<number | null>(null);
@@ -50,8 +53,16 @@ export function QuestionSearch({ signedIn, loginHref, onRun }: { signedIn: boole
 
   const take = (b: BuiltQuery) => { setBuilt(b); setTexts({ pubmed: b.pubmed, all: b.keywords }); };
 
-  async function build() {
-    const q = question.replace(/\s+/g, " ").trim();
+  useEffect(() => {
+    if (!resumeQuestion) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOpen(true); setQuestion(resumeQuestion);
+    void build(resumeQuestion);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeQuestion]);
+
+  async function build(asked: string = question) {
+    const q = asked.replace(/\s+/g, " ").trim();
     if (q.length < 10) { setError("Write your research question first."); return; }
     setBusy(true); setError(null);
     try {
@@ -103,10 +114,10 @@ export function QuestionSearch({ signedIn, loginHref, onRun }: { signedIn: boole
         onChange={(e) => setQuestion(e.target.value)} />
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
         {signedIn === false ? (
-          <Link href={loginHref} className="text-sm font-medium text-cobalt underline">Sign in to build a search from your question</Link>
+          <button type="button" onClick={() => onSignIn(question, () => void build(question))} className="text-sm font-medium text-cobalt underline">Sign in to build a search from your question</button>
         ) : (
           <>
-            <AiButton label={built ? "Build again" : "Build search"} busyLabel="Building..." busy={busy} size="md" tone={built ? "secondary" : "primary"} onClick={build} disabled={signedIn === null} />
+            <AiButton label={built ? "Build again" : "Build search"} busyLabel="Building..." busy={busy} size="md" tone={built ? "secondary" : "primary"} onClick={() => void build()} disabled={signedIn === null} />
             {cost !== null && <span className="text-xs text-navy/60">Up to {cost.toLocaleString("en-GB")} credits</span>}
           </>
         )}

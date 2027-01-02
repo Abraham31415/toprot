@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { BookOpenCheck, CheckSquare, Send, RotateCw, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderPlus, LockOpen, MoreHorizontal, Search, SlidersHorizontal, Table2, X } from "lucide-react";
 import { send as sendEvent } from "@/components/analytics/tracker";
 import { countSendDuplicates, createProjectForSaving, getLiteratureContext, getSaveTargets, saveWorksToStudy, startSearchSend, type LiteratureContext } from "@/app/literature/actions";
-import { literatureReturnPath } from "@/lib/collab/next-path";
 import { logSearch } from "@/app/studies/[id]/screening/actions";
 import { ARTICLE_TYPES, COUNTRY_FILTERS, PUBMED_STUDY_TYPES, SOURCE_INFO, SOURCE_ORDER, defaultDbs, infoFor, isRanked, type LitSource, type SearchResult, type SearchSource, type Work } from "@/lib/literature/types";
 import { EVIDENCE_COLUMNS, evidenceCsv, evidenceDoc, evidenceRowFor, workToRef, worksToCsv, type EvidenceRow } from "@/lib/literature/convert";
@@ -25,7 +24,7 @@ import { createPdfQueue, pdfSummaryText, type PdfCandidate, type PdfQueueState }
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { ButtonLogo } from "@/components/brand/button-logo";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useSignIn } from "@/components/auth/use-sign-in";
 
 const ADVANCED_EXAMPLE = '("Cataract"[MeSH] OR cataract*[tiab]) AND (prevalence[tiab] OR "Prevalence"[MeSH])';
 
@@ -85,8 +84,12 @@ export function LiteratureExplorer({ s2Key = false, top, searching = false }: { 
   const [selected, setSelected] = useState<Map<string, Work>>(new Map());
   const [abstracts, setAbstracts] = useState<Record<string, string | null | "loading">>({});
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
-  /** null until known. Signed-out visitors are sent to log in when they choose Save, and come back with the save panel open. */
+  /** null until known. Signed-out visitors sign in over the page when they choose Save, and the save panel opens once they have. */
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  /** Asks the server again whether someone is signed in and where they can save, after signing in over the page. */
+  const [targetsTick, setTargetsTick] = useState(0);
+  /** A question typed before signing in to build a search from it, when the sign-in left the page (Google, Microsoft). */
+  const [resumeQuestion, setResumeQuestion] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [studyId, setStudyId] = useState("");
@@ -114,10 +117,13 @@ export function LiteratureExplorer({ s2Key = false, top, searching = false }: { 
   /** Which result shows its extra actions on a phone, and which panel of the selection bar is open. */
   const [moreFor, setMoreFor] = useState<string | null>(null);
   const [panel, setPanel] = useState<"export" | "save" | null>(null);
+  const auth = useSignIn<{ save?: boolean; question?: string }>("literature", (kept) => {
+    if (kept?.save) setPanel("save");
+    if (kept?.question) setResumeQuestion(kept.question);
+  });
   /** Sending the whole search to Screening: whether the panel is open, and the send under way or just finished. */
   const [sendOpen, setSendOpen] = useState(false);
   const [send, setSend] = useState<{ busy: boolean; ok: boolean; text: string; studyId?: string; collectionId?: string; collectionName?: string; reviewNote?: string; tally?: SendTally; remaining?: Work[] } | null>(null);
-  const router = useRouter();
   const abortRef = useRef<AbortController | null>(null);
   /** The project searches are run from: the one in the address or picked here, never the one Save starts on by default. */
   const studyRef = useRef("");
@@ -204,7 +210,7 @@ export function LiteratureExplorer({ s2Key = false, top, searching = false }: { 
     const onPop = () => restore(window.location.search);
     window.addEventListener("popstate", onPop);
     return () => { live = false; window.removeEventListener("popstate", onPop); };
-  }, [restore]);
+  }, [restore, targetsTick]);
 
   // Which papers on screen already have a PDF in the user's library (saved here, in References, or uploaded).
   useEffect(() => {
@@ -403,9 +409,9 @@ export function LiteratureExplorer({ s2Key = false, top, searching = false }: { 
     } catch { setAbstracts((a) => ({ ...a, [w.id]: null })); }
   }
 
-  /** Signed out: the selection is already kept in this browser, so log in and come back here with the save panel open. */
+  /** Signed out: sign in over the page (the selection is kept in this browser), then the save panel opens. */
   function goLogIn() {
-    router.push(`/login?next=${encodeURIComponent(literatureReturnPath(window.location.search))}`);
+    auth.ask("to save these papers to a research project", { save: true }, () => { setTargetsTick((t) => t + 1); setPanel("save"); });
   }
 
   /** Signed in with no project yet: create one here, then save to it. */
@@ -585,7 +591,8 @@ export function LiteratureExplorer({ s2Key = false, top, searching = false }: { 
       </div>
     </>
   );
-  const fromQuestion = (source === "all" || source === "pubmed") && <QuestionSearch signedIn={signedIn} loginHref={`/login?next=${encodeURIComponent("/literature")}`} onRun={runQuestion} />;
+  const fromQuestion = (source === "all" || source === "pubmed") && <QuestionSearch signedIn={signedIn} onRun={runQuestion} resumeQuestion={resumeQuestion}
+    onSignIn={(question, then) => auth.ask("to build a search from your question", { question }, () => { setTargetsTick((t) => t + 1); setSignedIn(true); then(); })} />;
   const filtersButton = (look: string, label: string) => (
     <button type="button" aria-expanded={filtersOpen} aria-controls="lit-filters" onClick={() => setFiltersOpen((o) => !o)} className={look}>
       <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {label}{activeFilters ? ` (${activeFilters})` : ""}
@@ -958,6 +965,7 @@ export function LiteratureExplorer({ s2Key = false, top, searching = false }: { 
 
   return (
     <div>
+      {auth.dialog}
       {fromStudy && studies.some((st) => st.id === fromStudy) && (
         <p className="mb-3 text-sm"><Link href={`/studies/${fromStudy}/references`} className="inline-flex items-center gap-1 text-cobalt underline"><ChevronLeft className="h-4 w-4" aria-hidden="true" />Back to {studies.find((st) => st.id === fromStudy)?.title}</Link></p>
       )}

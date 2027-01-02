@@ -15,6 +15,16 @@ export async function registerUser(
   _prevState: RegisterState,
   formData: FormData,
 ): Promise<RegisterState> {
+  const r = await createAccount(formData);
+  if (r) return r;
+  redirect("/register/check-email");
+}
+
+/**
+ * Creates the account and sends the confirmation email; undefined when it went. Shared by the sign-up page and the sign-in panel that opens
+ * over a page (components/auth/sign-in-dialog.tsx), which stays where it is and says to check the email.
+ */
+export async function createAccount(formData: FormData): Promise<RegisterState> {
   const role = formData.get("role") as string;
   const fullName = (formData.get("full_name") as string)?.trim();
   const institution = (formData.get("institution") as string)?.trim() || null;
@@ -60,5 +70,5 @@ export async function registerUser(
 
   // Read after the email is confirmed in this browser. A typed title or question is on the account too, for any other one.
   if (next) (await cookies()).set(RETURN_COOKIE, next, RETURN_COOKIE_OPTIONS);
-  redirect("/register/check-email");
+  return undefined;
 }

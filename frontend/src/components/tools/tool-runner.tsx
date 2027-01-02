@@ -21,6 +21,8 @@ import { ButtonLogo } from "@/components/brand/button-logo";
 import { ServiceIcon } from "@/components/service-icon";
 import { AiLabel } from "@/components/ai";
 import { AiResultHelp } from "./ai-result-help";
+import { useSignIn } from "@/components/auth/use-sign-in";
+import type { ExplainKind } from "@/lib/tools/ai/explain";
 import { canExplain, canJustify, prefillKey, readPrefillNote, type PrefillNote } from "@/lib/tools/ai/prefill";
 
 const visible = (f: Field, v: Record<string, string>) => !f.showIf || v[f.showIf.id] === f.showIf.equals;
@@ -121,6 +123,25 @@ export function ToolRunner({ slug }: { slug: string }) {
     if (tool && restored) writeDraft(browserStorage(), tool.slug, tool.fields, values);
   }, [tool, restored, values]);
 
+  // Signing in opens over the page (components/auth/use-sign-in.tsx). Signed in there, the action carries on at once. After Google,
+  // Microsoft or a confirmation email the inputs come back from this browser's draft, and the action that asked for the sign-in runs again:
+  // the build or calculation, then AI on the result when that was what was asked.
+  type Then = "build" | "calc" | ExplainKind;
+  const [resumed, setResumed] = useState<Then | null>(null);
+  const [aiAuto, setAiAuto] = useState<ExplainKind | null>(null);
+  const auth = useSignIn<{ then: Then }>(`tool:${slug}`, (kept) => setResumed(kept?.then ?? "calc"));
+  const reloadStudies = useCallback(() => { void listMyStudiesForTools().then((s) => { setStudies(s); setStudyId((id) => id || s[0]?.id || ""); }).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!resumed || !restored) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setResumed(null);
+    if (requiresAccount) setSignedIn(true);
+    reloadStudies();
+    if (resumed !== "build" && resumed !== "calc") setAiAuto(resumed);
+    void run();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumed, restored]);
+
   const replaceInputs = useCallback((next: Record<string, string>) => { setValues((s) => ({ ...s, ...next })); setResult(null); }, []);
   const hasQuestionnaire = !!tool?.fields.some((f) => f.editor === "questionnaire");
 
@@ -139,7 +160,11 @@ export function ToolRunner({ slug }: { slug: string }) {
         setSignedIn(allowed);
         setChecking(false);
       }
-      if (!allowed) { setResult(null); setStatus(null); setAskSignIn(true); return; }
+      if (!allowed) {
+        setResult(null); setStatus(null); setAskSignIn(true);
+        auth.ask(`to build and export with the ${tool.name}`, { then: "build" }, () => { setSignedIn(true); setAskSignIn(false); reloadStudies(); void run(); });
+        return;
+      }
     }
     const parsed = parseNumbers(tool.fields, values);
     if ("error" in parsed) {
@@ -275,6 +300,7 @@ export function ToolRunner({ slug }: { slug: string }) {
 
   return (
     <div className="min-w-0">
+      {auth.dialog}
       <form
         onSubmit={(e) => { e.preventDefault(); void run(); }}
         className="min-w-0 rounded-xl border border-line bg-white p-5 print:hidden"
@@ -327,7 +353,7 @@ export function ToolRunner({ slug }: { slug: string }) {
             <p>Your inputs are kept in this browser, so they survive a reload or a closed tab. They are not sent anywhere until you save to a project. Clearing the browser&apos;s data removes them.</p>
           </Hint>
         </div>
-        {askSignIn && needsSignIn && <SignInPrompt slug={tool.slug} name={tool.name} />}
+        {askSignIn && needsSignIn && <SignInPrompt name={tool.name} onSignIn={() => auth.ask(`to build and export with the ${tool.name}`, { then: "build" }, () => { setSignedIn(true); setAskSignIn(false); reloadStudies(); void run(); })} />}
         {hasQuestionnaire && <QuestionnaireProject studies={studies} values={values} onReplace={replaceInputs} ready={restored} />}
       </form>
 
@@ -396,7 +422,9 @@ export function ToolRunner({ slug }: { slug: string }) {
               </div>
             )}
             {canExplain(tool) && resultValues && (
-              <AiResultHelp key={JSON.stringify(resultValues)} slug={tool.slug} values={resultValues} justify={canJustify(tool)} studies={studies} />
+              <AiResultHelp key={JSON.stringify(resultValues)} slug={tool.slug} values={resultValues} justify={canJustify(tool)} studies={studies}
+                autoRun={aiAuto} onAutoRun={() => setAiAuto(null)}
+                onNeedSignIn={(kind, then) => auth.ask("to use AI on your result", { then: kind }, () => { reloadStudies(); then(); })} />
             )}
             <div className="mt-5 flex flex-wrap gap-2 print:hidden">
               <button type="button" onClick={() => copy("result", resultText)} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">
@@ -436,7 +464,7 @@ export function ToolRunner({ slug }: { slug: string }) {
               <h3 className="text-sm font-semibold text-navy">Use in a research project</h3>
               {studies.length === 0 ? (
                 <p className="mt-1 text-sm text-navy/70">
-                  <a href="/login" className="font-medium text-cobalt underline">Log in</a> or <a href="/register" className="font-medium text-cobalt underline">create a free account</a> as a student to save results to a study or insert the methods text into your protocol.
+                  <button type="button" onClick={() => auth.ask("to save results to a project", { then: "calc" }, reloadStudies)} className="font-medium text-cobalt underline">Sign in or create a free account</button> to save results to a project or insert the methods text into your protocol.
                 </p>
               ) : (
                 <>
@@ -486,17 +514,13 @@ function FragmentRow({ label, children }: { label: string; children: React.React
   );
 }
 
-/** Shown when a signed-out visitor presses Build on a tool that needs an account. The account is free. */
-function SignInPrompt({ slug, name }: { slug: string; name: string }) {
-  const next = encodeURIComponent(`/tools/${slug}`);
+/** Shown when a signed-out visitor presses Build on a tool that needs an account, under the sign-in panel. The account is free. */
+function SignInPrompt({ name, onSignIn }: { name: string; onSignIn: () => void }) {
   return (
     <div role="status" className="mt-4 rounded-lg border border-cobalt/40 bg-soft/40 p-3 text-sm text-navy">
       <p className="font-medium">Sign in to build and export with the {name}.</p>
       <p className="mt-1 text-navy/75">A ToProt account is free. Your questions stay in this browser while you sign in.</p>
-      <p className="mt-2 flex flex-wrap gap-3">
-        <a href={`/login?next=${next}`} className="font-medium text-cobalt underline">Log in</a>
-        <a href={`/register?next=${next}`} className="font-medium text-cobalt underline">Create a free account</a>
-      </p>
+      <p className="mt-2"><button type="button" onClick={onSignIn} className="font-medium text-cobalt underline">Sign in or create a free account</button></p>
     </div>
   );
 }
