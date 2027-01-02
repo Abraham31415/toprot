@@ -2,6 +2,7 @@
 // (ds_variable_mappings). Here the links are shown on the dataset's variables, follow renamed columns, and fill analysis forms from
 // the variables' roles in the protocol (outcome, exposure, covariate). Pure, for tests.
 
+import { protocolSet } from "./engine/adjust";
 import type { Operation } from "./transform";
 import { prefillParams } from "./planned";
 
@@ -66,10 +67,11 @@ export function rolePrefill(methodId: string, roles: { outcome: string | null; e
     const predictors = [...new Set([...roles.exposures, ...roles.covariates])].filter((c) => c !== roles.outcome);
     if (predictors.length) p.predictors = predictors;
   }
-  // The protocol's exposures and covariates are the factors, and what the adjusted model holds.
+  // The protocol's exposures and covariates are the factors. The adjusted model holds the main exposure and the protocol's confounders
+  // (its covariates), chosen before the data were seen; the other exposures are reported crude unless the person adds them.
   if (FACTOR_TABLES.has(methodId)) {
     const factors = [...new Set([...roles.exposures, ...roles.covariates])].filter((c) => c !== roles.outcome);
-    if (factors.length) { p.factors = factors; p.adjusted = factors; }
+    if (factors.length) { p.factors = factors; p.adjustRule = "protocol"; p.adjusted = protocolSet(factors, roles); }
   }
   return p;
 }

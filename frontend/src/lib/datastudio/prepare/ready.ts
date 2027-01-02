@@ -45,6 +45,7 @@ export function plannedParams(it: PlannedItem, d: Dataset, roles: Roles | null):
   if (roles && it.outcomeColumn && it.methodId) {
     const more = rolePrefill(it.methodId, { outcome: it.outcomeColumn, exposures: [...new Set([...(it.exposureColumn ? [it.exposureColumn] : []), ...roles.exposures])], covariates: roles.covariates });
     for (const k of ["factors", "adjusted", "predictors"]) if (Array.isArray(more[k]) && (more[k] as unknown[]).length) p[k] = more[k];
+    if (more.adjustRule) p.adjustRule = more.adjustRule;
   }
   if (roles && (it.methodId === "table1" || it.methodId === "describe") && !(Array.isArray(p.variables) && p.variables.length)) {
     const cols = new Set(d.variables.map((v) => v.name));

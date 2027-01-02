@@ -193,7 +193,7 @@ describe("the tables elsewhere", () => {
   });
   it("starts from a planned analysis or the protocol's roles", () => {
     expect(prefillParams("associated_factors", "y", "sex")).toEqual({ outcome: "y", factors: ["sex"] });
-    expect(rolePrefill("associated_factors", { outcome: "y", exposures: ["sex"], covariates: ["age"] })).toEqual({ outcome: "y", factors: ["sex", "age"], adjusted: ["sex", "age"] });
+    expect(rolePrefill("associated_factors", { outcome: "y", exposures: ["sex"], covariates: ["age"] })).toEqual({ outcome: "y", factors: ["sex", "age"], adjustRule: "protocol", adjusted: ["sex", "age"] });
   });
   it("writes the chosen reference category into the Python script", () => {
     const py = (method: string, params: Record<string, unknown>) => pythonScript({ datasetName: "d", versionNo: 1, checksum: "c", csvName: "d.csv", variables: study.variables, method, params });
