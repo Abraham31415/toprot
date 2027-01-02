@@ -30,12 +30,22 @@ vi.mock("@/lib/writing/protocol-snapshot", () => ({
 }));
 vi.mock("@/lib/ai", () => ({
   USER_MESSAGES: { provider_error: "failed" },
-  runAiOperation: async (o: { feature: string; untrustedText: string; call: (c: unknown) => unknown }) => { calls.push({ feature: o.feature, user: o.untrustedText }); await o.call({ model: "m", maxOutputTokens: 1 }); return { ok: true, value: reply, chargedCredits: 3 }; },
+  runAiOperation: async (o: { feature: string; untrustedText: string; call: (c: unknown) => Promise<{ value: unknown }> }) => { calls.push({ feature: o.feature, user: o.untrustedText }); const r = await o.call({ model: "m", maxOutputTokens: 1 }); return { ok: true, value: r.value && typeof r.value === "object" ? r.value : reply, chargedCredits: 3 }; },
 }));
 const prompts = vi.hoisted(() => [] as { system: string; user: string }[]);
-vi.mock("@/lib/ai/structured", () => ({ callText: vi.fn(async (_c: unknown, a: { system: string; user: string }) => { prompts.push(a); return { value: "", usage: {} }; }) }));
+const chat = vi.hoisted(() => ({ suggestion: null as Record<string, unknown> | null, saved: [] as unknown[] }));
+const NONE = { to: "", title: "", why: "", request: "", method: "", outcome: "", event: "", exposure: "", by: "", time: "", variables: [], factors: [], adjusted: [], tests: [], adjust_rule: "" };
+vi.mock("@/lib/ai/structured", () => ({
+  callText: vi.fn(async (_c: unknown, a: { system: string; user: string }) => { prompts.push(a); return { value: "", usage: {} }; }),
+  callStructured: vi.fn(async (_c: unknown, a: { system: string; user: string }) => { prompts.push(a); return { value: { answer: reply, suggestion: { ...NONE, ...chat.suggestion } }, usage: {} }; }),
+}));
+vi.mock("@/lib/datastudio/log-server", () => ({
+  loadLog: async () => ({ entries: [], text: '- Data step, version 2: Made vi = va_worse >= 3. Why: Asked in Prepare with AI: "visual impairment"' }),
+  saveSuggestion: async (x: unknown) => { chat.saved.push(x); return "s1"; },
+}));
+vi.mock("@/lib/datastudio/server", async () => ({ getVersion: async () => ({ id: "v" }), loadVersionData: async () => (await import("../analyse/__tests__/made-up")).eyeSurvey() }));
 
-beforeEach(() => { calls.length = 0; prompts.length = 0; reply = "The odds ratio was 1.234."; process.env.ANTHROPIC_API_KEY = "test"; });
+beforeEach(() => { calls.length = 0; prompts.length = 0; chat.suggestion = null; chat.saved.length = 0; reply = "The odds ratio was 1.234."; process.env.ANTHROPIC_API_KEY = "test"; });
 
 describe("AI analyst", () => {
   it("tells the AI the study design, question, objective and planned analysis", async () => {
@@ -100,5 +110,26 @@ describe("a conversation about one result", () => {
     expect(prompts[0].user).not.toContain("Question 2\n");
     expect(prompts[0].user).toContain("RESEARCHER: Question 3");
     expect(await chatAboutResult(S, id(1), [], "   ", "k11")).toEqual({ ok: false, error: "Invalid request." });
+  });
+  it("reads the analysis log, and saves a checked suggestion for the step it is meant for", async () => {
+    const { chatAboutResult } = await import("@/app/studies/[id]/data/ai-actions");
+    chat.suggestion = { to: "analyse", title: "Prevalence ratios adjusted for diabetes, age and sex only", why: "Too few events for every factor.", method: "prevalence_ratios", outcome: "poor_vision", factors: ["diabetes", "age", "sex", "district"], adjusted: ["diabetes", "age", "sex"], adjust_rule: "pick" };
+    const r = await chatAboutResult(S, id(1), [], "Why were all factors adjusted?", "k12");
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.sent).toContain("ANALYSIS LOG");
+    expect(r.data.sent).toContain("Made vi = va_worse >= 3");
+    expect(prompts[0].system).toContain("SUGGESTION:");
+    expect(r.data.suggested).toEqual({ to: "analyse", title: "Prevalence ratios adjusted for diabetes, age and sex only", saved: true });
+    expect(chat.saved).toEqual([expect.objectContaining({ to: "analyse", method: "prevalence_ratios", params: expect.objectContaining({ outcome: "poor_vision", adjustRule: "pick", adjusted: ["diabetes", "age", "sex"] }) })]);
+  });
+  it("drops a suggestion that could not run, and saves a request for Prepare as written", async () => {
+    const { chatAboutResult } = await import("@/app/studies/[id]/data/ai-actions");
+    chat.suggestion = { to: "analyse", title: "Use blood sugar", method: "prevalence_ratios", outcome: "poor_vision", factors: ["blood_sugar"] };
+    const r = await chatAboutResult(S, id(1), [], "What else?", "k13");
+    expect(r.ok && r.data.suggested).toBeFalsy();
+    chat.suggestion = { to: "prepare", title: "Group district", why: "Mukono is small.", request: "Group district into urban and rural" };
+    const r2 = await chatAboutResult(S, id(1), [], "What else?", "k14");
+    expect(r2.ok && r2.data.suggested).toEqual({ to: "prepare", title: "Group district", saved: true });
+    expect(chat.saved).toEqual([{ to: "prepare", title: "Group district", why: "Mukono is small.", request: "Group district into urban and rural" }]);
   });
 });

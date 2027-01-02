@@ -6,6 +6,7 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { UNTRUSTED_SYSTEM_NOTICE, runAiOperation, wrapUntrusted } from "@/lib/ai";
 import { callStructured } from "@/lib/ai/structured";
+import { loadLog } from "@/lib/datastudio/log-server";
 import { AnalysePlanSchema, readAnalysePlan, type AnalysePlan } from "@/lib/datastudio/analyse/plan";
 import { ANALYSE_SYSTEM, MAX_AIM, MAX_EXTRA, analyseText, type AnalyseContext } from "@/lib/datastudio/analyse/send";
 import { methodIdOf } from "@/lib/datastudio/planned";
@@ -61,10 +62,11 @@ export async function analyseWithAi(studyId: string, datasetId: string, versionI
   const sent = analyseText(data, ctx, q.data);
   if (!sent.columns.length) return { ok: false, error: "No column here can be used. Columns that look private, such as IDs, names and free text, are never sent to AI." };
   const system = ANALYSE_SYSTEM + UNTRUSTED_SYSTEM_NOTICE;
-  const user = `Plan the analysis of this dataset.\n\nDATA AND STUDY:\n${wrapUntrusted(sent.text)}`;
+  const log = await loadLog(studyId, datasetId).then((l) => l.text).catch(() => "");
+  const user = `Plan the analysis of this dataset.\n\nDATA AND STUDY:\n${wrapUntrusted(sent.text)}${log ? `\n\nANALYSIS LOG (what was already done to this dataset and why, oldest first):\n${wrapUntrusted(log)}` : ""}`;
   const client = new Anthropic();
   const outcome = await runAiOperation({
-    db: createAdminClient(), userId: a.userId, feature: "data_analyse", idempotencyKey, studyId, inputChars: system.length + user.length, untrustedText: sent.text, timeoutMs: 55_000,
+    db: createAdminClient(), userId: a.userId, feature: "data_analyse", idempotencyKey, studyId, inputChars: system.length + user.length, untrustedText: `${sent.text}\n${log}`, timeoutMs: 55_000,
     call: async ({ model, maxOutputTokens, signal }) => {
       const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: AnalysePlanSchema, effort: "medium", signal });
       return { value: readAnalysePlan(r.value, data, { tier: limits.method_tier, objectives: ctx.objectives.map((o) => o.ref) }), usage: r.usage };

@@ -53,6 +53,8 @@ export type AnalysisResult = {
   title: string;
   /** Plain-language statement of what was computed and how, for the methods section. */
   methodsText: string;
+  /** Why it was run, when a plan or suggestion said so (for example Analyse with AI's reason), for the analysis log. */
+  why?: string;
   n: { used: number; excluded: number; total: number };
   tables: ResultTable[];
   assumptions: Assumption[];

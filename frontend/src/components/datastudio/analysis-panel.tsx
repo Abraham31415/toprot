@@ -18,7 +18,7 @@ import { analyseFactors } from "@/lib/datastudio/engine/factors";
 export type RecentAnalysis = { id: string; title: string; method: string; config: Record<string, unknown> };
 
 /** A planned analysis opened from the protocol: the method and inputs to start with, and the objective its result answers. */
-export type AnalysisPreset = { method: string; params: Record<string, unknown>; objectiveRef: string | null; objectiveLabel: string; note: string };
+export type AnalysisPreset = { method: string; params: Record<string, unknown>; objectiveRef: string | null; objectiveLabel: string; note: string; /** Set when the form was opened from another step's suggestion: says where it came from. */ from?: string };
 
 export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving = false, onSave, running, onRun, recent = [], preset, onClearPreset, roleDefaults, roles = null }: {
   dataset: Dataset; tier: Tier; plan?: string; canRun: boolean; running: boolean; onRun: (method: string, params: Record<string, unknown>, link?: RunLink) => void; recent?: RecentAnalysis[];
@@ -66,7 +66,7 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
   const shown = (f: Field) => !(factorTable && ADJUST_KEYS.has(f.key));
   function run() {
     try { validateParams(method, ready, dataset); } catch (e) { setError((e as Error).message); return; }
-    onRun(method, ready, planned ? { objectiveRef: planned.objectiveRef } : undefined);
+    onRun(method, ready, planned ? { objectiveRef: planned.objectiveRef, ...(planned.note ? { why: planned.note } : {}) } : undefined);
   }
 
   return (
@@ -139,7 +139,7 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
         {wizard && <Wizard onClose={() => setWizard(false)} onPick={(m) => { setMethod(m); setWizard(false); }} />}
         {planned && (
           <p className="flex items-start gap-2 rounded-control border border-info-line bg-info-bg px-2 py-1.5 text-sm text-info-ink">
-            <span className="min-w-0 flex-1">Planned for {planned.objectiveLabel}{planned.note ? `: ${planned.note}` : ""}. The result will be linked to this objective.</span>
+            <span className="min-w-0 flex-1">{planned.from ? `${planned.from}. Check it before you run it.` : `Planned for ${planned.objectiveLabel}${planned.note ? `: ${planned.note}` : ""}. The result will be linked to this objective.`}</span>
             {onClearPreset && <button type="button" onClick={onClearPreset} aria-label="Stop using the planned analysis" className="flex-none"><X className="h-4 w-4" aria-hidden="true" /></button>}
           </p>
         )}

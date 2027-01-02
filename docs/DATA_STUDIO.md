@@ -499,3 +499,22 @@ Before running, the form shows the set and the model's room (`modelRoom`: people
 for a measurement, coefficients after setting aside categories the engine would set aside), with a warning below 10 per coefficient and
 how many coefficients the data support. Analyse with AI sets `adjust_rule` too, is told to keep within about 10 events per coefficient,
 and a proposal whose model is still too large says so first in its "Check first" line.
+
+## 16. Analysis log
+
+One record per dataset of what was done and why, built from what is already saved (`lib/datastudio/log.ts`, `log-server.ts`):
+
+- **Data steps:** each saved step of each version. Any step may carry a `note` (in `OperationSchema`); Prepare sets it to the request
+  the step answered, for example `Asked in Prepare with AI: "visual impairment as worse than 6/18"`. Label-only setting changes in one
+  version are counted as one line.
+- **Analyses:** each completed run, with how its adjusted factors were chosen (from `adjustRule`) and `result.why`: the reason Analyse
+  with AI gave, the planned objective's note, or the suggestion it came from. A re-run keeps the earlier why.
+- **Suggestions** (`ds_suggestions`, SQL `20270405090000_ds_suggestions.sql`): one AI step's proposal for another. The results chat may
+  return one suggestion with its answer (`SuggestionSchema`); an analysis is kept only if it passes `validateParams` on the dataset's
+  current version. It waits in the target step (the Statistical Laboratory, or Prepare) until the person opens or dismisses it. Opening
+  only fills the form or the request box; nothing runs by itself. Without the SQL, suggestions are not saved and the chat says so.
+
+`logText` (newest entries that fit 6,000 characters) is sent to the results chat, the analyst's writing tasks (so methods text can say
+how factors were chosen), Analyse with AI and Prepare with AI, wrapped as untrusted text, never rows. The Results section shows the log
+folded under "Analysis log".
+

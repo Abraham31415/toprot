@@ -86,6 +86,8 @@ How to plan:
 - message: one or two plain sentences for the researcher: what the plan covers and anything it could not cover. Never report a result or a number from the data.
 - At most 14 items.
 
+Analysis log: when an ANALYSIS LOG is given, it lists what was already done to this dataset and why. Build on it: use the columns made for the objectives, keep an adjustment set the researcher chose, and do not propose again a suggestion the researcher dismissed.
+
 Figures:
 - In figures, propose at most one figure per objective, and only where a figure helps a reader more than the table, from these charts (kind: name. what it needs):
 ${chartLines()}
