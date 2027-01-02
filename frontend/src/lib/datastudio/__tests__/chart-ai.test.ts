@@ -4,7 +4,7 @@ import { readAnalysePlan } from "../analyse/plan";
 import { eyeSurvey } from "../analyse/__tests__/made-up";
 
 const d = eyeSurvey();
-const chart = (over: Partial<RawChart>): RawChart => ({ kind: "box", x: "", y: "", group: "", variables: [], stat: "", fit: false, reason: "", ...over });
+const chart = (over: Partial<RawChart>): RawChart => ({ kind: "box", x: "", y: "", group: "", variables: [], stat: "", fit: false, display: "", reason: "", ...over });
 
 describe("a chart AI chose, as the Studio's own settings", () => {
   it("keeps only the fields the chart uses and draws it once", () => {
@@ -15,7 +15,7 @@ describe("a chart AI chose, as the Studio's own settings", () => {
   });
   it("refuses a column that is not there or a chart the data cannot draw, with the reason", () => {
     expect(readChart(chart({ kind: "histogram", x: "blood_sugar" }), d)).toEqual({ ok: false, error: 'Histogram: There is no column called "blood_sugar".' });
-    expect(readChart(chart({ kind: "histogram", x: "sex" }), d)).toEqual({ ok: false, error: 'Histogram: "sex" must be numeric for this chart.' });
+    expect(readChart(chart({ kind: "histogram", x: "sex" }), d)).toEqual({ ok: false, error: 'Histogram: "Sex" must be numeric for this chart.' });
     expect(readChart(chart({ kind: "box", y: "iop", group: "sex", reason: "  Pressure   by sex. " }), d)).toEqual({ ok: true, spec: { kind: "box", y: "iop", group: "sex" }, reason: "Pressure by sex." });
   });
 });
@@ -67,7 +67,7 @@ describe("suggestChart", () => {
   it("says so when the chart AI chose cannot be drawn", async () => {
     const { suggestChart } = await import("@/app/studies/[id]/data/chart-actions");
     t.model = { chart: chart({ kind: "scatter", x: "sex", y: "age" }), message: "" };
-    expect(await suggestChart(ID, ID, ID, { request: "sex and age" }, "key-12345678")).toEqual({ ok: false, error: 'The chart AI chose could not be drawn: Scatter plot: "sex" must be numeric for this chart.' });
+    expect(await suggestChart(ID, ID, ID, { request: "sex and age" }, "key-12345678")).toEqual({ ok: false, error: 'The chart AI chose could not be drawn: Scatter plot: "Sex" must be numeric for this chart.' });
     expect(await suggestChart(ID, ID, ID, { request: "x" }, "key-12345678")).toEqual({ ok: false, error: "Invalid request." });
   });
 });

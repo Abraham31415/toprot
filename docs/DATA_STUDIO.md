@@ -296,7 +296,10 @@ Legend: **Done** = interface, server logic, validation, persistence and automate
   (decimals, p-value style, leading zero) that never alter stored results, copy tables as HTML for Word or the manuscript editor, CSV,
   reproducibility record (method, settings, version, checksum, engine), Python script export.
 - Visualisation: histogram (with normal curve), bar (counts, percent, mean, grouped), box, means with CI, scatter (with fit), Q-Q, correlation
-  heatmap; analysis charts add KM curves with CIs and censoring, ROC, forest plots, residual plots, Bland-Altman. Editor for titles, labels,
+  heatmap, several yes/no variables (percentage with each, overall or by group, with Wilson 95% CIs, as dots, bars or a heatmap; the same
+  numbers as the "Several yes/no variables in one table" analysis, whose figure it is). Charts show variable labels, not column names. AI
+  (Describe your chart, the figures in Analyse with AI, and a question about the plan that asks for a chart) picks the chart type that fits
+  from this list; analysis charts add KM curves with CIs and censoring, ROC, forest plots, residual plots, Bland-Altman. Editor for titles, labels,
   fonts, sizes, palettes (colour-blind safe and grayscale), line and marker sizes, axis limits, grid, legend; style templates; SVG and PNG at
   96/300/600 dpi.
 - Stata (.dta, formats 114, 115 and 117 to 119) and SPSS (.sav, plain or bytecode-compressed), read by the app's own readers in

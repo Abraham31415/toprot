@@ -3,10 +3,10 @@
 // Same contract as run.ts.
 
 import { DEFAULT_CUTOFF, ruleOf } from "./adjust";
-import { colIndex, isMissing, nRows } from "../types";
-import { yesNoOf } from "../prepare/columns";
-import { AnalysisError, completeRows, excludedNote, fmt, fmtP, groupRows, levelLabel, levels, type TableCell } from "./common";
+import { colIndex, nRows } from "../types";
+import { AnalysisError, completeRows, excludedNote, fmt, fmtP, levelLabel, type TableCell } from "./common";
 import { wilsonCi } from "./categorical";
+import { yesNoRows } from "./yesno";
 import { analyseFactors, isRatio, type Estimate, type Factor, type Measure } from "./factors";
 import { s, type Ctx, type Out } from "./kit";
 
@@ -206,20 +206,7 @@ function factorsTable(c: Ctx, measure: Measure): Out {
 export function runFindings(c: Ctx): Out {
   const { d, p, conf } = c;
   const list = p.variables as string[], by = p.by as string | undefined, want = (p.counted as Record<string, string>) ?? {};
-  if (by && list.includes(by)) throw new AnalysisError(`"${by}" splits the table, so it cannot also be a row of it.`);
-  const base = completeRows(d, by ? [by] : []), groups = by ? groupRows(d, colIndex(d, by), base) : [];
-  if (groups.length > 12) throw new AnalysisError(`${by} has ${groups.length} categories; the table is readable with at most 12 groups.`);
-  const rowsOut = list.map((name) => {
-    const j = colIndex(d, name), v = d.variables[j], present = (rows: number[]) => rows.filter((i) => !isMissing(v, d.columns[j][i]));
-    const lv = levels(d, j, present(base)), yn = yesNoOf(v, lv.map((value) => ({ value })));
-    let yes = want[name] !== undefined ? [want[name]] : yn?.yes ?? null;
-    // Only "no" answers in the column: nobody has it, which is a result.
-    if (!yes && !lv.length) yes = [];
-    if (!yes) throw new AnalysisError(`"${v.label || name}" is not a yes/no variable. Choose which of its answers to count, or leave it out.`);
-    const unknown = new Set(want[name] !== undefined ? [] : yn?.unknown ?? []);
-    const count = (rows: number[]) => { const k = present(rows).map((i) => String(d.columns[j][i])).filter((x) => !unknown.has(x)); return { yes: k.filter((x) => yes!.includes(x)).length, n: k.length }; };
-    return { name, label: v.label?.trim() || name, counted: yes.map((x) => levelLabel(v, x)).join(", ") || "Yes", all: count(base), groups: groups.map((g) => count(g.rows)) };
-  });
+  const { base, groups, rows: rowsOut } = yesNoRows(d, list, by, want);
   if (p.order === "frequency") rowsOut.sort((a, b) => b.all.yes / (b.all.n || 1) - a.all.yes / (a.all.n || 1));
   const cell = (x: { yes: number; n: number }) => (x.n ? `${x.yes.toLocaleString("en-GB")} (${((100 * x.yes) / x.n).toFixed(1)})` : "-"), cl = `${Math.round(conf * 100)}% CI`;
   const gv = by ? d.variables[colIndex(d, by)] : null;
@@ -232,7 +219,10 @@ export function runFindings(c: Ctx): Out {
     rows: rowsOut.map((r) => [r.label, r.all.n, cell(r.all), ...(p.ci ? [r.all.n ? (() => { const w = wilsonCi(r.all.yes, r.all.n, conf); return `${(100 * w.lower).toFixed(1)} to ${(100 * w.upper).toFixed(1)}`; })() : "-"] : []), ...r.groups.map(cell)]),
     notes: [`n is the number of people with an answer recorded; percentages are of that number. One person can have more than one, so the rows do not add up to 100%.`, ...(counted.length ? [`Counted: ${counted.map((r) => `${r.label} = ${r.counted}`).join("; ")}.`] : [])],
   });
-  c.charts.push({ kind: "bar", title: "Percentage with each", categories: rowsOut.map((r) => r.label), series: [{ name: "%", values: rowsOut.map((r) => (r.all.n ? (100 * r.all.yes) / r.all.n : 0)) }], yLabel: "%" });
+  // The same numbers as a figure: the percentage with each, with Wilson intervals, by group when the table is split.
+  const pc = (x: { yes: number; n: number }) => { if (!x.n) return null; const w = wilsonCi(x.yes, x.n, conf); return { pct: (100 * x.yes) / x.n, lo: 100 * w.lower, hi: 100 * w.upper, yes: x.yes, n: x.n }; };
+  c.charts.push({ kind: "prevalence", title: by ? `Percentage with each, by ${gv!.label?.trim() || by}` : "Percentage with each", display: "dots", items: rowsOut.map((r) => r.label), xLabel: `Percentage with it (${cl})`,
+    groups: by ? groups.map((g, k) => ({ name: `${levelLabel(gv!, g.level)} (n = ${g.rows.length})`, cells: rowsOut.map((r) => pc(r.groups[k])) })) : [{ name: "All", cells: rowsOut.map((r) => pc(r.all)) }] });
   for (const r of rowsOut) { c.key[`n_${r.name}`] = r.all.yes; c.key[`percent_${r.name}`] = r.all.n ? (100 * r.all.yes) / r.all.n : null; }
   if (!full) c.warnings.push({ level: "note", text: "Some variables have missing answers, so their percentages are of different numbers of people (see n)." });
   if (by) c.warnings.push(...excludedNote(nRows(d), base.length, [by]));

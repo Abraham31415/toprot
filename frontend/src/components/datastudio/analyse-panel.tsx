@@ -38,7 +38,7 @@ type Row = Proposal & { id: string; ticked: boolean; run: RunState };
 /** A figure's columns as one line: "Age (years) by Sex". */
 function figureSummary(f: FigureProposal, labelOf: (n: string) => string): string {
   const x = f.spec, l = (n?: string) => (n ? labelOf(n) : "");
-  const main = x.kind === "scatter" ? `${l(x.y)} against ${l(x.x)}` : x.kind === "heatmap" ? (x.variables ?? []).map(l).join(", ") : l(x.y) || l(x.x);
+  const main = x.kind === "scatter" ? `${l(x.y)} against ${l(x.x)}` : x.kind === "heatmap" || x.kind === "yesno" ? (x.variables ?? []).map(l).join(", ") : l(x.y) || l(x.x);
   return [main, x.group && `by ${l(x.group)}`, x.kind === "bar" && x.stat === "percent" && "as percentages"].filter(Boolean).join(" ");
 }
 type KeptPlan = { rows: Row[]; figures?: FigureProposal[]; note: { message: string; left: string[] } | null; sent: { text: string; private: number; more: number; credits: number } | null };
@@ -95,18 +95,21 @@ export function AnalysePanel(p: {
   }
   // Follow-up questions about the plan on screen. A change AI proposes is shown under its answer, and joins the plan only when the
   // person adds it; it replaces a row for the same objective and method that has not run yet.
-  type Turn = { q: string; a: string; changes: Proposal[]; added: boolean };
+  type Turn = { q: string; a: string; changes: Proposal[]; figures: FigureProposal[]; added: boolean };
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState(""), [asking, setAsking] = useState(false);
   async function ask() {
     if (!rows || question.trim().length < 2) return;
     setAsking(true); setError(null);
-    const plan = rows.map((r) => ({ objective: r.objectiveRef ? heading(r.objectiveRef).slice(0, 300) : "", method: r.methodLabel.slice(0, 80), summary: proposalSummary(r, labelOf).slice(0, 600), reason: r.reason.slice(0, 400) })).slice(0, 30);
+    const plan = [
+      ...rows.map((r) => ({ objective: r.objectiveRef ? heading(r.objectiveRef).slice(0, 300) : "", method: r.methodLabel.slice(0, 80), summary: proposalSummary(r, labelOf).slice(0, 600), reason: r.reason.slice(0, 400) })),
+      ...figures.map((f) => ({ objective: f.objectiveRef ? heading(f.objectiveRef).slice(0, 300) : "", method: `Figure: ${f.label}`.slice(0, 80), summary: figureSummary(f, labelOf).slice(0, 600), reason: f.reason.slice(0, 400) })),
+    ].slice(0, 30);
     const r: PlanAnswer = await askAboutPlan(p.studyId, p.datasetId, p.versionId, { question: question.trim(), plan, turns: turns.slice(-4).map((t) => ({ q: t.q, a: t.a.slice(0, 2000) })), aim: hasProtocol ? undefined : aim.trim() || undefined }, crypto.randomUUID())
       .catch(() => ({ ok: false as const, error: "The question did not get through. Check your connection and try again." }));
     setAsking(false);
     if (!r.ok) { setError(r.error); return; }
-    setTurns((t) => [...t, { q: question.trim(), a: r.answer, changes: r.changes, added: false }]); setQuestion("");
+    setTurns((t) => [...t, { q: question.trim(), a: r.answer, changes: r.changes, figures: r.figures, added: false }]); setQuestion("");
     setSent((s) => ({ text: r.sent, private: s?.private ?? 0, more: s?.more ?? 0, credits: (s?.credits ?? 0) + r.credits }));
   }
   function addChanges(i: number) {
@@ -119,6 +122,8 @@ export function AnalysePanel(p: {
       }
       return out;
     });
+    // A figure from a question replaces the plan's figure of the same kind for that objective.
+    setFigures((fs) => t.figures.reduce((out, f) => [...out.filter((x) => !(x.objectiveRef === f.objectiveRef && x.spec.kind === f.spec.kind)), f], fs));
     setTurns((ts) => ts.map((x, k) => (k === i ? { ...x, added: true } : x)));
   }
   const usePlan = () => { setRows(toRows(fromPlan)); setFigures([]); setNote({ message: "These are the analyses planned in your protocol that this dataset can run.", left: [] }); setSent(null); setError(null); };
@@ -241,11 +246,17 @@ export function AnalysePanel(p: {
                 <div key={i} className="space-y-1 text-sm">
                   <p className="font-medium text-ink">{t.q}</p>
                   <p className="whitespace-pre-wrap text-ink-soft">{t.a}</p>
-                  {t.changes.length > 0 && (
+                  {t.changes.length + t.figures.length > 0 && (
                     <div className="rounded-control border border-line p-2">
-                      <ul className="space-y-1">{t.changes.map((c, k) => <li key={k} className="type-caption"><span className="font-medium text-ink">{c.methodLabel}:</span> {proposalSummary(c, labelOf)}</li>)}</ul>
+                      <ul className="space-y-1">
+                        {t.changes.map((c, k) => <li key={k} className="type-caption"><span className="font-medium text-ink">{c.methodLabel}:</span> {proposalSummary(c, labelOf)}</li>)}
+                        {t.figures.map((f, k) => (
+                          <li key={`f${k}`} className="type-caption"><span className="font-medium text-ink">Figure: {f.label}:</span> {figureSummary(f, labelOf)}{f.reason && <span className="block">{f.reason}</span>}
+                            <button type="button" onClick={() => { p.onDraw(f); if (!beside()) p.onClose(); }} className="ml-2 text-xs font-medium text-primary hover:underline">Draw</button></li>
+                        ))}
+                      </ul>
                       {t.added ? <p className="type-caption mt-1 text-success-ink">Added to the plan.</p>
-                        : <button type="button" onClick={() => addChanges(i)} className="mt-1 text-sm font-medium text-primary hover:underline">{t.changes.length === 1 ? "Add to the plan" : `Add these ${t.changes.length} to the plan`}</button>}
+                        : <button type="button" onClick={() => addChanges(i)} className="mt-1 text-sm font-medium text-primary hover:underline">{t.changes.length + t.figures.length === 1 ? "Add to the plan" : `Add these ${t.changes.length + t.figures.length} to the plan`}</button>}
                     </div>
                   )}
                 </div>

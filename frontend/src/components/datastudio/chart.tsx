@@ -222,6 +222,7 @@ function body(chart: ChartData, s: ChartStyle): ReactNode {
         </g>
       );
     }
+    case "prevalence": return <Prevalence chart={chart} s={s} col={col} />;
     case "bland_altman": {
       const [x0, x1] = ext(chart.points.map((p) => p[0]));
       const [y0, y1] = ext([...chart.points.map((p) => p[1]), chart.loaLo, chart.loaHi]);
@@ -236,6 +237,115 @@ function body(chart: ChartData, s: ChartStyle): ReactNode {
     }
   }
 }
+
+type PrevalenceChart = Extract<ChartData, { kind: "prevalence" }>;
+/** Layout of the several-yes/no chart: one row for each variable, tall enough for a mark per group. */
+function prevalenceLayout(c: PrevalenceChart, s: ChartStyle) {
+  const fs = s.fontSize, heat = c.display === "heatmap", k = heat ? 1 : c.groups.length;
+  const rowH = heat ? Math.max(fs * 2.2, 24) : Math.max(fs * 1.9, k * (fs * 0.85) + 10);
+  const top = (s.title ? fs * 3 : fs * 1.5) + (heat ? fs * 3 : 0);
+  const bottom = heat ? fs * 1.5 : fs * 4.2;
+  return { rowH, top, bottom, height: Math.round(top + rowH * c.items.length + bottom) };
+}
+
+/**
+ * The percentage with each of several yes/no variables, one row each, as journals show findings by group: dots with Wilson 95% CIs (or
+ * bars with the same intervals), one colour per group, or a heatmap with the percentage in each cell.
+ */
+function Prevalence({ chart, s, col }: { chart: PrevalenceChart; s: ChartStyle; col: (i: number) => string }) {
+  const fs = s.fontSize, W = s.width, { rowH, top } = prevalenceLayout(chart, s);
+  const legend = chart.groups.length > 1 && s.showLegend && chart.display !== "heatmap";
+  const labelW = Math.min(220, W * 0.32), X0 = 8 + labelW, X1 = W - (legend ? 150 : 24);
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const chars = Math.max(8, Math.floor(labelW / (fs * 0.52)));
+  const yRow = (i: number) => top + rowH * i;
+  const itemLabels = chart.items.map((l, i) => <text key={`l${i}`} x={X0 - 8} y={yRow(i) + rowH / 2} textAnchor="end" dominantBaseline="middle">{cut(l, chars)}<title>{l}</title></text>);
+  const pctText = (v: number) => `${v.toFixed(1)}%`;
+  if (chart.display === "heatmap") {
+    const k = chart.groups.length, cw = Math.max(36, Math.min(130, (W - X0 - 16) / k));
+    const max = Math.max(...chart.groups.flatMap((g) => g.cells.map((c) => c?.pct ?? 0)), 1);
+    const [r0, g0, b0] = hex(col(0));
+    const fill = (v: number) => { const t = v / max; return `rgb(${Math.round(255 + (r0 - 255) * t)},${Math.round(255 + (g0 - 255) * t)},${Math.round(255 + (b0 - 255) * t)})`; };
+    const dark = (v: number) => v / max > 0.55;
+    return (
+      <g fontFamily={s.fontFamily} fontSize={fs * 0.9} fill="#222">
+        {s.title && <text x={W / 2} y={fs * 1.6} textAnchor="middle" fontWeight="bold" fontSize={fs * 1.2}>{s.title}</text>}
+        {chart.groups.map((g, j) => {
+          const m = splitN(g.name), x = X0 + cw * (j + 0.5) - 1;
+          return (
+            <g key={`h${j}`}>
+              <text x={x} y={top - fs * (m.n ? 1.9 : 0.7)} textAnchor="middle" fontWeight="bold">{cut(m.label, Math.floor(cw / (fs * 0.5)))}<title>{g.name}</title></text>
+              {m.n && <text x={x} y={top - fs * 0.7} textAnchor="middle" fontSize={fs * 0.8} fill="#555">{m.n}</text>}
+            </g>
+          );
+        })}
+        {itemLabels}
+        {chart.items.map((_, i) => chart.groups.map((g, j) => {
+          const c = g.cells[i];
+          return (
+            <g key={`${i}-${j}`}>
+              <rect x={X0 + cw * j} y={yRow(i)} width={cw - 2} height={rowH - 2} fill={c ? fill(c.pct) : "#F2F2F2"} />
+              <text x={X0 + cw * (j + 0.5) - 1} y={yRow(i) + rowH / 2} textAnchor="middle" dominantBaseline="middle" fill={c && dark(c.pct) ? "#fff" : "#222"}>{c ? pctText(c.pct) : "-"}</text>
+            </g>
+          );
+        }))}
+      </g>
+    );
+  }
+  const hiAll = Math.max(...chart.groups.flatMap((g) => g.cells.map((c) => c?.hi ?? 0)), 1);
+  const xs = linear(0, Math.min(100, s.yMax ?? hiAll), X0, X1);
+  const axisY = top + rowH * chart.items.length, k = chart.groups.length, slot = (rowH - 8) / k;
+  return (
+    <g fontFamily={s.fontFamily} fontSize={fs * 0.9} fill="#222">
+      {s.title && <text x={W / 2} y={fs * 1.6} textAnchor="middle" fontWeight="bold" fontSize={fs * 1.2}>{s.title}</text>}
+      {xs.ticks.map((t) => (
+        <g key={`x${t}`}>
+          {s.grid && <line x1={xs(t)} x2={xs(t)} y1={top} y2={axisY} stroke="#EFEFEF" />}
+          <line x1={xs(t)} x2={xs(t)} y1={axisY} y2={axisY + 4} stroke="#333" />
+          <text x={xs(t)} y={axisY + fs + 4} textAnchor="middle">{tickLabel(t)}</text>
+        </g>
+      ))}
+      {chart.items.map((_, i) => i % 2 === 1 && <rect key={`b${i}`} x={X0} y={yRow(i)} width={X1 - X0} height={rowH} fill="#F7F7F7" />)}
+      {itemLabels}
+      {chart.items.map((_, i) => chart.groups.map((g, j) => {
+        const c = g.cells[i];
+        if (!c) return null;
+        const cy = yRow(i) + 4 + slot * (j + 0.5), color = col(j), cap = Math.min(4, slot / 2.5);
+        return (
+          <g key={`${i}-${j}`}>
+            {chart.display === "bars" && <rect x={X0} y={cy - slot * 0.38} width={Math.max(0.5, xs(c.pct) - X0)} height={slot * 0.76} fill={color} fillOpacity={0.8} />}
+            <g stroke={chart.display === "bars" ? "#333" : color} strokeWidth={s.lineWidth}>
+              <line x1={xs(c.lo)} x2={xs(c.hi)} y1={cy} y2={cy} />
+              <line x1={xs(c.lo)} x2={xs(c.lo)} y1={cy - cap} y2={cy + cap} /><line x1={xs(c.hi)} x2={xs(c.hi)} y1={cy - cap} y2={cy + cap} />
+            </g>
+            {chart.display !== "bars" && <circle cx={xs(c.pct)} cy={cy} r={Math.min(s.markerSize + 1.5, slot / 2)} fill={color} />}
+            <title>{`${chart.items[i]}, ${g.name}: ${c.yes} of ${c.n} (${pctText(c.pct)}, 95% CI ${pctText(c.lo)} to ${pctText(c.hi)})`}</title>
+          </g>
+        );
+      }))}
+      <line x1={X0} x2={X0} y1={top} y2={axisY} stroke="#333" />
+      <line x1={X0} x2={X1} y1={axisY} y2={axisY} stroke="#333" />
+      <text x={(X0 + X1) / 2} y={axisY + fs * 2.6} textAnchor="middle">{s.xLabel ?? chart.xLabel}</text>
+      {legend && (
+        <g transform={`translate(${X1 + 14}, ${top})`}>
+          {chart.groups.map((g, i) => {
+            const m = splitN(g.name);
+            return (
+              <g key={g.name} transform={`translate(0, ${i * (fs * 2.2 + 6)})`}>
+                <rect width={fs} height={fs} fill={col(i)} />
+                <text x={fs + 5} y={fs / 2} dominantBaseline="middle">{cut(m.label, 22)}<title>{g.name}</title></text>
+                {m.n && <text x={fs + 5} y={fs * 1.6} dominantBaseline="middle" fontSize={fs * 0.8} fill="#555">{m.n}</text>}
+              </g>
+            );
+          })}
+        </g>
+      )}
+    </g>
+  );
+}
+/** "Moderate persistent (n = 226)" as the group and its size, to set on two lines. */
+const splitN = (name: string) => { const m = /^(.*) \((n = [\d,]+)\)$/.exec(name); return m ? { label: m[1], n: m[2] } : { label: name, n: "" }; };
+const hex = (c: string): [number, number, number] => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c); return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [0, 114, 178]; };
 
 type ForestChart = Extract<ChartData, { kind: "forest" }>;
 /** A meta-analysis forest plot (weights, study data, diamonds) rather than a plain list of coefficients. */
@@ -330,6 +440,8 @@ export const Chart = forwardRef<SVGSVGElement, { chart: ChartData; style?: Parti
   if (untitled) s.title = undefined;
   // A meta-analysis forest plot grows with its rows, so the whole table fits however many studies there are.
   if (chart.kind === "forest" && richForest(chart)) s.height = Math.max(s.height, forestHeight(chart, s));
+  // So does the chart of several yes/no variables, one row each.
+  if (chart.kind === "prevalence") { const h = prevalenceLayout(chart, s).height; s.height = style?.height ? Math.max(style.height, h) : h; }
   return (
     <svg ref={ref} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${s.width} ${s.height}`} width={responsive ? "100%" : s.width} height={responsive ? undefined : s.height} role="img" aria-label={s.title ?? chart.title} style={{ maxWidth: s.width, background: "#fff" }}>
       <rect width={s.width} height={s.height} fill="#fff" />
