@@ -89,7 +89,7 @@ function TableBlock({ table: t, style, canExport, copied, onCopied }: { table: R
   const fmt = (c: TableCell, kind: string | undefined) => formatCell(c, kind, style);
   const wide = t.columns.length > 2;
   // A combined table (crude and adjusted side by side) has to fit beside the history, so its headings wrap and its cells sit closer.
-  const tight = t.columns.length >= 7 && t.kinds?.filter((k) => k === "text").length! >= 4;
+  const tight = t.columns.length >= 7 && (t.kinds?.filter((k) => k === "text").length ?? 0) >= 4;
   return (
     <section className="rounded-control border border-line">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas px-3 py-2">
