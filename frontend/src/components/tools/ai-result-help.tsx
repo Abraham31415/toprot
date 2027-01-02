@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Check, Copy, FilePlus2 } from "lucide-react";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
+import { hasSession } from "@/lib/supabase/has-session";
 import { addJustificationToProtocol, explainResultWithAi } from "@/app/tools/ai-actions";
 import type { ExplainKind, ExplainResult } from "@/lib/tools/ai/explain";
 
@@ -11,15 +12,6 @@ import type { ExplainKind, ExplainResult } from "@/lib/tools/ai/explain";
 // The server computes the result again from these inputs and writes only from that; numbers it cannot find there are shown as a warning,
 // and such a paragraph cannot be added to a protocol. Signed-out visitors get a one-line invitation to sign in.
 
-async function hasSession(): Promise<boolean> {
-  try {
-    const { createClient } = await import("@/lib/supabase/client");
-    const { data } = await createClient().auth.getSession();
-    return !!data.session;
-  } catch {
-    return false;
-  }
-}
 
 type Props = {
   slug: string;

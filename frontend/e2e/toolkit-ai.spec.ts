@@ -68,3 +68,42 @@ test.describe("signed in", () => {
     await expect(page.getByText(/AI filled 1 input/)).toHaveCount(0);
   });
 });
+
+test.describe("a study question in the search", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("lists the tools that fit it, with AI offered above them", async ({ page }, info) => {
+    await page.goto("/tools");
+    await page.getByRole("searchbox", { name: "Search research tools" }).fill(QUESTION);
+    await expect(page.getByRole("status").filter({ hasText: /tools fit your question/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Two Proportions/ }).first()).toBeVisible();
+    await expect(page.getByText(/No tools match/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ask AI which tool fits" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("tools-question-results.png") });
+  });
+});
+
+test.describe("the opening of the Research Toolkit and Resources pages", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("the toolkit opens with the search, as the Literature Explorer does", async ({ page }, info) => {
+    await page.goto("/tools");
+    await expect(page.getByRole("heading", { level: 1, name: /Research Toolkit/ })).toBeVisible();
+    await page.getByRole("button", { name: "compare prevalence between two clinics" }).click();
+    await expect(page.getByRole("status").filter({ hasText: /tools fit your question/ })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: info.outputPath("after-tools-hero.png") });
+  });
+
+  test("the resources page finds guides for a study question and offers AI with them", async ({ page }, info) => {
+    await page.goto("/resources");
+    await expect(page.getByRole("heading", { level: 1, name: /Research guides/ })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("after-resources-hero.png") });
+    await page.getByRole("searchbox", { name: "Search guides" }).fill("how many participants do I need for my survey");
+    await expect(page.getByRole("status").filter({ hasText: /fits? your question/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /How to calculate sample size/ }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Ask AI which guide fits" }).click();
+    await expect(page.getByRole("link", { name: "create a free account" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("resources-question.png") });
+  });
+});

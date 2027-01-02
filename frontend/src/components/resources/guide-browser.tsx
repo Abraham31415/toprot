@@ -5,7 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, BookOpen, Clock, Database, FlaskConical, PenLine, Search, SearchX, Sigma, X, type LucideIcon } from "lucide-react";
 import { Card } from "@/components/ds/card";
 import { IconWrapper, type Tone } from "@/components/ds/icons";
-import { categoryFromSearch, countByCategory, searchGuides, type GuideCard } from "@/lib/resources/browse";
+import { categoryFromSearch, countByCategory, findGuides, isGuideQuestion, type GuideCard } from "@/lib/resources/browse";
+import { HERO_BOX, HERO_BUTTON, HERO_EXAMPLE, HERO_INPUT, SearchHero } from "@/components/marketing/search-hero";
+import { Container } from "@/components/ds/layout";
+import { AiGuideFinder } from "./ai-guide-finder";
 
 // The Resources page body: search, the category cards and the guide cards. It receives only guides that are published, so there is
 // nothing here that could show a draft.
@@ -37,7 +40,10 @@ function GuideCardView({ g, category }: { g: GuideCard; category: Category | und
   );
 }
 
-export function GuideBrowser({ guides, categories }: { guides: GuideCard[]; categories: Category[] }) {
+export type GuideHero = { title: string; accent: string; lead: string; examples: string[]; notice?: React.ReactNode };
+
+/** With `hero`, the search opens the page the way the Literature Explorer does, and the rest sits in the page's container below. */
+export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]; categories: Category[]; hero?: GuideHero }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("all");
   const catName = (id: string) => categories.find((c) => c.id === id)?.name ?? "";
@@ -56,31 +62,27 @@ export function GuideBrowser({ guides, categories }: { guides: GuideCard[]; cate
   };
 
   const counts = useMemo(() => countByCategory(guides), [guides]);
-  const results = useMemo(() => searchGuides(guides, query, category, catName), [guides, query, category]); // eslint-disable-line react-hooks/exhaustive-deps
+  const found = useMemo(() => findGuides(guides, query, category, catName), [guides, query, category]); // eslint-disable-line react-hooks/exhaustive-deps
+  const results = found.results;
+  // A study question that names no guide: the results are the guides that fit what it asks, and AI is offered with them.
+  const asQuestion = found.asQuestion;
+  const finder = guides.length > 0 && query.trim() && (asQuestion || isGuideQuestion(query)) ? <AiGuideFinder query={query} /> : null;
   const featured = guides.filter((g) => g.featured);
   const browsing = !query.trim() && category === "all";
 
-  return (
-    <div>
-      {guides.length > 0 && (
-        <form role="search" onSubmit={(e) => e.preventDefault()} className="relative max-w-2xl">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted" aria-hidden="true" />
-          <label htmlFor="guide-search" className="sr-only">Search guides</label>
-          <input
-            id="guide-search" type="search" value={query} autoComplete="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Escape" && query) setQuery(""); }}
-            placeholder="Search guides, for example sample size or p-value"
-            className="h-12 w-full rounded-card border border-line-strong bg-surface pl-11 pr-10 text-base text-ink shadow-card outline-none placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/25 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
-          />
-          {query && (
-            <button type="button" onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-control p-1.5 text-ink-muted hover:bg-hover hover:text-ink">
-              <X className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Clear search</span>
-            </button>
-          )}
-        </form>
-      )}
-
-      <section aria-labelledby="cats-h" className={guides.length > 0 ? "mt-8" : ""}>
+  const clear = query && (
+    <button type="button" onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-control p-1.5 text-ink-muted hover:bg-hover hover:text-ink">
+      <X className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Clear search</span>
+    </button>
+  );
+  const inputProps = {
+    id: "guide-search", type: "search" as const, value: query, autoComplete: "off", spellCheck: false, enterKeyHint: "search" as const,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value),
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === "Escape" && query) setQuery(""); },
+  };
+  const body = (
+    <>
+      <section aria-labelledby="cats-h" className={guides.length > 0 && !hero ? "mt-8" : ""}>
         <h2 id="cats-h" className="type-label">Browse by topic</h2>
         <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {categories.map((c) => {
@@ -120,12 +122,14 @@ export function GuideBrowser({ guides, categories }: { guides: GuideCard[]; cate
           <section aria-labelledby="all-h" className="mt-10">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 id="all-h" className="type-section !text-xl">{category === "all" ? "All guides" : catName(category)}</h2>
-              <p className="type-support" role="status" aria-live="polite">{results.length} {results.length === 1 ? "guide" : "guides"}{query.trim() ? ` for "${query.trim()}"` : ""}</p>
+              <p className="type-support" role="status" aria-live="polite">{asQuestion ? `${results.length} ${results.length === 1 ? "guide fits" : "guides fit"} your question` : `${results.length} ${results.length === 1 ? "guide" : "guides"}${query.trim() ? ` for "${query.trim()}"` : ""}`}</p>
             </div>
             {results.length > 0 ? (
               <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {results.map((g) => <li key={g.slug}><GuideCardView g={g} category={categories.find((c) => c.id === g.category)} /></li>)}
               </ul>
+            ) : asQuestion ? (
+              <p className="type-support mt-4">No guide matched the words in your question yet. Ask AI above, or browse by topic.</p>
             ) : (
               <div className="mt-4 rounded-card border border-dashed border-line-strong bg-surface px-6 py-10 text-center">
                 <SearchX className="mx-auto h-8 w-8 text-ink-muted" aria-hidden="true" />
@@ -136,6 +140,58 @@ export function GuideBrowser({ guides, categories }: { guides: GuideCard[]; cate
           </section>
         </>
       )}
+    </>
+  );
+
+  if (hero) {
+    return (
+      <>
+        <SearchHero title={hero.title} accent={hero.accent} lead={hero.lead}>
+          {guides.length > 0 && (
+            <>
+              <form role="search" onSubmit={(e) => { e.preventDefault(); document.getElementById("guide-results")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+                <div className={HERO_BOX}>
+                  <label htmlFor="guide-search" className="sr-only">Search guides</label>
+                  <div className="relative">
+                    <input {...inputProps} placeholder="A topic, or your study question" className={`${HERO_INPUT} pr-10`} />
+                    {clear}
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                    <p className="px-2 text-sm text-ink-muted">{guides.length} {guides.length === 1 ? "guide" : "guides"}, each linked to its tools</p>
+                    <button type="submit" className={HERO_BUTTON}><Search className="h-4 w-4" aria-hidden="true" />Search</button>
+                  </div>
+                </div>
+              </form>
+              {finder}
+              {!query && (
+                <ul aria-label="Example searches" className="mt-4 flex flex-wrap justify-center gap-2.5">
+                  {hero.examples.map((q) => (
+                    <li key={q} className="max-w-full"><button type="button" onClick={() => setQuery(q)} className={HERO_EXAMPLE}>{q}</button></li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </SearchHero>
+        <div id="guide-results" className="scroll-mt-20"><Container className="pb-4 pt-8">{hero.notice}{body}</Container></div>
+      </>
+    );
+  }
+
+  return (
+    <div>
+      {guides.length > 0 && (
+        <form role="search" onSubmit={(e) => e.preventDefault()} className="relative max-w-2xl">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+          <label htmlFor="guide-search" className="sr-only">Search guides</label>
+          <input {...inputProps} placeholder="Search guides, for example sample size or p-value"
+            className="h-12 w-full rounded-card border border-line-strong bg-surface pl-11 pr-10 text-base text-ink shadow-card outline-none placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/25 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+          />
+          {clear}
+        </form>
+      )}
+      {finder && <div className="max-w-2xl">{finder}</div>}
+      {body}
     </div>
   );
 }

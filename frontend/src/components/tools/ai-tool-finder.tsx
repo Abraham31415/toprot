@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
+import { hasSession } from "@/lib/supabase/has-session";
 import { Hint } from "@/components/ds/hint";
 import { pickToolWithAi } from "@/app/tools/ai-actions";
 import { browserStorage, defaultValues, writeDraft } from "@/lib/tools/draft";
@@ -13,16 +14,6 @@ import type { ToolPick } from "@/lib/tools/ai/pick";
 // one-line invitation to sign in; signed-in people get one suggested calculator with the inputs their description stated, which open
 // in the calculator for them to check. The calculator computes; AI only chooses and fills.
 
-/** Whether someone is signed in. The sign-in code loads only when asked, so the directory stays light for everyone else. */
-async function hasSession(): Promise<boolean> {
-  try {
-    const { createClient } = await import("@/lib/supabase/client");
-    const { data } = await createClient().auth.getSession();
-    return !!data.session;
-  } catch {
-    return false;
-  }
-}
 
 /** Puts the picked inputs into the calculator's saved draft and leaves a note for its page, then opens it. */
 async function openPick(p: Extract<ToolPick, { kind: "tool" }>) {

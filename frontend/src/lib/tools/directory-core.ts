@@ -1,4 +1,5 @@
 import type { ToolCategory } from "./types";
+import { conceptScore, conceptsIn } from "./question-search";
 
 // How the tools are presented on the /tools directory. This file changes nothing about a calculator: formulas, inputs, URLs
 // and the full technical names on each tool's own page all stay as they are. Here each tool only gets a short label, a one
@@ -97,12 +98,61 @@ export function scoreItem(item: DirItem, query: string): number {
 
 export type DirFilter = { category: DirCategoryId | "all"; query: string };
 
-/** Items for a filter: search results ranked by relevance, otherwise in the directory's own order. */
+/** Words that say nothing about which tool fits a question ("how", "my", "study"). */
+const QUESTION_STOP = new Set([
+  ...FILLER, "is", "are", "was", "be", "what", "which", "how", "do", "does", "i", "we", "my", "our", "need", "want", "with", "among", "at", "on",
+  "by", "from", "study", "studies", "research", "tool", "tools", "calculate", "calculator", "find", "using", "use", "there", "their", "this", "that",
+]);
+const questionWords = (query: string) => words(query).filter((w) => !QUESTION_STOP.has(w));
+
+/** Whether a search is a sentence about a study rather than a tool's name: two or more words that carry meaning. */
+export const isQuestionSearch = (query: string) => questionWords(query).length >= 2;
+
+/** The most tools a study question lists, so the best few stay in view. */
+export const QUESTION_RESULTS = 9;
+
+/**
+ * Tools for a study question that names no tool: ranked by the parts of the question each answers (question-search.ts), with the
+ * question's own words as a tie-break. Only when no part is recognised do single words decide, so "glaucoma questionnaire" still finds
+ * the Questionnaire Builder. One card per page.
+ */
+function questionMatches(items: DirItem[], query: string): DirItem[] {
+  const concepts = conceptsIn(query);
+  const ws = questionWords(query).filter((w) => w.length >= 4);
+  const wordScore = (i: DirItem) => ws.reduce((n, w) => n + (scoreItem(i, w) > 0 ? 1 : 0), 0);
+  const scored = items.map((i, idx) => ({ i, idx, c: conceptScore(i.slug, concepts), w: wordScore(i) }));
+  const top = Math.max(0, ...scored.map((x) => x.c));
+  // With parts of the question recognised, keep the tools that answer at least half as much of it as the best one does.
+  const kept = scored.filter((x) => (top > 0 ? x.c > 0 && x.c >= top / 2 : x.w > 0)).sort((a, b) => b.c - a.c || b.w - a.w || a.idx - b.idx);
+  const seen = new Set<string>();
+  const out: DirItem[] = [];
+  for (const { i } of kept) {
+    const key = i.href ?? i.slug;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(i);
+    if (out.length >= QUESTION_RESULTS) break;
+  }
+  return out;
+}
+
+/**
+ * Items for a filter: search results ranked by relevance, otherwise in the directory's own order. A search whose every word matches
+ * a tool is a tool search; one that matches nothing but reads like a study question is answered by what the question is about.
+ */
 export function filterItems(items: DirItem[], { category, query }: DirFilter): DirItem[] {
   const inCat = category === "all" ? items : items.filter((i) => i.category === category);
   if (!query.trim()) return inCat;
-  return inCat.map((i, idx) => ({ i, s: scoreItem(i, query), idx })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.idx - b.idx).map((x) => x.i);
+  const exact = inCat.map((i, idx) => ({ i, s: scoreItem(i, query), idx })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.idx - b.idx).map((x) => x.i);
+  if (exact.length || !isQuestionSearch(query)) return exact;
+  // Ranked across every category, so a category filter shows the same tools as All, not a second, longer list.
+  const ranked = questionMatches(items, query);
+  return category === "all" ? ranked : ranked.filter((i) => i.category === category);
 }
+
+/** Whether these results come from reading the search as a study question, not from a tool's name. */
+export const answeredAsQuestion = (items: DirItem[], query: string) =>
+  !!query.trim() && isQuestionSearch(query) && !items.some((i) => scoreItem(i, query) > 0);
 
 export const countByCategory = (items: DirItem[], query = ""): Record<DirCategoryId | "all", number> => {
   const out = { all: 0 } as Record<DirCategoryId | "all", number>;
@@ -126,7 +176,7 @@ export function parseDirState(search: string): DirFilter {
   const p = new URLSearchParams(search);
   const c = p.get("category") ?? "all";
   const category = DIR_CATEGORIES.some((d) => d.id === c) ? (c as DirCategoryId) : "all";
-  return { category, query: (p.get("q") ?? "").slice(0, 80) };
+  return { category, query: (p.get("q") ?? "").slice(0, 300) };
 }
 
 export function dirStateToSearch({ category, query }: DirFilter): string {
