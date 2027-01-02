@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Pencil, X } from "lucide-react";
+import { BarChart3, Check, Loader2, Pencil, X } from "lucide-react";
 import { AiButton, AiError } from "@/components/ai";
 import { Button } from "@/components/ds";
 import { Hint } from "@/components/ds/hint";
 import { analyseWithAi, type AnalyseResponse } from "@/app/studies/[id]/data/analyse-actions";
-import { planFromProtocol, proposalSummary, type Proposal } from "@/lib/datastudio/analyse/plan";
+import { drawsWith, planFromProtocol, proposalSummary, type FigureProposal, type Proposal } from "@/lib/datastudio/analyse/plan";
 import { MAX_AIM, MAX_EXTRA } from "@/lib/datastudio/analyse/send";
 import { METHOD_BY_ID } from "@/lib/datastudio/engine/registry";
 import { TIER_NAME } from "@/lib/datastudio/entitlements";
@@ -33,7 +33,13 @@ export function AnalyseLine({ open, onToggle, planned }: { open: boolean; onTogg
 
 export type RunState = { at: "idle" } | { at: "running" } | { at: "done"; resultId: string } | { at: "error"; error: string };
 type Row = Proposal & { id: string; ticked: boolean; run: RunState };
-type KeptPlan = { rows: Row[]; note: { message: string; left: string[] } | null; sent: { text: string; private: number; more: number; credits: number } | null };
+/** A figure's columns as one line: "Age (years) by Sex". */
+function figureSummary(f: FigureProposal, labelOf: (n: string) => string): string {
+  const x = f.spec, l = (n?: string) => (n ? labelOf(n) : "");
+  const main = x.kind === "scatter" ? `${l(x.y)} against ${l(x.x)}` : x.kind === "heatmap" ? (x.variables ?? []).map(l).join(", ") : l(x.y) || l(x.x);
+  return [main, x.group && `by ${l(x.group)}`, x.kind === "bar" && x.stat === "percent" && "as percentages"].filter(Boolean).join(" ");
+}
+type KeptPlan = { rows: Row[]; figures?: FigureProposal[]; note: { message: string; left: string[] } | null; sent: { text: string; private: number; more: number; credits: number } | null };
 const session = () => { try { return typeof window === "undefined" ? null : window.sessionStorage; } catch { return null; } };
 /** A kept plan as this panel wrote it: rows with a method, settings and a run state. */
 function isKeptPlan(x: unknown): x is KeptPlan {
@@ -50,6 +56,8 @@ export function AnalysePanel(p: {
   /** Runs one proposal as an ordinary analysis, linked to its objective. */
   onRun: (proposal: Proposal) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
   onOpen: (resultId: string) => void;
+  /** Opens the Visualization Studio on a proposed figure, to draw it from the data. */
+  onDraw: (figure: FigureProposal) => void;
 }) {
   const { dataset } = p;
   const hasProtocol = p.objectives.length > 0;
@@ -58,9 +66,10 @@ export function AnalysePanel(p: {
   // only drawn after the dataset has loaded in the browser, so there is no server render to match.
   const [saved] = useState(() => kept(session(), p.versionId, isKeptPlan));
   const [rows, setRows] = useState<Row[] | null>(saved ? saved.rows.map((r) => ({ ...r, run: r.run.at === "running" ? { at: "idle" } : r.run })) : null);
+  const [figures, setFigures] = useState<FigureProposal[]>(saved?.figures ?? []);
   const [note, setNote] = useState<{ message: string; left: string[] } | null>(saved?.note ?? null);
   const [sent, setSent] = useState<{ text: string; private: number; more: number; credits: number } | null>(saved?.sent ?? null);
-  useEffect(() => { keep(session(), p.versionId, rows ? { rows, note, sent } : null); }, [p.versionId, rows, note, sent]);
+  useEffect(() => { keep(session(), p.versionId, rows ? { rows, figures, note, sent } : null); }, [p.versionId, rows, figures, note, sent]);
   const [busy, setBusy] = useState(false), [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null), body = useRef<HTMLDivElement>(null);
@@ -79,10 +88,10 @@ export function AnalysePanel(p: {
       .catch(() => ({ ok: false as const, error: "The request did not get through. Check your connection and try again." }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
-    setRows(toRows(r.plan.proposals)); setNote({ message: r.plan.message, left: r.plan.left });
+    setRows(toRows(r.plan.proposals)); setFigures(r.plan.figures); setNote({ message: r.plan.message, left: r.plan.left });
     setSent((s) => ({ text: r.sent, private: r.private, more: r.more, credits: (s?.credits ?? 0) + r.credits }));
   }
-  const usePlan = () => { setRows(toRows(fromPlan)); setNote({ message: "These are the analyses planned in your protocol that this dataset can run.", left: [] }); setSent(null); setError(null); };
+  const usePlan = () => { setRows(toRows(fromPlan)); setFigures([]); setNote({ message: "These are the analyses planned in your protocol that this dataset can run.", left: [] }); setSent(null); setError(null); };
   const patch = (id: string, f: (r: Row) => Row) => setRows((rs) => rs?.map((r) => (r.id === id ? f(r) : r)) ?? rs);
 
   async function runTicked() {
@@ -97,12 +106,14 @@ export function AnalysePanel(p: {
   }
 
   const byObjective = useMemo(() => {
-    const m = new Map<string, Row[]>();
-    for (const r of rows ?? []) { const k = r.objectiveRef ?? ""; if (!m.has(k)) m.set(k, []); m.get(k)!.push(r); }
+    const m = new Map<string, { rows: Row[]; figures: FigureProposal[] }>();
+    const at = (k: string) => { if (!m.has(k)) m.set(k, { rows: [], figures: [] }); return m.get(k)!; };
+    for (const r of rows ?? []) at(r.objectiveRef ?? "").rows.push(r);
+    if (rows) for (const f of figures) at(f.objectiveRef ?? "").figures.push(f);
     // Objectives in the protocol's order, then what belongs to none.
     const order = [...p.objectives.map((o) => o.ref), ""];
     return [...m.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
-  }, [rows, p.objectives]);
+  }, [rows, figures, p.objectives]);
   const heading = (ref: string) => { const o = p.objectives.find((x) => x.ref === ref); return o ? `${o.short}: ${o.description}` : hasProtocol ? "Not tied to an objective" : "For your aim"; };
   const ticked = rows?.filter((r) => r.ticked && !r.locked && r.run.at !== "done").length ?? 0;
   const done = rows?.filter((r) => r.run.at === "done").length ?? 0;
@@ -149,7 +160,7 @@ export function AnalysePanel(p: {
           <div className="space-y-4" aria-live="polite">
             {note?.message && <p className="text-sm text-ink">{note.message}</p>}
             {p.unsaved > 0 && <p className="rounded-control border border-warning-line bg-warning-bg p-2 text-sm text-warning-ink">Save your {p.unsaved} unsaved step{p.unsaved === 1 ? "" : "s"} first. Analyses run on a saved version.</p>}
-            {byObjective.map(([ref, list]) => (
+            {byObjective.map(([ref, { rows: list, figures: figs }]) => (
               <section key={ref || "none"} className="space-y-1">
                 <h3 className="line-clamp-2 text-xs font-medium text-ink-soft">{heading(ref)}</h3>
                 <ul className="divide-y divide-line rounded-control border border-line">
@@ -162,6 +173,7 @@ export function AnalysePanel(p: {
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-ink">{r.methodLabel}{r.locked && <span className="ml-2 rounded-full bg-surface-soft px-2 py-0.5 text-xs font-normal text-ink-soft">Needs {TIER_NAME[METHOD_BY_ID.get(r.method)!.tier]}</span>}</p>
                           <p className="type-caption break-words">{proposalSummary(r, labelOf)}</p>
+                          {drawsWith(r.method) && <p className="type-caption">Comes with {drawsWith(r.method)}.</p>}
                         </div>
                         {r.run.at === "done" ? <button type="button" onClick={() => { p.onOpen((r.run as { resultId: string }).resultId); if (!beside()) p.onClose(); }} className="flex-none text-xs text-primary hover:underline">Open</button>
                           : <button type="button" disabled={running || r.locked} onClick={() => { p.onChange(r); if (!beside()) p.onClose(); }} className="inline-flex flex-none items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50"><Pencil className="h-3 w-3" aria-hidden="true" />Change</button>}
@@ -169,6 +181,19 @@ export function AnalysePanel(p: {
                       {r.reason && <p className="text-sm text-ink-soft">{r.reason}</p>}
                       {r.checkFirst && <p className="type-caption">Check first: {r.checkFirst}</p>}
                       {r.run.at === "error" && <p role="alert" className="text-sm text-danger-ink">{r.run.error}</p>}
+                    </li>
+                  ))}
+                  {figs.map((f, i) => (
+                    <li key={`figure-${i}`} className="space-y-1 px-3 py-2">
+                      <div className="flex items-start gap-2">
+                        <BarChart3 className="mt-0.5 h-4 w-4 flex-none text-ink-soft" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium text-ink">Figure: {f.label}</p>
+                          <p className="type-caption break-words">{figureSummary(f, labelOf)}</p>
+                        </div>
+                        <button type="button" onClick={() => { p.onDraw(f); if (!beside()) p.onClose(); }} className="flex-none text-xs text-primary hover:underline">Draw</button>
+                      </div>
+                      {f.reason && <p className="text-sm text-ink-soft">{f.reason}</p>}
                     </li>
                   ))}
                 </ul>
@@ -182,7 +207,7 @@ export function AnalysePanel(p: {
             )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button size="sm" disabled={!ticked || running || !p.canRun || p.unsaved > 0} loading={running} onClick={() => void runTicked()}>Run {ticked || ""} {ticked === 1 ? "analysis" : "analyses"}</Button>
-              <button type="button" disabled={running} onClick={() => { setRows(null); setNote(null); }} className="text-sm text-primary hover:underline disabled:opacity-50">Start again</button>
+              <button type="button" disabled={running} onClick={() => { setRows(null); setFigures([]); setNote(null); }} className="text-sm text-primary hover:underline disabled:opacity-50">Start again</button>
             </div>
             {done > 0 && <p className="type-caption" role="status">{done} run. Each result is in Results and Reporting{hasProtocol ? ", and linked results fill your dissertation under their objective" : ""}.</p>}
             <AiError message={error} />

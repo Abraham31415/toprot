@@ -87,7 +87,7 @@ describe("the protocol's own plan, without AI", () => {
 
 describe("the key example, end to end", () => {
   // What the model returns for the eye survey's three objectives; the numbers come only from running the checked settings.
-  const raw: RawAnalysePlan = { message: "One analysis for each objective, after a Table 1.", items: [
+  const raw: RawAnalysePlan = { message: "One analysis for each objective, after a Table 1.", figures: [], items: [
     item({ method: "table1", variables: ["age", "sex", "district", "diabetes"], reason: "Describes the participants." }),
     item({ objective_ref: "o1", method: "frequencies", variables: ["poor_vision"], reason: "A prevalence is a proportion with its interval." }),
     item({ objective_ref: "o2", method: "prevalence_ratios", outcome: "poor_vision", factors: ["age", "sex", "district", "diabetes"], adjusted: ["age", "sex", "diabetes"], reason: "The outcome is common in a cross-sectional study, so prevalence ratios read better than odds ratios.", check_first: "About 10 events for each factor in the adjusted model." }),

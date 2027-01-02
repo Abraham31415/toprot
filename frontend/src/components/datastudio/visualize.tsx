@@ -2,7 +2,10 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Download, Save } from "lucide-react";
+import { AiButton, AiError } from "@/components/ai";
 import { Button } from "@/components/ds";
+import { suggestChart, type ChartResponse } from "@/app/studies/[id]/data/chart-actions";
+import { MAX_CHART_REQUEST } from "@/lib/datastudio/chart-ai";
 import { buildChart, CHART_KINDS, type ChartSpec } from "@/lib/datastudio/chart-builder";
 import { DEFAULT_STYLE, PALETTES, type ChartStyle, type Palette } from "@/lib/datastudio/chart-style";
 import type { Dataset } from "@/lib/datastudio/types";
@@ -13,10 +16,31 @@ const TEMPLATE_KEY = "toprot-ds-chart-templates";
 type Template = { name: string; style: Partial<ChartStyle> };
 const loadTemplates = (): Template[] => { try { return JSON.parse(localStorage.getItem(TEMPLATE_KEY) ?? "[]"); } catch { return []; } };
 
-/** Chart builder and graphical editor. Charts are drawn from the loaded dataset version with deterministic code. */
-export function Visualize({ dataset, canExport, onSave, canSave, objectives = [] }: { dataset: Dataset; canExport: (f: "svg" | "png") => Promise<boolean>; onSave: (spec: { chart: ChartSpec; style: Partial<ChartStyle> }, title: string, objectiveRef: string | null) => Promise<void>; canSave: boolean; objectives?: ObjectiveOption[] }) {
-  const [objectiveRef, setObjectiveRef] = useState("");
-  const [spec, setSpec] = useState<ChartSpec>({ kind: "histogram" });
+/** A chart to start from: one Analyse with AI proposed for an objective. */
+export type ChartPreset = { spec: ChartSpec; objectiveRef: string | null; reason: string };
+/** Where "Describe your chart" asks AI: the saved version the chart is drawn from. */
+export type ChartAi = { studyId: string; datasetId: string; versionId: string; freePlan: boolean };
+
+/**
+ * Chart builder and graphical editor. Charts are drawn from the loaded dataset version with deterministic code. "Describe your chart"
+ * has AI choose the chart type and columns (lib/datastudio/chart-ai.ts); the person adjusts them, and the chart is drawn from the data.
+ */
+export function Visualize({ dataset, canExport, onSave, canSave, objectives = [], ai = null, preset = null }: { dataset: Dataset; canExport: (f: "svg" | "png") => Promise<boolean>; onSave: (spec: { chart: ChartSpec; style: Partial<ChartStyle> }, title: string, objectiveRef: string | null) => Promise<void>; canSave: boolean; objectives?: ObjectiveOption[]; ai?: ChartAi | null; preset?: ChartPreset | null }) {
+  const [objectiveRef, setObjectiveRef] = useState(preset?.objectiveRef ?? "");
+  const [spec, setSpec] = useState<ChartSpec>(preset?.spec ?? { kind: "histogram" });
+  const [ask, setAsk] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [chose, setChose] = useState<{ kind: ChartSpec["kind"]; reason: string; sent?: string; credits?: number } | null>(preset?.reason ? { kind: preset.spec.kind, reason: preset.reason } : null);
+  async function describe() {
+    if (!ai) return;
+    setBusy(true); setAiError(null);
+    const r: ChartResponse = await suggestChart(ai.studyId, ai.datasetId, ai.versionId, { request: ask.trim() }, crypto.randomUUID())
+      .catch(() => ({ ok: false as const, error: "The request did not get through. Check your connection and try again." }));
+    setBusy(false);
+    if (!r.ok) { setAiError(r.error); return; }
+    setSpec(r.spec); setChose({ kind: r.spec.kind, reason: [r.reason, r.message].filter(Boolean).join(" "), sent: r.sent, credits: r.credits });
+  }
   const [style, setStyle] = useState<Partial<ChartStyle>>({});
   const [dpi, setDpi] = useState(300);
   const [templates, setTemplates] = useState<Template[]>(() => (typeof window === "undefined" ? [] : loadTemplates()));
@@ -32,6 +56,24 @@ export function Visualize({ dataset, canExport, onSave, canSave, objectives = []
   const st = <K extends keyof ChartStyle>(k: K, v: ChartStyle[K] | undefined) => setStyle((x) => ({ ...x, [k]: v }));
 
   return (
+    <div className="space-y-4">
+      {ai && (
+        <form className="space-y-2 rounded-control border border-line p-3" onSubmit={(e) => { e.preventDefault(); if (ask.trim().length >= 3) void describe(); }}>
+          <label className="type-label block" htmlFor="describe-chart">Describe your chart</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input id="describe-chart" value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={MAX_CHART_REQUEST} disabled={busy} placeholder="Age by ocular finding"
+              className="min-w-0 flex-1 basis-56 rounded-control border border-line-strong bg-surface px-3 py-1.5 text-sm" />
+            <AiButton type="submit" tone={ai.freePlan ? "secondary" : "primary"} size="md" label="Suggest" busyLabel="Choosing..." busy={busy} disabled={ask.trim().length < 3} />
+          </div>
+          <AiError message={aiError} />
+          {chose && (
+            <div className="text-sm text-ink-soft">
+              <p><span className="font-medium text-ink">AI chose: {CHART_KINDS.find((c) => c.kind === chose.kind)?.label}.</span> {chose.reason}</p>
+              {chose.sent && <details className="mt-1 text-xs text-ink-muted"><summary className="cursor-pointer">What was sent to AI, {chose.credits} credit{chose.credits === 1 ? "" : "s"}</summary><pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-canvas p-2 text-ink">{chose.sent}</pre></details>}
+            </div>
+          )}
+        </form>
+      )}
     <div className="grid gap-5 xl:grid-cols-[320px_1fr]">
       <div className="space-y-4">
         <fieldset className="space-y-3 rounded-control border border-line p-3">
@@ -68,7 +110,8 @@ export function Visualize({ dataset, canExport, onSave, canSave, objectives = []
           <button type="button" className="text-xs text-primary hover:underline" onClick={() => { const name = prompt("Template name"); if (!name) return; const { title: _t, xLabel: _x, yLabel: _y, ...rest } = style; void _t; void _x; void _y; const next = [...templates.filter((t) => t.name !== name), { name: name.slice(0, 40), style: rest }]; setTemplates(next); try { localStorage.setItem(TEMPLATE_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ } }}>Save current style as a template</button>
         </fieldset>
       </div>
-      <div className="min-w-0 space-y-3">
+      {/* On a phone the chart comes first, so a chart AI chose is seen at once; its settings follow. */}
+      <div className="order-first min-w-0 space-y-3 xl:order-none">
         {error && <p role="alert" className="rounded-control border border-info-line bg-info-bg p-3 text-sm text-info-ink">{error}</p>}
         {chart && <div className="overflow-auto rounded-control border border-line bg-surface p-2"><Chart ref={ref} chart={chart} style={style} /></div>}
         {chart && (
@@ -89,6 +132,7 @@ export function Visualize({ dataset, canExport, onSave, canSave, objectives = []
           </div>
         )}
       </div>
+    </div>
     </div>
   );
 }
