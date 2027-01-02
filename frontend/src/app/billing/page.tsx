@@ -20,6 +20,7 @@ const FEATURE_LABELS: Record<string, string> = {
   writing_review: "Writing review", writing_draft: "Writing drafts", writing_reporting: "Reporting guideline check", writing_journal_fit: "Journal fit review", writing_consistency: "Methods and protocol check",
   writing_rewrite: "Rewrites", writing_support: "Supporting sources", writing_ideas: "Section ideas", writing_complete: "Next sentence",
   evidence_fill: "Evidence table fill", screening_suggest: "Screening suggestions",
+  toolkit_pick: "Research Toolkit: which tool fits", toolkit_explain: "Research Toolkit: explain a result",
 };
 /** "PDF questions (Deep)" for a Deep request; the feature key itself for anything unnamed. */
 const featureLabel = (k: string) => (k.endsWith("_deep") && FEATURE_LABELS[k.slice(0, -5)] && k !== "assistant_deep" ? `${FEATURE_LABELS[k.slice(0, -5)]} (Deep)` : FEATURE_LABELS[k] ?? k);

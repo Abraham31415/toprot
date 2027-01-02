@@ -1,0 +1,70 @@
+import { expect, test } from "@playwright/test";
+import { expectHealthyPage, watchErrors } from "./helpers/checks";
+import { hasTestDatabase, NO_DATABASE_REASON } from "./helpers/env";
+
+// AI on the Research Toolkit: "Ask AI which tool fits" under the search, and "Explain in plain words" / "Write sample size paragraph"
+// under a result. Visitors are invited to sign in; the calculators keep working without AI. The test job has no AI key, so a signed-in
+// request stops with the "not configured" message and nothing is charged.
+
+const QUESTION = "compare retinopathy prevalence between two clinics";
+
+test.describe("signed out", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("a study question in the search offers AI, which asks a visitor to sign in", async ({ page }, info) => {
+    const errors = watchErrors(page);
+    await page.goto("/tools");
+    await page.getByRole("searchbox", { name: "Search research tools" }).fill("odds ratio");
+    await expect(page.getByRole("button", { name: "Ask AI which tool fits" })).toHaveCount(0);
+    await page.getByRole("searchbox", { name: "Search research tools" }).fill(QUESTION);
+    await page.getByRole("button", { name: "Ask AI which tool fits" }).click();
+    await expect(page.getByRole("link", { name: "create a free account" })).toBeVisible();
+    await expectHealthyPage(page, errors);
+    await page.screenshot({ path: info.outputPath("tools-ai-signed-out.png") });
+  });
+
+  test("a sample size result offers an explanation and a paragraph, behind a free sign-in", async ({ page }, info) => {
+    await page.goto("/tools/sample-size-two-proportions");
+    await page.getByRole("button", { name: "Calculate" }).click();
+    await expect(page.getByRole("button", { name: "Write sample size paragraph" })).toBeVisible();
+    await page.getByRole("button", { name: "Explain in plain words" }).click();
+    await expect(page.getByText(/to use AI on your result/)).toBeVisible();
+    await page.getByRole("button", { name: "Explain in plain words" }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("result-ai-signed-out.png") });
+  });
+
+  test("a result that is not a sample size gets the explanation only", async ({ page }) => {
+    await page.goto("/tools/odds-ratio-calculator");
+    await page.getByRole("button", { name: "Calculate" }).click();
+    await expect(page.getByRole("button", { name: "Explain in plain words" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Write sample size paragraph" })).toHaveCount(0);
+  });
+});
+
+test.describe("signed in", () => {
+  test.skip(!hasTestDatabase, NO_DATABASE_REASON);
+
+  test("asking AI reaches the server and says plainly when AI is not set up", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("/tools");
+    await page.getByRole("searchbox", { name: "Search research tools" }).fill(QUESTION);
+    await page.getByRole("button", { name: "Ask AI which tool fits" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: /not configured|unavailable|switched off/i })).toBeVisible();
+    await expectHealthyPage(page, errors);
+  });
+
+  test("a calculator opened from an AI pick says which inputs AI filled", async ({ page }, info) => {
+    await page.goto("/tools");
+    await page.evaluate(() => {
+      window.localStorage.setItem("toprot:tool-draft:sample-size-two-proportions", JSON.stringify({ v: 1, values: { p1: "0.3", p2: "0.25", conf: "0.95", power: "0.8", ratio: "1", nonresponse: "0" } }));
+      window.sessionStorage.setItem("toprot:tool-ai-prefill:sample-size-two-proportions", JSON.stringify({ reason: "Two groups, yes/no outcome.", filled: [{ id: "p1", label: "Proportion in group 1", value: "0.3" }], missing: ["the proportion in the second clinic"] }));
+    });
+    await page.goto("/tools/sample-size-two-proportions");
+    await expect(page.getByText("AI filled 1 input from your description. Check it, then press Calculate.")).toBeVisible();
+    await expect(page.getByText("Still to decide: the proportion in the second clinic")).toBeVisible();
+    await expect(page.getByLabel("Proportion in group 1")).toHaveValue("0.3");
+    await page.screenshot({ path: info.outputPath("prefill-note.png") });
+    await page.getByRole("button", { name: "Calculate" }).click();
+    await expect(page.getByText(/AI filled 1 input/)).toHaveCount(0);
+  });
+});

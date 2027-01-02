@@ -33,7 +33,7 @@ export default function ToolsPage() {
       <Container className="pb-16 pt-3">
         <ToolDirectory items={DIRECTORY} />
         <p className="type-caption mt-12">
-          Calculators run in your browser using fixed formulas. They do not use AI and do not send your inputs anywhere.
+          Calculators run in your browser using fixed formulas. <a href="/terms#ai-toolkit" className="underline">How AI helps here</a>
         </p>
       </Container>
     </PageShell>

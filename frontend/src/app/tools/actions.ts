@@ -3,38 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentProfile } from "@/lib/supabase/profile";
 import { createClient } from "@/lib/supabase/server";
-import { parseNumbers } from "@/lib/tools/helpers";
-import { getCalculator } from "@/lib/tools/registry";
+import { recompute } from "@/lib/tools/recompute";
 import { MILESTONE_TYPES } from "@/lib/protocol/milestones";
 import { uniqueSlug } from "@/lib/protocol/slug";
-import type { Calculator, ToolResult } from "@/lib/tools/types";
 import { requireProject, listWritableStudies } from "@/lib/collab/access";
 
 export type ToolActionResult = { error?: string; message?: string };
 
-const MAX_INPUT_CHARS = 20000;
 /** Inputs that are only recomputed and applied, never stored as they are (a long questionnaire is larger than a saved calculation may be). */
 const MAX_APPLY_INPUT_CHARS = 400_000;
-
-/** Recompute on the server from the raw inputs. The browser's copy of the result is never trusted. */
-function recompute(slug: string, raw: Record<string, string>, maxChars = MAX_INPUT_CHARS): { calc: Calculator; result: ToolResult } | { error: string } {
-  const calc = getCalculator(slug);
-  if (!calc) return { error: "Unknown calculator." };
-  const entries = Object.entries(raw ?? {});
-  const known = new Set(calc.fields.map((f) => f.id));
-  if (entries.some(([k, v]) => !known.has(k) || typeof v !== "string")) return { error: "Unexpected input." };
-  if (entries.reduce((n, [, v]) => n + v.length, 0) > maxChars) return { error: "Inputs are too large to save." };
-  const parsed = parseNumbers(calc.fields, raw);
-  if ("error" in parsed) return { error: parsed.error };
-  let result: ToolResult;
-  try {
-    result = calc.run(parsed.n, raw);
-  } catch (e) {
-    return { error: (e as Error).message || "The calculation failed." };
-  }
-  if (result.error) return { error: result.error };
-  return { calc, result };
-}
 
 /** The signed-in student's studies, or an empty list when signed out (so the page can stay static). */
 /** Value labels from a builder: at most 100 short code-to-label pairs, or null. */

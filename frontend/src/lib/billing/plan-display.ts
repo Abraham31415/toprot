@@ -70,6 +70,7 @@ const DEEP = ["assistant_deep", "protocol_review_deep", "writing_review_deep", "
 const AI_FEATURES: { keys: string[]; label: string; short: string; hint?: string; /** What the Free plan has of a feature that only paid plans include. */ free?: { table: string; card: string } }[] = [
   { keys: ["assistant_light", "assistant_standard"], label: "AI research assistant", short: "AI research assistant" },
   { keys: ["assistant_literature"], label: "Ask the literature", short: "Ask the literature", hint: "Searches PubMed, Europe PMC and OpenAlex and answers from the abstracts, each statement with a quote checked word for word", free: { table: "1 question", card: "One question to the literature, answered with quotes" } },
+  { keys: ["toolkit_pick", "toolkit_explain"], label: "AI on the Research Toolkit", short: "AI help with the research calculators", hint: "Picks the calculator for your study question, explains a result and writes the sample size paragraph; the calculator computes every number. 10 a day on Free" },
   { keys: ["protocol_review"], label: "AI protocol review", short: "protocol review" },
   { keys: ["protocol_suggest"], label: "Protocol field suggestions", short: "protocol field suggestions", hint: "Suggested wording for objectives, criteria, variables, methods and ethics" },
   { keys: WRITING_AI, label: "Writing AI", short: "Writing AI", hint: "Rewrites, reviews, drafts, supporting sources, methods and reporting checks, journal fit reviews, section ideas and next sentence" },
