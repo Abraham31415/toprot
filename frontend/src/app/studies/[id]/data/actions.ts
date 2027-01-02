@@ -324,7 +324,9 @@ export async function runAnalysisAction(studyId: string, datasetId: string, vers
     }).select("*").single();
     if (error || !row) throw new DataError("The result could not be saved.");
     if (prev?.pinned) await admin().from("ds_analyses").update({ pinned: false }).eq("id", prev.id).eq("study_id", studyId);
-    revalidatePath(path(studyId));
+    // No revalidatePath: the Studio adds the result to its own list, and other pages read fresh when opened. A refresh here re-renders
+    // the page, and a page opened before ToProt was updated answers that refresh by reloading, which dropped the person back on the
+    // Data Manager in the middle of running their analyses.
     return { ok: true, data: row as SavedAnalysis };
   } catch (e) {
     if (e instanceof AnalysisError) return { ok: false, error: e.message };

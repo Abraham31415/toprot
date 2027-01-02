@@ -5,7 +5,8 @@ import { PLAN_KEYS, PLAN_METHOD_TIER, type PlanKey } from "../entitlements";
 const state = vi.hoisted(() => ({ plan: "free" as string, tier: "basic" as string, loaded: 0, complete: false, rpcs: [] as string[], tables: [] as string[] }));
 const STUDY = "11111111-1111-4111-8111-111111111111";
 
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const revalidatePath = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/collab/access", () => ({ requireProject: async () => ({ ok: true, userId: "u1", role: "owner", supabase: {} }) }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => ({ ok: true }) }));
 // Any AI ledger call from an analysis would show up here (and fail the "no AI credits" test).
@@ -73,6 +74,8 @@ describe("runAnalysisAction enforces statistical entitlements", () => {
       expect(state.rpcs).toEqual(["ds_meter_analysis"]);
       expect(state.tables).toEqual(["ds_analyses"]);
       expect(state.rpcs.some((x) => x.startsWith("ai"))).toBe(false);
+      // A run refreshes nothing on the page: a page opened before ToProt was updated would reload on the refresh and lose its place.
+      expect(revalidatePath).not.toHaveBeenCalled();
     } finally { state.complete = false; }
   });
 

@@ -14,6 +14,7 @@ import { describeColumns } from "@/lib/datastudio/prepare/columns";
 import type { PlannedItem } from "@/lib/datastudio/planned";
 import type { Dataset } from "@/lib/datastudio/types";
 import type { ObjectiveOption } from "@/lib/protocol/objective-links";
+import { keep, kept } from "@/lib/datastudio/keep-place";
 
 // "Analyse with AI": a panel beside the Statistical Laboratory. Step 1: the plan, one analysis per objective of the protocol (or, without
 // one, for the aim the person writes), proposed by AI or taken from the protocol's planned analyses. Step 2: the person ticks, changes or
@@ -32,6 +33,13 @@ export function AnalyseLine({ open, onToggle, planned }: { open: boolean; onTogg
 
 export type RunState = { at: "idle" } | { at: "running" } | { at: "done"; resultId: string } | { at: "error"; error: string };
 type Row = Proposal & { id: string; ticked: boolean; run: RunState };
+type KeptPlan = { rows: Row[]; note: { message: string; left: string[] } | null; sent: { text: string; private: number; more: number; credits: number } | null };
+const session = () => { try { return typeof window === "undefined" ? null : window.sessionStorage; } catch { return null; } };
+/** A kept plan as this panel wrote it: rows with a method, settings and a run state. */
+function isKeptPlan(x: unknown): x is KeptPlan {
+  const k = x as Partial<KeptPlan> | null;
+  return !!k && Array.isArray(k.rows) && k.rows.length > 0 && k.rows.every((r) => !!r && typeof r.id === "string" && typeof r.method === "string" && !!r.params && typeof r.params === "object" && !!r.run && typeof r.run.at === "string");
+}
 const beside = () => window.matchMedia("(min-width: 1024px)").matches;
 
 export function AnalysePanel(p: {
@@ -46,9 +54,13 @@ export function AnalysePanel(p: {
   const { dataset } = p;
   const hasProtocol = p.objectives.length > 0;
   const [aim, setAim] = useState(""), [outcome, setOutcome] = useState(""), [extra, setExtra] = useState("");
-  const [rows, setRows] = useState<Row[] | null>(null);
-  const [note, setNote] = useState<{ message: string; left: string[] } | null>(null);
-  const [sent, setSent] = useState<{ text: string; private: number; more: number; credits: number } | null>(null);
+  // A plan already made for this version comes back after a reload, so a proposal paid for is never lost. Read once: the panel is
+  // only drawn after the dataset has loaded in the browser, so there is no server render to match.
+  const [saved] = useState(() => kept(session(), p.versionId, isKeptPlan));
+  const [rows, setRows] = useState<Row[] | null>(saved ? saved.rows.map((r) => ({ ...r, run: r.run.at === "running" ? { at: "idle" } : r.run })) : null);
+  const [note, setNote] = useState<{ message: string; left: string[] } | null>(saved?.note ?? null);
+  const [sent, setSent] = useState<{ text: string; private: number; more: number; credits: number } | null>(saved?.sent ?? null);
+  useEffect(() => { keep(session(), p.versionId, rows ? { rows, note, sent } : null); }, [p.versionId, rows, note, sent]);
   const [busy, setBusy] = useState(false), [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null), body = useRef<HTMLDivElement>(null);

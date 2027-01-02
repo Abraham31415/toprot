@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart3, Database, FileCode2, FlaskConical, History, Loader2, Pin, Redo2, RotateCcw, Save, Sparkles, Table2, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ds";
@@ -20,6 +20,7 @@ import { PlannedList } from "./planned-list";
 import { FormSyncBanner } from "./form-sync";
 import { ProtocolLinks, type ProtocolVarsProp } from "./protocol-links";
 import { rolePrefill, roleColumns } from "@/lib/datastudio/protocol-vars";
+import { placeSearch, readPlace } from "@/lib/datastudio/keep-place";
 import { plannedItems, prefillParams, type PlannedItem } from "@/lib/datastudio/planned";
 import { Analyst, ResultAi } from "./analyst";
 import { CleanPanel } from "./clean-panel";
@@ -63,7 +64,9 @@ export function DataStudio(props: {
 }) {
   const { studyId, datasetId } = props;
   const router = useRouter();
-  const [section, setSection] = useState<Section>("data");
+  const search = useSearchParams();
+  const [start] = useState(() => readPlace(search?.toString() ?? ""));
+  const [section, setSection] = useState<Section>(start.section);
   const [view, setView] = useState<DataView>("grid");
   const [versionId, setVersionId] = useState<string | null>(null);
   const [base, setBase] = useState<Dataset | null>(null);
@@ -88,9 +91,9 @@ export function DataStudio(props: {
   const showRows = (label: string, rows: number[]) => { setOnly({ label, rows }); setView("grid"); };
   const [links, setLinks] = useState(props.protocolVars?.links ?? props.plan?.mappings ?? []);
   // "Prepare with AI": the panel beside the data, the form it can point to, and the column it just added.
-  const [preparing, setPreparing] = useState(false);
+  const [preparing, setPreparing] = useState(start.panel === "prepare");
   // "Analyse with AI": the panel beside the Statistical Laboratory.
-  const [analysing, setAnalysing] = useState(false);
+  const [analysing, setAnalysing] = useState(start.panel === "analyse");
   const [cleanForm, setCleanForm] = useState<Operation["op"]>("compute");
   const [focus, setFocus] = useState<{ name: string; at: number } | null>(null);
   const [rules, setRules] = useState(props.checks?.rules ?? []);
@@ -127,6 +130,13 @@ export function DataStudio(props: {
   const panelOpen = preparing && editable && section === "data";
   const analyseOpen = analysing && editable && section === "analyze";
   const sideOpen = panelOpen || analyseOpen;
+  // The section and the open side panel are kept in the address, so a reload (a phone reloading the tab, or the page answering after
+  // ToProt was updated) comes back to the same place. Read once, from the address the page was opened with.
+  useEffect(() => {
+    const next = placeSearch(window.location.search, { section, panel: analyseOpen ? "analyse" : panelOpen ? "prepare" : null });
+    if (next !== window.location.search) window.history.replaceState(window.history.state, "", `${window.location.pathname}${next}${window.location.hash}`);
+  }, [section, analyseOpen, panelOpen]);
+
   const prepareProtocol = useMemo(() => (props.protocolVars ? { ...props.protocolVars, links } : null), [props.protocolVars, links]);
   const showColumn = (name: string) => { setOnly(null); setView("grid"); setFocus((f) => ({ name, at: (f?.at ?? 0) + 1 })); };
 
