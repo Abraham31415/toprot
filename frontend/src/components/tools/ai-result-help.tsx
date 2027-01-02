@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, FilePlus2 } from "lucide-react";
 import { AiButton, AiError, AiLabel } from "@/components/ai";
@@ -10,7 +10,7 @@ import type { ExplainKind, ExplainResult } from "@/lib/tools/ai/explain";
 
 // After a calculator result: AI explains it in plain words, or, for a sample size, writes the justification paragraph for a protocol.
 // The server computes the result again from these inputs and writes only from that; numbers it cannot find there are shown as a warning,
-// and such a paragraph cannot be added to a protocol. Signed-out visitors get a one-line invitation to sign in.
+// and such a paragraph cannot be added to a protocol. Signed-out visitors sign in over the page, and the request carries on.
 
 
 type Props = {
@@ -19,9 +19,14 @@ type Props = {
   values: Record<string, string>;
   justify: boolean;
   studies: { id: string; title: string }[];
+  /** Opens the sign-in panel; `then` runs once signed in here. */
+  onNeedSignIn?: (kind: ExplainKind, then: () => void) => void;
+  /** Run this once on arrival: the person came back from signing in elsewhere after asking for it. */
+  autoRun?: ExplainKind | null;
+  onAutoRun?: () => void;
 };
 
-export function AiResultHelp({ slug, values, justify, studies }: Props) {
+export function AiResultHelp({ slug, values, justify, studies, onNeedSignIn, autoRun = null, onAutoRun }: Props) {
   const [busy, setBusy] = useState<ExplainKind | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [signIn, setSignIn] = useState(false);
@@ -32,13 +37,16 @@ export function AiResultHelp({ slug, values, justify, studies }: Props) {
   const [added, setAdded] = useState<{ ok: boolean; text: string; href?: string } | null>(null);
   const project = studyId || studies[0]?.id || "";
 
+  const lastKind = useRef<ExplainKind>("explain");
   async function run(kind: ExplainKind) {
+    lastKind.current = kind;
     setError(null); setAdded(null); setBusy(kind);
     try {
-      if (!(await hasSession())) { setSignIn(true); return; }
+      const gate = () => { setSignIn(true); onNeedSignIn?.(kind, () => { setSignIn(false); void run(kind); }); };
+      if (!(await hasSession())) { gate(); return; }
       const r = await explainResultWithAi(slug, values, kind, crypto.randomUUID());
-      if (r.ok) setOut({ kind, r: r.result });
-      else if (r.signIn) setSignIn(true);
+      if (r.ok) { setSignIn(false); setOut({ kind, r: r.result }); }
+      else if (r.signIn) gate();
       else setError(r.error);
     } catch {
       setError("Could not reach the server. Try again.");
@@ -46,6 +54,15 @@ export function AiResultHelp({ slug, values, justify, studies }: Props) {
       setBusy(null);
     }
   }
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (!autoRun || started.current) return;
+    started.current = true;
+    onAutoRun?.();
+    void run(autoRun);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRun]);
 
   async function copy() {
     if (!out) return;
@@ -66,7 +83,6 @@ export function AiResultHelp({ slug, values, justify, studies }: Props) {
     }
   }
 
-  const next = encodeURIComponent(typeof window === "undefined" ? "/tools" : window.location.pathname);
   return (
     <div className="mt-5 rounded-lg border border-line p-4 print:hidden">
       <div className="flex flex-wrap gap-2">
@@ -75,8 +91,7 @@ export function AiResultHelp({ slug, values, justify, studies }: Props) {
       </div>
       {signIn && (
         <p className="mt-2 text-sm text-navy">
-          <a href={`/login?next=${next}`} className="font-medium text-cobalt underline">Sign in</a> or{" "}
-          <a href={`/register?next=${next}`} className="font-medium text-cobalt underline">create a free account</a> to use AI on your result. Your inputs stay in this browser.
+          <button type="button" onClick={() => onNeedSignIn?.(lastKind.current, () => { setSignIn(false); void run(lastKind.current); })} className="font-medium text-cobalt underline">Sign in or create a free account</button> to use AI on your result. Your inputs stay in this browser.
         </p>
       )}
       <AiError message={error} className="mt-3" />
