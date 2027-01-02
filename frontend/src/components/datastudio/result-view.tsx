@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, HelpCircle, Info, Rows3, Table2, XCircle } from "lucide-react";
+import { AlertTriangle, BarChart3, CheckCircle2, ClipboardCopy, Download, HelpCircle, Info, Maximize2, Rows3, Table2, XCircle } from "lucide-react";
+import { FloatingPanel, type PanelView } from "@/components/ds/floating-panel";
 import type { AnalysisResult, ResultTable, TableCell } from "@/lib/datastudio/engine/common";
 import { resultToCsv, tableToCsv } from "@/lib/datastudio/export";
 import { stackRows, tableText } from "@/lib/datastudio/phone";
@@ -33,9 +34,12 @@ const STATUS = {
 } as const;
 
 /** onSaveChart, when given, offers each chart for Writing as a linked figure (it saves a reference to this result's chart). */
-export function ResultView({ result, style, canExport, onExport, onSaveChart }: { result: AnalysisResult; style: ReportStyle; canExport: (f: "csv" | "svg" | "png") => Promise<boolean>; onExport?: () => void; onSaveChart?: (index: number) => Promise<string | null> }) {
+export function ResultView({ result, style, canExport, onExport, onSaveChart, figuresFirst = false }: { result: AnalysisResult; style: ReportStyle; canExport: (f: "csv" | "svg" | "png") => Promise<boolean>; onExport?: () => void; onSaveChart?: (index: number) => Promise<string | null>;
+  /** Figures straight under the heading, as in the results panel after a meta-analysis, where the forest plot is what people look for first. */
+  figuresFirst?: boolean }) {
   const [copied, setCopied] = useState<string | null>(null);
   const flash = (k: string) => { setCopied(k); setTimeout(() => setCopied(null), 1500); };
+  const figures = result.charts.length > 0 && <div className={`grid gap-4 ${figuresFirst ? "" : "lg:grid-cols-2"}`}>{result.charts.map((c, i) => <ChartCard key={i} chart={c} canExport={canExport} onSave={onSaveChart ? () => onSaveChart(i) : undefined} />)}</div>;
   return (
     <article className="space-y-5" aria-label={result.title}>
       <header>
@@ -57,6 +61,8 @@ export function ResultView({ result, style, canExport, onExport, onSaveChart }: 
         </ul>
       )}
 
+      {figuresFirst && figures}
+
       {result.tables.map((t, ti) => <TableBlock key={ti} table={t} style={style} canExport={canExport} copied={copied === `t${ti}`} onCopied={() => flash(`t${ti}`)} />)}
 
       {result.assumptions.length > 0 && (
@@ -70,7 +76,7 @@ export function ResultView({ result, style, canExport, onExport, onSaveChart }: 
         </section>
       )}
 
-      {result.charts.length > 0 && <div className="grid gap-4 lg:grid-cols-2">{result.charts.map((c, i) => <ChartCard key={i} chart={c} canExport={canExport} onSave={onSaveChart ? () => onSaveChart(i) : undefined} />)}</div>}
+      {!figuresFirst && figures}
 
       <section className="rounded-control border border-line bg-canvas p-3">
         <div className="flex items-center justify-between gap-2">
@@ -132,10 +138,13 @@ function TableBlock({ table: t, style, canExport, copied, onCopied }: { table: R
 export function ChartCard({ chart, canExport, onSave }: { chart: AnalysisResult["charts"][number]; canExport: (f: "csv" | "svg" | "png") => Promise<boolean>; onSave?: () => Promise<string | null> }) {
   const ref = useRef<SVGSVGElement>(null);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved" | string>("idle");
+  // Enlarge opens the figure over the page, the whole screen at first; it can be made smaller or minimised to a bar and opened again.
+  const [big, setBig] = useState<PanelView | null>(null);
   return (
     <figure className="rounded-control border border-line bg-surface p-2">
       <Chart ref={ref} chart={chart} />
       <figcaption className="mt-1 flex flex-wrap items-center justify-end gap-3 text-xs">
+        <button type="button" className="inline-flex items-center gap-1 text-primary hover:underline" onClick={() => setBig("full")} aria-label={`Enlarge ${chart.title}`}><Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />Enlarge</button>
         {onSave && (saved === "saved" ? <span className="text-ink-soft" role="status">Saved for Writing</span>
           : <button type="button" disabled={saved === "saving"} className="text-primary hover:underline disabled:opacity-50" onClick={async () => { setSaved("saving"); const err = await onSave(); setSaved(err ?? "saved"); }}>Save for Writing</button>)}
         {onSave && saved !== "idle" && saved !== "saving" && saved !== "saved" && <span role="alert" className="text-danger-ink">{saved}</span>}
@@ -144,6 +153,12 @@ export function ChartCard({ chart, canExport, onSave }: { chart: AnalysisResult[
           <button type="button" className="text-primary hover:underline" onClick={async () => { if (ref.current && (await canExport("png"))) download(`${chart.title}.png`, await pngBlob(ref.current, 640, 420, 3.125)); }}>PNG (300 dpi)</button>
         </More>
       </figcaption>
+      {big && (
+        <FloatingPanel label="Figure" title={chart.title} view={big} onView={setBig} onClose={() => setBig(null)} layer="z-[70]"
+          minText={chart.title} minIcon={<BarChart3 className="h-4 w-4 flex-none text-primary" aria-hidden="true" />}>
+          <div className="overflow-auto rounded-control bg-white p-2"><Chart chart={chart} grow /></div>
+        </FloatingPanel>
+      )}
     </figure>
   );
 }

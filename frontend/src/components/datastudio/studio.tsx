@@ -205,13 +205,15 @@ export function DataStudio(props: {
     return id;
   }
   const finishRun = (id: string, patch: Partial<RunItem>) => setRuns((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  // A meta-analysis says what it is doing, because the forest plot is what people wait for.
+  const runProgress = (method: string) => (method === "meta_analysis" ? "Pooling the studies and drawing the forest plot…" : undefined);
   const methodTitle = (method: string) => METHOD_BY_ID.get(method)?.label ?? "Analysis";
 
   async function run(method: string, params: Record<string, unknown>, link?: RunLink) {
     if (!meta) return;
     if (ops.length) { setMsg({ kind: "error", text: "Save or discard your unsaved data changes first. Analyses always run on a saved version, so they can be reproduced." }); return; }
     setRunning(true); setMsg(null);
-    const id = startRun({ kind: "analysis", title: methodTitle(method), status: "running" });
+    const id = startRun({ kind: "analysis", title: methodTitle(method), status: "running", progress: runProgress(method) });
     const r = await runAnalysisAction(studyId, datasetId, meta.id, method, params, link).catch(() => ({ ok: false as const, error: "The analysis did not get through. Check your connection and try again." }));
     setRunning(false);
     if (!r.ok) { finishRun(id, { status: "error", error: r.error }); return; }
@@ -241,7 +243,7 @@ export function DataStudio(props: {
   async function runProposal(x: { method: string; params: Record<string, unknown>; objectiveRef: string | null; reason?: string }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
     if (!meta) return { ok: false, error: "The dataset is still loading." };
     if (ops.length) return { ok: false, error: "Save or discard your unsaved data changes first." };
-    const id = startRun({ kind: "analysis", title: methodTitle(x.method), status: "running" }, true);
+    const id = startRun({ kind: "analysis", title: methodTitle(x.method), status: "running", progress: runProgress(x.method) }, true);
     const r = await runAnalysisAction(studyId, datasetId, meta.id, x.method, x.params, { ...(x.objectiveRef ? { objectiveRef: x.objectiveRef } : {}), ...(x.reason ? { why: x.reason } : {}) })
       .catch(() => ({ ok: false as const, error: "The analysis did not get through. Check your connection and try again." }));
     if (!r.ok) { finishRun(id, { status: "error", error: r.error }); return { ok: false, error: r.error }; }
@@ -434,7 +436,7 @@ export function DataStudio(props: {
               <div className="space-y-4">
                 <ResultAi key={a.id} studyId={studyId} analysisId={a.id} canUse={props.canWrite} objective={(props.objectives ?? []).find((o) => o.ref === a.objective_ref) ?? null}
                   objectiveResults={a.objective_ref ? analyses.filter((y) => y.status === "completed" && y.objective_ref === a.objective_ref).length : 0} />
-                <ResultView result={a.result} style={report} canExport={(f) => canExport(f, a.title)}
+                <ResultView result={a.result} style={report} canExport={(f) => canExport(f, a.title)} figuresFirst={a.method === "meta_analysis"}
                   onSaveChart={props.canWrite ? async (i) => { const r = await saveResultChart(studyId, a.id, i); return r.ok ? null : r.error; } : undefined} />
               </div>
             );

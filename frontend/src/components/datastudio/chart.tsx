@@ -325,13 +325,15 @@ function spacedTicks(xs: Scale, ref: number): number[] {
 }
 
 /** The chart as an <svg>. Forwarded ref gives the export functions the element. `untitled` leaves the title out of the drawing, for a place that already says it. */
-export const Chart = forwardRef<SVGSVGElement, { chart: ChartData; style?: Partial<ChartStyle>; responsive?: boolean; untitled?: boolean }>(function Chart({ chart, style, responsive = true, untitled = false }, ref) {
+export const Chart = forwardRef<SVGSVGElement, { chart: ChartData; style?: Partial<ChartStyle>; responsive?: boolean; untitled?: boolean;
+  /** Fills the width it is given, beyond the drawing's own size, as in an enlarged figure. */
+  grow?: boolean }>(function Chart({ chart, style, responsive = true, untitled = false, grow = false }, ref) {
   const s: ChartStyle = { ...DEFAULT_STYLE, title: chart.title, ...(chart.kind === "scatter" ? { xLabel: chart.xLabel, yLabel: chart.yLabel } : {}), ...(chart.kind === "step" ? { xLabel: chart.xLabel, yLabel: chart.yLabel } : {}), ...(chart.kind === "forest" ? { xLabel: chart.xLabel } : {}), ...(chart.kind === "funnel" ? { xLabel: chart.xLabel, yLabel: "Standard error" } : {}), ...((chart.kind === "box" || chart.kind === "bar" || chart.kind === "means") ? { yLabel: chart.yLabel } : {}), ...(chart.kind === "histogram" ? { xLabel: chart.variable, yLabel: "Count" } : {}), ...stripUndefined(style ?? {}) };
   if (untitled) s.title = undefined;
   // A meta-analysis forest plot grows with its rows, so the whole table fits however many studies there are.
   if (chart.kind === "forest" && richForest(chart)) s.height = Math.max(s.height, forestHeight(chart, s));
   return (
-    <svg ref={ref} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${s.width} ${s.height}`} width={responsive ? "100%" : s.width} height={responsive ? undefined : s.height} role="img" aria-label={s.title ?? chart.title} style={{ maxWidth: s.width, background: "#fff" }}>
+    <svg ref={ref} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${s.width} ${s.height}`} width={responsive ? "100%" : s.width} height={responsive ? undefined : s.height} role="img" aria-label={s.title ?? chart.title} style={{ maxWidth: grow ? undefined : s.width, background: "#fff" }}>
       <rect width={s.width} height={s.height} fill="#fff" />
       {body(chart, s)}
     </svg>
