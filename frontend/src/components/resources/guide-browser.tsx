@@ -8,7 +8,9 @@ import { IconWrapper, type Tone } from "@/components/ds/icons";
 import { categoryFromSearch, countByCategory, findGuides, isGuideQuestion, type GuideCard } from "@/lib/resources/browse";
 import { HERO_BOX, HERO_BUTTON, HERO_EXAMPLE, HERO_INPUT, SearchHero } from "@/components/marketing/search-hero";
 import { Container } from "@/components/ds/layout";
-import { AiGuideFinder } from "./ai-guide-finder";
+import { AiGuideFinder, GuidePickPanel, useGuidePick } from "./ai-guide-finder";
+import { AiButton } from "@/components/ai";
+import { Hint } from "@/components/ds/hint";
 
 // The Resources page body: search, the category cards and the guide cards. It receives only guides that are published, so there is
 // nothing here that could show a draft.
@@ -66,7 +68,10 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
   const results = found.results;
   // A study question that names no guide: the results are the guides that fit what it asks, and AI is offered with them.
   const asQuestion = found.asQuestion;
-  const finder = guides.length > 0 && query.trim() && (asQuestion || isGuideQuestion(query)) ? <AiGuideFinder query={query} /> : null;
+  const question = guides.length > 0 && !!query.trim() && (asQuestion || isGuideQuestion(query));
+  const finder = question ? <AiGuideFinder query={query} /> : null;
+  // In the opening, AI is asked from the search box itself; the guides filter as you type, so a plain Search button would do nothing.
+  const pick = useGuidePick(query);
   const featured = guides.filter((g) => g.featured);
   const browsing = !query.trim() && category === "all";
 
@@ -149,7 +154,7 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
         <SearchHero title={hero.title} accent={hero.accent} lead={hero.lead}>
           {guides.length > 0 && (
             <>
-              <form role="search" onSubmit={(e) => { e.preventDefault(); document.getElementById("guide-results")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+              <form role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); }}>
                 <div className={HERO_BOX}>
                   <label htmlFor="guide-search" className="sr-only">Search guides</label>
                   <div className="relative">
@@ -157,12 +162,19 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
                     {clear}
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-                    <p className="px-2 text-sm text-ink-muted">{guides.length} {guides.length === 1 ? "guide" : "guides"}, each linked to its tools</p>
-                    <button type="submit" className={HERO_BUTTON}><Search className="h-4 w-4" aria-hidden="true" />Search</button>
+                    <p className="px-2 text-sm text-ink-muted">{query.trim() ? (asQuestion ? `${results.length} ${results.length === 1 ? "guide fits" : "guides fit"} your question` : `${results.length} ${results.length === 1 ? "guide" : "guides"} for "${query.trim()}"`) : `${guides.length} ${guides.length === 1 ? "guide" : "guides"}, each linked to its tools. Results show as you type.`}</p>
+                    {question && !pick.shown && (
+                      <span className="flex items-center gap-2 max-sm:w-full">
+                        <AiButton label="Ask AI which guide fits" busyLabel="Finding the guide..." busy={pick.busy} tone="primary" size="md" onClick={pick.ask} className={`${HERO_BUTTON} max-sm:flex-1`} />
+                        <Hint label="How it works" compact>
+                          <p>AI reads your description and picks one guide, and the tool that puts it into practice. Needs a free account and uses a few AI credits.</p>
+                        </Hint>
+                      </span>
+                    )}
                   </div>
                 </div>
               </form>
-              {finder}
+              {question && <GuidePickPanel s={pick} button={false} />}
               {!query && (
                 <ul aria-label="Example searches" className="mt-4 flex flex-wrap justify-center gap-2.5">
                   {hero.examples.map((q) => (

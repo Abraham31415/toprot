@@ -7,7 +7,9 @@ import {
   type DirCategoryId, type DirFilter, type DirItem,
 } from "@/lib/tools/directory-core";
 import { TOOL_ICONS } from "./tool-icons";
-import { AiToolFinder } from "./ai-tool-finder";
+import { AiToolFinder, ToolPickPanel, useToolPick } from "./ai-tool-finder";
+import { AiButton } from "@/components/ai";
+import { Hint } from "@/components/ds/hint";
 import { HERO_BOX, HERO_BUTTON, HERO_EXAMPLE, HERO_INPUT, SearchHero } from "@/components/marketing/search-hero";
 import { Container } from "@/components/marketing/ui";
 import { looksLikeQuestion } from "@/lib/tools/ai/prefill";
@@ -104,7 +106,11 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
     ? `${results.length} ${results.length === 1 ? "result" : "results"} for "${filter.query.trim()}"${cat ? ` in ${cat.name}` : ""}`
     : cat ? `${results.length} ${cat.name} tools` : `${results.length} tools in ${DIR_CATEGORIES.length} categories`;
 
-  const finder = searching && (asQuestion || looksLikeQuestion(filter.query, counts.all)) ? <AiToolFinder query={filter.query} /> : null;
+  const question = searching && (asQuestion || looksLikeQuestion(filter.query, counts.all));
+  const finder = question ? <AiToolFinder query={filter.query} /> : null;
+  // In the opening, AI is asked from the search box itself: the box's button is "Ask AI which tool fits" when the search reads like a
+  // study question. The results filter as you type, so a plain Search button would do nothing.
+  const pick = useToolPick(filter.query);
   const clear = filter.query && (
     <button type="button" onClick={() => setQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-ink-soft hover:bg-surface-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
       <X className="h-4 w-4" aria-hidden="true" />
@@ -234,7 +240,7 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
     return (
       <>
         <SearchHero title={hero.title} accent={hero.accent} lead={hero.lead}>
-          <form role="search" onSubmit={(e) => { e.preventDefault(); document.getElementById("tool-results")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+          <form role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); }}>
             <div className={HERO_BOX}>
               <label htmlFor="tool-search" className="sr-only">Search research tools</label>
               <div className="relative">
@@ -242,12 +248,20 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
                 {clear}
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-                <p className="px-2 text-sm text-ink-muted">{items.length} tools for design, statistics and writing</p>
-                <button type="submit" className={HERO_BUTTON}><Search className="h-4 w-4" aria-hidden="true" />Search</button>
+                <p className="px-2 text-sm text-ink-muted">{searching ? summary : `${items.length} tools for design, statistics and writing. Results show as you type.`}</p>
+                {question && !pick.shown && (
+                  <span className="flex items-center gap-2 max-sm:w-full">
+                    <AiButton label="Ask AI which tool fits" busyLabel="Finding the tool..." busy={pick.busy} tone="primary" size="md" onClick={pick.ask} className={`${HERO_BUTTON} max-sm:flex-1`} />
+                    <Hint label="How it works" compact>
+                      <p>AI reads your description, picks one calculator and fills only the values you wrote. You check them and press Calculate; the calculator works out every number.</p>
+                      <p>Needs a free account and uses a few AI credits.</p>
+                    </Hint>
+                  </span>
+                )}
               </div>
             </div>
           </form>
-          {finder}
+          {question && <ToolPickPanel s={pick} button={false} />}
           {!filter.query && (
             <ul aria-label="Example searches" className="mt-4 flex flex-wrap justify-center gap-2.5">
               {hero.examples.map((q) => (

@@ -89,7 +89,10 @@ test.describe("the opening of the Research Toolkit and Resources pages", () => {
   test("the toolkit opens with the search, as the Literature Explorer does", async ({ page }, info) => {
     await page.goto("/tools");
     await expect(page.getByRole("heading", { level: 1, name: /Research Toolkit/ })).toBeVisible();
+    // Results show as you type, so the box has no Search button that would do nothing; a study question gets the AI button there.
+    await expect(page.getByRole("button", { name: "Search", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "compare prevalence between two clinics" }).click();
+    await expect(page.getByRole("search").getByRole("button", { name: "Ask AI which tool fits" })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: /tools fit your question/ })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath("after-tools-hero.png") });
@@ -102,7 +105,8 @@ test.describe("the opening of the Research Toolkit and Resources pages", () => {
     await page.getByRole("searchbox", { name: "Search guides" }).fill("how many participants do I need for my survey");
     await expect(page.getByRole("status").filter({ hasText: /fits? your question/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /How to calculate sample size/ }).first()).toBeVisible();
-    await page.getByRole("button", { name: "Ask AI which guide fits" }).click();
+    await expect(page.getByRole("button", { name: "Search", exact: true })).toHaveCount(0);
+    await page.getByRole("search").getByRole("button", { name: "Ask AI which guide fits" }).click();
     await expect(page.getByRole("link", { name: "create a free account" })).toBeVisible();
     await page.screenshot({ path: info.outputPath("resources-question.png") });
   });
