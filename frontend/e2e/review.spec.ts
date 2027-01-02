@@ -88,6 +88,17 @@ test("import, screen, extract, pool and assess", async ({ page }, info) => {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: /Meta-analysis of 2 studies/ })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("heading", { name: /^Pooled estimate/ })).toBeVisible();
+  // The result opens in the results panel with the forest plot first; Enlarge shows the plot over the whole screen, and it can be minimised.
+  const runPanel = page.getByRole("dialog", { name: "Results panel" });
+  await expect(runPanel.getByRole("img").first()).toBeVisible();
+  await runPanel.getByRole("button", { name: /^Enlarge Forest plot|^Enlarge / }).first().click();
+  const figure = page.getByRole("dialog", { name: "Figure" });
+  await expect(figure.getByRole("img")).toBeVisible();
+  await info.attach("meta-figure-enlarged", { body: await page.screenshot(), contentType: "image/png" });
+  await figure.getByRole("button", { name: "Minimise" }).click();
+  await expect(page.getByRole("button", { name: "Show figure" })).toBeVisible();
+  await page.getByRole("button", { name: "Show figure" }).click();
+  await page.getByRole("dialog", { name: "Figure" }).getByRole("button", { name: "Close figure" }).click();
   await expectHealthyPage(page, errors, { heading: false });
 
   // Risk of bias lists the included studies (by first author and year).

@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import { AlertTriangle, BarChart3, Check, ChevronUp, ExternalLink, Loader2, Maximize2, Minimize2, Minus, X } from "lucide-react";
+import { AlertTriangle, BarChart3, Check, ExternalLink, Loader2 } from "lucide-react";
+import { FloatingPanel, type PanelView } from "@/components/ds/floating-panel";
 import { buildChart, type ChartSpec } from "@/lib/datastudio/chart-builder";
 import type { Dataset } from "@/lib/datastudio/types";
 import { Chart } from "./chart";
@@ -14,9 +15,10 @@ export type RunItem = {
   /** A figure's settings, once known. */
   spec?: ChartSpec; reason?: string;
   error?: string;
+  /** What is being done while it runs, when there is more to say than its name, such as the number of studies being pooled. */
+  progress?: string;
 };
-/** side: beside the work (a sheet from the bottom on a phone); full: the whole screen; min: a small bar. */
-export type RunView = "side" | "full" | "min";
+export type RunView = PanelView;
 
 /**
  * Opens as soon as an analysis or a figure is asked for, so something is seen to happen: the progress first, then the result with its AI
@@ -37,32 +39,12 @@ export function RunPanel({ items, view, focus, onView, onFocus, onClose, onOpen,
   const running = items.filter((x) => x.status === "running").length;
   const where = cur.kind === "analysis" ? "Open in Results and Reporting" : "Open in Visualization Studio";
 
-  if (view === "min") {
-    return (
-      <button type="button" onClick={() => onView("side")} aria-label="Show results panel"
-        className={`fixed bottom-4 right-4 z-[60] flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-sm text-ink shadow-raised ${besidePanel ? "lg:right-[420px]" : ""}`}>
-        {running ? <Loader2 className="h-4 w-4 flex-none animate-spin text-primary" aria-hidden="true" /> : <Check className="h-4 w-4 flex-none text-success-ink" aria-hidden="true" />}
-        <span className="truncate">{running ? `Running ${running === 1 ? items.find((x) => x.status === "running")!.title : `${running} analyses`}` : `${items.length === 1 ? cur.title : `${items.length} results`} ready`}</span>
-        <ChevronUp className="h-4 w-4 flex-none text-ink-soft" aria-hidden="true" />
-      </button>
-    );
-  }
-
-  const full = view === "full";
   return (
-    <section aria-label="Results panel" role="dialog" aria-modal={full}
-      className={`fixed z-[60] flex flex-col border border-line bg-surface shadow-raised ${full
-        ? "inset-0 sm:inset-4 sm:rounded-card"
-        : `inset-x-0 bottom-0 h-[75dvh] rounded-t-card sm:inset-x-auto sm:bottom-4 sm:right-4 sm:h-[min(80dvh,760px)] sm:w-[min(560px,calc(100vw-2rem))] sm:rounded-card ${besidePanel ? "lg:right-[420px]" : ""}`}`}>
-      <div className="flex items-center gap-1 border-b border-line px-3 py-2">
-        {/* Not a heading: the result or figure below carries its own, so its title is not announced twice. */}
-        <p className="type-card min-w-0 flex-1 truncate">{cur.title}</p>
-        {cur.status === "done" && <button type="button" onClick={() => onOpen(cur)} className="hidden items-center gap-1 rounded-control px-2 py-1 text-sm text-primary hover:bg-hover sm:inline-flex"><ExternalLink className="h-4 w-4" aria-hidden="true" />{where}</button>}
-        <button type="button" onClick={() => onView("min")} aria-label="Minimise" title="Minimise" className="rounded-control p-2 text-ink-soft hover:bg-hover"><Minus className="h-4 w-4" aria-hidden="true" /></button>
-        <button type="button" onClick={() => onView(full ? "side" : "full")} aria-label={full ? "Make smaller" : "Enlarge"} title={full ? "Make smaller" : "Enlarge"} className="rounded-control p-2 text-ink-soft hover:bg-hover">{full ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}</button>
-        <button type="button" onClick={onClose} aria-label="Close results panel" title="Close" className="rounded-control p-2 text-ink-soft hover:bg-hover"><X className="h-4 w-4" aria-hidden="true" /></button>
-      </div>
-      {items.length > 1 && (
+    <FloatingPanel label="Results panel" title={cur.title} view={view} onView={onView} onClose={onClose} besidePanel={besidePanel}
+      minIcon={running ? <Loader2 className="h-4 w-4 flex-none animate-spin text-primary" aria-hidden="true" /> : <Check className="h-4 w-4 flex-none text-success-ink" aria-hidden="true" />}
+      minText={running ? `Running ${running === 1 ? items.find((x) => x.status === "running")!.title : `${running} analyses`}` : `${items.length === 1 ? cur.title : `${items.length} results`} ready`}
+      actions={cur.status === "done" && <button type="button" onClick={() => onOpen(cur)} className="hidden items-center gap-1 rounded-control px-2 py-1 text-sm text-primary hover:bg-hover sm:inline-flex"><ExternalLink className="h-4 w-4" aria-hidden="true" />{where}</button>}
+      tabs={items.length > 1 && (
         <ul aria-label="Runs" className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2">
           {items.map((x) => (
             <li key={x.id} className="flex-none">
@@ -74,19 +56,17 @@ export function RunPanel({ items, view, focus, onView, onFocus, onClose, onOpen,
           ))}
         </ul>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
-        {cur.status === "running" ? (
-          <p className="flex items-center gap-2 py-8 text-sm text-ink-soft" role="status"><Loader2 className="h-5 w-5 flex-none animate-spin text-primary" aria-hidden="true" />{cur.kind === "analysis" ? `Running ${cur.title}…` : `Choosing a chart for "${cur.title}"…`}</p>
-        ) : cur.status === "error" ? (
-          <p role="alert" className="flex items-start gap-2 rounded-control border border-danger-line bg-danger-bg p-2 text-sm text-danger-ink"><AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />{cur.error}</p>
-        ) : cur.kind === "analysis" && cur.analysisId ? (
-          renderAnalysis(cur.analysisId)
-        ) : cur.spec && dataset ? (
-          <FigureView spec={cur.spec} reason={cur.reason} dataset={dataset} />
-        ) : null}
-        {cur.status === "done" && <button type="button" onClick={() => onOpen(cur)} className="mt-3 inline-flex items-center gap-1 text-sm text-primary hover:underline sm:hidden"><ExternalLink className="h-4 w-4" aria-hidden="true" />{where}</button>}
-      </div>
-    </section>
+      footer={cur.status === "done" && <button type="button" onClick={() => onOpen(cur)} className="mt-3 inline-flex items-center gap-1 text-sm text-primary hover:underline sm:hidden"><ExternalLink className="h-4 w-4" aria-hidden="true" />{where}</button>}>
+      {cur.status === "running" ? (
+        <p className="flex items-center gap-2 py-8 text-sm text-ink-soft" role="status"><Loader2 className="h-5 w-5 flex-none animate-spin text-primary" aria-hidden="true" />{cur.kind === "analysis" ? (cur.progress ?? `Running ${cur.title}…`) : `Choosing a chart for "${cur.title}"…`}</p>
+      ) : cur.status === "error" ? (
+        <p role="alert" className="flex items-start gap-2 rounded-control border border-danger-line bg-danger-bg p-2 text-sm text-danger-ink"><AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />{cur.error}</p>
+      ) : cur.kind === "analysis" && cur.analysisId ? (
+        renderAnalysis(cur.analysisId)
+      ) : cur.spec && dataset ? (
+        <FigureView spec={cur.spec} reason={cur.reason} dataset={dataset} />
+      ) : null}
+    </FloatingPanel>
   );
 }
 
