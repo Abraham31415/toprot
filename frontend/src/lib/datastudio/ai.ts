@@ -63,6 +63,21 @@ export function analystSystem(task: AnalystTask | "objective"): string {
   return style ? `${ANALYST_SYSTEM}\n\n${style}` : ANALYST_SYSTEM;
 }
 
+/** A conversation about one RESULT: the researcher's own questions, with the earlier turns for context. */
+export const CHAT_RULES = `This is a conversation about the RESULT. Answer the researcher's latest QUESTION directly and briefly, in plain words, using the earlier turns for context. If they ask you to rewrite an earlier answer, rewrite it.
+- You cannot run analyses. When the answer needs a number the RESULT does not show, say that this result does not show it, and where it helps, propose what to run in ToProt's Statistical Laboratory: the method and the variables, or the change to rerun (for example a smaller adjusted model when there are too few events per coefficient). Never give the number yourself.
+- Follow the rules above for every number.`;
+
+export function analystChatSystem(): string {
+  return `${ANALYST_SYSTEM}\n\n${CHAT_RULES}`;
+}
+
+/** The earlier turns of a conversation, as sent: the newest few, each cut to a sensible length. */
+export const MAX_TURNS = 6;
+export function conversationText(turns: { q: string; a: string }[]): string {
+  return turns.slice(-MAX_TURNS).map((t) => `RESEARCHER: ${t.q.replace(/\s+/g, " ").trim().slice(0, 800)}\nYOU: ${t.a.trim().slice(0, 3000)}`).join("\n\n");
+}
+
 /** Rewrites a text so that every number in it comes from the RESULT. Used when the number check flags something. */
 export const FIX_SYSTEM = `${"You are correcting a draft written about statistical results that were computed by validated software."}
 

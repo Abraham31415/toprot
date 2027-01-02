@@ -7,7 +7,7 @@ import { USER_MESSAGES, runAiOperation } from "@/lib/ai";
 import { effortFor, featureFor } from "@/lib/ai/modes";
 import { callText } from "@/lib/ai/structured";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { FIX_SYSTEM, OBJECTIVE_TASK, TASK_LABEL, analystSystem, resultForPrompt, studyContextForPrompt, untracedNumbers, type AnalystTask, type StudyContext } from "@/lib/datastudio/ai";
+import { FIX_SYSTEM, MAX_TURNS, OBJECTIVE_TASK, TASK_LABEL, analystChatSystem, analystSystem, conversationText, resultForPrompt, studyContextForPrompt, untracedNumbers, type AnalystTask, type StudyContext } from "@/lib/datastudio/ai";
 import type { AnalysisResult } from "@/lib/datastudio/engine/common";
 import { newestOfEach } from "@/lib/datastudio/planned";
 import { loadReportProtocol } from "@/lib/writing/protocol-snapshot";
@@ -17,7 +17,7 @@ import { loadReportProtocol } from "@/lib/writing/protocol-snapshot";
 // then checks every number in the answer against what was sent.
 
 export type AnalystAnswer = {
-  text: string; untraced: string[]; sent: string; task: AnalystTask | "objective";
+  text: string; untraced: string[]; sent: string; task: AnalystTask | "objective" | "ask";
   /** The saved results the text is about, so it can be placed in Writing with their linked tables. */
   analyses: { id: string; tables: number }[];
 };
@@ -81,6 +81,30 @@ export async function askAnalyst(studyId: string, analysisId: string, task: Anal
   const outcome = await ask(a.userId, studyId, idempotencyKey, mode, analystSystem(task), user, q);
   if (!outcome.ok) return { ok: false, error: outcome.message ?? USER_MESSAGES.provider_error };
   return { ok: true, data: { text: outcome.value, untraced: untracedNumbers(outcome.value, sent), sent, task, analyses: [{ id: r.id, tables: tablesOf(r) }] } };
+}
+
+/**
+ * A question of the researcher's own about one saved result, with the conversation so far. The result is loaded on the server, never
+ * taken from the browser; the earlier turns come from the browser and are only context, length-limited and checked like any typed text.
+ * Every number in the answer is checked against the result, as for the other tasks. AI can propose an analysis; it never runs one.
+ */
+export async function chatAboutResult(studyId: string, analysisId: string, turns: { q: string; a: string }[], question: string, idempotencyKey: string, mode: unknown = "standard"): Promise<Out> {
+  const q = String(question ?? "").replace(/\s+/g, " ").trim().slice(0, 800);
+  const history = (Array.isArray(turns) ? turns : []).filter((t) => t && typeof t.q === "string" && typeof t.a === "string").slice(-MAX_TURNS);
+  if (!isUuid(studyId) || !isUuid(analysisId) || !q || badKey(idempotencyKey)) return { ok: false, error: "Invalid request." };
+  const a = await requireProject(studyId, "write");
+  if (!a.ok) return { ok: false, error: a.error };
+  if (!process.env.ANTHROPIC_API_KEY) return { ok: false, error: "The AI analyst is not configured yet (the ANTHROPIC_API_KEY environment variable is missing)." };
+  const { data: row } = await a.supabase.from("ds_analyses").select("*").eq("id", analysisId).eq("study_id", studyId).maybeSingle();
+  const r = row as Row | null;
+  if (!r || r.status !== "completed" || !r.result) return { ok: false, error: "That result could not be found." };
+  const ctx = studyContextForPrompt(await studyContext(a.supabase, studyId, r.objective_ref));
+  const sent = `${ctx ? `STUDY CONTEXT (from the protocol):\n${ctx}\n\n` : ""}${await resultText(r)}`;
+  const earlier = conversationText(history);
+  const user = `${PREAMBLE}:\n<result>\n${sent}\n</result>\n\n${earlier ? `CONVERSATION SO FAR (the researcher's words and your earlier answers):\n<conversation>\n${earlier}\n</conversation>\n\n` : ""}QUESTION: ${q}`;
+  const outcome = await ask(a.userId, studyId, idempotencyKey, mode, analystChatSystem(), user, `${earlier}\n${q}`);
+  if (!outcome.ok) return { ok: false, error: outcome.message ?? USER_MESSAGES.provider_error };
+  return { ok: true, data: { text: outcome.value, untraced: untracedNumbers(outcome.value, sent), sent, task: "ask", analyses: [{ id: r.id, tables: tablesOf(r) }] } };
 }
 
 /** Every saved result linked to one objective (the newest run of each), written up together as that objective's results. */

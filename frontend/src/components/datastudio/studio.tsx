@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Database, FileCode2, FlaskConical, History, Loader2, Pin, Redo2, RotateCcw, Save, Sparkles, Table2, Trash2, Undo2 } from "lucide-react";
+import { BarChart3, Database, FileCode2, FlaskConical, History, Loader2, Pin, Redo2, RotateCcw, Save, Table2, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ds";
 import { applyAll, OP_LABEL, roundSuffix, type Operation } from "@/lib/datastudio/transform";
 import { pythonScript, datasetToCsv } from "@/lib/datastudio/export";
@@ -22,7 +22,7 @@ import { ProtocolLinks, type ProtocolVarsProp } from "./protocol-links";
 import { rolePrefill, roleColumns } from "@/lib/datastudio/protocol-vars";
 import { placeSearch, readPlace } from "@/lib/datastudio/keep-place";
 import { plannedItems, prefillParams, type PlannedItem } from "@/lib/datastudio/planned";
-import { Analyst, ResultAi } from "./analyst";
+import { ResultAi } from "./analyst";
 import { CleanPanel } from "./clean-panel";
 import { DataGrid } from "./data-grid";
 import { VariableView } from "./variables-view";
@@ -39,13 +39,13 @@ import { download } from "./chart";
 import { ExportMenu } from "./export-menu";
 import { SaveToCloud } from "@/components/cloud/save-to-cloud";
 
-type Section = "data" | "analyze" | "visualize" | "ai" | "results";
+type Section = "data" | "analyze" | "visualize" | "results";
 type DataView = "grid" | "variables" | "profile" | "checks" | "missing" | "clean" | "history";
 export type VersionListItem = { id: string; version_no: number; change_description: string; created_at: string; n_rows: number; n_cols: number; checksum: string; creator: string | null; operations: Operation[] };
 
 const SECTIONS: { id: Section; label: string; icon: typeof Database }[] = [
   { id: "data", label: "Data Manager", icon: Database }, { id: "analyze", label: "Statistical Laboratory", icon: FlaskConical },
-  { id: "visualize", label: "Visualization Studio", icon: BarChart3 }, { id: "ai", label: "AI Research Analyst", icon: Sparkles }, { id: "results", label: "Results and Reporting", icon: Table2 },
+  { id: "visualize", label: "Visualization Studio", icon: BarChart3 }, { id: "results", label: "Results and Reporting", icon: Table2 },
 ];
 
 export function DataStudio(props: {
@@ -331,8 +331,6 @@ export function DataStudio(props: {
           ) : section === "visualize" ? (
             <Visualize dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
               onSave={async (spec, title, objectiveRef) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec, objectiveRef); setMsg(r.ok ? { kind: "ok", text: "Chart saved to the project. In Writing, use Insert Data Studio chart to place it as a linked figure." } : { kind: "error", text: r.error }); }} />
-          ) : section === "ai" ? (
-            <Analyst studyId={studyId} analyses={analyses} canUse={props.canWrite} initialId={current?.id} objectives={props.objectives ?? []} />
           ) : (
             <Results studyId={studyId} analyses={analyses} current={current} setCurrent={setCurrent} report={report} setReport={setReport} canWrite={props.canWrite} isOwner={props.isOwner}
               versionOf={versionOf} latestId={latest?.id} canExport={canExport} datasetName={props.datasetName} variables={data?.variables}
@@ -423,7 +421,8 @@ function Results(p: {
             </label>
           )}
           {cur.version_id !== p.latestId && <p className="rounded-control border border-warning-line bg-warning-bg p-2 text-sm text-warning-ink">This result was computed on version {v?.version_no ?? "?"}; the dataset has changed since. Re-run it if the result should reflect the current data.</p>}
-          <ResultAi key={cur.id} studyId={p.studyId} analysisId={cur.id} canUse={p.canWrite} />
+          <ResultAi key={cur.id} studyId={p.studyId} analysisId={cur.id} canUse={p.canWrite} objective={p.objectives.find((o) => o.ref === cur.objective_ref) ?? null}
+            objectiveResults={cur.objective_ref ? p.analyses.filter((a) => a.status === "completed" && a.objective_ref === cur.objective_ref).length : 0} />
           <ResultView result={cur.result} style={p.report} canExport={(f) => p.canExport(f, cur.title)}
             onSaveChart={p.canWrite ? async (i) => { const r = await saveResultChart(p.studyId, cur.id, i); return r.ok ? null : r.error; } : undefined} />
           <details className="rounded-control border border-line p-3 text-xs text-ink-soft">

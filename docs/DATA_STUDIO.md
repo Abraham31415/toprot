@@ -313,7 +313,7 @@ Legend: **Done** = interface, server logic, validation, persistence and automate
 - Manuscript links: Data Studio result tables and saved charts can be placed in a Writing document as linked tables and figures;
   "Update linked tables and figures" refreshes them from the saved analysis or chart, and tables and figures are numbered on export.
 - Admin visibility: /admin/data-collection shows Data Studio counts (no data), and /admin/plan-limits sets the storage limits.
-- AI Research Analyst: five tasks, grounded in saved results, credits metered, number verification, "what was sent" disclosure.
+- AI Research Analyst: since Jan 2027 a conversation under each result in Results and Reporting (no section of its own; `?section=ai` opens Results). Quick starts (explain, results and methods text, assumptions, captions, what next, and the results of the objective the result answers, from every result linked to it), then the researcher's own questions with follow-ups (`chatAboutResult`, last 6 turns as context). Grounded in saved results, credits metered (data_analyst), every number checked against the result, "what was sent" disclosure. AI can propose an analysis or a rerun; the person runs it.
 
 ### Partial
 - **Comments on outputs / supervisor feedback**: reviewers can read every dataset, result and chart under existing project permissions; there is

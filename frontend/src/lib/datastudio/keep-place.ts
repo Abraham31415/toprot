@@ -3,7 +3,7 @@
 // The section and the open side panel go in the address (replaced, never a new history entry), and Analyse with AI's proposals go
 // in this tab's session storage for this dataset version. Pure apart from the storage passed in, for tests.
 
-export const SECTION_IDS = ["data", "analyze", "visualize", "ai", "results"] as const;
+export const SECTION_IDS = ["data", "analyze", "visualize", "results"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 export type SidePanel = "prepare" | "analyse" | null;
 export type Place = { section: SectionId; panel: SidePanel };
@@ -11,7 +11,8 @@ export type Place = { section: SectionId; panel: SidePanel };
 /** The place an address names. Anything unknown is the start: the data, with no panel. A panel only opens in its own section. */
 export function readPlace(search: string): Place {
   const q = new URLSearchParams(search);
-  const s = q.get("section"), section = (SECTION_IDS as readonly string[]).includes(s ?? "") ? (s as SectionId) : "data";
+  // The AI Research Analyst was a section of its own; it now sits under each result, in Results and Reporting.
+  const raw = q.get("section"), s = raw === "ai" ? "results" : raw, section = (SECTION_IDS as readonly string[]).includes(s ?? "") ? (s as SectionId) : "data";
   const p = q.get("panel"), panel: SidePanel = p === "analyse" && section === "analyze" ? "analyse" : p === "prepare" && section === "data" ? "prepare" : null;
   return { section, panel };
 }
