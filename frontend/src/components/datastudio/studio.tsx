@@ -367,7 +367,13 @@ export function DataStudio(props: {
               objectives={props.objectives ?? []}
               onLink={async (a, ref) => { const r = await updateAnalysis(studyId, a.id, { objective_ref: ref }); if (!r.ok) setMsg({ kind: "error", text: r.error }); await refreshAnalyses(); }}
               onDelete={async (a) => { if (!confirm("Delete this saved result? This cannot be undone.")) return; const r = await deleteAnalysis(studyId, a.id); if (!r.ok) setMsg({ kind: "error", text: r.error }); else { setCurrent(null); await refreshAnalyses(); } }}
-              onRerun={async (a) => { if (!meta) return; setSection("results"); await run(a.method, a.config, { replaces: a.id }); }} />
+              onRerun={async (a) => { if (!meta) return; setSection("results"); await run(a.method, a.config, { replaces: a.id }); }}
+              onEdit={(a) => {
+                const ref = (a as SavedAnalysis & { objective_ref?: string | null }).objective_ref ?? null;
+                setPanelKey((k) => k + 1);
+                setPreset({ method: a.method, params: a.config, objectiveRef: ref, objectiveLabel: ref ? objectiveName(ref) : "", note: a.result?.why ?? "", from: `Settings of "${a.title}". Change them, then run; the new result is saved beside the old one` });
+                setSection("analyze");
+              }} />
             </div>
           )}
         </main>
@@ -398,6 +404,8 @@ function Results(p: {
   analyses: SavedAnalysis[]; current: SavedAnalysis | null; setCurrent: (a: SavedAnalysis) => void; report: ReportStyle; setReport: (r: ReportStyle) => void;
   canWrite: boolean; isOwner: boolean; versionOf: (id: string) => VersionListItem | undefined; latestId?: string; datasetName: string;
   canExport: (f: ExportFormat, what?: string) => Promise<boolean>; onPin: (a: SavedAnalysis) => void; onDelete: (a: SavedAnalysis) => void; onRerun: (a: SavedAnalysis) => void;
+  /** Opens the Statistical Laboratory on this result's settings, for example to change how its adjusted factors were chosen. */
+  onEdit: (a: SavedAnalysis) => void;
   objectives: ObjectiveOption[]; onLink: (a: SavedAnalysis, ref: string | null) => void;
   /** The current version's variables, so the Python script treats missing-value codes as missing. */
   variables?: Variable[];
@@ -436,6 +444,7 @@ function Results(p: {
             <div className="ml-auto flex gap-3">
               {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onPin(cur)}>{cur.pinned ? "Unpin" : "Pin"}</button>}
               {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onRerun(cur)} title="Run the same settings on the current version">Re-run on current version</button>}
+              {p.canWrite && <button type="button" className="text-primary hover:underline" onClick={() => p.onEdit(cur)} title="Open these settings in the Statistical Laboratory to change them">Change settings</button>}
               <button type="button" className="inline-flex items-center gap-1 text-primary hover:underline" onClick={async () => { if (await p.canExport("python", cur.method)) download(`${cur.title}.py`, pythonScript({ datasetName: p.datasetName, versionNo: v?.version_no ?? 0, checksum: v?.checksum ?? "", method: cur.method, params: cur.config, csvName: `${p.datasetName} v${v?.version_no ?? 0}.csv`, operations: v?.operations, variables: p.variables }), "text/x-python"); }}><FileCode2 className="h-4 w-4" aria-hidden="true" />Python script</button>
               {p.isOwner && <button type="button" aria-label="Delete result" className="text-danger-ink" onClick={() => p.onDelete(cur)}><Trash2 className="h-4 w-4" /></button>}
             </div>

@@ -165,7 +165,7 @@ export function proposalSummary(p: Pick<Proposal, "params">, labelOf: (name: str
     Array.isArray(x.variables) && x.variables.length && list(x.variables),
     x.by && `by ${labelOf(String(x.by))}`,
     x.adjustRule === "p" ? `adjusted for factors with a crude p-value below ${(x.cutoff as number | undefined) ?? DEFAULT_CUTOFF}`
-      : Array.isArray(x.adjusted) && x.adjusted.length && `adjusted for ${list(x.adjusted)}${x.adjustRule === "protocol" ? " (the protocol's confounders)" : ""}`,
+      : Array.isArray(x.adjusted) && x.adjusted.length && `adjusted for ${list(x.adjusted)}`,
   ].filter(Boolean);
   return bits.join(", ");
 }
