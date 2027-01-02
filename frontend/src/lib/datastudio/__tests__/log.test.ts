@@ -34,6 +34,10 @@ describe("the analysis log", () => {
     expect(text).toContain("Renamed a79 to b79");
     expect(text).not.toContain("Renamed a0 to b0.");
   });
+  it("carries a too-large model's events per coefficient, so the AI steps can propose a smaller one", () => {
+    const [e] = buildLog([], [a({ config: { adjusted: ["age", "sex"] }, result: { modelCheck: "4.4 events (in the smaller outcome group) for each of the 13 coefficients in the adjusted model. Fewer than 10: the adjusted estimates may be biased and unstable." } })], []);
+    expect(e.text).toBe("Factors associated with Visual impairment, adjusted for age and sex (chosen as: you pick). Adjusted model: 4.4 events (in the smaller outcome group) for each of the 13 coefficients in the adjusted model. Fewer than 10: the adjusted estimates may be biased and unstable");
+  });
   it("says how the adjusted factors were chosen, and crude only when none were", () => {
     expect(adjustPhrase("associated_factors", { adjustRule: "p", adjusted: ["age"], cutoff: 0.1 })).toBe("adjusted for age (chosen as: factors with a crude p-value below 0.1)");
     expect(adjustPhrase("associated_factors", { adjusted: [] })).toBe("crude only");

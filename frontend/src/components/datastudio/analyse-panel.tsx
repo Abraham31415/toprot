@@ -6,6 +6,7 @@ import { AiButton, AiError } from "@/components/ai";
 import { Button } from "@/components/ds";
 import { Hint } from "@/components/ds/hint";
 import { analyseWithAi, type AnalyseResponse } from "@/app/studies/[id]/data/analyse-actions";
+import { ADJUST_RULES, DEFAULT_CUTOFF, FACTOR_MEASURE, PER_COEFFICIENT, isFactorTable, modelRoom, roomLine, ruleOf } from "@/lib/datastudio/engine/adjust";
 import { drawsWith, planFromProtocol, proposalSummary, type FigureProposal, type Proposal } from "@/lib/datastudio/analyse/plan";
 import { MAX_AIM, MAX_EXTRA } from "@/lib/datastudio/analyse/send";
 import { METHOD_BY_ID } from "@/lib/datastudio/engine/registry";
@@ -174,6 +175,7 @@ export function AnalysePanel(p: {
                           <p className="text-sm font-medium text-ink">{r.methodLabel}{r.locked && <span className="ml-2 rounded-full bg-surface-soft px-2 py-0.5 text-xs font-normal text-ink-soft">Needs {TIER_NAME[METHOD_BY_ID.get(r.method)!.tier]}</span>}</p>
                           <p className="type-caption break-words">{proposalSummary(r, labelOf)}</p>
                           {drawsWith(r.method) && <p className="type-caption">Comes with {drawsWith(r.method)}.</p>}
+                          {isFactorTable(r.method) && <AdjustNote dataset={dataset} method={r.method} params={r.params} done={r.run.at === "done"} />}
                         </div>
                         {r.run.at === "done" ? <button type="button" onClick={() => { p.onOpen((r.run as { resultId: string }).resultId); if (!beside()) p.onClose(); }} className="flex-none text-xs text-primary hover:underline">Open</button>
                           : <button type="button" disabled={running || r.locked} onClick={() => { p.onChange(r); if (!beside()) p.onClose(); }} className="inline-flex flex-none items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50"><Pencil className="h-3 w-3" aria-hidden="true" />Change</button>}
@@ -220,5 +222,21 @@ export function AnalysePanel(p: {
         )}
       </div>
     </aside>
+  );
+}
+
+/**
+ * How a factors table's adjusted model is chosen and how much room the data give it, on the plan itself, so the choice is seen before
+ * running. Change opens the form, where "Adjust for" can be switched.
+ */
+function AdjustNote({ dataset, method, params, done }: { dataset: Dataset; method: string; params: Record<string, unknown>; done: boolean }) {
+  const measure = FACTOR_MEASURE[method], rule = ruleOf(params);
+  const room = useMemo(() => (rule === "p" ? null : modelRoom(dataset, params, measure, (params.adjusted as string[] | undefined) ?? [])), [dataset, params, measure, rule]);
+  const how = rule === "p" ? `the factors with a crude p-value below ${(params.cutoff as number | undefined) ?? DEFAULT_CUTOFF}, chosen when it runs` : ADJUST_RULES.find((x) => x.value === rule)!.label.toLowerCase();
+  return (
+    <>
+      <p className="type-caption">Adjust for: {how}.{done ? "" : " Change to choose another way."}</p>
+      {room && <p className={room.per < PER_COEFFICIENT ? "rounded-control bg-warning-bg px-2 py-1 text-xs text-warning-ink" : "type-caption"}>{roomLine(room, measure)}</p>}
+    </>
   );
 }

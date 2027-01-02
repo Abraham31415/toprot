@@ -13,7 +13,7 @@ import { DataError, type Dataset } from "./types";
 import type { Operation } from "./transform";
 
 export type LogVersion = { id: string; version_no: number; created_at: string; change_description: string; operations: Operation[] };
-export type LogAnalysis = { id: string; title: string; method: string; created_at: string; version_id: string; config: Record<string, unknown>; result: { why?: string; keyResults?: Record<string, unknown> } | null; status: string };
+export type LogAnalysis = { id: string; title: string; method: string; created_at: string; version_id: string; config: Record<string, unknown>; result: { why?: string; keyResults?: Record<string, unknown>; /** The events-per-coefficient check of an adjusted model, as the result states it. */ modelCheck?: string } | null; status: string };
 export type Suggestion = {
   id: string; analysis_id: string | null; from_step: "results" | "analyse" | "prepare"; to_step: "analyse" | "prepare";
   title: string; why: string; method: string | null; params: Record<string, unknown> | null; request: string | null;
@@ -80,7 +80,8 @@ export function buildLog(versions: LogVersion[], analyses: LogAnalysis[], sugges
   for (const a of analyses) {
     if (a.status !== "completed") continue;
     const adjust = adjustPhrase(a.method, a.config ?? {}, labelOf);
-    out.push({ kind: "analysis", at: a.created_at, version: no.get(a.version_id) ?? 0, id: a.id, text: `${a.title}${adjust ? `, ${adjust}` : ""}`, why: a.result?.why ?? "" });
+    const check = a.result?.modelCheck?.replace(/\s+/g, " ").trim();
+    out.push({ kind: "analysis", at: a.created_at, version: no.get(a.version_id) ?? 0, id: a.id, text: `${a.title}${adjust ? `, ${adjust}` : ""}${check ? `. Adjusted model: ${cut(check, 240).replace(/\.$/, "")}` : ""}`, why: a.result?.why ?? "" });
   }
   for (const s of suggestions) {
     const to = s.to_step === "analyse" ? "the Statistical Laboratory" : "Prepare";
