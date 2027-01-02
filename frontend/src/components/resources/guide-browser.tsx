@@ -70,8 +70,19 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
   const asQuestion = found.asQuestion;
   const question = guides.length > 0 && !!query.trim() && (asQuestion || isGuideQuestion(query));
   const finder = question ? <AiGuideFinder query={query} /> : null;
-  // In the opening, AI is asked from the search box itself; the guides filter as you type, so a plain Search button would do nothing.
+  // AI is asked from the search box itself, with a button beside Search when the search reads like a study question.
   const pick = useGuidePick(query);
+  // Search (the button or Enter) lifts the best matches to the top, marked as such, and brings them into view. Guides still filter as you type.
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const best = !!query.trim() && submitted === query.trim() && results.length > 0;
+  const submit = (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    setSubmitted(query.trim());
+    (document.activeElement as HTMLElement | null)?.blur();
+    requestAnimationFrame(() => document.getElementById("best-guides")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const card = (g: GuideCard) => <li key={g.slug}><GuideCardView g={g} category={categories.find((c) => c.id === g.category)} /></li>;
   const featured = guides.filter((g) => g.featured);
   const browsing = !query.trim() && category === "all";
 
@@ -130,9 +141,22 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
               <p className="type-support" role="status" aria-live="polite">{asQuestion ? `${results.length} ${results.length === 1 ? "guide fits" : "guides fit"} your question` : `${results.length} ${results.length === 1 ? "guide" : "guides"}${query.trim() ? ` for "${query.trim()}"` : ""}`}</p>
             </div>
             {results.length > 0 ? (
-              <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {results.map((g) => <li key={g.slug}><GuideCardView g={g} category={categories.find((c) => c.id === g.category)} /></li>)}
-              </ul>
+              best ? (
+                <>
+                  <section id="best-guides" aria-labelledby="best-guides-h" className="mt-4 scroll-mt-24 rounded-card border border-primary/30 bg-surface-soft p-3 sm:p-4">
+                    <h3 id="best-guides-h" className="mb-3 text-xs font-semibold uppercase tracking-wide text-primary">Best {Math.min(results.length, 2) === 1 ? "match" : "matches"}</h3>
+                    <ul className="grid gap-4 sm:grid-cols-2">{results.slice(0, 2).map(card)}</ul>
+                  </section>
+                  {results.length > 2 && (
+                    <section aria-labelledby="more-guides-h" className="mt-6">
+                      <h3 id="more-guides-h" className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-soft">More matches</h3>
+                      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{results.slice(2).map(card)}</ul>
+                    </section>
+                  )}
+                </>
+              ) : (
+                <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{results.map(card)}</ul>
+              )
             ) : asQuestion ? (
               <p className="type-support mt-4">No guide matched the words in your question yet. Ask AI above, or browse by topic.</p>
             ) : (
@@ -154,7 +178,7 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
         <SearchHero title={hero.title} accent={hero.accent} lead={hero.lead}>
           {guides.length > 0 && (
             <>
-              <form role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); }}>
+              <form role="search" onSubmit={submit}>
                 <div className={HERO_BOX}>
                   <label htmlFor="guide-search" className="sr-only">Search guides</label>
                   <div className="relative">
@@ -162,15 +186,18 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
                     {clear}
                   </div>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-                    <p className="px-2 text-sm text-ink-muted">{query.trim() ? (asQuestion ? `${results.length} ${results.length === 1 ? "guide fits" : "guides fit"} your question` : `${results.length} ${results.length === 1 ? "guide" : "guides"} for "${query.trim()}"`) : `${guides.length} ${guides.length === 1 ? "guide" : "guides"}, each linked to its tools. Results show as you type.`}</p>
-                    {question && !pick.shown && (
-                      <span className="flex items-center gap-2 max-sm:w-full">
-                        <AiButton label="Ask AI which guide fits" busyLabel="Finding the guide..." busy={pick.busy} tone="primary" size="md" onClick={pick.ask} className={`${HERO_BUTTON} max-sm:flex-1`} />
-                        <Hint label="How it works" compact>
-                          <p>AI reads your description and picks one guide, and the tool that puts it into practice. Needs a free account and uses a few AI credits.</p>
-                        </Hint>
-                      </span>
-                    )}
+                    <p className="px-2 text-sm text-ink-muted">{query.trim() ? (asQuestion ? `${results.length} ${results.length === 1 ? "guide fits" : "guides fit"} your question` : `${results.length} ${results.length === 1 ? "guide" : "guides"} for "${query.trim()}"`) : `${guides.length} ${guides.length === 1 ? "guide" : "guides"}, each linked to its tools`}</p>
+                    <span className="flex flex-wrap items-center gap-2 max-sm:w-full">
+                      {question && !pick.shown && (
+                        <span className="flex items-center gap-2 max-sm:order-2 max-sm:w-full">
+                          <AiButton label="Ask AI which guide fits" busyLabel="Finding the guide..." busy={pick.busy} size="md" onClick={pick.ask} className="min-h-11 max-sm:flex-1" />
+                          <Hint label="How it works" compact>
+                            <p>AI reads your description and picks one guide, and the tool that puts it into practice. Needs a free account and uses a few AI credits.</p>
+                          </Hint>
+                        </span>
+                      )}
+                      <button type="submit" className={HERO_BUTTON}><Search className="h-4 w-4" aria-hidden="true" />Search</button>
+                    </span>
                   </div>
                 </div>
               </form>
@@ -193,7 +220,7 @@ export function GuideBrowser({ guides, categories, hero }: { guides: GuideCard[]
   return (
     <div>
       {guides.length > 0 && (
-        <form role="search" onSubmit={(e) => e.preventDefault()} className="relative max-w-2xl">
+        <form role="search" onSubmit={submit} className="relative max-w-2xl">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted" aria-hidden="true" />
           <label htmlFor="guide-search" className="sr-only">Search guides</label>
           <input {...inputProps} placeholder="Search guides, for example sample size or p-value"
