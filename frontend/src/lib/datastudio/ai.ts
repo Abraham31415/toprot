@@ -97,8 +97,8 @@ export function resultForPrompt(r: AnalysisResult, ctx: { datasetName: string; v
   if (labelled.length) lines.push(`Variable labels: ${labelled.slice(0, 40).map((v) => `${v.name} = "${v.label}"`).join("; ")}`);
   for (const t of r.tables.slice(0, 8)) {
     lines.push("", `TABLE: ${t.title}`, t.columns.join(" | "));
-    for (const row of t.rows.slice(0, 40)) lines.push(row.map((c, k) => cell(c, t.kinds?.[k])).join(" | "));
-    if (t.rows.length > 40) lines.push(`(${t.rows.length - 40} more rows not shown)`);
+    for (const row of t.rows.slice(0, 120)) lines.push(row.map((c, k) => cell(c, t.kinds?.[k])).join(" | "));
+    if (t.rows.length > 120) lines.push(`(${t.rows.length - 120} more rows not shown)`);
     for (const n of t.notes ?? []) lines.push(`Note: ${n}`);
   }
   if (r.assumptions.length) { lines.push("", "ASSUMPTION CHECKS:"); for (const a of r.assumptions) lines.push(`- ${a.name} [${a.status}]: ${a.detail}`); }

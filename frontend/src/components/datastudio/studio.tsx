@@ -347,7 +347,7 @@ function Results(p: {
   const cur = (p.current && sorted.find((a) => a.id === p.current?.id)) ?? p.current ?? sorted[0];
   const v = cur ? p.versionOf(cur.version_id) : undefined;
   return (
-    <div className="grid gap-5 xl:grid-cols-[280px_1fr]">
+    <div className="grid gap-5 xl:grid-cols-[200px_1fr]">
       {/* On a phone the history is a menu, so the chosen result starts at the top of the screen. */}
       <label className="block xl:hidden">
         <span className="type-label">Saved result</span>

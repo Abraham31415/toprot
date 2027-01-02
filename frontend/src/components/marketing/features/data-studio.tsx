@@ -292,7 +292,7 @@ export function ReportCharts() {
   );
 }
 
-// --- The 40 methods, by the app's own groups ---------------------------------------------------------------------------------------------
+// --- The methods, by the app's own groups ---------------------------------------------------------------------------------------------
 
 const line = { fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 const dots = (points: [number, number][], r = 2.2) => points.map(([cx, cy]) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill="currentColor" />);

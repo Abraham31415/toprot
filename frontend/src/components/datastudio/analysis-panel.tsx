@@ -6,7 +6,7 @@ import { Button } from "@/components/ds";
 import Link from "next/link";
 import { CATEGORIES, METHODS, METHOD_BY_ID, type Field, type MethodDef } from "@/lib/datastudio/engine/registry";
 import { TIER_LABEL, canUseMethod, upgradePrompt, type Tier } from "@/lib/datastudio/entitlements";
-import { distinctPresent, fitsFilter, validateParams } from "@/lib/datastudio/engine/params";
+import { distinctPresent, fitsFilter, levelChoices, validateParams } from "@/lib/datastudio/engine/params";
 import { suggest, type WizardAnswers } from "@/lib/datastudio/wizard";
 import type { Dataset } from "@/lib/datastudio/types";
 import { COMMON_METHODS } from "@/lib/datastudio/phone";
@@ -142,8 +142,16 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
         </div>
         {fromRoles && <p className="type-caption">Filled in from the outcome and exposures in your protocol. Change anything before running.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
-          {def.fields.map((f) => <FieldInput key={f.key} field={f} value={p[f.key]} params={p} dataset={dataset} onChange={(v) => set(f.key, v)} />)}
+          {def.fields.filter((f) => !f.more).map((f) => <FieldInput key={f.key} field={f} value={p[f.key]} params={p} dataset={dataset} onChange={(v) => set(f.key, v)} />)}
         </div>
+        {def.fields.some((f) => f.more) && (
+          <details key={method} open={def.fields.some((f) => f.more && preset?.method === method && preset.params[f.key] !== undefined)} className="rounded-control border border-line p-3">
+            <summary className="cursor-pointer text-sm font-medium text-ink">More options</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {def.fields.filter((f) => f.more).map((f) => <FieldInput key={f.key} field={f} value={p[f.key]} params={p} dataset={dataset} onChange={(v) => set(f.key, v)} />)}
+            </div>
+          </details>
+        )}
         <details className="rounded-control border border-line bg-canvas p-3 text-sm">
           <summary className="cursor-pointer font-medium text-ink">Assumptions and what to check before trusting the result</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-soft">{def.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
@@ -163,9 +171,10 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
   );
 }
 
-function VariableSelect({ dataset, field, value, onChange, multiple }: { dataset: Dataset; field: Field; value: unknown; onChange: (v: unknown) => void; multiple?: boolean }) {
+function VariableSelect({ dataset, field, value, onChange, multiple, only }: { dataset: Dataset; field: Field; value: unknown; onChange: (v: unknown) => void; multiple?: boolean; only?: string[] }) {
   const [q, setQ] = useState("");
-  const options = useMemo(() => dataset.variables.filter((v) => !fitsFilter(dataset, v.name, field.filter)), [dataset, field.filter]);
+  const fitting = useMemo(() => dataset.variables.filter((v) => !fitsFilter(dataset, v.name, field.filter)), [dataset, field.filter]);
+  const options = only ? fitting.filter((v) => only.includes(v.name)) : fitting;
   if (!multiple) {
     return (
       <select value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value || undefined)} className="mt-1 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm">
@@ -174,12 +183,13 @@ function VariableSelect({ dataset, field, value, onChange, multiple }: { dataset
       </select>
     );
   }
-  const sel = (value as string[]) ?? [];
+  if (only && !options.length) return <p className="type-caption mt-1">{only.length ? "None of the chosen variables fit." : "Choose the variables above first."}</p>;
+  const sel = ((value as string[]) ?? []).filter((x) => !only || only.includes(x));
   const shown = options.filter((v) => !q || `${v.name} ${v.label ?? ""}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="mt-1 rounded-control border border-line-strong bg-surface">
       {sel.length > 0 && <div className="flex flex-wrap gap-1 border-b border-line p-1.5">{sel.map((s) => <span key={s} className="inline-flex items-center gap-1 rounded bg-surface-soft px-1.5 py-0.5 text-xs text-ink">{s}<button type="button" aria-label={`Remove ${s}`} onClick={() => onChange(sel.filter((x) => x !== s))}><X className="h-3 w-3" aria-hidden="true" /></button></span>)}</div>}
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search variables" aria-label={`Search ${field.label}`} className="w-full border-0 border-b border-line px-2 py-1 text-sm" />
+      {(!only || options.length > 8) && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search variables" aria-label={`Search ${field.label}`} className="w-full border-0 border-b border-line px-2 py-1 text-sm" />}
       <ul className="max-h-36 overflow-y-auto p-1">
         {shown.map((v) => (
           <li key={v.name}><label className="flex items-center gap-2 rounded px-1 py-0.5 text-sm hover:bg-hover"><input type="checkbox" checked={sel.includes(v.name)} onChange={(e) => onChange(e.target.checked ? [...sel, v.name] : sel.filter((x) => x !== v.name))} />{v.name}{v.label && <span className="truncate text-ink-muted">{v.label}</span>}</label></li>
@@ -191,17 +201,34 @@ function VariableSelect({ dataset, field, value, onChange, multiple }: { dataset
 }
 
 function FieldInput({ field, value, params, dataset, onChange }: { field: Field; value: unknown; params: Record<string, unknown>; dataset: Dataset; onChange: (v: unknown) => void }) {
-  const wide = field.kind === "variables" || field.kind === "pairs";
+  const wide = field.kind === "variables" || field.kind === "pairs" || field.kind === "levels";
   const label = <span className="type-label">{field.label}{field.required && <span className="text-danger-ink"> *</span>}</span>;
   let input: React.ReactNode;
   switch (field.kind) {
     case "variable": input = <VariableSelect dataset={dataset} field={field} value={value} onChange={onChange} />; break;
-    case "variables": input = <VariableSelect dataset={dataset} field={field} value={value} onChange={onChange} multiple />; break;
+    case "variables": input = <VariableSelect dataset={dataset} field={field} value={value} onChange={onChange} multiple only={field.within ? (params[field.within] as string[]) ?? [] : undefined} />; break;
     case "level": {
       const parent = params[field.levelOf!] as string | undefined;
       const v = dataset.variables.find((x) => x.name === parent);
       const lv = parent ? distinctPresent(dataset, parent, 60).sort() : [];
       input = <select disabled={!parent} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value || undefined)} className="mt-1 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm disabled:bg-disabled-bg"><option value="">{parent ? "Default" : "Choose the variable first"}</option>{lv.map((l) => <option key={l} value={l}>{v?.valueLabels?.[l] ? `${l} = ${v.valueLabels[l]}` : l}</option>)}</select>;
+      break;
+    }
+    case "levels": {
+      const choices = levelChoices(dataset, field, params), chosen = (value as Record<string, string>) ?? {};
+      if (!choices.length) return null;
+      input = (
+        <div className="mt-1 grid gap-2 sm:grid-cols-2">
+          {choices.map(({ name, values }) => { const v = dataset.variables.find((x) => x.name === name); return (
+            <label key={name} className="block min-w-0 text-sm text-ink-soft"><span className="block truncate">{v?.label || name}</span>
+              <select value={chosen[name] ?? ""} onChange={(e) => { const next = { ...chosen }; if (e.target.value) next[name] = e.target.value; else delete next[name]; onChange(Object.keys(next).length ? next : undefined); }} className="mt-0.5 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm text-ink">
+                <option value="">{field.takes === "unclear" ? "Choose…" : `${v?.valueLabels?.[values[0]] ?? values[0]} (first)`}</option>
+                {values.map((l) => <option key={l} value={l}>{v?.valueLabels?.[l] ? `${l} = ${v.valueLabels[l]}` : l}</option>)}
+              </select>
+            </label>
+          ); })}
+        </div>
+      );
       break;
     }
     case "number": input = <input type="number" step="any" value={(value as number | undefined) ?? (field.default as number | undefined) ?? ""} onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm" />; break;

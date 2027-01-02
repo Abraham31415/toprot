@@ -17,13 +17,14 @@ import { kendallTauB, partialCorrelation } from "./correlation";
 import { summarize, weightedSummary } from "./describe";
 import { brownForsythe, qqPoints, shapiroWilk } from "./normality";
 import { validateParams, type Params } from "./params";
-import { boxOf, label, normalityAssumption, pct, s, type Ctx, type Out } from "./kit";
+import { boxOf, label, normalityAssumption, pct, predSpecs, s, type Ctx, type Out } from "./kit";
 import { breuschPagan, buildDesign, cooksDistance, durbinWatson, hosmerLemeshow, logistic, ols, rocAuc, vif, waldF } from "./regression";
 import { blandAltman, cronbachAlpha, icc } from "./reliability";
 import { coxPH, coxZph, kaplanMeier, logRank, survAt } from "./survival";
 import { MORE_RUNNERS } from "./run-more";
 import { runMeta } from "./meta-runner";
 import { runMultipleImputation } from "./mi-runner";
+import { runFactors, runFindings } from "./factors-runner";
 import { runGee, runMixedLinear } from "./clustered-runner";
 
 export type { Ctx, Out } from "./kit";
@@ -472,8 +473,6 @@ function runPartial(c: Ctx): Out {
 
 // --- Regression -------------------------------------------------------------------------------------------------------------------
 
-function predSpecs(p: Params) { return (p.predictors as string[]).map((name) => ({ name })); }
-
 function runLinear(c: Ctx): Out {
   const { d, p, conf } = c;
   const y = s(p.outcome);
@@ -781,6 +780,7 @@ const RUNNERS: Record<string, (c: Ctx) => Out> = {
   risk_2x2: runRisk, diagnostic: runDiagnostic, roc: runRoc, kappa: runKappa,
   kaplan_meier: runKM, cox: runCox, mantel_haenszel: runMH, reliability: runReliability, bland_altman: runBlandAltman,
   ...MORE_RUNNERS,
+  associated_factors: runFactors, findings_table: runFindings,
   meta_analysis: runMeta,
   multiple_imputation: runMultipleImputation,
   gee: runGee,

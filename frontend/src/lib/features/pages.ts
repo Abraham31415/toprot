@@ -155,7 +155,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
       { id: "versions", title: "Every change is a new version", text: "Preview a step, save it, and go back to any earlier version." },
       { id: "prepare", title: "Describe the column you need", text: "Say it in your own words. You see the formula and the counts first, and add it if it is right." },
       { id: "planned", title: "Your protocol's analyses, ready to run", text: "Run fills in the method and variables, and links the result to its objective." },
-      { id: "methods", title: "40 statistical methods", text: "From Table 1 and chi-square to survival analysis. Which ones you can run depends on your plan." },
+      { id: "methods", title: "42 statistical methods", text: "From Table 1 and chi-square to survival analysis. Which ones you can run depends on your plan." },
       { id: "charts", title: "Charts for your report", text: "Colour-blind safe or greyscale. Paid plans save them as SVG, or as PNG up to 600 dpi." },
       { id: "results", title: "Results you can explain", text: "Every result gives the rows it used, its assumptions and text for your methods section." },
     ],

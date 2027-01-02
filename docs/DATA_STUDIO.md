@@ -102,6 +102,8 @@ proportions, log/Woolf for ratios; complete-case analysis with the number exclud
 | Gamma GLM (log link): coefficients, SEs, scale, log-likelihood, deviance, Pearson, AIC, HC0 robust SEs | statsmodels `GLM(Gamma(Log))` | 1e-8 (HC0 1e-7) |
 | Negative binomial NB2 with offset: coefficients, alpha, SEs (incl. alpha), log-likelihood, AIC, deviance, HC0 robust SEs | statsmodels `NegativeBinomial(nb2)` (Newton) | coefficients and alpha 1e-7, SEs 1e-6, log-likelihood and AIC 1e-9 |
 | Multinomial logistic: coefficients, SEs, log-likelihood, null log-likelihood, LR test, AIC | statsmodels `MNLogit` | coefficients and SEs 1e-7, log-likelihoods 1e-9 (statsmodels fits the null model iteratively; ours is closed form) |
+| Factors associated with an outcome: crude and adjusted ORs, CIs, p-values, joint Wald tests, LR statistic, with one category set aside | statsmodels `Logit`, SciPy `chi2_contingency` (`scripts/gen_factors_reference.py`) | 1e-6, chi-square 1e-7 |
+| Fisher's exact test with more than two rows (Mehta-Patel network) | every possible table worked through in Python | 1e-9 |
 | Ordinal (proportional-odds) logistic: slopes, thresholds, log-likelihood, AIC, slope SEs | statsmodels `OrderedModel(distr="logit")` | estimates 1e-7, log-likelihood 1e-10, SEs 1e-5 (statsmodels uses a numerical Hessian) |
 | PCA: eigenvalues, loadings (sign-normalised), Bartlett's sphericity test, KMO | NumPy `eigh` / explicit formulas | eigenvalues 1e-10, loadings 1e-8, Bartlett 1e-9, KMO 1e-10 |
 | Bootstrap (mean, median): resamples, SE, percentile and BCa intervals | Bit-for-bit Python port of the engine's seeded generator; BCa from SciPy's own `_bca_interval` on the same resamples; independently, `scipy.stats.bootstrap` (different generator) | resamples and percentile 1e-12, BCa 1e-8; SciPy Monte Carlo BCa within 3% |
@@ -156,7 +158,7 @@ role-based permissions, team administration), not exclusive access to statistica
 | Versions per dataset | 20 | 200 | 500 | 500 |
 | Analyses per person per project per day | 60 | 600 | 1,500 | 1,500 |
 | Method tier | basic | standard | advanced | advanced |
-| Methods | descriptives, Table 1, frequencies, normality, crosstabs, t-tests, one-way ANOVA, nonparametric tests, correlation | + linear, logistic, multinomial and ordinal regression, Poisson/negative binomial/gamma GLMs, factorial ANOVA and ANCOVA, epidemiology 2x2, age standardisation and SMR, diagnostic accuracy, ROC, kappa, **reliability (alpha, ICC), Bland-Altman**, Friedman, McNemar, Cochran's Q, partial correlation, bootstrap CIs, permutation tests | every method: + survival (Kaplan-Meier, log-rank, Cox), Mantel-Haenszel, PCA | same as Advanced |
+| Methods | descriptives, Table 1, frequencies, several yes/no variables in one table, normality, crosstabs, t-tests, one-way ANOVA, nonparametric tests, correlation | + factors associated with an outcome (crude and adjusted ORs), linear, logistic, multinomial and ordinal regression, Poisson/negative binomial/gamma GLMs, factorial ANOVA and ANCOVA, epidemiology 2x2, age standardisation and SMR, diagnostic accuracy, ROC, kappa, **reliability (alpha, ICC), Bland-Altman**, Friedman, McNemar, Cochran's Q, partial correlation, bootstrap CIs, permutation tests | every method: + survival (Kaplan-Meier, log-rank, Cox), Mantel-Haenszel, PCA | same as Advanced |
 | Exports | CSV | CSV, Excel, Stata, SPSS, REDCap, R, Stata do-file, SVG, PNG, Python | same as Pro | same as Pro |
 | AI analyst | no | yes (AI credits) | yes (AI credits) | yes (AI credits) |
 
@@ -247,8 +249,18 @@ Legend: **Done** = interface, server logic, validation, persistence and automate
   missing, sort, insert/delete rows and variables, rename, type conversion, wide-to-long, long-to-wide, merge (left/inner, many-to-one) and
   append. Each with preview, confirmation for destructive steps, undo/redo, a description, and a replayable log.
 - Versioning: immutable checksummed versions, history with steps, view any version, restore, concurrent-edit protection.
-- 37 analyses (section 4), with assumption checks, effect sizes, warnings, charts and generated methods text; rules-based test-selection
+- 42 analyses (section 4), with assumption checks, effect sizes, warnings, charts and generated methods text; rules-based test-selection
   guide with design questions and causal caveats.
+- Factors associated with an outcome (`associated_factors`, Pro): one table for a yes/no outcome with n (%), crude OR, p, adjusted OR, p and
+  the reference category on its own row (`engine/factors.ts`, `engine/factors-runner.ts`). Rules: each crude estimate uses everyone with that
+  factor recorded and the adjusted model uses complete cases, or the same people for both when asked; both numbers are in the table. Fisher's
+  exact test when more than 20% of expected counts are below 5 or any is below 1, otherwise chi-square; a number gets one OR per unit. A
+  category where everyone or no one has the outcome is "Not estimable" with the reason, and its people are set aside from the adjusted model,
+  as Stata does. If the adjusted model still cannot be fitted, the crude results stay and the factor that stops it is named. The cut-off field
+  only feeds the methods text, which is written from the results. Binary outcomes only: linear, Cox and Poisson need other columns (means or
+  person-time instead of n (%)), so they are not in this table.
+- Several yes/no variables in one table (`findings_table`, all plans): n (%) each, overall and by group.
+- Reference categories can be chosen in every regression (`references`), and Table 1 can give row percentages (`percent: "row"`).
 - Table 1 builder (`table1`): chosen variables overall and by an optional group; mean (SD) or median [Q1, Q3] chosen per variable; n (%)
   for categorical variables; missing counts; decimal places; optional p-values (off by default) with the test named on each row (Welch t-test
   or Welch ANOVA, Mann-Whitney or Kruskal-Wallis, chi-square, or Fisher's exact for sparse 2x2 tables). Exports through the result tables.

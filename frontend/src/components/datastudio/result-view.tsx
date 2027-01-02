@@ -14,7 +14,9 @@ export { DEFAULT_REPORT, formatCell, type ReportStyle };
 /** HTML for pasting into Word or the ToProt manuscript editor (both accept HTML tables from the clipboard). */
 export function tableHtml(t: ResultTable, st: ReportStyle): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return `<table><caption>${esc(t.title)}</caption><thead><tr>${t.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c, k) => `<td>${esc(formatCell(c, t.kinds?.[k], st))}</td>`).join("")}</tr>`).join("")}</tbody></table>${(t.notes ?? []).map((n) => `<p><small>${esc(n)}</small></p>`).join("")}`;
+  // A category row starts with spaces under its variable; Word and the browser both drop leading spaces, so it is indented instead.
+  const td = (text: string, k: number) => `<td${k === 0 && /^ /.test(text) ? ` style="padding-left:${text.search(/\S/) * 4}pt"` : ""}>${esc(text.trimStart())}</td>`;
+  return `<table><caption>${esc(t.title)}</caption><thead><tr>${t.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${t.rows.map((r) => `<tr>${r.map((c, k) => td(formatCell(c, t.kinds?.[k], st), k)).join("")}</tr>`).join("")}</tbody></table>${(t.notes ?? []).map((n) => `<p><small>${esc(n)}</small></p>`).join("")}`;
 }
 
 async function copyHtml(html: string, text: string) {
@@ -86,6 +88,8 @@ function TableBlock({ table: t, style, canExport, copied, onCopied }: { table: R
   const [asTable, setAsTable] = useState(false);
   const fmt = (c: TableCell, kind: string | undefined) => formatCell(c, kind, style);
   const wide = t.columns.length > 2;
+  // A combined table (crude and adjusted side by side) has to fit beside the history, so its headings wrap and its cells sit closer.
+  const tight = t.columns.length >= 7 && t.kinds?.filter((k) => k === "text").length! >= 4;
   return (
     <section className="rounded-control border border-line">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas px-3 py-2">
@@ -110,11 +114,11 @@ function TableBlock({ table: t, style, canExport, copied, onCopied }: { table: R
       )}
       <div className={`overflow-x-auto ${wide && !asTable ? "hidden sm:block" : ""}`}>
         <table className="min-w-full text-sm">
-          <thead><tr>{t.columns.map((c, k) => <th key={k} scope="col" className={`whitespace-nowrap border-b border-line px-3 py-2 font-medium text-ink-soft ${k === 0 ? "sticky left-0 bg-surface text-left" : "text-right"}`}>{c}</th>)}</tr></thead>
+          <thead><tr>{t.columns.map((c, k) => <th key={k} scope="col" className={`border-b border-line py-2 align-bottom font-medium ${tight ? "px-1.5 text-[13px] leading-snug" : "whitespace-nowrap px-3"} text-ink-soft ${k === 0 ? "sticky left-0 bg-surface text-left" : "text-right"}`}>{c}</th>)}</tr></thead>
           <tbody>
             {t.rows.map((r, i) => (
               <tr key={i} className="border-b border-line last:border-0">
-                {r.map((c, k) => <td key={k} className={`whitespace-nowrap px-3 py-1.5 tabular-nums ${typeof c === "number" || k > 0 ? "text-right" : "text-left"} ${k === 0 ? "sticky left-0 bg-surface text-ink" : "text-ink-soft"}`}>{formatCell(c, t.kinds?.[k], style)}</td>)}
+                {r.map((c, k) => <td key={k} className={`whitespace-nowrap py-1.5 tabular-nums ${tight ? "px-1.5 text-[13px]" : "px-3"} ${typeof c === "number" || k > 0 ? "text-right" : "text-left"} ${k === 0 ? "sticky left-0 bg-surface text-ink" : "text-ink-soft"} ${k === 0 && typeof c === "string" && c.startsWith(" ") ? (tight ? "pl-5" : "pl-7") : ""}`}>{formatCell(c, t.kinds?.[k], style)}</td>)}
               </tr>
             ))}
           </tbody>
