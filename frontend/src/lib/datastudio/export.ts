@@ -140,6 +140,42 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
         ...(adj.length ? [`# All chosen factors together. ToProt first leaves out people in a category where everyone, or no one, has the outcome.`, `d = df[["_event"] + adjusted].dropna()`, `m = smf.logit("_event ~ " + " + ".join(term(f) for f in adjusted), data=d).fit(disp=0)`, `print(m.nobs, odds(m))`] : []));
       break;
     }
+    case "prevalence_ratios": case "factors_continuous": case "hazard_ratios": {
+      const factors = p.factors as string[], adj = (p.adjusted as string[]) ?? [], forced = (p.asCategorical as string[]) ?? [], m = opts.method;
+      const category = (n: string) => { const v = opts.variables?.find((x) => x.name === n); return forced.includes(n) || refs[n] !== undefined || (v ? v.type !== "numeric" || v.measure !== "scale" : false); };
+      const yes = p.event !== undefined ? s("event") : `str(sorted(df[${s("outcome")}].dropna().unique())[-1])`;
+      const y = m === "factors_continuous" ? [String(p.outcome)] : m === "hazard_ratios" ? ["_event", String(p.time)] : ["_event"];
+      L.push(...(m === "factors_continuous" ? [] : [`df["_event"] = (df[${s("outcome")}].astype(str).str.replace(r"\\.0$", "", regex=True) == ${yes}).astype(float).where(df[${s("outcome")}].notna())`]),
+        `factors, adjusted, outcome = ${pyList(factors)}, ${pyList(adj)}, ${pyList(y)}`, `categories = set(${pyList(factors.filter(category))}) | {f for f in factors if df[f].nunique() == 2 or df[f].dtype == object}`,
+        `references = {${factors.filter((n) => refs[n] !== undefined).map((n) => `${py(n)}: ${opts.variables?.find((v) => v.name === n)?.type === "numeric" ? Number(refs[n]) : py(refs[n])}`).join(", ")}}`,
+        `term = lambda f: f'C(Q("{f}"), Treatment(reference={references.get(f, sorted(df[f].dropna().unique())[0])!r}))' if f in categories else f'Q("{f}")'`,
+        ...(p.rows === "same" ? [`df = df.dropna(subset=outcome + ${adj.length ? "adjusted" : "factors"})  # the same people for crude and adjusted`] : []),
+        ...(m === "prevalence_ratios" ? [`fit = lambda rhs, d: smf.glm("_event ~ " + rhs, data=d, family=sm.families.Poisson()).fit(cov_type="HC0")  # robust (sandwich) errors, as ToProt`,
+          `show = lambda r: pd.concat([np.exp(r.params), np.exp(r.conf_int(alpha=${(1 - conf).toFixed(3)})), r.pvalues], axis=1).iloc[1:].set_axis(["PR", "lower", "upper", "p"], axis=1).to_string()`]
+          : m === "factors_continuous" ? [`fit = lambda rhs, d: smf.ols(${py(`Q("${String(p.outcome)}") ~ `)} + rhs, data=d).fit()`,
+          `show = lambda r: pd.concat([r.params, r.conf_int(alpha=${(1 - conf).toFixed(3)}), r.pvalues], axis=1).iloc[1:].set_axis(["difference", "lower", "upper", "p"], axis=1).to_string()`]
+          : [`from statsmodels.duration.hazard_regression import PHReg`, `fit = lambda rhs, d: PHReg.from_formula(${py(`Q("${String(p.time)}") ~ `)} + rhs, data=d, status=d["_event"], ties="breslow").fit()`,
+          `show = lambda r: pd.DataFrame(np.column_stack([np.exp(r.params), np.exp(r.conf_int(alpha=${(1 - conf).toFixed(3)})), r.pvalues]), index=r.model.exog_names, columns=["HR", "lower", "upper", "p"]).to_string()`]),
+        ...(m === "factors_continuous" ? [`drop_empty = lambda d, fs: d`] : [`def drop_empty(d, fs):  # as ToProt: leave out a category where no one has the outcome, until none is left`,
+          `    while True:`, `        bad = [(f, g) for f in fs if f in categories for g, n in d.groupby(f)["_event"].sum().items() if n == 0]`,
+          `        if not bad: return d`, `        for f, g in bad: d = d[d[f] != g]`]),
+        `for f in factors:  # each factor on its own`, `    d = drop_empty(df[outcome + [f]].dropna(), [f])`, `    try: print(f, show(fit(term(f), d)))`, `    except Exception as e: print(f, "not estimable:", e)`,
+        ...(adj.length ? [`d = drop_empty(df[outcome + adjusted].dropna(), adjusted)`, `r = fit(" + ".join(term(f) for f in adjusted), d)`, `print("adjusted", len(d), show(r))`] : []));
+      break;
+    }
+    case "diagnostic_compare": {
+      const tests = p.tests as string[], pos = (p.positives as Record<string, string>) ?? {};
+      L.push(`from statsmodels.stats.proportion import proportion_confint`, `from sklearn.metrics import roc_auc_score  # pip install scikit-learn`,
+        `ref = df[${s("reference")}].astype(str) == ${p.diseased !== undefined ? s("diseased") : "None"}`, `POSITIVE = {${Object.entries(pos).map(([k, v]) => `${py(k)}: ${py(v)}`).join(", ")}}  # other yes/no tests count "Yes"`,
+        ...(p.rows === "same" ? [`df = df.dropna(subset=${pyList([String(p.reference), ...tests])})`, `ref = ref.loc[df.index]`] : []),
+        `w = lambda x, n: (x / n, *proportion_confint(x, n, alpha=${(1 - conf).toFixed(3)}, method="wilson"))`,
+        `for t in ${pyList(tests)}:`, `    d = df[[t]].join(ref.rename("_ref")).dropna()`,
+        `    if pd.api.types.is_numeric_dtype(d[t]) and d[t].nunique() > 2: print(t, "AUC", roc_auc_score(d["_ref"], d[t])); continue`,
+        `    plus = d[t].astype(str) == POSITIVE.get(t, "Yes"); dis = d["_ref"]`,
+        `    tp, fp, fn, tn = (plus & dis).sum(), (plus & ~dis).sum(), (~plus & dis).sum(), (~plus & ~dis).sum()`,
+        `    print(t, "sensitivity", w(tp, tp + fn), "specificity", w(tn, tn + fp), "PPV", w(tp, tp + fp), "NPV", w(tn, tn + fn), "accuracy", w(tp + tn, len(d)), "AUC", roc_auc_score(dis, plus))`);
+      break;
+    }
     case "findings_table": {
       const counted = (p.counted as Record<string, string>) ?? {};
       L.push(`YES = {"yes", "y", "true", "present", "positive", "pos", "1", "1.0"}  # answers counted; others are in COUNTED`, `UNKNOWN = {"unknown", "not known", "don't know", "not examined", "not done", "not assessed", "not tested", "not recorded", "not applicable", "na", "n/a", "unsure", "not sure", "refused", "missing"}  # left out of n`, `COUNTED = ${`{${Object.entries(counted).map(([k, v]) => `${py(k)}: ${py(v)}`).join(", ")}}`}`,

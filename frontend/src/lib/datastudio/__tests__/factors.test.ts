@@ -23,7 +23,7 @@ const study: Dataset = {
   columns: ["y", "age", "sex", "region", "smoker", "water"].map((k) => data[k]),
 };
 const all = ["age", "sex", "region", "smoker", "water"];
-const same = (e: Estimate | null, want: number[]) => { if (!isRatio(e)) throw new Error(`no estimate: ${JSON.stringify(e)}`); close(e.or, want[0], 1e-6); close(e.lo, want[1], 1e-6); close(e.hi, want[2], 1e-6); close(e.p, want[3], 1e-6); };
+const same = (e: Estimate | null, want: number[]) => { if (!isRatio(e)) throw new Error(`no estimate: ${JSON.stringify(e)}`); close(e.est, want[0], 1e-6); close(e.lo, want[1], 1e-6); close(e.hi, want[2], 1e-6); close(e.p, want[3], 1e-6); };
 const R = analyseFactors(study, { outcome: "y", factors: all, adjusted: ["age", "sex", "region", "water"], references: { region: "East" }, conf: 0.95 });
 const F = (n: string, r = R) => r.factors.find((f) => f.name === n)!, L = (n: string, v: string, r = R) => F(n, r).levels.find((l) => l.value === v)!;
 const E = 'C(region, Treatment("East"))[T.';

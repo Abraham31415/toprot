@@ -23,6 +23,10 @@ const LEGACY: Record<string, string> = {
   "logistic regression": "logistic_regression",
   "bivariate and multivariable analysis": "associated_factors",
   "bivariate and multivariable logistic regression": "associated_factors",
+  "prevalence ratios": "prevalence_ratios",
+  "modified poisson regression": "prevalence_ratios",
+  "bivariate and multivariable linear regression": "factors_continuous",
+  "bivariate and multivariable cox regression": "hazard_ratios",
   "poisson regression": "glm",
   "kaplan-meier and log-rank test": "kaplan_meier",
   "cox regression": "cox",
@@ -60,7 +64,8 @@ export function prefillParams(methodId: string, outcome: string | null, exposure
     case "correlation": case "friedman": case "cochran_q": case "reliability": case "pca": set("variables", both); break;
     case "partial_correlation": set("y", o); set("x", e); break;
     case "linear_regression": case "logistic_regression": case "glm": case "multinomial_logistic": case "ordinal_logistic": set("outcome", o); set("predictors", e ? [e] : []); break;
-    case "associated_factors": set("outcome", o); set("factors", e ? [e] : []); break;
+    case "associated_factors": case "prevalence_ratios": case "factors_continuous": case "hazard_ratios": set("outcome", o); set("factors", e ? [e] : []); break;
+    case "diagnostic_compare": set("reference", o); set("tests", e ? [e] : []); break;
     case "anova_factorial": set("outcome", o); set("factors", e ? [e] : []); break;
     case "risk_2x2": case "mantel_haenszel": set("outcome", o); set("exposure", e); break;
     case "diagnostic": set("reference", o); set("test", e); break;
