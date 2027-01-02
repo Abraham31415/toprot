@@ -38,6 +38,8 @@ import { cleaningReport } from "@/lib/datastudio/cleaning-report";
 import { ProfileView } from "./profile-view";
 import { DEFAULT_REPORT, ResultView, type ReportStyle } from "./result-view";
 import { Visualize, type ChartPreset } from "./visualize";
+import { RunPanel, type RunItem, type RunView } from "./run-panel";
+import { chartLabel } from "@/lib/datastudio/chart-ai";
 import { download } from "./chart";
 import { ExportMenu } from "./export-menu";
 import { SaveToCloud } from "@/components/cloud/save-to-cloud";
@@ -190,15 +192,33 @@ export function DataStudio(props: {
     return r.ok;
   }, [studyId, props.datasetName]);
 
+  // The results panel: opens as soon as an analysis or a figure is asked for, with its progress, then the result or the figure.
+  const [runs, setRuns] = useState<RunItem[]>([]);
+  const [runView, setRunView] = useState<RunView>("side");
+  const [runFocus, setRunFocus] = useState<string | null>(null);
+  const wide = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
+  /** Adds a run and shows the panel. From the Analyse with AI plan on a phone it starts small, because the plan shows each run too. */
+  function startRun(item: Omit<RunItem, "id"> & { id?: string }, small = false): string {
+    const id = item.id ?? crypto.randomUUID();
+    setRuns((r) => [...r, { ...item, id }].slice(-8));
+    setRunFocus(id); setRunView(small && !wide() ? "min" : "side");
+    return id;
+  }
+  const finishRun = (id: string, patch: Partial<RunItem>) => setRuns((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const methodTitle = (method: string) => METHOD_BY_ID.get(method)?.label ?? "Analysis";
+
   async function run(method: string, params: Record<string, unknown>, link?: RunLink) {
     if (!meta) return;
     if (ops.length) { setMsg({ kind: "error", text: "Save or discard your unsaved data changes first. Analyses always run on a saved version, so they can be reproduced." }); return; }
     setRunning(true); setMsg(null);
-    const r = await runAnalysisAction(studyId, datasetId, meta.id, method, params, link);
+    const id = startRun({ kind: "analysis", title: methodTitle(method), status: "running" });
+    const r = await runAnalysisAction(studyId, datasetId, meta.id, method, params, link).catch(() => ({ ok: false as const, error: "The analysis did not get through. Check your connection and try again." }));
     setRunning(false);
-    if (!r.ok) { setMsg({ kind: "error", text: r.error }); return; }
-    // A re-run's pin moves to the new result, so the replaced one shows unpinned straight away.
-    setAnalyses((a) => [r.data, ...a.map((x) => (x.id === link?.replaces && r.data.pinned ? { ...x, pinned: false } : x))]); setCurrent(r.data); setSection("results");
+    if (!r.ok) { finishRun(id, { status: "error", error: r.error }); return; }
+    // A re-run's pin moves to the new result, so the replaced one shows unpinned straight away. The result shows in the panel, so the
+    // person stays where they are.
+    setAnalyses((a) => [r.data, ...a.map((x) => (x.id === link?.replaces && r.data.pinned ? { ...x, pinned: false } : x))]); setCurrent(r.data);
+    finishRun(id, { status: "done", analysisId: r.data.id, title: r.data.title });
     if (link?.objectiveRef) setPreset(null);
   }
 
@@ -221,9 +241,12 @@ export function DataStudio(props: {
   async function runProposal(x: { method: string; params: Record<string, unknown>; objectiveRef: string | null; reason?: string }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
     if (!meta) return { ok: false, error: "The dataset is still loading." };
     if (ops.length) return { ok: false, error: "Save or discard your unsaved data changes first." };
-    const r = await runAnalysisAction(studyId, datasetId, meta.id, x.method, x.params, { ...(x.objectiveRef ? { objectiveRef: x.objectiveRef } : {}), ...(x.reason ? { why: x.reason } : {}) });
-    if (!r.ok) return { ok: false, error: r.error };
+    const id = startRun({ kind: "analysis", title: methodTitle(x.method), status: "running" }, true);
+    const r = await runAnalysisAction(studyId, datasetId, meta.id, x.method, x.params, { ...(x.objectiveRef ? { objectiveRef: x.objectiveRef } : {}), ...(x.reason ? { why: x.reason } : {}) })
+      .catch(() => ({ ok: false as const, error: "The analysis did not get through. Check your connection and try again." }));
+    if (!r.ok) { finishRun(id, { status: "error", error: r.error }); return { ok: false, error: r.error }; }
     setAnalyses((a) => [r.data, ...a]); setCurrent(r.data);
+    finishRun(id, { status: "done", analysisId: r.data.id, title: r.data.title });
     return { ok: true, id: r.data.id };
   }
   async function refreshAnalyses() { const r = await listAnalyses(studyId, datasetId); if (r.ok) setAnalyses(r.data); }
@@ -356,7 +379,8 @@ export function DataStudio(props: {
                 recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
             </div>
           ) : section === "visualize" ? (
-            <Visualize key={vizPreset?.at ?? 0} preset={vizPreset} ai={editable && meta ? { studyId, datasetId, versionId: meta.id, freePlan: limits?.plan === "free" } : null} dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
+            <Visualize key={vizPreset?.at ?? 0} preset={vizPreset}
+              onFigure={(e) => { if (e.stage === "start") startRun({ id: e.id, kind: "figure", title: e.title, status: "running" }); else if (e.stage === "done") finishRun(e.id, { status: "done", spec: e.spec, reason: e.reason, title: `Figure: ${chartLabel(e.spec.kind)}` }); else finishRun(e.id, { status: "error", error: e.error }); }} ai={editable && meta ? { studyId, datasetId, versionId: meta.id, freePlan: limits?.plan === "free" } : null} dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
               onSave={async (spec, title, objectiveRef) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec, objectiveRef); setMsg(r.ok ? { kind: "ok", text: "Chart saved to the project. In Writing, use Insert Data Studio chart to place it as a linked figure." } : { kind: "error", text: r.error }); }} />
           ) : (
             <div className="space-y-4">
@@ -381,7 +405,7 @@ export function DataStudio(props: {
           <AnalysePanel key={`analyse-${meta.id}`} open={analyseOpen} onClose={() => setAnalysing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} dataset={data} tier={tier} freePlan={limits?.plan === "free"}
             objectives={props.objectives ?? []} planned={planned} roles={roles} canRun={props.canWrite && !viewingOld} unsaved={ops.length}
             onChange={(x) => { setPanelKey((k) => k + 1); setPreset({ method: x.method, params: x.params, objectiveRef: x.objectiveRef, objectiveLabel: x.objectiveRef ? objectiveName(x.objectiveRef) : "", note: x.reason }); }}
-            onRun={runProposal} onDraw={(f) => { setVizPreset({ spec: f.spec, objectiveRef: f.objectiveRef, reason: f.reason, at: Date.now() }); setSection("visualize"); }} onOpen={(id) => { const a = analyses.find((x) => x.id === id); if (a) { setCurrent(a); setSection("results"); } }} />
+            onRun={runProposal} onDraw={(f) => { setVizPreset({ spec: f.spec, objectiveRef: f.objectiveRef, reason: f.reason, at: Date.now() }); startRun({ kind: "figure", title: `Figure: ${chartLabel(f.spec.kind)}`, status: "done", spec: f.spec, reason: f.reason }); }} onOpen={(id) => { const a = analyses.find((x) => x.id === id); if (a) { setCurrent(a); setSection("results"); } }} />
         )}
         {data && editable && meta && (
           <PreparePanel key={meta.id} open={panelOpen} onClose={() => setPreparing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} ops={ops} dataset={data} freePlan={limits?.plan === "free"} found={found}
@@ -394,6 +418,28 @@ export function DataStudio(props: {
               setCleanForm(to === "combine_datasets" ? "compute" : to); setView("clean");
             }} />
         )}
+      {runs.length > 0 && (
+        <RunPanel items={runs} view={runView} focus={runFocus} onView={setRunView} onFocus={setRunFocus} dataset={data} besidePanel={sideOpen}
+          onClose={() => { setRuns([]); setRunFocus(null); }}
+          onOpen={(x) => {
+            setRunView("min");
+            if (x.kind === "analysis") { const a = analyses.find((y) => y.id === x.analysisId); if (a) setCurrent(a); setSection("results"); return; }
+            if (x.spec) setVizPreset({ spec: x.spec, objectiveRef: null, reason: x.reason ?? "", at: Date.now() });
+            setSection("visualize");
+          }}
+          renderAnalysis={(id) => {
+            const a = analyses.find((y) => y.id === id);
+            if (!a?.result) return null;
+            return (
+              <div className="space-y-4">
+                <ResultAi key={a.id} studyId={studyId} analysisId={a.id} canUse={props.canWrite} objective={(props.objectives ?? []).find((o) => o.ref === a.objective_ref) ?? null}
+                  objectiveResults={a.objective_ref ? analyses.filter((y) => y.status === "completed" && y.objective_ref === a.objective_ref).length : 0} />
+                <ResultView result={a.result} style={report} canExport={(f) => canExport(f, a.title)}
+                  onSaveChart={props.canWrite ? async (i) => { const r = await saveResultChart(studyId, a.id, i); return r.ok ? null : r.error; } : undefined} />
+              </div>
+            );
+          }} />
+      )}
       </div>
     </div>
   );

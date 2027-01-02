@@ -48,6 +48,8 @@ test("analyses run from the Analyse panel stay in the Statistical Laboratory, al
   await expect(panel.getByText("Frequency tables")).toBeVisible();
   await panel.getByRole("button", { name: "Run 1 analysis" }).click();
   await expect(panel.getByRole("button", { name: "Open" })).toBeVisible();
+  // The results panel shows the run straight away: open beside the plan on a laptop, as a small bar on a phone.
+  await expect(page.getByRole("dialog", { name: "Results panel" }).or(page.getByRole("button", { name: "Show results panel" }))).toBeVisible();
   await expect(lab).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/section=analyze&panel=analyse/);
   await info.attach("analyse-run", { body: await page.screenshot(), contentType: "image/png" });

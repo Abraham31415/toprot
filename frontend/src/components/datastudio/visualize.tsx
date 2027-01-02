@@ -25,7 +25,9 @@ export type ChartAi = { studyId: string; datasetId: string; versionId: string; f
  * Chart builder and graphical editor. Charts are drawn from the loaded dataset version with deterministic code. "Describe your chart"
  * has AI choose the chart type and columns (lib/datastudio/chart-ai.ts); the person adjusts them, and the chart is drawn from the data.
  */
-export function Visualize({ dataset, canExport, onSave, canSave, objectives = [], ai = null, preset = null }: { dataset: Dataset; canExport: (f: "svg" | "png") => Promise<boolean>; onSave: (spec: { chart: ChartSpec; style: Partial<ChartStyle> }, title: string, objectiveRef: string | null) => Promise<void>; canSave: boolean; objectives?: ObjectiveOption[]; ai?: ChartAi | null; preset?: ChartPreset | null }) {
+export function Visualize({ dataset, canExport, onSave, canSave, objectives = [], ai = null, preset = null, onFigure }: { dataset: Dataset; canExport: (f: "svg" | "png") => Promise<boolean>; onSave: (spec: { chart: ChartSpec; style: Partial<ChartStyle> }, title: string, objectiveRef: string | null) => Promise<void>; canSave: boolean; objectives?: ObjectiveOption[]; ai?: ChartAi | null; preset?: ChartPreset | null;
+  /** Tells the results panel that a chart is being chosen, and then what came of it. */
+  onFigure?: (e: { stage: "start"; id: string; title: string } | { stage: "done"; id: string; spec: ChartSpec; reason: string } | { stage: "error"; id: string; error: string }) => void }) {
   const [objectiveRef, setObjectiveRef] = useState(preset?.objectiveRef ?? "");
   const [spec, setSpec] = useState<ChartSpec>(preset?.spec ?? { kind: "histogram" });
   const [ask, setAsk] = useState("");
@@ -35,11 +37,15 @@ export function Visualize({ dataset, canExport, onSave, canSave, objectives = []
   async function describe() {
     if (!ai) return;
     setBusy(true); setAiError(null);
-    const r: ChartResponse = await suggestChart(ai.studyId, ai.datasetId, ai.versionId, { request: ask.trim() }, crypto.randomUUID())
+    const id = crypto.randomUUID();
+    onFigure?.({ stage: "start", id, title: ask.trim() });
+    const r: ChartResponse = await suggestChart(ai.studyId, ai.datasetId, ai.versionId, { request: ask.trim() }, id)
       .catch(() => ({ ok: false as const, error: "The request did not get through. Check your connection and try again." }));
     setBusy(false);
-    if (!r.ok) { setAiError(r.error); return; }
-    setSpec(r.spec); setChose({ kind: r.spec.kind, reason: [r.reason, r.message].filter(Boolean).join(" "), sent: r.sent, credits: r.credits });
+    if (!r.ok) { setAiError(r.error); onFigure?.({ stage: "error", id, error: r.error }); return; }
+    const reason = [r.reason, r.message].filter(Boolean).join(" ");
+    setSpec(r.spec); setChose({ kind: r.spec.kind, reason, sent: r.sent, credits: r.credits });
+    onFigure?.({ stage: "done", id, spec: r.spec, reason });
   }
   const [style, setStyle] = useState<Partial<ChartStyle>>({});
   const [dpi, setDpi] = useState(300);
