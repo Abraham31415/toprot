@@ -55,7 +55,8 @@ export function RunPanel({ items, view, focus, onView, onFocus, onClose, onOpen,
         ? "inset-0 sm:inset-4 sm:rounded-card"
         : `inset-x-0 bottom-0 h-[75dvh] rounded-t-card sm:inset-x-auto sm:bottom-4 sm:right-4 sm:h-[min(80dvh,760px)] sm:w-[min(560px,calc(100vw-2rem))] sm:rounded-card ${besidePanel ? "lg:right-[420px]" : ""}`}`}>
       <div className="flex items-center gap-1 border-b border-line px-3 py-2">
-        <h2 className="type-card min-w-0 flex-1 truncate">{cur.title}</h2>
+        {/* Not a heading: the result or figure below carries its own, so its title is not announced twice. */}
+        <p className="type-card min-w-0 flex-1 truncate">{cur.title}</p>
         {cur.status === "done" && <button type="button" onClick={() => onOpen(cur)} className="hidden items-center gap-1 rounded-control px-2 py-1 text-sm text-primary hover:bg-hover sm:inline-flex"><ExternalLink className="h-4 w-4" aria-hidden="true" />{where}</button>}
         <button type="button" onClick={() => onView("min")} aria-label="Minimise" title="Minimise" className="rounded-control p-2 text-ink-soft hover:bg-hover"><Minus className="h-4 w-4" aria-hidden="true" /></button>
         <button type="button" onClick={() => onView(full ? "side" : "full")} aria-label={full ? "Make smaller" : "Enlarge"} title={full ? "Make smaller" : "Enlarge"} className="rounded-control p-2 text-ink-soft hover:bg-hover">{full ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}</button>
