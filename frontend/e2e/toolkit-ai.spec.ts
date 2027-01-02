@@ -90,7 +90,13 @@ test.describe("the opening of the Research Toolkit and Resources pages", () => {
     await page.goto("/tools");
     await expect(page.getByRole("heading", { level: 1, name: /Research Toolkit/ })).toBeVisible();
     await page.getByRole("button", { name: "compare prevalence between two clinics" }).click();
+    await expect(page.getByRole("search").getByRole("button", { name: "Ask AI which tool fits" })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: /tools fit your question/ })).toBeVisible();
+    // Search lifts the best matches to the top, marked, and brings them into view; AI stays a second button beside it.
+    await page.getByRole("search").getByRole("button", { name: "Search", exact: true }).click();
+    const best = page.getByRole("region", { name: /Best match/ });
+    await expect(best).toBeInViewport();
+    await expect(best.getByRole("link", { name: /Two Proportions/ }).first()).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath("after-tools-hero.png") });
   });
@@ -102,7 +108,12 @@ test.describe("the opening of the Research Toolkit and Resources pages", () => {
     await page.getByRole("searchbox", { name: "Search guides" }).fill("how many participants do I need for my survey");
     await expect(page.getByRole("status").filter({ hasText: /fits? your question/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /How to calculate sample size/ }).first()).toBeVisible();
-    await page.getByRole("button", { name: "Ask AI which guide fits" }).click();
+    await page.getByRole("searchbox", { name: "Search guides" }).press("Enter");
+    const best = page.getByRole("region", { name: /Best match/ });
+    await expect(best).toBeInViewport();
+    await expect(best.getByRole("link", { name: /How to calculate sample size/ })).toBeVisible();
+    await expect(page.getByRole("search").getByRole("button", { name: "Search", exact: true })).toBeVisible();
+    await page.getByRole("search").getByRole("button", { name: "Ask AI which guide fits" }).click();
     await expect(page.getByRole("link", { name: "create a free account" })).toBeVisible();
     await page.screenshot({ path: info.outputPath("resources-question.png") });
   });

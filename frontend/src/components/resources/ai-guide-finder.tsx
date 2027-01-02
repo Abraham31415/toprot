@@ -12,7 +12,8 @@ import type { GuidePick } from "@/lib/resources/guide-pick";
 // "Ask AI which guide fits" under the Resources search, when the search reads like a study question: one guide, and the tool that puts
 // it into practice. Signed-out visitors see a one-line invitation to sign in.
 
-export function AiGuideFinder({ query }: { query: string }) {
+/** The pick's state for a search, so the button can sit in the search box and the answer under it. */
+export function useGuidePick(query: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signIn, setSignIn] = useState(false);
@@ -36,10 +37,17 @@ export function AiGuideFinder({ query }: { query: string }) {
     }
   }
 
+  return { q, busy, error, signIn, shown, ask };
+}
+export type GuidePickState = ReturnType<typeof useGuidePick>;
+
+/** The sign-in line, the error and AI's suggestion; with `button`, also the "Ask AI which guide fits" button and its hint. */
+export function GuidePickPanel({ s, button = true }: { s: GuidePickState; button?: boolean }) {
+  const { busy, error, signIn, shown, ask } = s;
   const next = encodeURIComponent("/resources");
   return (
     <div className="mt-3 text-left" aria-live="polite">
-      {!shown && !signIn && (
+      {button && !shown && !signIn && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
           <AiButton label="Ask AI which guide fits" busyLabel="Finding the guide..." busy={busy} onClick={ask} />
           <Hint label="How it works" compact>
@@ -77,4 +85,8 @@ export function AiGuideFinder({ query }: { query: string }) {
       )}
     </div>
   );
+}
+
+export function AiGuideFinder({ query }: { query: string }) {
+  return <GuidePickPanel s={useGuidePick(query)} />;
 }

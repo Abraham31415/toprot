@@ -7,7 +7,9 @@ import {
   type DirCategoryId, type DirFilter, type DirItem,
 } from "@/lib/tools/directory-core";
 import { TOOL_ICONS } from "./tool-icons";
-import { AiToolFinder } from "./ai-tool-finder";
+import { AiToolFinder, ToolPickPanel, useToolPick } from "./ai-tool-finder";
+import { AiButton } from "@/components/ai";
+import { Hint } from "@/components/ds/hint";
 import { HERO_BOX, HERO_BUTTON, HERO_EXAMPLE, HERO_INPUT, SearchHero } from "@/components/marketing/search-hero";
 import { Container } from "@/components/marketing/ui";
 import { looksLikeQuestion } from "@/lib/tools/ai/prefill";
@@ -104,7 +106,21 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
     ? `${results.length} ${results.length === 1 ? "result" : "results"} for "${filter.query.trim()}"${cat ? ` in ${cat.name}` : ""}`
     : cat ? `${results.length} ${cat.name} tools` : `${results.length} tools in ${DIR_CATEGORIES.length} categories`;
 
-  const finder = searching && (asQuestion || looksLikeQuestion(filter.query, counts.all)) ? <AiToolFinder query={filter.query} /> : null;
+  const question = searching && (asQuestion || looksLikeQuestion(filter.query, counts.all));
+  const finder = question ? <AiToolFinder query={filter.query} /> : null;
+  // AI is asked from the search box itself, with a button beside Search when the search reads like a study question.
+  const pick = useToolPick(filter.query);
+  // Search (the button or Enter) lifts the best few matches to the top of the results, marked as such, and brings them into view.
+  // Results still filter as you type; a new search word clears the mark until Search is pressed again.
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const best = searching && submitted === filter.query.trim() && results.length > 0;
+  const submit = (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    if (!filter.query.trim()) return;
+    setSubmitted(filter.query.trim());
+    (document.activeElement as HTMLElement | null)?.blur();
+    requestAnimationFrame(() => document.getElementById("best-matches")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   const clear = filter.query && (
     <button type="button" onClick={() => setQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-ink-soft hover:bg-surface-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
       <X className="h-4 w-4" aria-hidden="true" />
@@ -144,7 +160,20 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
           {searching && (
             results.length > 0 ? (
               <div className="mt-4">
-                <Grid items={results} showCategory />
+                {best ? (
+                  <>
+                    <section id="best-matches" aria-labelledby="best-h" className="scroll-mt-24 rounded-xl border border-primary/30 bg-surface-soft p-3 sm:p-4">
+                      <h2 id="best-h" className="mb-2 text-xs font-semibold uppercase tracking-wide text-primary">Best {Math.min(results.length, 3) === 1 ? "match" : "matches"}</h2>
+                      <Grid items={results.slice(0, 3)} showCategory />
+                    </section>
+                    {results.length > 3 && (
+                      <section aria-labelledby="more-h" className="mt-6">
+                        <h2 id="more-h" className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">More matches</h2>
+                        <Grid items={results.slice(3)} showCategory />
+                      </section>
+                    )}
+                  </>
+                ) : <Grid items={results} showCategory />}
                 {elsewhere > 0 && (
                   <p className="mt-4 text-sm text-ink-soft">
                     {elsewhere} more {elsewhere === 1 ? "match" : "matches"} in other categories.{" "}
@@ -234,7 +263,7 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
     return (
       <>
         <SearchHero title={hero.title} accent={hero.accent} lead={hero.lead}>
-          <form role="search" onSubmit={(e) => { e.preventDefault(); document.getElementById("tool-results")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+          <form role="search" onSubmit={submit}>
             <div className={HERO_BOX}>
               <label htmlFor="tool-search" className="sr-only">Search research tools</label>
               <div className="relative">
@@ -242,12 +271,23 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
                 {clear}
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-                <p className="px-2 text-sm text-ink-muted">{items.length} tools for design, statistics and writing</p>
-                <button type="submit" className={HERO_BUTTON}><Search className="h-4 w-4" aria-hidden="true" />Search</button>
+                <p className="px-2 text-sm text-ink-muted">{searching ? summary : `${items.length} tools for design, statistics and writing`}</p>
+                <span className="flex flex-wrap items-center gap-2 max-sm:w-full">
+                  {question && !pick.shown && (
+                    <span className="flex items-center gap-2 max-sm:order-2 max-sm:w-full">
+                      <AiButton label="Ask AI which tool fits" busyLabel="Finding the tool..." busy={pick.busy} size="md" onClick={pick.ask} className="min-h-11 max-sm:flex-1" />
+                      <Hint label="How it works" compact>
+                        <p>AI reads your description, picks one calculator and fills only the values you wrote. You check them and press Calculate; the calculator works out every number.</p>
+                        <p>Needs a free account and uses a few AI credits.</p>
+                      </Hint>
+                    </span>
+                  )}
+                  <button type="submit" className={HERO_BUTTON}><Search className="h-4 w-4" aria-hidden="true" />Search</button>
+                </span>
               </div>
             </div>
           </form>
-          {finder}
+          {question && <ToolPickPanel s={pick} button={false} />}
           {!filter.query && (
             <ul aria-label="Example searches" className="mt-4 flex flex-wrap justify-center gap-2.5">
               {hero.examples.map((q) => (
@@ -265,7 +305,7 @@ export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: Direct
 
   return (
     <div>
-      <form role="search" onSubmit={(e) => e.preventDefault()} className="relative">
+      <form role="search" onSubmit={submit} className="relative">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted" aria-hidden="true" />
         <label htmlFor="tool-search" className="sr-only">Search research tools</label>
         <input {...inputProps}

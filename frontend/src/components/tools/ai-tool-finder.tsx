@@ -27,7 +27,8 @@ async function openPick(p: Extract<ToolPick, { kind: "tool" }>) {
   window.location.assign(p.href);
 }
 
-export function AiToolFinder({ query }: { query: string }) {
+/** The pick's state for a search, so the button can sit in the search box and the answer under it. */
+export function useToolPick(query: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signIn, setSignIn] = useState(false);
@@ -51,10 +52,17 @@ export function AiToolFinder({ query }: { query: string }) {
     }
   }
 
+  return { q, busy, error, signIn, shown, ask };
+}
+export type ToolPickState = ReturnType<typeof useToolPick>;
+
+/** The sign-in line, the error and AI's suggestion; with `button`, also the "Ask AI which tool fits" button and its hint. */
+export function ToolPickPanel({ s, button = true }: { s: ToolPickState; button?: boolean }) {
+  const { q, busy, error, signIn, shown, ask } = s;
   const next = encodeURIComponent(`/tools?q=${encodeURIComponent(q)}`);
   return (
     <div className="mt-2 px-1" aria-live="polite">
-      {!shown && !signIn && (
+      {button && !shown && !signIn && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <AiButton label="Ask AI which tool fits" busyLabel="Finding the tool..." busy={busy} onClick={ask} />
           <Hint label="How it works" compact>
@@ -94,4 +102,8 @@ export function AiToolFinder({ query }: { query: string }) {
       )}
     </div>
   );
+}
+
+export function AiToolFinder({ query }: { query: string }) {
+  return <ToolPickPanel s={useToolPick(query)} />;
 }
