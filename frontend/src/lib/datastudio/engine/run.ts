@@ -24,7 +24,8 @@ import { coxPH, coxZph, kaplanMeier, logRank, survAt } from "./survival";
 import { MORE_RUNNERS } from "./run-more";
 import { runMeta } from "./meta-runner";
 import { runMultipleImputation } from "./mi-runner";
-import { runFactors, runFindings } from "./factors-runner";
+import { runContinuousFactors, runFactors, runFindings, runHazardRatios, runPrevalenceRatios } from "./factors-runner";
+import { runCompareTests } from "./tests-runner";
 import { runGee, runMixedLinear } from "./clustered-runner";
 
 export type { Ctx, Out } from "./kit";
@@ -780,7 +781,7 @@ const RUNNERS: Record<string, (c: Ctx) => Out> = {
   risk_2x2: runRisk, diagnostic: runDiagnostic, roc: runRoc, kappa: runKappa,
   kaplan_meier: runKM, cox: runCox, mantel_haenszel: runMH, reliability: runReliability, bland_altman: runBlandAltman,
   ...MORE_RUNNERS,
-  associated_factors: runFactors, findings_table: runFindings,
+  associated_factors: runFactors, findings_table: runFindings, prevalence_ratios: runPrevalenceRatios, factors_continuous: runContinuousFactors, hazard_ratios: runHazardRatios, diagnostic_compare: runCompareTests,
   meta_analysis: runMeta,
   multiple_imputation: runMultipleImputation,
   gee: runGee,

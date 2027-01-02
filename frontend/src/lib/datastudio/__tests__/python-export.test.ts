@@ -9,7 +9,7 @@ const P: Record<string, unknown> = {
   variables: ["a", "b", "c"], variable: "a", by: "g", row: "a", col: "b", mu: 0, outcome: "y", group: "g", a: "a", b: "b", x: "x", y: "y", controls: ["z"],
   predictors: ["x"], event: "1", exposure: "e", exposed: "1", test: "t", testPositive: "1", reference: "r", diseased: "1", score: "s", time: "time", stratum: "st",
   factors: ["g"], family: "poisson", items: ["a", "b"], study: "study", input: "binary", measure: "OR", model: "DL", e1: "e1", n1: "n1", e2: "e2", n2: "n2",
-  events: "ev", analysis: "linear_regression", statistic: "both", replicates: 2000, permutations: 10000, seed: 1,
+  events: "ev", tests: ["t"], analysis: "linear_regression", statistic: "both", replicates: 2000, permutations: 10000, seed: 1,
 };
 
 describe("Python script", () => {

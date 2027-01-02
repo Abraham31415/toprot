@@ -71,6 +71,7 @@ export function suggest(a: WizardAnswers): Suggestion[] {
         if (a.factorial && !a.paired) add("anova_factorial", "Factorial (two-way) ANOVA", "Two or more crossed grouping factors, with their interaction.", ["With unbalanced cells, report which sums of squares were used (Type III by default)."], g > 1);
         if (a.confounders && !a.paired) add("anova_factorial", "ANCOVA (adjusted group comparison)", "Compares group means adjusted for continuous covariates, with a check that slopes are equal across groups.", ["Covariates should be measured before the grouping (not affected by it)."]);
         if (a.confounders) add("linear_regression", "Linear regression (adjusted comparison)", "Adjusts the group difference for confounders.", ["Include the group variable and the confounders as predictors."]);
+        if (a.confounders && !a.paired) add("factors_continuous", "Factors associated with a continuous outcome", "For a results table: the mean in each category, crude and adjusted differences side by side.", ["About 10 people per coefficient in the adjusted model."]);
       } else if (a.outcome === "ordinal") {
         if (g === 2) add(a.paired ? "wilcoxon" : "mannwhitney", a.paired ? "Wilcoxon signed-rank test" : "Mann-Whitney U test", "Rank-based tests suit ordinal outcomes.", [], true);
         else add(a.paired ? "friedman" : "kruskal", a.paired ? "Friedman test" : "Kruskal-Wallis test", "Rank-based tests suit ordinal outcomes.", [], true);
@@ -81,6 +82,7 @@ export function suggest(a: WizardAnswers): Suggestion[] {
           add("crosstab", "Cross-tabulation with chi-square (or Fisher's exact test)", "Compares proportions between independent groups.", ["Use Fisher's exact test when expected counts are small (shown automatically for 2x2 tables)."], true);
           if (a.outcome === "binary" && g === 2) add("risk_2x2", "Risk ratio, odds ratio and risk difference", "Quantifies the size of the difference, not just whether one exists.", a.design === "case_control" ? ["In a case-control study only the odds ratio is valid."] : []);
           if (a.confounders && a.outcome === "binary") add("associated_factors", "Factors associated with an outcome", "One table with n (%), crude and adjusted odds ratios side by side.", ["Needs about 10 events per coefficient in the adjusted model."]);
+          if (a.confounders && a.outcome === "binary" && (a.design === "cross_sectional" || a.design === "cohort")) add("prevalence_ratios", "Factors associated with an outcome: prevalence ratios", "The same table with prevalence ratios, which read more naturally than odds ratios when the outcome is common.", ["Needs about 10 events per coefficient in the adjusted model."]);
           if (a.confounders && a.outcome === "binary") add("logistic_regression", "Logistic regression", "Adjusts for confounders.", ["Needs about 10 events per coefficient."]);
           if (a.confounders && a.outcome === "nominal") add("multinomial_logistic", "Multinomial logistic regression", "Adjusted comparison of an outcome with several unordered categories.");
           if (a.outcome === "binary" && (a.design === "cohort" || a.design === "cross_sectional")) add("standardization", "Age-standardised rates or SMR", "Compares event rates between populations with different age structures.", ["Needs events and population (or person-time) by age group."]);
@@ -88,6 +90,7 @@ export function suggest(a: WizardAnswers): Suggestion[] {
         }
       } else if (a.outcome === "time_to_event") {
         add("kaplan_meier", "Kaplan-Meier curves and log-rank test", "Compares survival between groups while handling censoring.", [], true);
+        if (a.confounders) add("hazard_ratios", "Factors associated with time to an event", "One table with events, crude and adjusted hazard ratios side by side.", ["Check proportional hazards."]);
         if (a.confounders) add("cox", "Cox regression", "Adjusted hazard ratios.", ["Check proportional hazards."]);
       }
       if (obs) out.forEach((s) => s.caveats.push(causal));
@@ -105,6 +108,7 @@ export function suggest(a: WizardAnswers): Suggestion[] {
       else if (a.outcome === "binary") {
         add("logistic_regression", "Binary logistic regression", "Models the odds of a binary outcome.", ["About 10 events per coefficient; check for separation."], true);
         add("associated_factors", "Factors associated with an outcome", "For a results table: each factor on its own, then the chosen factors adjusted for each other.", ["About 10 events per coefficient in the adjusted model."]);
+        add("prevalence_ratios", "Factors associated with an outcome: prevalence ratios", "The same table with prevalence ratios, for a common outcome.", ["About 10 events per coefficient in the adjusted model."]);
       }
       else if (a.outcome === "time_to_event") add("cox", "Cox proportional hazards regression", "Models time to an event with censoring.", ["Check the proportional hazards assumption."], true);
       else if (a.outcome === "count") add("glm", "Poisson or negative binomial regression", "Count outcomes need a count model; rates use person-time as an offset.", ["Start with Poisson and check overdispersion; switch to negative binomial (or robust SEs) if the variance exceeds the mean."], true);
@@ -120,9 +124,11 @@ export function suggest(a: WizardAnswers): Suggestion[] {
     case "diagnostic":
       if (a.outcome === "continuous") add("roc", "ROC curve and AUC", "Evaluates a continuous test against a reference standard, with sensitivity and specificity at each cutoff.", [], true);
       add("diagnostic", "Sensitivity, specificity and predictive values", "Evaluates a positive/negative test against a reference standard.", ["Predictive values depend on prevalence."], a.outcome !== "continuous");
+      add("diagnostic_compare", "Several diagnostic tests side by side", "One table comparing two or more tests against the same reference standard.", ["Predictive values depend on prevalence."]);
       break;
     case "survival":
       add("kaplan_meier", "Kaplan-Meier and log-rank", "Describes and compares survival with censoring.", [], true);
+      add("hazard_ratios", "Factors associated with time to an event", "For a results table: events, crude and adjusted hazard ratios side by side.", ["Check proportional hazards."]);
       add("cox", "Cox regression", "Hazard ratios adjusted for covariates.", ["Check proportional hazards."]);
       break;
   }

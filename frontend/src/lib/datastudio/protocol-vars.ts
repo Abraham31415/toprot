@@ -11,6 +11,9 @@ export type ProtocolVar = {
 };
 
 /** Where each column of the saved data ends up after these steps: its new name, or null when a step deleted it. Unchanged columns are left out. */
+/** The "factors associated with" tables: the protocol's exposures and covariates fill their factors. */
+const FACTOR_TABLES = new Set(["associated_factors", "prevalence_ratios", "factors_continuous", "hazard_ratios"]);
+
 export function columnFate(ops: Operation[]): Map<string, string | null> {
   const now = new Map<string, string | null>(); // original name -> current name
   const current = (orig: string) => (now.has(orig) ? now.get(orig)! : orig);
@@ -64,7 +67,7 @@ export function rolePrefill(methodId: string, roles: { outcome: string | null; e
     if (predictors.length) p.predictors = predictors;
   }
   // The protocol's exposures and covariates are the factors, and what the adjusted model holds.
-  if (methodId === "associated_factors") {
+  if (FACTOR_TABLES.has(methodId)) {
     const factors = [...new Set([...roles.exposures, ...roles.covariates])].filter((c) => c !== roles.outcome);
     if (factors.length) { p.factors = factors; p.adjusted = factors; }
   }

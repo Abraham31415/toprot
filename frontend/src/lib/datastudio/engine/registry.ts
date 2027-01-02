@@ -28,6 +28,20 @@ const predictors: Field = { key: "predictors", label: "Predictors", kind: "varia
 const references: Field = { key: "references", label: "Reference categories", kind: "levels", within: "predictors", takes: "model", help: "Every other category is compared with this one. A large category gives steadier estimates." };
 const interactions: Field = { key: "interactions", label: "Interactions (pairs of predictors)", kind: "pairs", help: "Each pair adds a product term. Both variables must also be predictors." };
 
+/** The fields of a "factors associated with" table, worded for its measure. */
+function factorFields(many: string): Field[] {
+  return [{ key: "outcome", label: "Outcome (yes/no)", kind: "variable", filter: "binary", required: true }, { key: "event", label: "Answer counted as having the outcome", kind: "level", levelOf: "outcome" },
+    { key: "factors", label: "Factors (one row each)", kind: "variables", filter: "any", required: true, minItems: 1 },
+    { key: "adjusted", label: "Adjust for these factors together (optional)", kind: "variables", filter: "any", within: "factors", help: `Leave empty for crude ${many} only.` },
+    { key: "asCategorical", label: "Treat as categories", kind: "variables", filter: "measurement", within: "factors", more: true, help: "Text, nominal, ordinal and two-valued variables are categories automatically. Other numbers get one estimate per unit." },
+    { key: "references", label: "Reference categories", kind: "levels", within: "factors", takes: "table", help: `Every other category is compared with this one. A large category gives steadier ${many}.` },
+    { key: "medianVars", label: "Show as median [Q1, Q3] instead of mean (SD)", kind: "variables", filter: "measurement", within: "factors", more: true },
+    { key: "percent", label: "Percentages", kind: "select", more: true, default: "row", options: [{ value: "row", label: "Of each row (how common the outcome is in each category)" }, { value: "column", label: "Of each column (who is in each outcome group)" }] },
+    { key: "rows", label: "People used", kind: "select", more: true, default: "available", options: [{ value: "available", label: "Everyone with the factor recorded (crude), complete data (adjusted)" }, { value: "same", label: "The same people for crude and adjusted" }] },
+    { key: "cutoff", label: "Crude p-value cut-off used to choose them (optional)", kind: "number", min: 0, max: 1, more: true, help: "Only for the methods text, for example 0.2. It does not choose factors by itself." },
+    { key: "decimals", label: "Decimal places", kind: "number", default: 2, min: 0, max: 4, more: true }, { ...conf, more: true }];
+}
+
 export const METHODS: MethodDef[] = [
   { id: "describe", label: "Descriptive statistics", category: "Describe", tier: "basic",
     summary: "Mean, SD, median, quartiles, range, skewness, kurtosis and a CI for the mean, overall or by group.",
@@ -112,6 +126,28 @@ export const METHODS: MethodDef[] = [
       { key: "rows", label: "People used", kind: "select", more: true, default: "available", options: [{ value: "available", label: "Everyone with the factor recorded (crude), complete data (adjusted)" }, { value: "same", label: "The same people for crude and adjusted" }] },
       { key: "cutoff", label: "Crude p-value cut-off used to choose them (optional)", kind: "number", min: 0, max: 1, more: true, help: "Only for the methods text, for example 0.2. It does not choose factors by itself." },
       { key: "decimals", label: "Decimal places", kind: "number", default: 2, min: 0, max: 4, more: true }, { ...conf, more: true }] },
+  { id: "prevalence_ratios", label: "Factors associated with an outcome: prevalence ratios", category: "Regression", tier: "standard",
+    summary: "The same table with prevalence (risk) ratios instead of odds ratios: Poisson regression with robust standard errors, crude and adjusted side by side. For a common outcome in a cross-sectional or cohort study.",
+    assumptions: ["The outcome has two values.", "Each row is a different person. Two eyes of one person, repeated visits or matched pairs need GEE.", "For a number, the log of the prevalence changes in a straight line.", "About 10 events for each coefficient in the adjusted model.", "Prevalence ratios suit a common outcome; for a rare one they are close to odds ratios."],
+    fields: factorFields("prevalence ratios") },
+  { id: "factors_continuous", label: "Factors associated with a continuous outcome", category: "Regression", tier: "standard",
+    summary: "One table for a measurement such as a score: the mean (SD) in each category, crude differences in means, and adjusted differences from a multiple linear regression beside them.",
+    assumptions: ["The outcome is a measurement.", "Each row is a different person.", "The residuals are roughly normal with the same spread everywhere.", "For a number, the mean outcome changes in a straight line.", "About 10 people for each coefficient in the adjusted model."],
+    fields: [{ key: "outcome", label: "Outcome (a measurement)", kind: "variable", filter: "measurement", required: true }, ...factorFields("differences in means").filter((f) => !["event", "outcome", "percent", "medianVars"].includes(f.key))] },
+  { id: "hazard_ratios", label: "Factors associated with time to an event", category: "Survival", tier: "advanced",
+    summary: "One table for follow-up data: events n (%) in each category, crude hazard ratios and adjusted hazard ratios from a Cox model beside them, with the log-rank test and a check of proportional hazards.",
+    assumptions: ["Censoring is unrelated to the outcome.", "Hazards are proportional over follow-up.", "For a number, the log-hazard changes in a straight line.", "About 10 events for each coefficient in the adjusted model."],
+    fields: [{ key: "outcome", label: "Event (yes/no)", kind: "variable", filter: "binary", required: true }, { key: "event", label: "Answer counted as the event", kind: "level", levelOf: "outcome" },
+      { key: "time", label: "Follow-up time", kind: "variable", filter: "numeric", required: true }, ...factorFields("hazard ratios").filter((f) => !["event", "outcome", "percent", "medianVars"].includes(f.key))] },
+  { id: "diagnostic_compare", label: "Several diagnostic tests side by side", category: "Diagnostic", tier: "standard",
+    summary: "One row for each test against the same reference standard: sensitivity, specificity, predictive values and accuracy with Wilson CIs, and the AUC with DeLong CIs.",
+    assumptions: ["The reference standard is correct.", "Predictive values depend on how common the condition is in this sample.", "A measurement gets an AUC only; make a yes/no column at a cut-off for its sensitivity."],
+    fields: [{ key: "reference", label: "Reference standard", kind: "variable", filter: "binary", required: true }, { key: "diseased", label: "Condition present level", kind: "level", levelOf: "reference" },
+      { key: "tests", label: "Tests (one row each)", kind: "variables", filter: "any", required: true, minItems: 1 },
+      { key: "positives", label: "Answer counted as a positive result", kind: "levels", within: "tests", takes: "unclear", help: "For tests that are not written as yes or no." },
+      { key: "lowerIsPositive", label: "Lower values mean a positive result", kind: "variables", filter: "measurement", within: "tests", more: true },
+      { key: "rows", label: "People used", kind: "select", more: true, default: "available", options: [{ value: "available", label: "Everyone with that test recorded" }, { value: "same", label: "The same people for every test" }] },
+      { key: "decimals", label: "Decimal places", kind: "number", default: 1, min: 0, max: 3, more: true }, { ...conf, more: true }] },
   { id: "linear_regression", label: "Linear regression", category: "Regression", tier: "standard",
     summary: "Multiple linear regression with categorical predictors, references, interactions and polynomial terms. Coefficients with CIs, standardized coefficients, R-squared, F test, VIF, Breusch-Pagan, Cook's distance and residual plots. Optional HC3 robust standard errors.",
     assumptions: ["Linearity: the outcome changes linearly with each continuous predictor (check the residual plot).", "Independent errors.", "Constant variance of residuals (homoscedasticity); if violated, use robust SEs.", "Residuals approximately normal for small samples.", "No perfect multicollinearity; VIF above 5 to 10 signals a problem."],
