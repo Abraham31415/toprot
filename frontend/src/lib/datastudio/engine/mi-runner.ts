@@ -7,7 +7,7 @@ import { fitGlm } from "./glm";
 import { imputeChained, rubin, type ImputeKind, type Pooled } from "./mice";
 import { buildDesign, logistic, ols } from "./regression";
 import { coxPH } from "./survival";
-import { label, pct, s, type Ctx, type Out } from "./kit";
+import { label, pct, predSpecs, s, type Ctx, type Out } from "./kit";
 import { colIndex, isMissing, nRows, type Dataset } from "../types";
 
 type Analysis = "linear_regression" | "logistic_regression" | "poisson" | "cox" | "mean" | "proportion";
@@ -18,7 +18,7 @@ const ANALYSIS_TEXT: Record<Analysis, string> = { linear_regression: "linear reg
 
 /** One analysis on one dataset, on its complete cases: the estimates on the scale they are pooled on, and their variances. */
 function fitOnce(d: Dataset, a: Analysis, p: Ctx["p"], eventLevel: string | null): Fit {
-  const outcome = s(p.outcome), preds = ((p.predictors as string[]) ?? []).map((name) => ({ name }));
+  const outcome = s(p.outcome), preds = predSpecs(p);
   const yj = colIndex(d, outcome);
   if (a === "mean" || a === "proportion") {
     const v = d.variables[yj];

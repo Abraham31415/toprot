@@ -5,7 +5,7 @@ import { chi2Sf, normCdf, normPpf } from "@/lib/stats/dist";
 import { AnalysisError, excludedNote, fmt, levelLabel, levels } from "./common";
 import { gee, lmmRandomIntercept, type CorStruct, type GeeFamily } from "./clustered";
 import { buildDesign } from "./regression";
-import { s, type Ctx, type Out } from "./kit";
+import { predSpecs, s, type Ctx, type Out } from "./kit";
 import { colIndex, nRows } from "../types";
 
 const FAMILY_TEXT: Record<GeeFamily, string> = { gaussian: "linear", binomial: "logistic", poisson: "Poisson (log link)" };
@@ -28,7 +28,7 @@ export function runGee(c: Ctx): Out {
   const corstr = ((p.corstr as string) ?? "exchangeable") as CorStruct;
   const preds = (p.predictors as string[]) ?? [];
   if (preds.includes(clusterVar)) throw new AnalysisError(`"${clusterVar}" is the cluster variable, so it cannot also be a predictor.`);
-  const des = buildDesign(d, y, preds.map((name) => ({ name })), [], [], [clusterVar]);
+  const des = buildDesign(d, y, predSpecs(p), [], [], [clusterVar]);
   if (!des.rows.length) throw new AnalysisError("No rows are complete on the outcome, predictors and cluster variable.");
   const yj = colIndex(d, y);
   let yv: number[], event: string | null = null;
@@ -89,7 +89,7 @@ export function runMixedLinear(c: Ctx): Out {
   if (preds.includes(clusterVar)) throw new AnalysisError(`"${clusterVar}" is the cluster variable, so it cannot also be a predictor.`);
   const yj = colIndex(d, y);
   if (d.variables[yj].type !== "numeric") throw new AnalysisError(`${y} must be numeric for a linear mixed model.`);
-  const des = buildDesign(d, y, preds.map((name) => ({ name })), [], [], [clusterVar]);
+  const des = buildDesign(d, y, predSpecs(p), [], [], [clusterVar]);
   const yv = des.rows.map((i) => d.columns[yj][i] as number);
   const fit = lmmRandomIntercept(des.X, yv, clusterOf(c, des.rows));
   const z = normPpf(1 - (1 - conf) / 2), cl = Math.round(conf * 100);

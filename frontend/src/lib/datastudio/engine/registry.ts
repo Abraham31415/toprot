@@ -5,11 +5,17 @@
 import type { Tier } from "../entitlements";
 export type { Tier };
 
-export type FieldKind = "variable" | "variables" | "level" | "number" | "select" | "boolean" | "pairs";
-export type VarFilter = "numeric" | "categorical" | "binary" | "any" | "scale";
+export type FieldKind = "variable" | "variables" | "level" | "number" | "select" | "boolean" | "pairs" | "levels";
+export type VarFilter = "numeric" | "categorical" | "binary" | "any" | "scale" | "measurement";
 export type Field = {
   key: string; label: string; kind: FieldKind; required?: boolean; help?: string;
   filter?: VarFilter; levelOf?: string; options?: { value: string; label: string }[]; default?: unknown; min?: number; max?: number; minItems?: number;
+  /** Offers only the variables already chosen in this other field. For "levels": the variables to choose a category for. */
+  within?: string;
+  /** Kept under "More options", because most people leave it as it is. */
+  more?: boolean;
+  /** For "levels": which of them take one. "model": those a model codes as categories; "table": those a table shows as categories; "unclear": those not written as yes or no. */
+  takes?: "model" | "table" | "unclear";
 };
 
 export type MethodDef = {
@@ -19,6 +25,7 @@ export type MethodDef = {
 const conf: Field = { key: "conf", label: "Confidence level", kind: "select", options: [{ value: "0.9", label: "90%" }, { value: "0.95", label: "95%" }, { value: "0.99", label: "99%" }], default: "0.95" };
 const adjust: Field = { key: "adjust", label: "Multiple-comparison adjustment", kind: "select", default: "holm", options: [{ value: "none", label: "None" }, { value: "bonferroni", label: "Bonferroni" }, { value: "holm", label: "Holm" }, { value: "fdr_bh", label: "Benjamini-Hochberg (FDR)" }] };
 const predictors: Field = { key: "predictors", label: "Predictors", kind: "variables", filter: "any", required: true, minItems: 1, help: "Text and nominal variables are dummy-coded against a reference category (the lowest code or first alphabetically unless you choose one)." };
+const references: Field = { key: "references", label: "Reference categories", kind: "levels", within: "predictors", takes: "model", help: "Every other category is compared with this one. A large category gives steadier estimates." };
 const interactions: Field = { key: "interactions", label: "Interactions (pairs of predictors)", kind: "pairs", help: "Each pair adds a product term. Both variables must also be predictors." };
 
 export const METHODS: MethodDef[] = [
@@ -30,6 +37,12 @@ export const METHODS: MethodDef[] = [
     summary: "Counts, percentages, valid percentages and cumulative percentages, with value labels.",
     assumptions: ["Percentages of valid responses exclude missing values; the table shows both."],
     fields: [{ key: "variables", label: "Variables", kind: "variables", filter: "any", required: true, minItems: 1 }, { key: "ci", label: "Show 95% Wilson CI for each percentage", kind: "boolean", default: false }] },
+  { id: "findings_table", label: "Several yes/no variables in one table", category: "Describe", tier: "basic",
+    summary: "One row for each yes/no variable, such as a list of symptoms or findings, with n (%), overall and by group.",
+    assumptions: ["Percentages are of the people with an answer recorded.", "One person can have more than one, so the rows do not add up to 100%."],
+    fields: [{ key: "variables", label: "Yes/no variables (one row each)", kind: "variables", filter: "categorical", required: true, minItems: 1 }, { key: "by", label: "Columns: group by (optional)", kind: "variable", filter: "categorical" },
+      { key: "counted", label: "Answer to count", kind: "levels", within: "variables", takes: "unclear", help: "For variables that are not written as yes or no." },
+      { key: "order", label: "Order of the rows", kind: "select", default: "given", options: [{ value: "given", label: "As chosen" }, { value: "frequency", label: "Most common first" }] }, { key: "ci", label: "Show a Wilson confidence interval", kind: "boolean", default: false }, conf] },
   { id: "normality", label: "Normality check", category: "Describe", tier: "basic",
     summary: "Shapiro-Wilk test, skewness, kurtosis, histogram and normal Q-Q plot, overall or by group.",
     assumptions: ["With large samples the test flags trivial departures; judge the Q-Q plot too.", "Defined for 3 to 5000 observations per group."],
@@ -86,14 +99,27 @@ export const METHODS: MethodDef[] = [
     summary: "Pearson correlation between two variables after removing the linear effect of control variables.",
     assumptions: ["Relationships with the controls are linear.", "Complete-case analysis over all variables."],
     fields: [{ key: "x", label: "Variable 1", kind: "variable", filter: "numeric", required: true }, { key: "y", label: "Variable 2", kind: "variable", filter: "numeric", required: true }, { key: "controls", label: "Control for", kind: "variables", filter: "numeric", required: true, minItems: 1 }] },
+  { id: "associated_factors", label: "Factors associated with an outcome", category: "Regression", tier: "standard",
+    summary: "One table for a yes/no outcome: each factor with n (%) by outcome, crude odds ratio, p-value, and the adjusted odds ratio from a multivariable logistic model beside it.",
+    assumptions: ["The outcome has two values.", "Each row is a different person. Two eyes of one person, repeated visits or matched pairs need GEE.", "For a number, the log-odds change in a straight line.", "About 10 events for each coefficient in the adjusted model.", "Choosing factors by their crude p-value is common but can miss confounders. Keep those known to matter, such as age and sex."],
+    fields: [{ key: "outcome", label: "Outcome (yes/no)", kind: "variable", filter: "binary", required: true }, { key: "event", label: "Answer counted as having the outcome", kind: "level", levelOf: "outcome" },
+      { key: "factors", label: "Factors (one row each)", kind: "variables", filter: "any", required: true, minItems: 1 },
+      { key: "adjusted", label: "Adjust for these factors together (optional)", kind: "variables", filter: "any", within: "factors", help: "Leave empty for crude odds ratios only." },
+      { key: "asCategorical", label: "Treat as categories", kind: "variables", filter: "measurement", within: "factors", more: true, help: "Text, nominal, ordinal and two-valued variables are categories automatically. Other numbers get one odds ratio per unit." },
+      { key: "references", label: "Reference categories", kind: "levels", within: "factors", takes: "table", help: "Every other category is compared with this one. A large category gives steadier odds ratios." },
+      { key: "medianVars", label: "Show as median [Q1, Q3] instead of mean (SD)", kind: "variables", filter: "measurement", within: "factors", more: true },
+      { key: "percent", label: "Percentages", kind: "select", more: true, default: "row", options: [{ value: "row", label: "Of each row (how common the outcome is in each category)" }, { value: "column", label: "Of each column (who is in each outcome group)" }] },
+      { key: "rows", label: "People used", kind: "select", more: true, default: "available", options: [{ value: "available", label: "Everyone with the factor recorded (crude), complete data (adjusted)" }, { value: "same", label: "The same people for crude and adjusted" }] },
+      { key: "cutoff", label: "Crude p-value cut-off used to choose them (optional)", kind: "number", min: 0, max: 1, more: true, help: "Only for the methods text, for example 0.2. It does not choose factors by itself." },
+      { key: "decimals", label: "Decimal places", kind: "number", default: 2, min: 0, max: 4, more: true }, { ...conf, more: true }] },
   { id: "linear_regression", label: "Linear regression", category: "Regression", tier: "standard",
-    summary: "Multiple linear regression with categorical predictors, interactions and polynomial terms. Coefficients with CIs, standardized coefficients, R-squared, F test, VIF, Breusch-Pagan, Cook's distance and residual plots. Optional HC3 robust standard errors.",
+    summary: "Multiple linear regression with categorical predictors, references, interactions and polynomial terms. Coefficients with CIs, standardized coefficients, R-squared, F test, VIF, Breusch-Pagan, Cook's distance and residual plots. Optional HC3 robust standard errors.",
     assumptions: ["Linearity: the outcome changes linearly with each continuous predictor (check the residual plot).", "Independent errors.", "Constant variance of residuals (homoscedasticity); if violated, use robust SEs.", "Residuals approximately normal for small samples.", "No perfect multicollinearity; VIF above 5 to 10 signals a problem."],
-    fields: [{ key: "outcome", label: "Outcome", kind: "variable", filter: "scale", required: true }, predictors, interactions, { key: "polynomial", label: "Add squared term for", kind: "variables", filter: "numeric" }, { key: "robust", label: "Robust (HC3) standard errors", kind: "boolean", default: false }, conf] },
+    fields: [{ key: "outcome", label: "Outcome", kind: "variable", filter: "scale", required: true }, predictors, references, interactions, { key: "polynomial", label: "Add squared term for", kind: "variables", filter: "numeric" }, { key: "robust", label: "Robust (HC3) standard errors", kind: "boolean", default: false }, conf] },
   { id: "logistic_regression", label: "Binary logistic regression", category: "Regression", tier: "standard",
     summary: "Odds ratios with CIs, likelihood-ratio test, pseudo-R-squared, AIC, Hosmer-Lemeshow, ROC curve and AUC, classification table, and checks for separation and too few events per variable.",
     assumptions: ["The outcome is binary.", "Observations are independent.", "The log-odds change linearly with each continuous predictor.", "Enough events: about 10 or more events per estimated coefficient is a common rule of thumb.", "No complete separation (a predictor that perfectly predicts the outcome)."],
-    fields: [{ key: "outcome", label: "Outcome (binary)", kind: "variable", filter: "binary", required: true }, { key: "event", label: "Event level (coded as 1)", kind: "level", levelOf: "outcome" }, predictors, interactions, conf] },
+    fields: [{ key: "outcome", label: "Outcome (binary)", kind: "variable", filter: "binary", required: true }, { key: "event", label: "Event level (coded as 1)", kind: "level", levelOf: "outcome" }, predictors, references, interactions, conf] },
   { id: "risk_2x2", label: "Risk and odds ratios (2x2)", category: "Epidemiology", tier: "standard",
     summary: "Risk in exposed and unexposed, risk ratio, odds ratio, risk difference, attributable fractions and NNT/NNH, with CIs.",
     assumptions: ["Risk ratios and risk differences need cohort or trial data; in a case-control study only the odds ratio is valid.", "A 0.5 correction is added to every cell when any cell is zero."],
@@ -117,7 +143,7 @@ export const METHODS: MethodDef[] = [
   { id: "cox", label: "Cox proportional hazards", category: "Survival", tier: "advanced",
     summary: "Hazard ratios with CIs (Breslow ties), likelihood-ratio test, Harrell's C-index and a proportional-hazards test from Schoenfeld residuals.",
     assumptions: ["Proportional hazards: each hazard ratio is constant over time. Tested with Schoenfeld residuals (as R cox.zph); the residual plots show any drift.", "Non-informative censoring.", "About 10 or more events per coefficient."],
-    fields: [{ key: "time", label: "Follow-up time", kind: "variable", filter: "numeric", required: true }, { key: "event", label: "Event indicator (1 = event, 0 = censored)", kind: "variable", filter: "binary", required: true }, predictors, conf] },
+    fields: [{ key: "time", label: "Follow-up time", kind: "variable", filter: "numeric", required: true }, { key: "event", label: "Event indicator (1 = event, 0 = censored)", kind: "variable", filter: "binary", required: true }, predictors, references, conf] },
   { id: "mantel_haenszel", label: "Stratified analysis (Mantel-Haenszel)", category: "Epidemiology", tier: "advanced",
     summary: "Crude and stratum-specific odds ratios, the Mantel-Haenszel adjusted odds ratio, the MH test and the Breslow-Day test for effect modification.",
     assumptions: ["Each stratum is a 2x2 table of a binary exposure and a binary outcome.", "If Breslow-Day suggests heterogeneity, report stratum-specific estimates rather than one adjusted estimate."],
@@ -136,6 +162,7 @@ export const METHODS: MethodDef[] = [
     fields: [{ key: "variables", label: "Rows of the table", kind: "variables", filter: "any", required: true, minItems: 1 }, { key: "by", label: "Columns: group by (optional)", kind: "variable", filter: "categorical" },
       { key: "medianVars", label: "Show as median [Q1, Q3] instead of mean (SD)", kind: "variables", filter: "numeric", help: "Use for skewed continuous variables." },
       { key: "asCategorical", label: "Treat as categorical (n, %)", kind: "variables", filter: "any", help: "Text, nominal, ordinal and two-valued variables are categorical automatically." },
+      { key: "percent", label: "Percentages", kind: "select", options: [{ value: "column", label: "Of each column (who is in each group)" }, { value: "row", label: "Of each row (how each category is split between the groups)" }], help: "Row percentages need a group." },
       { key: "pvalues", label: "Add p-values (test named per row)", kind: "boolean", default: false }, { key: "decimals", label: "Decimal places", kind: "number", default: 1, min: 0, max: 4 }] },
   { id: "anova_factorial", label: "Factorial ANOVA and ANCOVA", category: "Compare groups", tier: "standard",
     summary: "Two-way and higher factorial ANOVA, with optional covariates (ANCOVA). Type II or Type III sums of squares, interaction terms, partial eta-squared, cell statistics, Levene's test, a homogeneity-of-slopes check for ANCOVA, and estimated marginal means with Tukey or Bonferroni pairwise comparisons.",
@@ -148,16 +175,16 @@ export const METHODS: MethodDef[] = [
     summary: "Generalized linear models with a log link for counts (Poisson, negative binomial) and positive skewed outcomes (gamma). Rate ratios with CIs, offsets for person-time, robust (sandwich) standard errors, overdispersion checks, deviance and AIC.",
     assumptions: ["Observations are independent.", "Poisson: the variance equals the mean; check overdispersion and switch to negative binomial if it is present.", "The log of the expected outcome is linear in each continuous predictor.", "Gamma: the outcome is strictly positive and its SD grows in proportion to its mean."],
     fields: [{ key: "outcome", label: "Outcome", kind: "variable", filter: "scale", required: true }, { key: "family", label: "Model", kind: "select", default: "poisson", options: [{ value: "poisson", label: "Poisson (counts)" }, { value: "negbin", label: "Negative binomial NB2 (overdispersed counts)" }, { value: "gamma", label: "Gamma, log link (positive, right-skewed values)" }] },
-      predictors, interactions, { key: "exposure", label: "Exposure or person-time (optional offset)", kind: "variable", filter: "numeric", help: "Its logarithm is used as an offset, so coefficients describe rates per unit of exposure." },
+      predictors, references, interactions, { key: "exposure", label: "Exposure or person-time (optional offset)", kind: "variable", filter: "numeric", help: "Its logarithm is used as an offset, so coefficients describe rates per unit of exposure." },
       { key: "robust", label: "Robust (sandwich) standard errors", kind: "boolean", default: false }, conf] },
   { id: "multinomial_logistic", label: "Multinomial logistic regression", category: "Regression", tier: "standard",
     summary: "Models an outcome with three or more unordered categories. Relative risk ratios for each category against a reference, joint Wald tests per term, likelihood-ratio test, pseudo-R-squared and AIC.",
     assumptions: ["Observations are independent.", "Independence of irrelevant alternatives.", "Enough observations in every outcome category (about 10 per predictor column)."],
-    fields: [{ key: "outcome", label: "Outcome (3 or more categories)", kind: "variable", filter: "categorical", required: true }, { key: "reference", label: "Reference category", kind: "level", levelOf: "outcome" }, predictors, conf] },
+    fields: [{ key: "outcome", label: "Outcome (3 or more categories)", kind: "variable", filter: "categorical", required: true }, { key: "reference", label: "Reference category", kind: "level", levelOf: "outcome" }, predictors, references, conf] },
   { id: "ordinal_logistic", label: "Ordinal logistic regression", category: "Regression", tier: "standard",
     summary: "Proportional-odds (cumulative logit) model for ordered categories such as severity grades or Likert items: cumulative odds ratios, thresholds, likelihood-ratio test and a check of the proportional-odds assumption.",
     assumptions: ["The outcome categories are ordered (numeric codes ascending, or text in alphabetical order).", "Proportional odds: each predictor has the same effect at every cut point (checked informally).", "Observations are independent."],
-    fields: [{ key: "outcome", label: "Outcome (ordered categories)", kind: "variable", filter: "categorical", required: true }, predictors, conf] },
+    fields: [{ key: "outcome", label: "Outcome (ordered categories)", kind: "variable", filter: "categorical", required: true }, predictors, references, conf] },
   { id: "pca", label: "Principal component analysis", category: "Multivariate", tier: "advanced",
     summary: "PCA of standardized variables: eigenvalues, explained variance, loadings, communalities, a scree plot, Bartlett's test and the KMO measure.",
     assumptions: ["Variables are continuous and related linearly.", "Enough observations: 5 to 10 per variable is a common guide.", "PCA summarises variance; it is not a model of latent factors (that is factor analysis)."],
@@ -180,7 +207,7 @@ export const METHODS: MethodDef[] = [
       { key: "outcome", label: "Outcome (the event, 1 = event, for Cox)", kind: "variable", filter: "any", required: true },
       { key: "event", label: "Outcome level counted as the event (logistic, proportion)", kind: "level", levelOf: "outcome" },
       { key: "time", label: "Follow-up time (Cox only)", kind: "variable", filter: "numeric" },
-      { key: "predictors", label: "Predictors (models)", kind: "variables", filter: "any", help: "Text and nominal variables are dummy-coded against their first category." },
+      { key: "predictors", label: "Predictors (models)", kind: "variables", filter: "any", help: "Text and nominal variables are dummy-coded against a reference category." }, references,
       { key: "auxiliary", label: "Helper variables (used only to fill gaps)", kind: "variables", filter: "any", help: "Variables that predict the missing values or whether they are missing make the imputation better. They are not in the analysis." },
       { key: "m", label: "Imputations", kind: "number", default: 20, min: 2, max: 100 },
       { key: "iterations", label: "Rounds per imputation", kind: "number", default: 10, min: 1, max: 50 },
@@ -192,7 +219,7 @@ export const METHODS: MethodDef[] = [
       { key: "family", label: "Model", kind: "select", default: "binomial", options: [{ value: "binomial", label: "Logistic (yes/no outcome)" }, { value: "gaussian", label: "Linear (continuous outcome)" }, { value: "poisson", label: "Poisson (count outcome)" }] },
       { key: "outcome", label: "Outcome", kind: "variable", filter: "any", required: true },
       { key: "event", label: "Outcome level counted as the event (logistic)", kind: "level", levelOf: "outcome" },
-      { key: "predictors", label: "Predictors", kind: "variables", filter: "any", help: "Text and nominal variables are dummy-coded against their first category." },
+      { key: "predictors", label: "Predictors", kind: "variables", filter: "any", help: "Text and nominal variables are dummy-coded against a reference category." }, references,
       { key: "cluster", label: "Cluster (for example the patient ID)", kind: "variable", filter: "any", required: true, help: "Rows with the same value belong together, such as the two eyes of one patient." },
       { key: "corstr", label: "Working correlation", kind: "select", default: "exchangeable", options: [{ value: "exchangeable", label: "Exchangeable (same correlation within a cluster)" }, { value: "independence", label: "Independence" }] }, conf] },
   { id: "mixed_linear", label: "Linear mixed model (random intercept)", category: "Regression", tier: "advanced",
@@ -200,7 +227,7 @@ export const METHODS: MethodDef[] = [
     assumptions: ["Residuals and cluster effects are roughly normal with constant variance.", "Clusters are independent of each other.", "Missing rows are dropped (complete cases)."],
     fields: [
       { key: "outcome", label: "Outcome (continuous)", kind: "variable", filter: "numeric", required: true },
-      { key: "predictors", label: "Predictors (fixed effects)", kind: "variables", filter: "any", help: "Text and nominal variables are dummy-coded against their first category." },
+      { key: "predictors", label: "Predictors (fixed effects)", kind: "variables", filter: "any", help: "Text and nominal variables are dummy-coded against a reference category." }, references,
       { key: "cluster", label: "Cluster (for example the patient ID)", kind: "variable", filter: "any", required: true, help: "Each value gets its own random intercept." }, conf] },
   { id: "standardization", label: "Age standardisation and SMR", category: "Epidemiology", tier: "standard",
     summary: "Direct standardisation (standardized rates with Fay-Feuer CIs) and indirect standardisation (SMRs with exact Poisson CIs) across strata such as age groups, from counts and person-time in the dataset.",

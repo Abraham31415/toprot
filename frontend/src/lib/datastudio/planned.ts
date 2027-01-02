@@ -21,6 +21,8 @@ const LEGACY: Record<string, string> = {
   "correlation": "correlation",
   "linear regression": "linear_regression",
   "logistic regression": "logistic_regression",
+  "bivariate and multivariable analysis": "associated_factors",
+  "bivariate and multivariable logistic regression": "associated_factors",
   "poisson regression": "glm",
   "kaplan-meier and log-rank test": "kaplan_meier",
   "cox regression": "cox",
@@ -49,7 +51,7 @@ export function prefillParams(methodId: string, outcome: string | null, exposure
   const set = (k: string, v: unknown) => { if (v !== undefined && !(Array.isArray(v) && !v.length)) p[k] = v; };
   switch (methodId) {
     case "describe": case "table1": set("variables", o ? [o] : []); set("by", e); break;
-    case "frequencies": set("variables", both); break;
+    case "frequencies": case "findings_table": set("variables", both); break;
     case "normality": set("variable", o); set("by", e); break;
     case "crosstab": set("row", e); set("col", o); break;
     case "ttest_one": case "bootstrap_ci": set("variable", o); break;
@@ -58,6 +60,7 @@ export function prefillParams(methodId: string, outcome: string | null, exposure
     case "correlation": case "friedman": case "cochran_q": case "reliability": case "pca": set("variables", both); break;
     case "partial_correlation": set("y", o); set("x", e); break;
     case "linear_regression": case "logistic_regression": case "glm": case "multinomial_logistic": case "ordinal_logistic": set("outcome", o); set("predictors", e ? [e] : []); break;
+    case "associated_factors": set("outcome", o); set("factors", e ? [e] : []); break;
     case "anova_factorial": set("outcome", o); set("factors", e ? [e] : []); break;
     case "risk_2x2": case "mantel_haenszel": set("outcome", o); set("exposure", e); break;
     case "diagnostic": set("reference", o); set("test", e); break;

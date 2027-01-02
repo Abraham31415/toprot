@@ -45,6 +45,8 @@ describe("every registered method runs on suitable data", () => {
     correlation: { variables: ["y", "age", "pre"], method: "kendall" }, partial_correlation: { x: "y", y: "pre", controls: ["age"] },
     linear_regression: { outcome: "y", predictors: ["age", "sex", "group"], interactions: [["age", "sex"]], polynomial: ["age"], robust: true },
     logistic_regression: { outcome: "event", event: "1", predictors: ["age", "group"] },
+    associated_factors: { outcome: "event", factors: ["age", "sex", "group", "grade"], adjusted: ["sex", "group"], medianVars: ["age"], cutoff: 0.2 },
+    findings_table: { variables: ["sex", "event", "rater1"], by: "group", ci: true },
     risk_2x2: { exposure: "sex", exposed: "1", outcome: "event", event: "1" }, diagnostic: { test: "rater1", testPositive: "1", reference: "sex", diseased: "1" },
     roc: { score: "y", reference: "sex", diseased: "1" }, kappa: { a: "sex", b: "rater1" },
     kaplan_meier: { time: "time", event: "event", group: "sex", at: 5 }, cox: { time: "time", event: "event", predictors: ["sex", "age"] },

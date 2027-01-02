@@ -18,10 +18,9 @@ import { multinomialLogit, ordinalLogit } from "./multicat";
 import { buildDesign, logistic, ols, waldF } from "./regression";
 import { bootstrapCi, pca, permutationTest, type BootStat } from "./resample";
 import { directStandardize, indirectStandardize, type Stratum } from "./standardize";
-import { label, normalityAssumption, s, type Ctx, type Out } from "./kit";
+import { label, normalityAssumption, predSpecs, s, type Ctx, type Out } from "./kit";
 
 const cl = (conf: number) => `${Math.round(conf * 100)}%`;
-const predSpecs = (p: Ctx["p"]) => ((p.predictors as string[]) ?? []).map((name) => ({ name }));
 function seedOf(v: unknown): number {
   const n = Math.round(Number(v ?? 20261124));
   if (!Number.isFinite(n) || n < 0 || n > 2147483647) throw new AnalysisError("The random seed must be a whole number between 0 and 2147483647.");
@@ -34,7 +33,7 @@ function runTable1(c: Ctx): Out {
   const { d, p } = c;
   const names = p.variables as string[], by = p.by as string | undefined;
   const medianSet = new Set((p.medianVars as string[]) ?? []), catSet = new Set((p.asCategorical as string[]) ?? []);
-  const dp = Math.round((p.decimals as number) ?? 1), wantP = !!p.pvalues && !!by;
+  const dp = Math.round((p.decimals as number) ?? 1), rowPct = p.percent === "row" && !!by, wantP = !!p.pvalues && !!by;
   if (by && names.includes(by)) throw new AnalysisError(`"${by}" is the grouping variable, so it cannot also be a row of the table.`);
   const both = [...medianSet].find((n) => catSet.has(n));
   if (both) throw new AnalysisError(`"${both}" cannot be both summarised as a median and treated as categorical.`);
@@ -92,7 +91,7 @@ function runTable1(c: Ctx): Out {
       }
       if (pv !== null) c.key[`p_${name}`] = pv;
       body.push([`${lab}, n (%)`, ...blank, ...tail(pv, test)]);
-      distinct.forEach((l, k) => body.push([`   ${levelLabel(v, l)}`, ...counts.map((x) => (x.valid ? `${x.n[k]} (${f((100 * x.n[k]) / x.valid)}%)` : "-")), ...tail(null, null)]));
+      distinct.forEach((l, k) => body.push([`   ${levelLabel(v, l)}`, ...counts.map((x, g) => (rowPct ? (g ? `${x.n[k]} (${f((100 * x.n[k]) / counts[0].n[k])}%)` : String(x.n[k])) : x.valid ? `${x.n[k]} (${f((100 * x.n[k]) / x.valid)}%)` : "-")), ...tail(null, null)]));
     }
     const miss = cols.map((col) => col.rows.length - present(col.rows).length);
     if (miss[0] > 0) {
@@ -104,7 +103,7 @@ function runTable1(c: Ctx): Out {
       }
     }
   }
-  const notes = ["Continuous variables: mean (SD) or median [Q1, Q3] as chosen for each variable. Categorical variables: n (%); percentages exclude missing values, which are counted separately."];
+  const notes = [`Continuous variables: mean (SD) or median [Q1, Q3] as chosen for each variable. Categorical variables: n (%); ${rowPct ? "row percentages, which show how each category is split between the groups and " : "percentages "}exclude missing values, which are counted separately.`];
   if (wantP) notes.push(`p-values: ${[...testsUsed].join(", ")} as shown for each row. They are descriptive and unadjusted for multiple testing; in a randomised trial, baseline p-values are not recommended (CONSORT).`);
   c.tables.push({ title: by ? `Characteristics by ${label(d, by)}` : "Characteristics of the sample", columns: ["Characteristic", ...cols.map((col) => `${col.label} (N = ${col.rows.length})`), ...(wantP ? ["p", "Test"] : [])], rows: body, kinds: ["text", ...cols.map(() => "text" as const), ...(wantP ? (["p", "text"] as const) : [])], notes });
   if (smallExpected) c.warnings.push({ level: "warning", text: "Some chi-square tests have more than 20% of expected counts below 5, so their p-values may be inaccurate. Combine sparse categories." });

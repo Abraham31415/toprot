@@ -34,12 +34,12 @@ const list = (xs: string[], max = 6) => (xs.length <= max ? xs.join(", ") : `${x
 
 /** Words in a protocol's analysis plan that name a method, and the Data Studio methods that would carry it out. */
 const PLAN_METHODS: { pattern: RegExp; label: string; methods: string[] }[] = [
-  { pattern: /logistic regression/i, label: "logistic regression", methods: ["logistic_regression"] },
+  { pattern: /logistic regression/i, label: "logistic regression", methods: ["logistic_regression", "associated_factors"] },
   { pattern: /linear regression|multiple regression/i, label: "linear regression", methods: ["linear_regression"] },
   { pattern: /cox|proportional hazards/i, label: "Cox regression", methods: ["cox"] },
   { pattern: /kaplan|log-?rank/i, label: "Kaplan-Meier or log-rank", methods: ["kaplan_meier"] },
-  { pattern: /chi-?square|chi2|χ²/i, label: "chi-square test", methods: ["crosstab"] },
-  { pattern: /fisher'?s exact/i, label: "Fisher's exact test", methods: ["crosstab"] },
+  { pattern: /chi-?square|chi2|χ²/i, label: "chi-square test", methods: ["crosstab", "associated_factors"] },
+  { pattern: /fisher'?s exact/i, label: "Fisher's exact test", methods: ["crosstab", "associated_factors"] },
   { pattern: /\bt-?test/i, label: "t-test", methods: ["ttest_ind", "ttest_paired", "ttest_one"] },
   { pattern: /\banova\b/i, label: "ANOVA", methods: ["anova_oneway", "anova_factorial"] },
   { pattern: /mann-?whitney|wilcoxon rank-?sum/i, label: "Mann-Whitney test", methods: ["mannwhitney"] },

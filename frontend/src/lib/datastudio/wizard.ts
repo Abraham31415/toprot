@@ -80,6 +80,7 @@ export function suggest(a: WizardAnswers): Suggestion[] {
         else {
           add("crosstab", "Cross-tabulation with chi-square (or Fisher's exact test)", "Compares proportions between independent groups.", ["Use Fisher's exact test when expected counts are small (shown automatically for 2x2 tables)."], true);
           if (a.outcome === "binary" && g === 2) add("risk_2x2", "Risk ratio, odds ratio and risk difference", "Quantifies the size of the difference, not just whether one exists.", a.design === "case_control" ? ["In a case-control study only the odds ratio is valid."] : []);
+          if (a.confounders && a.outcome === "binary") add("associated_factors", "Factors associated with an outcome", "One table with n (%), crude and adjusted odds ratios side by side.", ["Needs about 10 events per coefficient in the adjusted model."]);
           if (a.confounders && a.outcome === "binary") add("logistic_regression", "Logistic regression", "Adjusts for confounders.", ["Needs about 10 events per coefficient."]);
           if (a.confounders && a.outcome === "nominal") add("multinomial_logistic", "Multinomial logistic regression", "Adjusted comparison of an outcome with several unordered categories.");
           if (a.outcome === "binary" && (a.design === "cohort" || a.design === "cross_sectional")) add("standardization", "Age-standardised rates or SMR", "Compares event rates between populations with different age structures.", ["Needs events and population (or person-time) by age group."]);
@@ -101,7 +102,10 @@ export function suggest(a: WizardAnswers): Suggestion[] {
       break;
     case "predict":
       if (a.outcome === "continuous") add("linear_regression", "Multiple linear regression", "Models a continuous outcome from several predictors.", ["Check residual plots, VIF and influential points."], true);
-      else if (a.outcome === "binary") add("logistic_regression", "Binary logistic regression", "Models the odds of a binary outcome.", ["About 10 events per coefficient; check for separation."], true);
+      else if (a.outcome === "binary") {
+        add("logistic_regression", "Binary logistic regression", "Models the odds of a binary outcome.", ["About 10 events per coefficient; check for separation."], true);
+        add("associated_factors", "Factors associated with an outcome", "For a results table: each factor on its own, then the chosen factors adjusted for each other.", ["About 10 events per coefficient in the adjusted model."]);
+      }
       else if (a.outcome === "time_to_event") add("cox", "Cox proportional hazards regression", "Models time to an event with censoring.", ["Check the proportional hazards assumption."], true);
       else if (a.outcome === "count") add("glm", "Poisson or negative binomial regression", "Count outcomes need a count model; rates use person-time as an offset.", ["Start with Poisson and check overdispersion; switch to negative binomial (or robust SEs) if the variance exceeds the mean."], true);
       else if (a.outcome === "ordinal") add("ordinal_logistic", "Ordinal (proportional-odds) logistic regression", "Ordered categories such as severity grades or Likert items.", ["Check the proportional-odds assumption; if it fails, consider multinomial regression."], true);

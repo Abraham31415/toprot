@@ -98,6 +98,9 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
   L.push("");
   const dropna = (cols: string[]) => `d = df[${pyList(cols)}].dropna()`;
   const Q = (n: string) => `Q(${py(n)})`;
+  // A predictor with the reference category chosen for it. Numbers are compared as numbers, as pandas reads them.
+  const refs = (p.references as Record<string, string> | undefined) ?? {};
+  const T = (n: string) => (refs[n] === undefined ? Q(n) : `C(${Q(n)}, Treatment(reference=${opts.variables?.find((v) => v.name === n)?.type === "numeric" ? Number(refs[n]) : py(refs[n])}))`);
   switch (opts.method) {
     case "describe": L.push(`print(df[${pyList(p.variables as string[])}].describe())`, ...(p.by ? [`print(df.groupby(${s("by")})[${pyList(p.variables as string[])}].describe())`] : []), `print(df[${pyList(p.variables as string[])}].skew(), df[${pyList(p.variables as string[])}].kurt())`); break;
     case "frequencies": for (const v of p.variables as string[]) L.push(`print(df[${py(v)}].value_counts(dropna=False).sort_index())`); break;
@@ -113,15 +116,40 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
     case "friedman": L.push(dropna(p.variables as string[]), `print(st.friedmanchisquare(*[d[c] for c in ${pyList(p.variables as string[])}]))`); break;
     case "correlation": L.push(`print(df[${pyList(p.variables as string[])}].corr(method=${s("method")}))`); break;
     case "linear_regression": {
-      const terms = [...(p.predictors as string[]).map(Q), ...((p.polynomial as string[]) ?? []).map((v) => `I(${Q(v)}**2)`), ...((p.interactions as [string, string][]) ?? []).map(([a, b]) => `${Q(a)}:${Q(b)}`)];
+      const terms = [...(p.predictors as string[]).map(T), ...((p.polynomial as string[]) ?? []).map((v) => `I(${Q(v)}**2)`), ...((p.interactions as [string, string][]) ?? []).map(([a, b]) => `${T(a)}:${T(b)}`)];
       L.push(`# Text and nominal predictors: wrap them in C(...) to treat them as categorical, e.g. C(Q("group"), Treatment(reference="a")).`, `m = smf.ols(${py(`${Q(String(p.outcome))} ~ ${terms.join(" + ")}`)}, data=df).fit(${p.robust ? 'cov_type="HC3"' : ""})`, `print(m.summary())`); break;
     }
     case "logistic_regression": {
-      const terms = [...(p.predictors as string[]).map(Q), ...((p.interactions as [string, string][]) ?? []).map(([a, b]) => `${Q(a)}:${Q(b)}`)];
+      const terms = [...(p.predictors as string[]).map(T), ...((p.interactions as [string, string][]) ?? []).map(([a, b]) => `${T(a)}:${T(b)}`)];
       L.push(`df["_event"] = (df[${s("outcome")}].astype(str) == ${p.event !== undefined ? s("event") : "None"}).astype(float).where(df[${s("outcome")}].notna())`, `m = smf.logit(${py(`_event ~ ${terms.join(" + ")}`)}, data=df).fit()`, `print(m.summary())`, `print(np.exp(m.params), np.exp(m.conf_int(alpha=${(1 - conf).toFixed(3)})))`); break;
     }
+    case "associated_factors": {
+      const factors = p.factors as string[], adj = (p.adjusted as string[]) ?? [], forced = (p.asCategorical as string[]) ?? [];
+      const category = (n: string) => { const v = opts.variables?.find((x) => x.name === n); return forced.includes(n) || refs[n] !== undefined || (v ? v.type !== "numeric" || v.measure !== "scale" : false); };
+      const yes = p.event !== undefined ? s("event") : `str(sorted(df[${s("outcome")}].dropna().unique())[-1])`;
+      L.push(`df["_event"] = (df[${s("outcome")}].astype(str).str.replace(r"\\.0$", "", regex=True) == ${yes}).astype(float).where(df[${s("outcome")}].notna())`,
+        `factors, adjusted = ${pyList(factors)}, ${pyList(adj)}`, `categories = set(${pyList(factors.filter(category))}) | {f for f in factors if df[f].nunique() == 2 or df[f].dtype == object}`,
+        `references = {${factors.filter((n) => refs[n] !== undefined).map((n) => `${py(n)}: ${opts.variables?.find((v) => v.name === n)?.type === "numeric" ? Number(refs[n]) : py(refs[n])}`).join(", ")}}`,
+        `term = lambda f: f'C(Q("{f}"), Treatment(reference={references.get(f, sorted(df[f].dropna().unique())[0])!r}))' if f in categories else f'Q("{f}")'`,
+        ...(p.rows === "same" ? [`df = df.dropna(subset=["_event"] + ${adj.length ? "adjusted" : "factors"})  # the same people for crude and adjusted`] : []),
+        `def odds(m): return pd.concat([np.exp(m.params), np.exp(m.conf_int(alpha=${(1 - conf).toFixed(3)})), m.pvalues], axis=1).iloc[1:].set_axis(["OR", "lower", "upper", "p"], axis=1).to_string()`,
+        `for f in factors:  # each factor on its own`, `    d = df[["_event", f]].dropna()`,
+        `    if f in categories:`, `        tab = pd.crosstab(d[f], d["_event"]); chi2, pv, dof, expected = st.chi2_contingency(tab, correction=False)`, `        print(tab, "chi-square", chi2, "df", dof, "p", pv)`,
+        `        if (expected < 5).mean() > 0.2 or (expected < 1).any(): print("Small expected counts: ToProt reports Fisher's exact test", st.fisher_exact(tab) if tab.shape == (2, 2) else "(in R: fisher.test)")`,
+        `    try: print(odds(smf.logit("_event ~ " + term(f), data=d).fit(disp=0)))`, `    except Exception as e: print(f, "not estimable:", e)`,
+        ...(adj.length ? [`# All chosen factors together. ToProt first leaves out people in a category where everyone, or no one, has the outcome.`, `d = df[["_event"] + adjusted].dropna()`, `m = smf.logit("_event ~ " + " + ".join(term(f) for f in adjusted), data=d).fit(disp=0)`, `print(m.nobs, odds(m))`] : []));
+      break;
+    }
+    case "findings_table": {
+      const counted = (p.counted as Record<string, string>) ?? {};
+      L.push(`YES = {"yes", "y", "true", "present", "positive", "pos", "1", "1.0"}  # answers counted; others are in COUNTED`, `UNKNOWN = {"unknown", "not known", "don't know", "not examined", "not done", "not assessed", "not tested", "not recorded", "not applicable", "na", "n/a", "unsure", "not sure", "refused", "missing"}  # left out of n`, `COUNTED = ${`{${Object.entries(counted).map(([k, v]) => `${py(k)}: ${py(v)}`).join(", ")}}`}`,
+        ...(opts.variables?.some((v) => (p.variables as string[]).includes(v.name) && v.valueLabels) ? [`LABELS = {${opts.variables.filter((v) => (p.variables as string[]).includes(v.name) && v.valueLabels).map((v) => `${py(v.name)}: {${Object.entries(v.valueLabels!).map(([k, l]) => `${py(k)}: ${py(l)}`).join(", ")}}`).join(", ")}}`] : [`LABELS = {}`]),
+        `def read(v, x):  # True, False, or left out`, `    k = x.dropna().astype(str).str.replace(r"\\.0$", "", regex=True)`, `    if v in COUNTED: return k == COUNTED[v]`, `    k = k.map(lambda c: LABELS.get(v, {}).get(c, c)).str.strip().str.lower(); return k[~k.isin(UNKNOWN)].isin(YES)`,
+        `for name, g in [("All", df)]${p.by ? ` + [(str(k), g) for k, g in df.groupby(${s("by")})]` : ""}:`, `    for v in ${pyList(p.variables as string[])}:`, `        x = read(v, g[v]); n = int(x.sum())`, `        print(name, v, len(x), n, round(100 * n / len(x), 1) if len(x) else None)`);
+      break;
+    }
     case "gee": {
-      const fam = String(p.family ?? "binomial"), rhs = ((p.predictors as string[]) ?? []).map(Q).join(" + ") || "1";
+      const fam = String(p.family ?? "binomial"), rhs = ((p.predictors as string[]) ?? []).map(T).join(" + ") || "1";
       if (fam === "binomial") L.push(`df["_event"] = (df[${s("outcome")}].astype(str) == ${p.event !== undefined ? s("event") : "None"}).astype(float).where(df[${s("outcome")}].notna())`);
       const lhs = fam === "binomial" ? "_event" : Q(String(p.outcome));
       L.push(dropna([fam === "binomial" ? "_event" : String(p.outcome), ...((p.predictors as string[]) ?? []), String(p.cluster)]),
@@ -130,7 +158,7 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       break;
     }
     case "mixed_linear": {
-      const rhs = ((p.predictors as string[]) ?? []).map(Q).join(" + ") || "1";
+      const rhs = ((p.predictors as string[]) ?? []).map(T).join(" + ") || "1";
       L.push(dropna([String(p.outcome), ...((p.predictors as string[]) ?? []), String(p.cluster)]), `m = smf.mixedlm(${py(`${Q(String(p.outcome))} ~ ${rhs}`)}, d, groups=d[${s("cluster")}]).fit(reml=True)`, `print(m.summary())`,
         `tau2 = float(m.cov_re.iloc[0, 0]); print("between-cluster variance", tau2, "residual variance", m.scale, "ICC", tau2 / (tau2 + m.scale))`,
         `# ToProt's standard errors are lme4's (sigma² (X'V⁻¹X)⁻¹); statsmodels' differ slightly. In R: lme4::lmer(y ~ x + (1 | cluster), REML = TRUE).`);
@@ -154,7 +182,7 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       break;
     }
     case "kaplan_meier": L.push(`from statsmodels.duration.survfunc import SurvfuncRight, survdiff`, dropna([String(p.time), String(p.event), ...(p.group ? [String(p.group)] : [])]), `print(SurvfuncRight(d[${s("time")}], d[${s("event")}]).summary())`, ...(p.group ? [`print(survdiff(d[${s("time")}], d[${s("event")}], d[${s("group")}]))`] : [])); break;
-    case "cox": L.push(`from statsmodels.duration.hazard_regression import PHReg`, `m = PHReg.from_formula(${py(`${Q(String(p.time))} ~ ${(p.predictors as string[]).map(Q).join(" + ")}`)}, data=df.dropna(), status=df.dropna()[${s("event")}], ties="breslow").fit()`, `print(m.summary())`, `# Proportional-hazards test: in R, survival::cox.zph(coxph(..., ties = "breslow")) with the default Kaplan-Meier transform.`); break;
+    case "cox": L.push(`from statsmodels.duration.hazard_regression import PHReg`, `m = PHReg.from_formula(${py(`${Q(String(p.time))} ~ ${(p.predictors as string[]).map(T).join(" + ")}`)}, data=df.dropna(), status=df.dropna()[${s("event")}], ties="breslow").fit()`, `print(m.summary())`, `# Proportional-hazards test: in R, survival::cox.zph(coxph(..., ties = "breslow")) with the default Kaplan-Meier transform.`); break;
     case "kappa": L.push(`from statsmodels.stats.inter_rater import cohens_kappa`, dropna([String(p.a), String(p.b)]), `print(cohens_kappa(pd.crosstab(d[${s("a")}], d[${s("b")}])${p.weights && p.weights !== "none" ? `, wt=${s("weights")}` : ""}))`); break;
     case "table1": {
       const vars = p.variables as string[], med = (p.medianVars as string[]) ?? [], dp = Number(p.decimals ?? 1);
@@ -178,7 +206,7 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       break;
     }
     case "glm": {
-      const terms = [...(p.predictors as string[]).map(Q), ...((p.interactions as [string, string][]) ?? []).map(([a, b]) => `${Q(a)}:${Q(b)}`)];
+      const terms = [...(p.predictors as string[]).map(T), ...((p.interactions as [string, string][]) ?? []).map(([a, b]) => `${T(a)}:${T(b)}`)];
       const f = py(`${Q(String(p.outcome))} ~ ${terms.join(" + ")}`);
       const cols = [String(p.outcome), ...(p.predictors as string[]), ...(p.exposure ? [String(p.exposure)] : [])];
       L.push(dropna(cols), ...(p.exposure ? [`off = np.log(d[${s("exposure")}])`] : []));
@@ -192,7 +220,7 @@ export function pythonScript(opts: { datasetName: string; versionNo: number; che
       L.push(dropna([String(p.outcome), ...(p.predictors as string[])]), `# The reference category is the first in sorted order${p.reference !== undefined ? `; reorder so ${s("reference")} comes first` : ""}.`,
         `cats = sorted(d[${s("outcome")}].astype(str).unique())${p.reference !== undefined ? `\ncats.remove(${s("reference")}); cats.insert(0, ${s("reference")})` : ""}`,
         `d["_y"] = d[${s("outcome")}].astype(str).map({c: i for i, c in enumerate(cats)})`,
-        `m = smf.mnlogit(${py(`_y ~ ${(p.predictors as string[]).map(Q).join(" + ")}`)}, data=d).fit(method="newton")`, `print(m.summary())`, `print(np.exp(m.params))`);
+        `m = smf.mnlogit(${py(`_y ~ ${(p.predictors as string[]).map(T).join(" + ")}`)}, data=d).fit(method="newton")`, `print(m.summary())`, `print(np.exp(m.params))`);
       break;
     }
     case "ordinal_logistic": {

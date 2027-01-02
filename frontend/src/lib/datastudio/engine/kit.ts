@@ -10,6 +10,8 @@ export type Ctx = { d: Dataset; p: Params; conf: number; warnings: Warning[]; as
 export type Out = { title: string; methodsText: string; used: number; total: number };
 
 export const pct = (c: number) => `${(100 * c).toFixed(0)}%`;
+/** A model's predictors with the reference categories chosen for them. */
+export const predSpecs = (p: Params) => ((p.predictors as string[] | undefined) ?? []).map((name) => ({ name, reference: (p.references as Record<string, string> | undefined)?.[name] }));
 export const s = (x: unknown) => x as string;
 export const label = (d: Dataset, name: string) => { const v = d.variables.find((x) => x.name === name); return v?.label ? `${v.label} (${name})` : name; };
 

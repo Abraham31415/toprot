@@ -63,5 +63,10 @@ export function rolePrefill(methodId: string, roles: { outcome: string | null; e
     const predictors = [...new Set([...roles.exposures, ...roles.covariates])].filter((c) => c !== roles.outcome);
     if (predictors.length) p.predictors = predictors;
   }
+  // The protocol's exposures and covariates are the factors, and what the adjusted model holds.
+  if (methodId === "associated_factors") {
+    const factors = [...new Set([...roles.exposures, ...roles.covariates])].filter((c) => c !== roles.outcome);
+    if (factors.length) { p.factors = factors; p.adjusted = factors; }
+  }
   return p;
 }
