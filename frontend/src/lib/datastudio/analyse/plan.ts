@@ -1,0 +1,148 @@
+// "Analyse with AI": the plan AI returns, and what makes it safe to show. AI never computes a result. It names a Data Studio method and
+// columns for each objective, with a one-line reason; each proposal is turned into that method's settings and checked by the same
+// validateParams every run uses, so a column that is not there, or has the wrong kind of values, is refused with the reason. The numbers
+// come only from running the checked settings in ToProt's engine. Pure, for tests.
+
+import { z } from "zod";
+import { canUseMethod } from "../entitlements";
+import { validateParams } from "../engine/params";
+import { METHOD_BY_ID } from "../engine/registry";
+import { prefillParams, type PlannedItem } from "../planned";
+import { rolePrefill } from "../protocol-vars";
+import { DataError, type Dataset } from "../types";
+
+/** The methods a proposal may use: the ones a thesis's results chapter is built from, each filled from the same few fields below. */
+export const PLAN_METHODS = [
+  "table1", "describe", "frequencies", "findings_table", "crosstab", "ttest_ind", "anova_oneway", "mannwhitney", "kruskal", "correlation",
+  "associated_factors", "prevalence_ratios", "factors_continuous", "hazard_ratios", "kaplan_meier", "cox", "diagnostic_compare", "linear_regression", "logistic_regression",
+] as const;
+export type PlanMethod = (typeof PLAN_METHODS)[number];
+
+export const AnalysePlanSchema = z.object({
+  message: z.string(),
+  items: z.array(z.object({
+    objective_ref: z.string(),
+    method: z.enum(PLAN_METHODS),
+    reason: z.string(), check_first: z.string(),
+    outcome: z.string(), event: z.string(), exposure: z.string(), by: z.string(), time: z.string(),
+    variables: z.array(z.string()), factors: z.array(z.string()), adjusted: z.array(z.string()), tests: z.array(z.string()),
+  })),
+});
+export type RawAnalysePlan = z.infer<typeof AnalysePlanSchema>;
+type RawItem = RawAnalysePlan["items"][number];
+
+export type Proposal = {
+  objectiveRef: string | null; method: string; methodLabel: string; params: Record<string, unknown>;
+  reason: string; checkFirst: string;
+  /** The plan does not include this method; the person can still see it and upgrade. */
+  locked: boolean;
+  /** From the protocol's planned analyses (fixed rules, no AI), or proposed by AI. */
+  from: "plan" | "ai";
+};
+export type AnalysePlan = { message: string; proposals: Proposal[]; /** Proposals left out, with why. */ left: string[] };
+
+export const MAX_PROPOSALS = 14;
+const one = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
+
+/** A proposal's fields as the chosen method's own settings. Only keys the method has are set, and only when something was given. */
+export function toParams(method: string, x: Pick<RawItem, "outcome" | "event" | "exposure" | "by" | "time" | "variables" | "factors" | "adjusted" | "tests">): Record<string, unknown> {
+  const def = METHOD_BY_ID.get(method);
+  const p: Record<string, unknown> = {};
+  if (!def) return p;
+  const value = (key: string, kind: string): unknown => {
+    switch (key) {
+      case "outcome": case "col": return x.outcome;
+      case "event": return kind === "level" ? x.event : x.outcome; // Kaplan-Meier and Cox take the event column itself.
+      case "diseased": return x.event;
+      case "reference": return kind === "variable" ? x.outcome : undefined;
+      case "time": return x.time;
+      case "group": case "row": return x.exposure;
+      case "by": return x.by || (method === "table1" || method === "describe" || method === "findings_table" ? x.exposure : "");
+      case "variables": return x.variables;
+      case "factors": case "predictors": return x.factors;
+      case "adjusted": return x.adjusted;
+      case "tests": return x.tests;
+      default: return undefined;
+    }
+  };
+  for (const f of def.fields) {
+    const v = value(f.key, f.kind);
+    if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) continue;
+    p[f.key] = Array.isArray(v) ? [...new Set(v.map((s) => s.trim()).filter(Boolean))] : typeof v === "string" ? v.trim() : v;
+  }
+  return p;
+}
+
+/**
+ * The AI's plan, checked against the dataset. A proposal whose settings validateParams refuses is left out with the reason; one for an
+ * objective the protocol does not have keeps no objective link; a method the plan does not include stays, marked as locked.
+ */
+export function readAnalysePlan(raw: RawAnalysePlan, d: Dataset, opts: { tier: unknown; objectives: string[] }): AnalysePlan {
+  const refs = new Set(opts.objectives), left: string[] = [], proposals: Proposal[] = [], seen = new Set<string>();
+  for (const it of raw.items) {
+    if (proposals.length >= MAX_PROPOSALS) { left.push("More proposals than fit one plan; ask again for the rest."); break; }
+    const def = METHOD_BY_ID.get(it.method);
+    if (!def) continue;
+    let params: Record<string, unknown>;
+    try { params = validateParams(it.method, toParams(it.method, it), d).params; } catch (e) {
+      if (!(e instanceof DataError)) throw e;
+      left.push(`${def.label}${it.reason ? ` (${one(it.reason, 80)})` : ""}: ${e.message}`);
+      continue;
+    }
+    const objectiveRef = refs.has(it.objective_ref) ? it.objective_ref : null;
+    const key = `${objectiveRef}|${it.method}|${JSON.stringify(params)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    proposals.push({ objectiveRef, method: it.method, methodLabel: def.label, params, reason: one(it.reason, 300), checkFirst: one(it.check_first, 300), locked: !canUseMethod(opts.tier, it.method), from: "ai" });
+  }
+  return { message: one(raw.message, 600), proposals, left };
+}
+
+/**
+ * Without AI: the protocol's planned analyses that this dataset can run, filled from their outcome and exposure, and for models and
+ * "factors associated with" tables from the protocol's exposures and covariates too.
+ */
+export function planFromProtocol(items: PlannedItem[], d: Dataset, tier: unknown, roles?: { exposures: string[]; covariates: string[] } | null): Proposal[] {
+  const out: Proposal[] = [];
+  for (const it of items) {
+    if (!it.methodId || it.state !== "not_run") continue;
+    try {
+      const filled = prefillParams(it.methodId, it.outcomeColumn, it.exposureColumn);
+      if (roles) {
+        // Only the lists take the protocol's roles (the factors, the predictors, the adjusted model), so a planned frequency table
+        // of the outcome stays the outcome alone.
+        if (it.outcomeColumn) {
+          const more = rolePrefill(it.methodId, { outcome: it.outcomeColumn, exposures: [...new Set([...(it.exposureColumn ? [it.exposureColumn] : []), ...roles.exposures])], covariates: roles.covariates });
+          for (const k of ["factors", "adjusted", "predictors"]) if (Array.isArray(more[k]) && (more[k] as unknown[]).length) filled[k] = more[k];
+        }
+        // A characteristics table planned with no variables describes the protocol's exposures and covariates (and the outcome).
+        if ((it.methodId === "table1" || it.methodId === "describe") && !(Array.isArray(filled.variables) && filled.variables.length)) {
+          const cols = new Set(d.variables.map((v) => v.name));
+          const vars = [...new Set([...roles.exposures, ...roles.covariates, ...(it.outcomeColumn ? [it.outcomeColumn] : [])])].filter((c) => cols.has(c) && c !== filled.by);
+          if (vars.length) filled.variables = vars;
+        }
+      }
+      const { params } = validateParams(it.methodId, filled, d);
+      out.push({ objectiveRef: it.objectiveRef || null, method: it.methodId, methodLabel: it.methodLabel, params, reason: "Planned in the protocol.", checkFirst: "", locked: !canUseMethod(tier, it.methodId), from: "plan" });
+    } catch (e) { if (!(e instanceof DataError)) throw e; }
+  }
+  return out;
+}
+
+/** The variables of a proposal as one line: "Anaemia by age, sex and region, adjusted for age and sex". */
+export function proposalSummary(p: Pick<Proposal, "params">, labelOf: (name: string) => string = (n) => n): string {
+  const x = p.params, list = (v: unknown) => { const a = (Array.isArray(v) ? v : []).map((n) => labelOf(String(n))); return a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`; };
+  const main = (x.outcome ?? x.col ?? x.reference ?? x.event ?? "") as string;
+  const bits = [
+    main && labelOf(main),
+    x.time && `over ${labelOf(String(x.time))}`,
+    (x.group ?? x.row) && `by ${labelOf(String(x.group ?? x.row))}`,
+    Array.isArray(x.factors) && x.factors.length && `with ${list(x.factors)}`,
+    Array.isArray(x.predictors) && x.predictors.length && `with ${list(x.predictors)}`,
+    Array.isArray(x.tests) && x.tests.length && `tests: ${list(x.tests)}`,
+    Array.isArray(x.variables) && x.variables.length && list(x.variables),
+    x.by && `by ${labelOf(String(x.by))}`,
+    Array.isArray(x.adjusted) && x.adjusted.length && `adjusted for ${list(x.adjusted)}`,
+  ].filter(Boolean);
+  return bits.join(", ");
+}

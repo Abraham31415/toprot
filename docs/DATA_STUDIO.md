@@ -213,6 +213,7 @@ select ds_admin_overview(30);                                              -- us
 - AI analyst: aggregated results only; the exact text sent is shown to the user; untrusted user context is length-limited and passed through the
   existing injection detector; output numbers are verified.
 - Prepare with AI: column names, labels, types, ranges and counts only, never a row, and no private column (section 12).
+- Analyse with AI: the same column descriptions, without any category's answers, plus the protocol's objectives, planned analyses and variables (section 13).
 
 ## 7. Deployment
 
@@ -428,3 +429,30 @@ works and only the AI part says it is not available.
 
 **Not done yet.** Visual acuity written as text (6/18, CF, HM) is not converted. The groups Clean, Create and Reshape are not listed; a
 request AI cannot place points to the existing form. No row-by-row use of AI.
+
+## 13. Analyse with AI
+
+A panel beside the analyses (`components/datastudio/analyse-panel.tsx`), opened by one button above the planned analyses. It has two steps.
+
+**1. Plan.** With a protocol, AI reads the objectives, the planned analyses and the protocol variables with their linked columns, and
+proposes one analysis per objective, starting with the characteristics table. Without objectives (a dataset with no project, or a project
+with no objectives yet), the person writes the aim in one sentence and may pick the main outcome column; AI proposes the characteristics
+table and then the analyses. Once the dataset is linked to a project with objectives, the plan follows the objectives. "Use the protocol's
+plan" fills the same list from the planned analyses with no AI and no credits.
+
+**2. Check and run.** Each proposal shows its objective, the method, the variables prefilled, one sentence on why this test, and what to
+check first (an assumption, a sparse category). The person ticks, changes (opens the ordinary form, prefilled) or drops each one, then runs
+the ticked ones. Every number comes from ToProt's engine, never from AI, and each result is linked to its objective, so the dissertation's
+results fill in per objective as before.
+
+**AI proposes, ToProt checks.** `readAnalysePlan` (`lib/datastudio/analyse/plan.ts`) maps each item to the method's fields and checks it with
+`validateParams`, the same check every run uses. A proposal that names an unknown column, a wrong kind of column or an unknown objective is
+left out with its reason, shown under "Left out". A method above the project's plan shows "Needs Pro" or "Needs Advanced" and is not ticked.
+At most 14 proposals.
+
+**What is sent** (`analyseText` in `send.ts`): design, research question, objectives, planned analyses, protocol variables (not identifiers),
+and for each column its name, label, type, range and counts, linked columns first. Never a row, never a category's answers, never a private
+column. The aim and the typed extra request are capped at 400 and 600 characters. The panel shows the exact text sent.
+
+**Credits.** Feature `data_analyse` (migration `20270403090000_data_analyse.sql`), paid plans only. "Use the protocol's plan", changing a
+proposal and running it use no AI.
