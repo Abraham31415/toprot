@@ -14,6 +14,8 @@ describe("the place in Data Studio, kept in the address", () => {
     // A panel opens only in its own section.
     expect(readPlace("?section=results&panel=analyse")).toEqual({ section: "results", panel: null });
     expect(readPlace("?panel=prepare")).toEqual({ section: "data", panel: "prepare" });
+    // The AI Research Analyst moved under each result.
+    expect(readPlace("?section=ai")).toEqual({ section: "results", panel: null });
   });
   it("keeps other parameters and leaves none behind at the start", () => {
     expect(placeSearch("?ref=email&section=analyze&panel=analyse", { section: "data", panel: null })).toBe("?ref=email");

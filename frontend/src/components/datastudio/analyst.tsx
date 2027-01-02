@@ -2,124 +2,86 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ClipboardCopy, FileText, ListChecks, MessageSquareText, PenLine, ShieldCheck, Sigma, Tags, Telescope } from "lucide-react";
+import { AlertTriangle, ClipboardCopy, FileText, ShieldCheck } from "lucide-react";
 import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
 import type { AiMode } from "@/lib/ai/modes";
-import { TASK_LABEL, type AnalystTask } from "@/lib/datastudio/ai";
+import type { AnalystTask } from "@/lib/datastudio/ai";
 import type { ObjectiveOption } from "@/lib/protocol/objective-links";
 import { queueForWriting } from "@/lib/writing/send-to-writing";
-import { askAnalyst, draftObjectiveResults, fixFlaggedNumbers, manuscriptsForSending, type AnalystAnswer } from "@/app/studies/[id]/data/ai-actions";
-import type { SavedAnalysis } from "@/app/studies/[id]/data/actions";
+import { askAnalyst, chatAboutResult, draftObjectiveResults, fixFlaggedNumbers, manuscriptsForSending, type AnalystAnswer } from "@/app/studies/[id]/data/ai-actions";
 
 const newKey = () => crypto.randomUUID();
 
-// What each card says. TASK_LABEL stays the full wording: it goes to the AI and names the card for screen readers.
-const TASKS: { id: AnalystTask; icon: typeof Sigma; title: string; line: string }[] = [
-  { id: "interpret", icon: MessageSquareText, title: "Explain the results", line: "In plain language" },
-  { id: "results", icon: PenLine, title: "Results paragraph", line: "A draft for your manuscript" },
-  { id: "methods", icon: Sigma, title: "Methods text", line: "The statistics you used" },
-  { id: "assumptions", icon: ListChecks, title: "Assumptions and warnings", line: "What they mean here" },
-  { id: "caption", icon: Tags, title: "Captions", line: "For tables and figures" },
-  { id: "next_steps", icon: Telescope, title: "What to do next", line: "More analyses or charts" },
-];
 
-/** AI Research Analyst tab: one result, or every result that answers one objective. Clearly separated from computed output. */
-export function Analyst({ studyId, analyses, canUse, initialId, objectives = [] }: { studyId: string; analyses: SavedAnalysis[]; canUse: boolean; initialId?: string | null; objectives?: ObjectiveOption[] }) {
-  const done = analyses.filter((a) => a.status === "completed");
-  const linked = objectives.filter((o) => done.some((a) => a.objective_ref === o.ref));
-  const [scope, setScope] = useState<"one" | "objective">("one");
-  const [id, setId] = useState<string>(initialId ?? done[0]?.id ?? "");
-  const [objective, setObjective] = useState<string>(linked[0]?.ref ?? "");
-  const [task, setTask] = useState<AnalystTask>("interpret");
+// The quick starts: a tap asks for one of these about the result. The conversation then goes on in the person's own words.
+const STARTS: { id: AnalystTask; label: string }[] = [
+  { id: "interpret", label: "Explain" }, { id: "results", label: "Results text" }, { id: "methods", label: "Methods text" },
+  { id: "assumptions", label: "Assumptions" }, { id: "caption", label: "Captions" }, { id: "next_steps", label: "What next" },
+];
+type Turn = { id: string; asked: string; answer: AnalystAnswer; objectiveRef: string | null };
+
+/**
+ * AI about one saved result, as a conversation under the result. Quick starts (explain, results and methods text, assumptions,
+ * captions, what next and, when the result answers an objective, that objective's results from every result linked to it), then any
+ * question with follow-ups. Every answer's numbers are checked against the computed results. AI can propose an analysis to run; the
+ * person runs it. Clearly separated from computed output.
+ */
+export function ResultAi({ studyId, analysisId, canUse, objective = null, objectiveResults = 0 }: {
+  studyId: string; analysisId: string; canUse: boolean;
+  /** The objective this result answers, if any, and how many saved results answer it. */
+  objective?: ObjectiveOption | null; objectiveResults?: number;
+}) {
+  const [turns, setTurns] = useState<Turn[]>([]);
   const [q, setQ] = useState("");
   const [mode, setMode] = useState<AiMode>("standard");
-  const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<AnalystAnswer | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function ask() {
-    setBusy(true); setError(null); setAnswer(null);
-    const r = scope === "objective" ? await draftObjectiveResults(studyId, objective, newKey(), mode) : await askAnalyst(studyId, id, task, q, newKey(), mode);
-    setBusy(false);
-    if (!r.ok) setError(r.error); else setAnswer(r.data);
-  }
-  if (!done.length) return <p className="type-support">Run an analysis first.</p>;
-  const ready = scope === "objective" ? !!objective : !!id;
-  const field = "mt-1 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm font-normal";
-  return (
-    <div className="mx-auto w-full max-w-3xl space-y-5">
-      <div className="flex flex-wrap items-end gap-3">
-        {linked.length > 0 && (
-          <div role="radiogroup" aria-label="What to write about" className="inline-flex overflow-hidden rounded-control border border-line-strong text-sm">
-            {([["one", "One result"], ["objective", "An objective"]] as const).map(([k, l]) => (
-              <button key={k} type="button" role="radio" aria-checked={scope === k} onClick={() => { setScope(k); setAnswer(null); }}
-                className={`px-3 py-2 ${scope === k ? "bg-primary text-white" : "bg-surface text-ink-soft hover:bg-hover"}`}>{l}</button>
-            ))}
-          </div>
-        )}
-        {scope === "objective" ? (
-          <label className="type-label min-w-0 flex-1 basis-64">Objective<select value={objective} onChange={(e) => { setObjective(e.target.value); setAnswer(null); }} className={field}>
-            {linked.map((o) => <option key={o.ref} value={o.ref}>{o.short}: {o.description.length > 70 ? `${o.description.slice(0, 70)}…` : o.description} ({done.filter((a) => a.objective_ref === o.ref).length})</option>)}
-          </select></label>
-        ) : (
-          <label className="type-label min-w-0 flex-1 basis-64">Result<select value={id} onChange={(e) => { setId(e.target.value); setAnswer(null); }} className={field}>{done.map((a) => <option key={a.id} value={a.id}>{a.title} ({new Date(a.created_at).toLocaleDateString("en-GB")})</option>)}</select></label>
-        )}
-      </div>
-      {scope === "one" && (
-        <>
-          <fieldset>
-            <legend className="type-label">What should it write?</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {TASKS.map(({ id: t, icon: Icon, title, line }) => (
-                <label key={t} className={`flex cursor-pointer items-start gap-3 rounded-control border p-3 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary ${task === t ? "border-primary bg-surface-soft" : "border-line hover:border-line-strong hover:bg-hover"}`}>
-                  <input type="radio" name="task" className="sr-only" aria-label={TASK_LABEL[t]} checked={task === t} onChange={() => setTask(t)} />
-                  <Icon className={`mt-0.5 h-4 w-4 flex-none ${task === t ? "text-primary" : "text-ink-muted"}`} aria-hidden="true" />
-                  <span className="min-w-0">
-                    <span className={`block text-sm font-medium ${task === t ? "text-primary-hover" : "text-ink"}`}>{title}</span>
-                    <span className="block text-xs text-ink-muted">{line}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <label className="type-label block">Anything to add (optional)<textarea rows={2} maxLength={800} value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. This was a prespecified primary analysis." className={field} /></label>
-        </>
-      )}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-t border-line pt-4">
-        <div className="min-w-0 max-w-md"><AiModeSwitch value={mode} onChange={setMode} disabled={busy} /></div>
-        <AiButton label={scope === "objective" ? "Draft results for this objective" : "Ask the analyst"} busyLabel="Writing..." busy={busy} disabled={!canUse || !ready} onClick={() => void ask()} tone="primary" size="md" />
-      </div>
-      {!canUse && <p className="type-caption">Editors and owners can use the AI analyst.</p>}
-      <AiError message={error} />
-      {answer && <AnswerCard studyId={studyId} answer={answer} objectiveRef={scope === "objective" ? objective : null} mode={mode} onChange={setAnswer} canSend={canUse} />}
-    </div>
-  );
-}
-
-/** "Explain", "Draft results text" and "Captions" right on a saved result, so nobody needs to switch tabs. */
-export function ResultAi({ studyId, analysisId, canUse }: { studyId: string; analysisId: string; canUse: boolean }) {
-  const [mode, setMode] = useState<AiMode>("standard");
-  const [busy, setBusy] = useState<AnalystTask | null>(null);
-  const [answer, setAnswer] = useState<AnalystAnswer | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!canUse) return null;
-  async function run(task: AnalystTask) {
-    setBusy(task); setError(null); setAnswer(null);
-    const r = await askAnalyst(studyId, analysisId, task, "", newKey(), mode);
+
+  async function go(asked: string, key: string, call: () => Promise<{ ok: true; data: AnalystAnswer } | { ok: false; error: string }>, objectiveRef: string | null = null) {
+    setBusy(key); setError(null);
+    const r = await call().catch(() => ({ ok: false as const, error: "The request did not get through. Check your connection and try again." }));
     setBusy(null);
-    if (!r.ok) setError(r.error); else setAnswer(r.data);
+    if (!r.ok) { setError(r.error); return false; }
+    setTurns((t) => [...t, { id: newKey(), asked, answer: r.data, objectiveRef }]);
+    return true;
   }
+  const start = (t: AnalystTask, label: string) => void go(label, t, () => askAnalyst(studyId, analysisId, t, "", newKey(), mode));
+  const drafts = () => objective && void go(`Results for ${objective.short}`, "objective", () => draftObjectiveResults(studyId, objective.ref, newKey(), mode), objective.ref);
+  async function send() {
+    const question = q.trim();
+    if (!question) return;
+    const history = turns.map((t) => ({ q: t.asked, a: t.answer.text }));
+    if (await go(question, "ask", () => chatAboutResult(studyId, analysisId, history, question, newKey(), mode))) setQ("");
+  }
+  const patch = (id: string, answer: AnalystAnswer) => setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, answer } : t)));
+
   return (
-    <div className="space-y-2 rounded-control border border-line p-3">
+    <section aria-label="AI about this result" className="space-y-3 rounded-control border border-line p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <AiButton label="Explain" busyLabel="Explaining..." busy={busy === "interpret"} disabled={!!busy} onClick={() => void run("interpret")} />
-        <AiButton label="Draft results text" busyLabel="Drafting..." busy={busy === "results"} disabled={!!busy} onClick={() => void run("results")} />
-        <AiButton label="Captions" busyLabel="Drafting..." busy={busy === "caption"} disabled={!!busy} onClick={() => void run("caption")} />
-        <AiModeSwitch value={mode} onChange={setMode} disabled={!!busy} />
+        {STARTS.map((x) => <AiButton key={x.id} label={x.label} busyLabel="Writing..." busy={busy === x.id} disabled={!!busy} onClick={() => start(x.id, x.label)} />)}
+        {objective && <AiButton label={`Results for ${objective.short}`} busyLabel="Writing..." busy={busy === "objective"} disabled={!!busy} onClick={drafts}
+          title={objectiveResults > 1 ? `From all ${objectiveResults} results that answer it` : undefined} />}
       </div>
+      {turns.map((t) => (
+        <div key={t.id} className="space-y-2">
+          <p className="ml-auto w-fit max-w-[85%] rounded-card bg-surface-soft px-3 py-2 text-sm text-ink">{t.asked}</p>
+          <AnswerCard studyId={studyId} answer={t.answer} objectiveRef={t.objectiveRef} mode={mode} onChange={(a) => patch(t.id, a)} canSend />
+        </div>
+      ))}
       <AiError message={error} />
-      {answer && <AnswerCard studyId={studyId} answer={answer} objectiveRef={null} mode={mode} onChange={setAnswer} canSend />}
-    </div>
+      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <label className="sr-only" htmlFor={`ask-${analysisId}`}>Ask about this result</label>
+        <textarea id={`ask-${analysisId}`} rows={2} maxLength={800} value={q} onChange={(e) => setQ(e.target.value)} disabled={!!busy}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+          placeholder={turns.length ? "Ask a follow-up, or ask to shorten or reword" : "Ask anything about this result, such as why an interval is wide"}
+          className="w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <AiModeSwitch value={mode} onChange={setMode} disabled={!!busy} />
+          <AiButton type="submit" label="Ask" busyLabel="Thinking..." busy={busy === "ask"} disabled={!!busy || !q.trim()} tone="primary" size="md" />
+        </div>
+      </form>
+    </section>
   );
 }
 

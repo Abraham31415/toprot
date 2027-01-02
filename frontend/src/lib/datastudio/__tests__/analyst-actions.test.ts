@@ -30,11 +30,12 @@ vi.mock("@/lib/writing/protocol-snapshot", () => ({
 }));
 vi.mock("@/lib/ai", () => ({
   USER_MESSAGES: { provider_error: "failed" },
-  runAiOperation: async (o: { feature: string; call: (c: unknown) => unknown }) => { calls.push({ feature: o.feature, user: "" }); return { ok: true, value: reply, chargedCredits: 3 }; },
+  runAiOperation: async (o: { feature: string; untrustedText: string; call: (c: unknown) => unknown }) => { calls.push({ feature: o.feature, user: o.untrustedText }); await o.call({ model: "m", maxOutputTokens: 1 }); return { ok: true, value: reply, chargedCredits: 3 }; },
 }));
-vi.mock("@/lib/ai/structured", () => ({ callText: vi.fn() }));
+const prompts = vi.hoisted(() => [] as { system: string; user: string }[]);
+vi.mock("@/lib/ai/structured", () => ({ callText: vi.fn(async (_c: unknown, a: { system: string; user: string }) => { prompts.push(a); return { value: "", usage: {} }; }) }));
 
-beforeEach(() => { calls.length = 0; reply = "The odds ratio was 1.234."; process.env.ANTHROPIC_API_KEY = "test"; });
+beforeEach(() => { calls.length = 0; prompts.length = 0; reply = "The odds ratio was 1.234."; process.env.ANTHROPIC_API_KEY = "test"; });
 
 describe("AI analyst", () => {
   it("tells the AI the study design, question, objective and planned analysis", async () => {
@@ -71,5 +72,33 @@ describe("AI analyst", () => {
     reply = "The odds ratio was 1.234.";
     const f = await fixFlaggedNumbers(S, [id(1)], null, "The odds ratio was 9.876.", "k5");
     expect(f.ok && f.data.untraced).toEqual([]);
+  });
+});
+
+describe("a conversation about one result", () => {
+  it("answers a question of the researcher's own with the earlier turns, and checks its numbers against the result", async () => {
+    const { chatAboutResult } = await import("@/app/studies/[id]/data/ai-actions");
+    reply = "The interval is wide because there were few events; the odds ratio was 1.234, and a model with 3.7 events per term would be smaller.";
+    const r = await chatAboutResult(S, id(1), [{ q: "Explain", a: "The odds ratio was 1.234." }], "Why is the interval so wide?", "k9");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.task).toBe("ask");
+    expect(r.data.untraced).toEqual(["3.7"]);
+    expect(calls[0].feature).toBe("data_analyst");
+    const { system, user } = prompts[0];
+    expect(system).toContain("You cannot run analyses");
+    expect(user).toContain("RESEARCHER: Explain\nYOU: The odds ratio was 1.234.");
+    expect(user).toContain("QUESTION: Why is the interval so wide?");
+    expect(user).toContain("TABLE: Model");
+    // The earlier turns and the question are checked like any typed text.
+    expect(calls[0].user).toContain("Why is the interval so wide?");
+  });
+  it("keeps only the newest turns and refuses an empty question", async () => {
+    const { chatAboutResult } = await import("@/app/studies/[id]/data/ai-actions");
+    const many = Array.from({ length: 9 }, (_, i) => ({ q: `Question ${i}`, a: `Answer ${i}` }));
+    await chatAboutResult(S, id(1), many, "And now?", "k10");
+    expect(prompts[0].user).not.toContain("Question 2\n");
+    expect(prompts[0].user).toContain("RESEARCHER: Question 3");
+    expect(await chatAboutResult(S, id(1), [], "   ", "k11")).toEqual({ ok: false, error: "Invalid request." });
   });
 });

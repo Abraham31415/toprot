@@ -58,4 +58,15 @@ test("analyses run from the Analyse panel stay in the Statistical Laboratory, al
   await expectHealthyPage(page, errors, { heading: false });
   await panel.getByRole("button", { name: "Open" }).click();
   await expect(page.getByRole("button", { name: "Results and Reporting" })).toHaveAttribute("aria-current", "page");
+
+  // AI about a result sits under the result, as a conversation with quick starts and the objective it answers; there is no separate
+  // AI Research Analyst section.
+  await expect(page.getByRole("button", { name: "AI Research Analyst" })).toHaveCount(0);
+  const ai = page.getByRole("region", { name: "AI about this result" });
+  await expect(ai.getByRole("button", { name: "Explain" })).toBeVisible();
+  await expect(ai.getByRole("button", { name: "Results for Specific 1" })).toBeVisible();
+  await expect(ai.getByRole("button", { name: "Ask", exact: true })).toBeDisabled();
+  await ai.getByLabel("Ask about this result").fill("Why is the percentage so high?");
+  await expect(ai.getByRole("button", { name: "Ask", exact: true })).toBeEnabled();
+  await info.attach("ask-ai", { body: await page.screenshot(), contentType: "image/png" });
 });
