@@ -52,6 +52,14 @@ export default function TermsPage() {
           <li>Plain checks that say &ldquo;no AI&rdquo; use fixed rules and no credits. Data Studio analyses, charts and the analysis text are generated from your settings, not by AI.</li>
         </ul>
 
+        <h3 id="ai-toolkit" className="mt-4 font-semibold text-ink">Research Toolkit</h3>
+        <ul>
+          <li>The calculators run in your browser with fixed formulas and never use AI. Your inputs are not sent anywhere unless you ask AI for help or save to a project.</li>
+          <li>&ldquo;Ask AI which tool fits&rdquo; sends your description to AI, which picks one calculator and fills only the values your description states. You check the inputs and press Calculate; the calculator works out every number.</li>
+          <li>&ldquo;Explain in plain words&rdquo; and &ldquo;Write sample size paragraph&rdquo; send the calculator&apos;s inputs and result, computed again on ToProt&apos;s server. Every number in what AI writes is checked against that result, and a number that is not found is shown on the text. Such a paragraph cannot be added to a protocol until it is corrected. The formula source comes only from the references stored with the calculator.</li>
+          <li>These helps need a free account and use AI credits. A Free account can use them 10 times a day.</li>
+        </ul>
+
         <h3 id="ai-protocol" className="mt-4 font-semibold text-ink">Protocol builder</h3>
         <ul>
           <li>Background drafting reads only the papers filed to the project. Every figure must be quoted in the paper it cites, or the sentence is left out. Check each sentence against the paper it cites before you keep it.</li>

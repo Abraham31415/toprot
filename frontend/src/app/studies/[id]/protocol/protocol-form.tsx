@@ -63,11 +63,11 @@ export function ProtocolForm({
   rememberedEthics?: string[];
   /** A design the Study Design Assistant sent back, offered in the identity section. */
   suggestedDesign?: string;
-  /** The step to open on, from the page address (?step=document opens the protocol document). */
+  /** The step to open on, from the page address (?step=document opens the protocol document, ?step=statistics that section). */
   initialStep?: string;
 }) {
   // The ten sections, then the protocol document as the last step on the same row.
-  const [active, setActive] = useState<Step>(() => (initialStep === "document" ? "document" : "identity"));
+  const [active, setActive] = useState<Step>(() => (initialStep === "document" || visibleSections(version.study_design).some((k) => k === initialStep) ? (initialStep as Step) : "identity"));
   const [variables, setVariables] = useState<VariableRow[]>(initialVariables);
   // The right-hand panel: the live protocol preview (from step 1), or the quality checks. Both stay mounted, so neither loses its state.
   const [panel, setPanel] = useState<"preview" | "checks">("preview");

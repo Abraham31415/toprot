@@ -174,7 +174,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
             <p className="rounded-lg bg-soft p-3 text-xs text-navy/80">
               {tool.formulaLabel === "How it works"
                 ? "Runs in your browser with fixed rules and templates. No AI, no AI credits, and your inputs are not sent anywhere unless you choose to add them to your own protocol."
-                : "Runs in your browser with fixed formulas. No AI, no AI credits, and your inputs are not sent anywhere."}
+                : "Runs in your browser with fixed formulas. AI never calculates here; it only explains a result when you ask."}
             </p>
           </aside>}
         </div>

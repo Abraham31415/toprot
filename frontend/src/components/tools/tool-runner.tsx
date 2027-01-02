@@ -19,6 +19,9 @@ import type { Calculator, Field, ToolResult } from "@/lib/tools/types";
 import { More } from "@/components/ds/more";
 import { ButtonLogo } from "@/components/brand/button-logo";
 import { ServiceIcon } from "@/components/service-icon";
+import { AiLabel } from "@/components/ai";
+import { AiResultHelp } from "./ai-result-help";
+import { canExplain, canJustify, prefillKey, readPrefillNote, type PrefillNote } from "@/lib/tools/ai/prefill";
 
 const visible = (f: Field, v: Record<string, string>) => !f.showIf || v[f.showIf.id] === f.showIf.equals;
 
@@ -66,6 +69,10 @@ export function ToolRunner({ slug }: { slug: string }) {
   // False until the saved draft (if any) has been read, so the example never overwrites it.
   const [restored, setRestored] = useState(false);
   const [result, setResult] = useState<ToolResult | null>(null);
+  // The inputs the shown result came from, so AI writes about that result even if the inputs are edited afterwards.
+  const [resultValues, setResultValues] = useState<Record<string, string> | null>(null);
+  // What AI filled when this tool was picked from a description on the Research Toolkit page (shown until the person calculates).
+  const [prefill, setPrefill] = useState<PrefillNote | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [studies, setStudies] = useState<{ id: string; title: string }[]>([]);
   const [studyId, setStudyId] = useState("");
@@ -103,6 +110,11 @@ export function ToolRunner({ slug }: { slug: string }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (saved) setValues(saved);
     setRestored(true);
+    try {
+      const note = readPrefillNote(window.sessionStorage.getItem(prefillKey(tool.slug)));
+      window.sessionStorage.removeItem(prefillKey(tool.slug));
+      if (note) setPrefill(note);
+    } catch { /* storage unavailable */ }
   }, [tool]);
 
   useEffect(() => {
@@ -136,6 +148,8 @@ export function ToolRunner({ slug }: { slug: string }) {
     }
     try {
       setResult(tool.run(parsed.n, values));
+      setResultValues(values);
+      setPrefill(null);
       trackCalculator(tool.slug);
     } catch (e) {
       setResult({ error: (e as Error).message || "The calculation failed." });
@@ -172,6 +186,7 @@ export function ToolRunner({ slug }: { slug: string }) {
     setValues(defaultValues(tool.fields));
     setResult(null);
     setStatus(null);
+    setPrefill(null);
   }
 
   function downloadXlsx() {
@@ -265,6 +280,16 @@ export function ToolRunner({ slug }: { slug: string }) {
         className="min-w-0 rounded-xl border border-line bg-white p-5 print:hidden"
         aria-label={`${tool.name} inputs`}
       >
+        {prefill && (
+          <div role="status" className="mb-4 rounded-lg border border-cobalt/30 bg-soft/40 p-3 text-sm text-navy">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-medium">{prefill.filled.length ? `AI filled ${prefill.filled.length === 1 ? "1 input" : `${prefill.filled.length} inputs`} from your description. Check ${prefill.filled.length === 1 ? "it" : "them"}, then press Calculate.` : "AI picked this calculator. Enter your values, then press Calculate."}</p>
+              <AiLabel note="AI chose this calculator and filled only the values your description states. The calculator works out the result." />
+            </div>
+            {prefill.filled.length > 0 && <p className="mt-1 text-xs text-navy/75">{prefill.filled.map((f) => `${f.label}: ${f.value}`).join("; ")}</p>}
+            {prefill.missing.length > 0 && <p className="mt-1 text-xs text-navy/75">Still to decide: {prefill.missing.join("; ")}</p>}
+          </div>
+        )}
         {tool.tableLabels && (
           <fieldset className="mb-5">
             <legend className="text-sm font-semibold text-navy">{tool.tableLabels.title}</legend>
@@ -369,6 +394,9 @@ export function ToolRunner({ slug }: { slug: string }) {
                   {copied === "methods" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} {copied === "methods" ? "Copied" : "Copy text"}
                 </button>
               </div>
+            )}
+            {canExplain(tool) && resultValues && (
+              <AiResultHelp key={JSON.stringify(resultValues)} slug={tool.slug} values={resultValues} justify={canJustify(tool)} studies={studies} />
             )}
             <div className="mt-5 flex flex-wrap gap-2 print:hidden">
               <button type="button" onClick={() => copy("result", resultText)} className="inline-flex items-center gap-1.5 rounded-md border border-navy/25 px-3 py-1.5 text-xs font-medium text-navy hover:border-cobalt hover:text-cobalt">

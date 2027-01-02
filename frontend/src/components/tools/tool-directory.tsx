@@ -8,6 +8,8 @@ import {
   type DirCategoryId, type DirFilter, type DirItem,
 } from "@/lib/tools/directory-core";
 import { TOOL_ICONS } from "./tool-icons";
+import { AiToolFinder } from "./ai-tool-finder";
+import { looksLikeQuestion } from "@/lib/tools/ai/prefill";
 import { FeaturedToolCard, ToolCard } from "@/components/ds/card";
 import { TONES } from "@/components/ds/icons";
 
@@ -103,7 +105,7 @@ export function ToolDirectory({ items }: { items: DirItem[] }) {
           id="tool-search" type="search" value={filter.query} autoComplete="off" spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape" && filter.query) setQuery(""); }}
-          placeholder="Search tools or methods"
+          placeholder="Search tools, or describe your study"
           className="w-full rounded-xl border border-line-strong bg-surface py-3 pl-11 pr-10 text-[15px] text-ink shadow-sm outline-none placeholder:text-ink-soft focus:border-primary focus:ring-2 focus:ring-primary/25 [&::-webkit-search-cancel-button]:hidden"
         />
         {filter.query && (
@@ -114,7 +116,8 @@ export function ToolDirectory({ items }: { items: DirItem[] }) {
         )}
       </form>
 
-      {!filter.query && <p className="mt-1.5 px-1 text-xs text-ink-soft">Try odds ratio, OR, t-test, ANCOVA or power.</p>}
+      {!filter.query && <p className="mt-1.5 px-1 text-xs text-ink-soft">Try odds ratio, t-test or power, or describe your study question.</p>}
+      {searching && looksLikeQuestion(filter.query, counts.all) && <AiToolFinder query={filter.query} />}
 
       <div className="mt-4 flex flex-wrap gap-2 lg:hidden" role="group" aria-label="Filter by category">{navButtons("chip")}</div>
 
