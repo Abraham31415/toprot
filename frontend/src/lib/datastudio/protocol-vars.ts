@@ -10,10 +10,10 @@ export type ProtocolVar = {
   unit?: string | null; description?: string | null;
 };
 
-/** Where each column of the saved data ends up after these steps: its new name, or null when a step deleted it. Unchanged columns are left out. */
 /** The "factors associated with" tables: the protocol's exposures and covariates fill their factors. */
 const FACTOR_TABLES = new Set(["associated_factors", "prevalence_ratios", "factors_continuous", "hazard_ratios"]);
 
+/** Where each column of the saved data ends up after these steps: its new name, or null when a step deleted it. Unchanged columns are left out. */
 export function columnFate(ops: Operation[]): Map<string, string | null> {
   const now = new Map<string, string | null>(); // original name -> current name
   const current = (orig: string) => (now.has(orig) ? now.get(orig)! : orig);

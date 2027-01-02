@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 const FEATURE_LABELS: Record<string, string> = {
   protocol_review: "Protocol reviewer questions", protocol_suggest: "Protocol field suggestions", assistant_light: "AI assistant (light)", assistant_standard: "AI assistant (standard)", assistant_deep: "AI assistant (deep)",
-  pdf_qa: "PDF questions", pdf_compare: "PDF comparison", data_analyst: "Data Studio AI analyst", data_prepare: "Prepare with AI in Data Studio",
+  pdf_qa: "PDF questions", pdf_compare: "PDF comparison", data_analyst: "Data Studio AI analyst", data_prepare: "Prepare with AI in Data Studio", data_analyse: "Analyse with AI in Data Studio",
   writing_review: "Writing review", writing_draft: "Writing drafts", writing_reporting: "Reporting guideline check", writing_journal_fit: "Journal fit review", writing_consistency: "Methods and protocol check",
   writing_rewrite: "Rewrites", writing_support: "Supporting sources", writing_ideas: "Section ideas", writing_complete: "Next sentence",
   evidence_fill: "Evidence table fill", screening_suggest: "Screening suggestions",

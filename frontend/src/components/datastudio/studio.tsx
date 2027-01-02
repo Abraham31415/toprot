@@ -28,6 +28,7 @@ import { VariableView } from "./variables-view";
 import { ChecksPanel } from "./checks-panel";
 import { MissingView } from "./missing-view";
 import { PrepareLine, PreparePanel, useFindings } from "./prepare-panel";
+import { AnalyseLine, AnalysePanel } from "./analyse-panel";
 import type { CheckRule, SkipRule } from "@/lib/datastudio/checks";
 import { cleaningReport } from "@/lib/datastudio/cleaning-report";
 import { ProfileView } from "./profile-view";
@@ -88,6 +89,8 @@ export function DataStudio(props: {
   const [links, setLinks] = useState(props.protocolVars?.links ?? props.plan?.mappings ?? []);
   // "Prepare with AI": the panel beside the data, the form it can point to, and the column it just added.
   const [preparing, setPreparing] = useState(false);
+  // "Analyse with AI": the panel beside the Statistical Laboratory.
+  const [analysing, setAnalysing] = useState(false);
   const [cleanForm, setCleanForm] = useState<Operation["op"]>("compute");
   const [focus, setFocus] = useState<{ name: string; at: number } | null>(null);
   const [rules, setRules] = useState(props.checks?.rules ?? []);
@@ -122,6 +125,8 @@ export function DataStudio(props: {
     return new Set(data?.variables.map((v) => v.name).filter((x) => !had.has(x) && !renamed.has(x)));
   }, [base, data, ops]);
   const panelOpen = preparing && editable && section === "data";
+  const analyseOpen = analysing && editable && section === "analyze";
+  const sideOpen = panelOpen || analyseOpen;
   const prepareProtocol = useMemo(() => (props.protocolVars ? { ...props.protocolVars, links } : null), [props.protocolVars, links]);
   const found = useFindings(editable ? data : null, props.checks?.skips, rules, prepareProtocol);
   const showColumn = (name: string) => { setOnly(null); setView("grid"); setFocus((f) => ({ name, at: (f?.at ?? 0) + 1 })); };
@@ -196,6 +201,15 @@ export function DataStudio(props: {
     setPreset({ method: it.methodId, params: prefillParams(it.methodId, it.outcomeColumn, it.exposureColumn), objectiveRef: it.objectiveRef || null, objectiveLabel: objectiveName(it.objectiveRef), note });
     setSection("analyze");
   }
+  /** Runs one proposal of Analyse with AI as an ordinary analysis linked to its objective, staying on the panel. */
+  async function runProposal(x: { method: string; params: Record<string, unknown>; objectiveRef: string | null }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+    if (!meta) return { ok: false, error: "The dataset is still loading." };
+    if (ops.length) return { ok: false, error: "Save or discard your unsaved data changes first." };
+    const r = await runAnalysisAction(studyId, datasetId, meta.id, x.method, x.params, x.objectiveRef ? { objectiveRef: x.objectiveRef } : undefined);
+    if (!r.ok) return { ok: false, error: r.error };
+    setAnalyses((a) => [r.data, ...a]); setCurrent(r.data);
+    return { ok: true, id: r.data.id };
+  }
   async function refreshAnalyses() { const r = await listAnalyses(studyId, datasetId); if (r.ok) setAnalyses(r.data); }
 
   const tier = normalizeTier(limits?.method_tier);
@@ -231,8 +245,8 @@ export function DataStudio(props: {
       {msg && <p role={msg.kind === "error" ? "alert" : "status"} className={`rounded-control border p-2 text-sm ${msg.kind === "error" ? "border-danger-line bg-danger-bg text-danger-ink" : "border-success-line bg-success-bg text-success-ink"}`}>{msg.text}</p>}
       {working.error && <p role="alert" className="rounded-control border border-danger-line bg-danger-bg p-2 text-sm text-danger-ink">{working.error} Undo the last step.</p>}
 
-      <div className={`grid gap-4 ${panelOpen ? "lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[200px_minmax(0,1fr)_380px]" : "lg:grid-cols-[200px_1fr]"}`}>
-        <nav aria-label="Data Studio sections" className={`flex gap-1 overflow-x-auto ${panelOpen ? "lg:col-span-2 xl:col-span-1 xl:flex-col" : "lg:flex-col"}`}>
+      <div className={`grid gap-4 ${sideOpen ? "lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[200px_minmax(0,1fr)_380px]" : "lg:grid-cols-[200px_1fr]"}`}>
+        <nav aria-label="Data Studio sections" className={`flex gap-1 overflow-x-auto ${sideOpen ? "lg:col-span-2 xl:col-span-1 xl:flex-col" : "lg:flex-col"}`}>
           {SECTIONS.map((s) => (
             <button key={s.id} type="button" onClick={() => setSection(s.id)} aria-current={section === s.id ? "page" : undefined}
               className={`flex items-center gap-2 whitespace-nowrap rounded-control px-3 py-2 text-left text-sm font-medium ${section === s.id ? "bg-surface-soft text-primary-hover" : "text-ink-soft hover:bg-hover"}`}>
@@ -294,6 +308,7 @@ export function DataStudio(props: {
             </div>
           ) : section === "analyze" ? (
             <div className="space-y-4">
+              {editable && <AnalyseLine open={analyseOpen} planned={planned.filter((i) => i.state === "not_run").length} onToggle={() => setAnalysing(!analyseOpen)} />}
               <PlannedList items={planned} objectives={props.objectives ?? []} canRun={props.canWrite && !ops.length && !viewingOld} studyId={studyId}
                 onRun={runPlanned}
                 onOpen={(it) => { if (it.result) { const a = analyses.find((x) => x.id === it.result!.id); if (a) { setCurrent(a); setSection("results"); } } }}
@@ -317,6 +332,12 @@ export function DataStudio(props: {
               onRerun={async (a) => { if (!meta) return; setSection("results"); await run(a.method, a.config, { replaces: a.id }); }} />
           )}
         </main>
+        {data && editable && meta && (
+          <AnalysePanel key={`analyse-${meta.id}`} open={analyseOpen} onClose={() => setAnalysing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} dataset={data} tier={tier} freePlan={limits?.plan === "free"}
+            objectives={props.objectives ?? []} planned={planned} roles={roles} canRun={props.canWrite && !viewingOld} unsaved={ops.length}
+            onChange={(x) => { setPanelKey((k) => k + 1); setPreset({ method: x.method, params: x.params, objectiveRef: x.objectiveRef, objectiveLabel: x.objectiveRef ? objectiveName(x.objectiveRef) : "", note: x.reason }); }}
+            onRun={runProposal} onOpen={(id) => { const a = analyses.find((x) => x.id === id); if (a) { setCurrent(a); setSection("results"); } }} />
+        )}
         {data && editable && meta && (
           <PreparePanel key={meta.id} open={panelOpen} onClose={() => setPreparing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} ops={ops} dataset={data} freePlan={limits?.plan === "free"} found={found}
             skips={props.checks?.skips ?? []} rules={rules} onRules={setRules} protocol={prepareProtocol}

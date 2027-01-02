@@ -23,7 +23,7 @@ export type Sent = { text: string; /** Columns described, and how many were not:
 const TASK_KINDS: Partial<Record<TaskId, ColumnInfo["kind"][]>> = { any: ["yesno", "category"], count: ["yesno", "category"], group: ["category"] };
 
 /** One column as a line of text. Never a value from a row: a range and counts for numbers, how many different answers for a category. */
-function line(c: ColumnInfo, short = false): string {
+export function columnLine(c: ColumnInfo, short = false): string {
   const label = c.variable.label && c.variable.label !== c.name ? ` | ${oneLine(c.variable.label, short ? 50 : 120)}` : "";
   const filled = short ? `${c.blank} blank` : `${c.filled} filled, ${c.blank} blank`;
   const what = c.kind === "yesno" ? `yes/no, ${c.answers.filter((a) => c.yesNo!.yes.includes(a.value)).reduce((s, a) => s + a.count, 0)} yes`
@@ -89,19 +89,19 @@ export function whatIsSent(d: Dataset, q: Sendable, protocol: ProtocolContext = 
   }
   const ranked = [...fits].sort((a, b) => scores.get(b.name)! - scores.get(a.name)! || a.index - b.index);
   // Every column in full when there is room, then every column in short, then the most relevant in short and the others by name.
-  const room = Math.min(MAX_COLUMN_CHARS, MAX_DATA_CHARS - answers.text.length), size = (short: boolean) => fits.reduce((s, c) => s + line(c, short).length + 1, 0);
+  const room = Math.min(MAX_COLUMN_CHARS, MAX_DATA_CHARS - answers.text.length), size = (short: boolean) => fits.reduce((s, c) => s + columnLine(c, short).length + 1, 0);
   const short = size(false) > room, limit = short && size(true) > room ? room * 0.7 : room;
   const chosen: ColumnInfo[] = [], names: ColumnInfo[] = [];
   let used = 0;
   for (const c of ranked) {
-    const l = line(c, short).length + 1;
+    const l = columnLine(c, short).length + 1;
     if (!names.length && used + l <= limit) { used += l; chosen.push(c); } else if (used + c.name.length + 2 <= room) { used += c.name.length + 2; names.push(c); } else break;
   }
   const inOrder = (a: ColumnInfo, b: ColumnInfo) => a.index - b.index;
   chosen.sort(inOrder); names.sort(inOrder);
   const unit = rowUnit(d);
   const parts = [
-    `COLUMNS (${chosen.length} of ${d.variables.length}; each row is ${unit.one === "row" ? "one row" : `one ${unit.one}`}):\n${chosen.map((c) => line(c, short)).join("\n")}`,
+    `COLUMNS (${chosen.length} of ${d.variables.length}; each row is ${unit.one === "row" ? "one row" : `one ${unit.one}`}):\n${chosen.map((c) => columnLine(c, short)).join("\n")}`,
   ];
   if (names.length) parts.push(`MORE COLUMNS (names only):\n${names.map((c) => c.name).join(", ")}`);
   if (answers.columns.length) parts.push(`ANSWERS (with how many rows have each):\n${answers.text}`);
