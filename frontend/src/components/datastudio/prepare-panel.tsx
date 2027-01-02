@@ -1,5 +1,6 @@
 "use client";
 
+import { creditsText } from "@/lib/ai/credits-text";
 import { SuggestionList } from "./log-view";
 import type { Suggestion } from "@/lib/datastudio/log";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -279,7 +280,7 @@ export function PreparePanel(p: {
             </>
           )}
           {sent && screen.at !== "start" && (
-            <details className="text-xs text-ink-muted"><summary className="cursor-pointer">What was sent to AI, {sent.credits} credit{sent.credits === 1 ? "" : "s"}</summary>
+            <details className="text-xs text-ink-muted"><summary className="cursor-pointer">What was sent to AI, {creditsText(sent.credits ?? 0)}</summary>
               {(sent.private > 0 || sent.more > 0) && <p className="mt-1">{[sent.private > 0 && `${sent.private} private column${sent.private === 1 ? " was" : "s were"} left out.`, sent.more > 0 && `${sent.more} more column${sent.more === 1 ? " was" : "s were"} left out to keep the request small. Name a column to include it.`].filter(Boolean).join(" ")}</p>}
               <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-canvas p-2 text-ink">{sent.text}</pre></details>
           )}

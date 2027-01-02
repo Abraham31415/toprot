@@ -21,7 +21,7 @@ vi.mock("@/lib/ai", async () => ({
   ...(await import("@/lib/ai/untrusted")),
   runAiOperation: async (o: { feature: string; call: (a: object) => Promise<{ value: unknown }> }) => { t.asked = o; return t.outcome ?? { ok: true, value: (await o.call({ model: "m", maxOutputTokens: 1 })).value, chargedCredits: 9 }; },
 }));
-import { analyseWithAi } from "@/app/studies/[id]/data/analyse-actions";
+import { analyseWithAi, askAboutPlan } from "@/app/studies/[id]/data/analyse-actions";
 
 const ID = "11111111-1111-4111-8111-111111111111", KEY = "key-12345678";
 const item = { objective_ref: "22222222-2222-4222-8222-222222222222", method: "prevalence_ratios", reason: "Common outcome.", check_first: "", outcome: "poor_vision", event: "", exposure: "", by: "", time: "", variables: [], factors: ["age", "sex"], adjusted: ["age", "sex"], tests: [] };
@@ -54,5 +54,29 @@ describe("analyseWithAi", () => {
     expect(await analyseWithAi("x", ID, ID, {}, KEY)).toEqual({ ok: false, error: "Invalid request." });
     t.access = { ok: true }; t.outcome = { ok: false, message: "Analyse with AI is part of the paid plans." };
     expect(await analyseWithAi(ID, ID, ID, {}, KEY)).toEqual({ ok: false, error: "Analyse with AI is part of the paid plans." });
+  });
+});
+
+describe("askAboutPlan", () => {
+  const plan = [{ objective: "Specific 1: factors", method: "Prevalence ratios", summary: "Visual impairment, with Age and Sex, adjusted for Age and Sex", reason: "Common outcome." }];
+  it("answers from the plan on screen, and returns a change only as checked plan items, nothing run", async () => {
+    t.model = { message: "Smoking was left out because the protocol names it as an exposure of another objective. Here it is added.", items: [{ ...item, factors: ["age", "sex", "diabetes"], adjusted: ["age", "sex", "diabetes"], adjust_rule: "pick" }], figures: [] };
+    const r = await askAboutPlan(ID, ID, ID, { question: "Why not diabetes? Add it.", plan, turns: [{ q: "Why prevalence ratios?", a: "The outcome is common." }] }, KEY);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.answer).toContain("Here it is added.");
+    expect(r.changes).toEqual([expect.objectContaining({ method: "prevalence_ratios", params: expect.objectContaining({ factors: ["age", "sex", "diabetes"], adjusted: ["age", "sex", "diabetes"] }) })]);
+    expect(r.credits).toBe(9);
+    expect(t.asked!.feature).toBe("data_analyse");
+    expect(t.user).toContain("CURRENT PLAN");
+    expect(t.user).toContain("1. [Specific 1: factors] Prevalence ratios: Visual impairment, with Age and Sex, adjusted for Age and Sex. Reason given: Common outcome.");
+    expect(t.user).toContain("RESEARCHER: Why prevalence ratios?");
+    expect(t.user).toContain("QUESTION:");
+    expect(t.user).not.toMatch(/Okello|EYE-10/);
+  });
+  it("leaves the plan alone when the answer changes nothing, and refuses an empty question", async () => {
+    t.model = { message: "Sex is a confounder named in the protocol.", items: [], figures: [] };
+    const r = await askAboutPlan(ID, ID, ID, { question: "Why sex?", plan, turns: [] }, KEY);
+    expect(r).toMatchObject({ ok: true, changes: [], answer: "Sex is a confounder named in the protocol." });
+    expect(await askAboutPlan(ID, ID, ID, { question: " ", plan, turns: [] }, KEY)).toEqual({ ok: false, error: "Invalid request." });
   });
 });

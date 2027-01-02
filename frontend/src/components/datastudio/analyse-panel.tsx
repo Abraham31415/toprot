@@ -1,14 +1,15 @@
 "use client";
 
+import { creditsText } from "@/lib/ai/credits-text";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, Check, Loader2, Pencil, X } from "lucide-react";
 import { AiButton, AiError } from "@/components/ai";
 import { Button } from "@/components/ds";
 import { Hint } from "@/components/ds/hint";
-import { analyseWithAi, type AnalyseResponse } from "@/app/studies/[id]/data/analyse-actions";
+import { analyseWithAi, askAboutPlan, type AnalyseResponse, type PlanAnswer } from "@/app/studies/[id]/data/analyse-actions";
 import { ADJUST_RULES, DEFAULT_CUTOFF, FACTOR_MEASURE, PER_COEFFICIENT, isFactorTable, modelRoom, roomLine, ruleOf } from "@/lib/datastudio/engine/adjust";
 import { drawsWith, planFromProtocol, proposalSummary, type FigureProposal, type Proposal } from "@/lib/datastudio/analyse/plan";
-import { MAX_AIM, MAX_EXTRA } from "@/lib/datastudio/analyse/send";
+import { MAX_AIM, MAX_EXTRA, MAX_QUESTION } from "@/lib/datastudio/analyse/send";
 import { METHOD_BY_ID } from "@/lib/datastudio/engine/registry";
 import { TIER_NAME } from "@/lib/datastudio/entitlements";
 import { describeColumns } from "@/lib/datastudio/prepare/columns";
@@ -91,6 +92,34 @@ export function AnalysePanel(p: {
     if (!r.ok) { setError(r.error); return; }
     setRows(toRows(r.plan.proposals)); setFigures(r.plan.figures); setNote({ message: r.plan.message, left: r.plan.left });
     setSent((s) => ({ text: r.sent, private: r.private, more: r.more, credits: (s?.credits ?? 0) + r.credits }));
+  }
+  // Follow-up questions about the plan on screen. A change AI proposes is shown under its answer, and joins the plan only when the
+  // person adds it; it replaces a row for the same objective and method that has not run yet.
+  type Turn = { q: string; a: string; changes: Proposal[]; added: boolean };
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [question, setQuestion] = useState(""), [asking, setAsking] = useState(false);
+  async function ask() {
+    if (!rows || question.trim().length < 2) return;
+    setAsking(true); setError(null);
+    const plan = rows.map((r) => ({ objective: r.objectiveRef ? heading(r.objectiveRef).slice(0, 300) : "", method: r.methodLabel.slice(0, 80), summary: proposalSummary(r, labelOf).slice(0, 600), reason: r.reason.slice(0, 400) })).slice(0, 30);
+    const r: PlanAnswer = await askAboutPlan(p.studyId, p.datasetId, p.versionId, { question: question.trim(), plan, turns: turns.slice(-4).map((t) => ({ q: t.q, a: t.a.slice(0, 2000) })), aim: hasProtocol ? undefined : aim.trim() || undefined }, crypto.randomUUID())
+      .catch(() => ({ ok: false as const, error: "The question did not get through. Check your connection and try again." }));
+    setAsking(false);
+    if (!r.ok) { setError(r.error); return; }
+    setTurns((t) => [...t, { q: question.trim(), a: r.answer, changes: r.changes, added: false }]); setQuestion("");
+    setSent((s) => ({ text: r.sent, private: s?.private ?? 0, more: s?.more ?? 0, credits: (s?.credits ?? 0) + r.credits }));
+  }
+  function addChanges(i: number) {
+    const t = turns[i];
+    setRows((rs) => {
+      let out = [...(rs ?? [])];
+      for (const c of toRows(t.changes)) {
+        const at = out.findIndex((x) => x.run.at !== "done" && x.objectiveRef === c.objectiveRef && x.method === c.method);
+        out = at >= 0 ? out.map((x, k) => (k === at ? c : x)) : [...out, c];
+      }
+      return out;
+    });
+    setTurns((ts) => ts.map((x, k) => (k === i ? { ...x, added: true } : x)));
   }
   const usePlan = () => { setRows(toRows(fromPlan)); setFigures([]); setNote({ message: "These are the analyses planned in your protocol that this dataset can run.", left: [] }); setSent(null); setError(null); };
   const patch = (id: string, f: (r: Row) => Row) => setRows((rs) => rs?.map((r) => (r.id === id ? f(r) : r)) ?? rs);
@@ -207,14 +236,34 @@ export function AnalysePanel(p: {
               <details className="text-sm text-warning-ink"><summary className="cursor-pointer">{note.left.length === 1 ? "One proposal was left out" : `${note.left.length} proposals were left out`}</summary>
                 <ul className="mt-1 list-disc space-y-1 pl-5">{note.left.map((l, i) => <li key={i}>{l}</li>)}</ul></details>
             )}
+            <section aria-label="Questions about this plan" className="space-y-2">
+              {turns.map((t, i) => (
+                <div key={i} className="space-y-1 text-sm">
+                  <p className="font-medium text-ink">{t.q}</p>
+                  <p className="whitespace-pre-wrap text-ink-soft">{t.a}</p>
+                  {t.changes.length > 0 && (
+                    <div className="rounded-control border border-line p-2">
+                      <ul className="space-y-1">{t.changes.map((c, k) => <li key={k} className="type-caption"><span className="font-medium text-ink">{c.methodLabel}:</span> {proposalSummary(c, labelOf)}</li>)}</ul>
+                      {t.added ? <p className="type-caption mt-1 text-success-ink">Added to the plan.</p>
+                        : <button type="button" onClick={() => addChanges(i)} className="mt-1 text-sm font-medium text-primary hover:underline">{t.changes.length === 1 ? "Add to the plan" : `Add these ${t.changes.length} to the plan`}</button>}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
+                <input value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={MAX_QUESTION} disabled={asking || running} aria-label="Ask about this plan"
+                  placeholder="Ask about this plan, such as why a factor is left out" className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-3 py-1.5 text-sm" />
+                <AiButton size="sm" label="Ask" busyLabel="Asking..." busy={asking} disabled={question.trim().length < 2 || running} onClick={() => void ask()} />
+              </form>
+            </section>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button size="sm" disabled={!ticked || running || !p.canRun || p.unsaved > 0} loading={running} onClick={() => void runTicked()}>Run {ticked || ""} {ticked === 1 ? "analysis" : "analyses"}</Button>
-              <button type="button" disabled={running} onClick={() => { setRows(null); setFigures([]); setNote(null); }} className="text-sm text-primary hover:underline disabled:opacity-50">Start again</button>
+              <button type="button" disabled={running} onClick={() => { setRows(null); setFigures([]); setNote(null); setTurns([]); }} className="text-sm text-primary hover:underline disabled:opacity-50">Start again</button>
             </div>
             {done > 0 && <p className="type-caption" role="status">{done} run. Each result is in Results and Reporting{hasProtocol ? ", and linked results fill your dissertation under their objective" : ""}.</p>}
             <AiError message={error} />
             {sent && (
-              <details className="text-xs text-ink-muted"><summary className="cursor-pointer">What was sent to AI, {sent.credits} credit{sent.credits === 1 ? "" : "s"}</summary>
+              <details className="text-xs text-ink-muted"><summary className="cursor-pointer">What was sent to AI, {creditsText(sent.credits ?? 0)}</summary>
                 {(sent.private > 0 || sent.more > 0) && <p className="mt-1">{[sent.private > 0 && `${sent.private} private column${sent.private === 1 ? " was" : "s were"} left out.`, sent.more > 0 && `${sent.more} more column${sent.more === 1 ? " was" : "s were"} left out to keep the request small.`].filter(Boolean).join(" ")}</p>}
                 <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-canvas p-2 text-ink">{sent.text}</pre></details>
             )}
