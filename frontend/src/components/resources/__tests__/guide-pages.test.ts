@@ -91,7 +91,7 @@ describe("an article page", () => {
 });
 
 describe("the Resources hub", () => {
-  const card = (a: Article) => ({ slug: a.slug, title: a.title, summary: a.summary, category: a.category, keywords: a.keywords, minutes: 6, featured: a.featured, updatedOn: a.updatedOn });
+  const card = (a: Article) => ({ slug: a.slug, title: a.title, summary: a.summary, category: a.category, keywords: a.keywords, minutes: 6, featured: a.featured, updatedOn: a.updatedOn, tools: a.tools });
 
   it("with nothing published shows no guide and no search, and says each category has none", () => {
     const html = renderToStaticMarkup(createElement(GuideBrowser, { guides: [], categories: ARTICLE_CATEGORIES }));

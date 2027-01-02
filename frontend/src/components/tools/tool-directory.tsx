@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { ChevronDown, Search, SearchX, X } from "lucide-react";
 import {
   DIR_CATEGORIES, FEATURED, answeredAsQuestion, countByCategory, dirStateToSearch, filterItems, groupItems, parseDirState,
@@ -9,6 +8,8 @@ import {
 } from "@/lib/tools/directory-core";
 import { TOOL_ICONS } from "./tool-icons";
 import { AiToolFinder } from "./ai-tool-finder";
+import { HERO_BOX, HERO_BUTTON, HERO_EXAMPLE, HERO_INPUT, SearchHero } from "@/components/marketing/search-hero";
+import { Container } from "@/components/marketing/ui";
 import { looksLikeQuestion } from "@/lib/tools/ai/prefill";
 import { FeaturedToolCard, ToolCard } from "@/components/ds/card";
 import { TONES } from "@/components/ds/icons";
@@ -55,7 +56,10 @@ function Grid({ items, showCategory }: { items: DirItem[]; showCategory?: boolea
   return <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((i) => <DirectoryToolCard key={i.slug} item={i} showCategory={showCategory} />)}</ul>;
 }
 
-export function ToolDirectory({ items }: { items: DirItem[] }) {
+export type DirectoryHero = { title: string; accent: string; lead: string; examples: string[] };
+
+/** The /tools directory. With `hero`, the search opens the page the way the Literature Explorer does (for visitors). */
+export function ToolDirectory({ items, hero }: { items: DirItem[]; hero?: DirectoryHero }) {
   const [filter, setFilter] = useState<DirFilter>({ category: "all", query: "" });
   const [expanded, setExpanded] = useState<Set<DirCategoryId>>(new Set());
 
@@ -100,29 +104,21 @@ export function ToolDirectory({ items }: { items: DirItem[] }) {
     ? `${results.length} ${results.length === 1 ? "result" : "results"} for "${filter.query.trim()}"${cat ? ` in ${cat.name}` : ""}`
     : cat ? `${results.length} ${cat.name} tools` : `${results.length} tools in ${DIR_CATEGORIES.length} categories`;
 
-  return (
-    <div>
-      <form role="search" onSubmit={(e) => e.preventDefault()} className="relative">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted" aria-hidden="true" />
-        <label htmlFor="tool-search" className="sr-only">Search research tools</label>
-        <input
-          id="tool-search" type="search" value={filter.query} autoComplete="off" spellCheck={false}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Escape" && filter.query) setQuery(""); }}
-          placeholder="Search tools, or describe your study"
-          className="w-full rounded-xl border border-line-strong bg-surface py-3 pl-11 pr-10 text-[15px] text-ink shadow-sm outline-none placeholder:text-ink-soft focus:border-primary focus:ring-2 focus:ring-primary/25 [&::-webkit-search-cancel-button]:hidden"
-        />
-        {filter.query && (
-          <button type="button" onClick={() => setQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-ink-soft hover:bg-surface-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
-            <X className="h-4 w-4" aria-hidden="true" />
-            <span className="sr-only">Clear search</span>
-          </button>
-        )}
-      </form>
-
-      {!filter.query && <p className="mt-1.5 px-1 text-xs text-ink-soft">Try odds ratio, t-test or power, or describe your study question.</p>}
-      {searching && (asQuestion || looksLikeQuestion(filter.query, counts.all)) && <AiToolFinder query={filter.query} />}
-
+  const finder = searching && (asQuestion || looksLikeQuestion(filter.query, counts.all)) ? <AiToolFinder query={filter.query} /> : null;
+  const clear = filter.query && (
+    <button type="button" onClick={() => setQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-ink-soft hover:bg-surface-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
+      <X className="h-4 w-4" aria-hidden="true" />
+      <span className="sr-only">Clear search</span>
+    </button>
+  );
+  const inputProps = {
+    id: "tool-search", type: "search" as const, value: filter.query, autoComplete: "off", spellCheck: false, enterKeyHint: "search" as const,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value),
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => { if (e.key === "Escape" && filter.query) setQuery(""); },
+    placeholder: "Search tools, or describe your study",
+  };
+  const rest = (
+    <div className={hero ? "mt-2" : ""}>
       <div className="mt-4 flex flex-wrap gap-2 lg:hidden" role="group" aria-label="Filter by category">{navButtons("chip")}</div>
 
       <div className="mt-6 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10">
@@ -230,6 +226,58 @@ export function ToolDirectory({ items }: { items: DirItem[] }) {
           )}
         </div>
       </div>
+    </div>
+  );
+
+  if (hero) {
+    // The public opening, as on the Literature Explorer: the search is the first thing on the page, with examples under it.
+    return (
+      <>
+        <SearchHero title={hero.title} accent={hero.accent} lead={hero.lead}>
+          <form role="search" onSubmit={(e) => { e.preventDefault(); document.getElementById("tool-results")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+            <div className={HERO_BOX}>
+              <label htmlFor="tool-search" className="sr-only">Search research tools</label>
+              <div className="relative">
+                <input {...inputProps} className={`${HERO_INPUT} pr-10`} />
+                {clear}
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <p className="px-2 text-sm text-ink-muted">{items.length} tools for design, statistics and writing</p>
+                <button type="submit" className={HERO_BUTTON}><Search className="h-4 w-4" aria-hidden="true" />Search</button>
+              </div>
+            </div>
+          </form>
+          {finder}
+          {!filter.query && (
+            <ul aria-label="Example searches" className="mt-4 flex flex-wrap justify-center gap-2.5">
+              {hero.examples.map((q) => (
+                <li key={q} className="max-w-full">
+                  <button type="button" onClick={() => setQuery(q)} className={HERO_EXAMPLE}>{q}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SearchHero>
+        <div id="tool-results" className="scroll-mt-20"><Container className="pb-6 pt-6">{rest}</Container></div>
+      </>
+    );
+  }
+
+  return (
+    <div>
+      <form role="search" onSubmit={(e) => e.preventDefault()} className="relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+        <label htmlFor="tool-search" className="sr-only">Search research tools</label>
+        <input {...inputProps}
+          className="w-full rounded-xl border border-line-strong bg-surface py-3 pl-11 pr-10 text-[15px] text-ink shadow-sm outline-none placeholder:text-ink-soft focus:border-primary focus:ring-2 focus:ring-primary/25 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {clear}
+      </form>
+
+      {!filter.query && <p className="mt-1.5 px-1 text-xs text-ink-soft">Try odds ratio, t-test or power, or describe your study question.</p>}
+      {finder}
+
+      {rest}
     </div>
   );
 }

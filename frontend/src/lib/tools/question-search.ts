@@ -32,12 +32,17 @@ export const CONCEPTS: { id: Concept; re: RegExp }[] = [
   { id: "dropout", re: /\b(dropout|drop out|non ?response|loss to follow up|lost to follow up|attrition)\b/ },
   { id: "missing", re: /\b(missing data|missing values|incomplete data)\b/ },
   { id: "regression", re: /\b(regression|adjust\w*|confounders?|multivariable)\b/ },
+  { id: "pvalue", re: /\b(p values?|significan\w*|confidence intervals?|interpret\w* (the |my )?results?)\b/ },
+  { id: "protocol", re: /\b(protocol|proposal|ethics committee|irb)\b/ },
+  { id: "question", re: /\b(research question|pico|peco|objectives)\b/ },
+  { id: "writing", re: /\b(write up|writing|manuscript|paper|abstract|discussion section|introduction|publish\w*|journal)\b/ },
+  { id: "reporting", re: /\b(reporting guidelines?|consort|strobe|prisma|stard|care checklist|checklist)\b/ },
 ];
 
 export type Concept =
   | "prop" | "mean" | "compare" | "many" | "paired" | "assoc" | "corr" | "diag" | "size" | "survival" | "cohort" | "casecontrol" | "trial"
   | "cluster" | "odds" | "risk" | "describe" | "estimate" | "questionnaire" | "design" | "sampling" | "literature" | "references"
-  | "consent" | "dropout" | "missing" | "regression";
+  | "consent" | "dropout" | "missing" | "regression" | "pvalue" | "protocol" | "question" | "writing" | "reporting";
 
 type Weights = Partial<Record<Concept, number>>;
 
@@ -69,8 +74,8 @@ export const TOOL_CONCEPTS: Record<string, Weights> = {
   "study-sample-size-calculator": { size: 3 },
   // Analysis: fit a question about data, by outcome type and comparison.
   "descriptive-statistics": { describe: 4, mean: 2, estimate: 1, size: -3 },
-  "confidence-interval-mean": { estimate: 4, mean: 3, compare: -2, size: -3 },
-  "confidence-interval-proportion": { estimate: 4, prop: 3, compare: -2, size: -3 },
+  "confidence-interval-mean": { estimate: 4, mean: 3, pvalue: 3, compare: -2, size: -3 },
+  "confidence-interval-proportion": { estimate: 4, prop: 3, pvalue: 3, compare: -2, size: -3 },
   "missing-data-summary": { missing: 5 },
   "two-sample-t-test": { mean: 3, compare: 3, size: -3, many: -3 },
   "paired-t-test": { mean: 2, paired: 5, size: -3 },
@@ -97,7 +102,12 @@ export const TOOL_CONCEPTS: Record<string, Weights> = {
   "consent-ethics-template-builder": { consent: 5 },
   "literature-explorer": { literature: 5 },
   "reference-manager": { references: 5 },
-  "citation-formatter": { references: 4 },
+  "citation-formatter": { references: 4, writing: 1 },
+  "research-question-builder": { question: 5, design: 1, protocol: 1 },
+  "protocol-builder": { protocol: 5, consent: 1, question: 1 },
+  "academic-editor": { writing: 5, reporting: 3, references: 1 },
+  "effect-size": { pvalue: 2, size: 1 },
+  "one-sample-t-test": { mean: 2, pvalue: 1, size: -3 },
 };
 
 const normQ = (s: string) => ` ${s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[-_/]+/g, " ").replace(/[^a-z0-9%\s]+/g, " ").replace(/\s+/g, " ").trim()} `;

@@ -16,6 +16,8 @@ import {
 } from "@/lib/tools/ai/explain";
 import { untracedNumbers } from "@/lib/datastudio/ai";
 import { recompute } from "@/lib/tools/recompute";
+import { GUIDE_PICK_SYSTEM, GuidePickSchema, guideCatalogue, readGuidePick, type GuidePick } from "@/lib/resources/guide-pick";
+import { publishedArticles } from "@/lib/resources/articles";
 
 // AI on the public Research Toolkit (/tools). The calculators stay open to everyone and never use AI; these two helps need a free
 // account and go through the shared AI credit ledger like every other AI feature ("toolkit_pick" and "toolkit_explain", migration
@@ -24,6 +26,7 @@ import { recompute } from "@/lib/tools/recompute";
 // about a result that the server computed again from the inputs.
 
 export type PickResponse = { ok: true; pick: ToolPick; credits: number } | { ok: false; error: string; signIn?: boolean };
+export type GuidePickResponse = { ok: true; pick: GuidePick; credits: number } | { ok: false; error: string; signIn?: boolean };
 export type ExplainResponse = { ok: true; result: ExplainResult; credits: number } | { ok: false; error: string; signIn?: boolean };
 
 const SIGN_IN = "Sign in to use AI on the Research Toolkit. A ToProt account is free.";
@@ -60,6 +63,34 @@ export async function pickToolWithAi(question: string, idempotencyKey: string): 
     call: async ({ model, maxOutputTokens, signal }) => {
       const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: PickSchema, effort: "low", signal, cacheSystem: true });
       return { value: readPick(r.value), usage: r.usage };
+    },
+  });
+  if (!outcome.ok) return { ok: false, error: outcome.message };
+  return { ok: true, pick: outcome.value, credits: outcome.chargedCredits };
+}
+
+/**
+ * "Ask AI which guide fits" on the Resources page: one published guide and the tool that puts it into practice. Metered as the toolkit's
+ * pick (toolkit_pick), so it shares the toolkit's daily allowance and needs no feature of its own.
+ */
+export async function pickGuideWithAi(question: string, idempotencyKey: string): Promise<GuidePickResponse> {
+  const q = typeof question === "string" ? question.replace(/\s+/g, " ").trim() : "";
+  if (q.length < 3 || q.length > MAX_QUESTION || !okKey(idempotencyKey)) return { ok: false, error: `Describe your study question in up to ${MAX_QUESTION} characters.` };
+  const profile = await getCurrentProfile();
+  if (!profile) return { ok: false, error: SIGN_IN, signIn: true };
+  if (!process.env.ANTHROPIC_API_KEY) return { ok: false, error: "AI help is not configured yet." };
+  const limit = await overDailyLimit(profile.id);
+  if (limit) return { ok: false, error: limit };
+
+  const guides = publishedArticles().map((a) => ({ slug: a.slug, title: a.title, summary: a.summary, tools: a.tools }));
+  const system = GUIDE_PICK_SYSTEM + guideCatalogue(guides) + "\n" + UNTRUSTED_SYSTEM_NOTICE;
+  const user = `Which guide and tool fit this study question?\n\n${wrapUntrusted(q)}`;
+  const client = new Anthropic();
+  const outcome = await runAiOperation({
+    db: createAdminClient(), userId: profile.id, feature: "toolkit_pick", idempotencyKey, inputChars: system.length + user.length, untrustedText: q, timeoutMs: 45_000,
+    call: async ({ model, maxOutputTokens, signal }) => {
+      const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: GuidePickSchema, effort: "low", signal, cacheSystem: true });
+      return { value: readGuidePick(r.value, guides), usage: r.usage };
     },
   });
   if (!outcome.ok) return { ok: false, error: outcome.message };
