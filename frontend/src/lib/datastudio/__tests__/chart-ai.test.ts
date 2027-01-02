@@ -31,7 +31,7 @@ describe("what Describe your chart sends", () => {
 });
 
 describe("figures in Analyse with AI's plan", () => {
-  const item = { objective_ref: "", method: "table1" as const, reason: "", check_first: "", outcome: "", event: "", exposure: "", by: "", time: "", variables: ["age", "sex"], factors: [], adjusted: [], tests: [] };
+  const item = { objective_ref: "", method: "table1" as const, reason: "", check_first: "", outcome: "", event: "", exposure: "", by: "", time: "", variables: ["age", "sex"], factors: [], adjusted: [], tests: [], adjust_rule: "" as const };
   it("keeps one checked figure per objective and leaves out one that cannot be drawn", () => {
     const plan = readAnalysePlan({ message: "", items: [item], figures: [
       { ...chart({ kind: "box", y: "iop", group: "diabetes", reason: "Pressure by diabetes." }), objective_ref: "o3" },

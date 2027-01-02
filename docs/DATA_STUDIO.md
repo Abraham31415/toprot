@@ -485,3 +485,17 @@ and columns with a one-line reason (`suggestChart` in `chart-actions.ts`, `CHART
 server to check it, then the form is filled and the chart drawn from the data in the browser; the person adjusts it as usual. Sent: the
 request and the column lines (`chartText`), the columns the request names first, never a row or a private column. Metered as
 `data_analyse` (no new feature or SQL). On a phone the chart shows above its settings.
+
+## 15. Adjust for (factors tables)
+
+The four "factors associated with" tables choose their adjusted model by a rule, `adjustRule` (`lib/datastudio/engine/adjust.ts`):
+`protocol` (the main exposure, meaning the first factor the protocol names as an exposure, and every factor it names as a covariate),
+`p` (factors with a crude p-value below `cutoff`, 0.2 if empty, read from a crude-only run when the analysis runs), `all`, or `pick`
+(by hand; the default for settings saved before this). A form filled from the protocol starts on `protocol`. The set used is written
+back to the saved settings, `keyResults.adjust_rule` records the rule, and the methods text says how the set was chosen, so the
+results chat can explain it.
+
+Before running, the form shows the set and the model's room (`modelRoom`: people, events in the smaller outcome group or everyone
+for a measurement, coefficients after setting aside categories the engine would set aside), with a warning below 10 per coefficient and
+how many coefficients the data support. Analyse with AI sets `adjust_rule` too, is told to keep within about 10 events per coefficient,
+and a proposal whose model is still too large says so first in its "Check first" line.
