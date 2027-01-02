@@ -6,7 +6,7 @@ import { ANALYSE_SYSTEM, analyseText, type AnalyseContext } from "../send";
 import { eyeSurvey } from "./made-up";
 
 const d = eyeSurvey();
-const item = (over: Partial<RawAnalysePlan["items"][number]>): RawAnalysePlan["items"][number] => ({ objective_ref: "", method: "table1", reason: "", check_first: "", outcome: "", event: "", exposure: "", by: "", time: "", variables: [], factors: [], adjusted: [], tests: [], ...over });
+const item = (over: Partial<RawAnalysePlan["items"][number]>): RawAnalysePlan["items"][number] => ({ objective_ref: "", method: "table1", reason: "", check_first: "", outcome: "", event: "", exposure: "", by: "", time: "", variables: [], factors: [], adjusted: [], tests: [], adjust_rule: "", ...over });
 const ctx: AnalyseContext = {
   design: "Cross-sectional", question: "What is the prevalence of visual impairment and what is it linked to?",
   objectives: [{ ref: "o1", label: "Specific objective 1", description: "To determine the prevalence of visual impairment" }, { ref: "o2", label: "Specific objective 2", description: "To determine the factors associated with visual impairment" }, { ref: "o3", label: "Specific objective 3", description: "To compare intraocular pressure between people with and without diabetes" }],
@@ -38,7 +38,7 @@ describe("what Analyse with AI sends", () => {
 
 describe("a proposal becomes a method's checked settings", () => {
   it("fills only the fields the method has", () => {
-    expect(toParams("prevalence_ratios", item({ outcome: "poor_vision", factors: ["age", "sex"], adjusted: ["age"], exposure: "x", variables: ["y"] }))).toEqual({ outcome: "poor_vision", factors: ["age", "sex"], adjusted: ["age"] });
+    expect(toParams("prevalence_ratios", item({ outcome: "poor_vision", factors: ["age", "sex"], adjusted: ["age"], exposure: "x", variables: ["y"] }))).toEqual({ outcome: "poor_vision", factors: ["age", "sex"], adjustRule: "pick", adjusted: ["age"] });
     expect(toParams("crosstab", item({ outcome: "poor_vision", exposure: "diabetes" }))).toEqual({ row: "diabetes", col: "poor_vision" });
     expect(toParams("kaplan_meier", item({ outcome: "died", time: "months", exposure: "sex" }))).toEqual({ time: "months", event: "died", group: "sex" });
     expect(toParams("table1", item({ variables: ["age", "sex"], exposure: "diabetes" }))).toEqual({ variables: ["age", "sex"], by: "diabetes" });

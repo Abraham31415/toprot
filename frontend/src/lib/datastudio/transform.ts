@@ -10,7 +10,7 @@ import { DataError, MEASURES, ROLES, VALID_NAME, VAR_TYPES, colIndex, isMissing,
 const name = z.string().regex(VALID_NAME, "Use letters, digits, underscore or dot, starting with a letter.");
 const cellValue = z.union([z.number(), z.string().max(10000), z.null()]);
 
-export const OperationSchema = z.discriminatedUnion("op", [
+const OperationUnion = z.discriminatedUnion("op", [
   z.object({ op: z.literal("rename"), from: name, to: name }),
   z.object({
     op: z.literal("set_variable"), name,
@@ -54,6 +54,8 @@ export const OperationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("wide_to_long"), id: name, stubs: z.array(z.string().min(1).max(60)).min(1).max(20), timeName: name, sep: z.string().max(5) }),
   z.object({ op: z.literal("long_to_wide"), id: name, time: name, values: z.array(name).min(1).max(50), sep: z.string().max(5) }),
 ]);
+/** Any step may carry a note on why it was added, shown in the analysis log (for example the request Prepare with AI answered). */
+export const OperationSchema = OperationUnion.and(z.object({ note: z.string().max(300).optional() }));
 export type Operation = z.infer<typeof OperationSchema>;
 
 export const OP_LABEL: Record<Operation["op"], string> = {

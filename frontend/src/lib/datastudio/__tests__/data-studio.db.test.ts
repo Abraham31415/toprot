@@ -36,6 +36,18 @@ describe("data studio schema", () => {
     expect((await h.as(stranger.id, "select id from public.ds_versions")).length).toBe(0);
   });
 
+  it("keeps suggestions between steps readable by members only, written by the server, and never empty", async () => {
+    const o = await h.person("OwnerS"); const s = await h.project(o.id);
+    const stranger = await h.person("StrangerS");
+    const ds = await dataset(s, o.id);
+    await db.pool.query(`insert into public.ds_suggestions (study_id, dataset_id, from_step, to_step, title, why, method, params) values ($1, $2, 'results', 'analyse', 'Smaller model', 'Few events.', 'prevalence_ratios', '{"outcome": "vi"}')`, [s, ds]);
+    expect((await h.as(o.id, "select title, status from public.ds_suggestions"))).toEqual([{ title: "Smaller model", status: "open" }]);
+    expect((await h.as(stranger.id, "select id from public.ds_suggestions")).length).toBe(0);
+    await expect(h.asWrite(o.id, "update public.ds_suggestions set status = 'dismissed'")).rejects.toThrow(/permission denied/);
+    await expect(db.pool.query(`insert into public.ds_suggestions (study_id, dataset_id, from_step, to_step, title) values ($1, $2, 'results', 'analyse', 'Nothing in it')`, [s, ds])).rejects.toThrow(/ds_suggestions_has_content/);
+    await expect(db.pool.query(`insert into public.ds_suggestions (study_id, dataset_id, from_step, to_step, title, request) values ($1, $2, 'results', 'prepare', 'Group', 'Group district')`, [s, ds])).resolves.toBeTruthy();
+  });
+
   it("refuses every browser write, even by the owner", async () => {
     const o = await h.person("Owner2"); const s = await h.project(o.id);
     await expect(h.asWrite(o.id, "insert into public.ds_datasets (study_id, name) values ($1, 'x')", [s])).rejects.toThrow(/permission denied/);

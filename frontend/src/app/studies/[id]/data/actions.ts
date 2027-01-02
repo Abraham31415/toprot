@@ -284,7 +284,7 @@ export type SavedAnalysis = { id: string; method: string; title: string; config:
  * How a new result is tied to earlier work. `objectiveRef`: the protocol objective it answers (a planned analysis run from Data Studio).
  * `replaces`: an earlier result this one re-runs on newer data; its objective link and pin move to the new result.
  */
-export type RunLink = { objectiveRef?: string | null; replaces?: string | null };
+export type RunLink = { objectiveRef?: string | null; replaces?: string | null; /** Why it is run, from a plan or a suggestion. */ why?: string };
 
 export async function runAnalysisAction(studyId: string, datasetId: string, versionId: string, method: string, params: Record<string, unknown>, link: RunLink = {}): Promise<Result<SavedAnalysis>> {
   try {
@@ -317,6 +317,8 @@ export async function runAnalysisAction(studyId: string, datasetId: string, vers
       ? (await admin().from("ds_analyses").select("*").eq("id", link.replaces).eq("study_id", studyId).eq("dataset_id", datasetId).maybeSingle()).data as (SavedAnalysis & { objective_ref?: string | null }) | null
       : null;
     const objectiveRef = link.objectiveRef ?? prev?.objective_ref ?? null;
+    const why = (typeof link.why === "string" ? link.why.replace(/\s+/g, " ").trim().slice(0, 300) : "") || prev?.result?.why || "";
+    if (why) result.why = why;
     const { data: row, error } = await admin().from("ds_analyses").insert({
       study_id: studyId, dataset_id: datasetId, version_id: v.id, method, title: result.title.slice(0, 200), config: cleanParams, result, status: "completed",
       engine_version: ENGINE_VERSION, duration_ms: ms, created_by: a.userId, pinned: !!prev?.pinned,

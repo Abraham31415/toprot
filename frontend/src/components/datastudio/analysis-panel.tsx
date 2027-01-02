@@ -12,13 +12,15 @@ import type { Dataset } from "@/lib/datastudio/types";
 import { COMMON_METHODS } from "@/lib/datastudio/phone";
 import type { RunLink } from "@/app/studies/[id]/data/actions";
 import { Hint } from "@/components/ds/hint";
+import { ADJUST_RULES, DEFAULT_CUTOFF, FACTOR_MEASURE, PER_COEFFICIENT, adjustedFor, isFactorTable, modelRoom, roomLine, ruleOf } from "@/lib/datastudio/engine/adjust";
+import { analyseFactors } from "@/lib/datastudio/engine/factors";
 
 export type RecentAnalysis = { id: string; title: string; method: string; config: Record<string, unknown> };
 
 /** A planned analysis opened from the protocol: the method and inputs to start with, and the objective its result answers. */
-export type AnalysisPreset = { method: string; params: Record<string, unknown>; objectiveRef: string | null; objectiveLabel: string; note: string };
+export type AnalysisPreset = { method: string; params: Record<string, unknown>; objectiveRef: string | null; objectiveLabel: string; note: string; /** Set when the form was opened from another step's suggestion: says where it came from. */ from?: string };
 
-export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving = false, onSave, running, onRun, recent = [], preset, onClearPreset, roleDefaults }: {
+export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving = false, onSave, running, onRun, recent = [], preset, onClearPreset, roleDefaults, roles = null }: {
   dataset: Dataset; tier: Tier; plan?: string; canRun: boolean; running: boolean; onRun: (method: string, params: Record<string, unknown>, link?: RunLink) => void; recent?: RecentAnalysis[];
   /** Steps not saved yet. Analyses run on a saved version, so they wait until `onSave` has run. Without any, canRun false means read-only access. */
   unsaved?: number; saving?: boolean; onSave?: () => void;
@@ -26,6 +28,8 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
   preset?: AnalysisPreset | null; onClearPreset?: () => void;
   /** Inputs to start a method with when nothing is filled in yet: the protocol's outcome, exposures and covariates. */
   roleDefaults?: (method: string) => Record<string, unknown>;
+  /** The protocol's exposures and covariates among this dataset's columns, for "Adjust for" in a factors table. */
+  roles?: { exposures: string[]; covariates: string[] } | null;
 }) {
   const [method, setMethod] = useState<string>(preset?.method ?? "describe");
   const [params, setParams] = useState<Record<string, Record<string, unknown>>>(preset ? { [preset.method]: preset.params } : {});
@@ -56,9 +60,13 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
 
   // The objective link of a planned analysis goes with its own method only; another method picked here is an ordinary analysis.
   const planned = preset && preset.method === method ? preset : null;
+  // A factors table's adjusted set follows its rule: the protocol's set and "all" are worked out from the factors chosen now.
+  const factorTable = isFactorTable(method);
+  const ready = factorTable && ["protocol", "all"].includes(ruleOf(p)) ? { ...p, adjusted: adjustedFor(p, roles) } : p;
+  const shown = (f: Field) => !(factorTable && ADJUST_KEYS.has(f.key));
   function run() {
-    try { validateParams(method, p, dataset); } catch (e) { setError((e as Error).message); return; }
-    onRun(method, p, planned ? { objectiveRef: planned.objectiveRef } : undefined);
+    try { validateParams(method, ready, dataset); } catch (e) { setError((e as Error).message); return; }
+    onRun(method, ready, planned ? { objectiveRef: planned.objectiveRef, ...(planned.note ? { why: planned.note } : {}) } : undefined);
   }
 
   return (
@@ -131,7 +139,7 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
         {wizard && <Wizard onClose={() => setWizard(false)} onPick={(m) => { setMethod(m); setWizard(false); }} />}
         {planned && (
           <p className="flex items-start gap-2 rounded-control border border-info-line bg-info-bg px-2 py-1.5 text-sm text-info-ink">
-            <span className="min-w-0 flex-1">Planned for {planned.objectiveLabel}{planned.note ? `: ${planned.note}` : ""}. The result will be linked to this objective.</span>
+            <span className="min-w-0 flex-1">{planned.from ? `${planned.from}. Check it before you run it.` : `Planned for ${planned.objectiveLabel}${planned.note ? `: ${planned.note}` : ""}. The result will be linked to this objective.`}</span>
             {onClearPreset && <button type="button" onClick={onClearPreset} aria-label="Stop using the planned analysis" className="flex-none"><X className="h-4 w-4" aria-hidden="true" /></button>}
           </p>
         )}
@@ -142,13 +150,14 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
         </div>
         {fromRoles && <p className="type-caption">Filled in from the outcome and exposures in your protocol. Change anything before running.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
-          {def.fields.filter((f) => !f.more).map((f) => <FieldInput key={f.key} field={f} value={p[f.key]} params={p} dataset={dataset} onChange={(v) => set(f.key, v)} />)}
+          {def.fields.filter((f) => !f.more && shown(f)).map((f) => <FieldInput key={f.key} field={f} value={p[f.key]} params={p} dataset={dataset} onChange={(v) => set(f.key, v)} />)}
+          {factorTable && <AdjustFor dataset={dataset} method={method} def={def} p={p} roles={roles} set={set} />}
         </div>
         {def.fields.some((f) => f.more) && (
           <details key={method} open={def.fields.some((f) => f.more && preset?.method === method && preset.params[f.key] !== undefined)} className="rounded-control border border-line p-3">
             <summary className="cursor-pointer text-sm font-medium text-ink">More options</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {def.fields.filter((f) => f.more).map((f) => <FieldInput key={f.key} field={f} value={p[f.key]} params={p} dataset={dataset} onChange={(v) => set(f.key, v)} />)}
+              {def.fields.filter((f) => f.more && shown(f)).map((f) => <FieldInput key={f.key} field={f} value={p[f.key]} params={p} dataset={dataset} onChange={(v) => set(f.key, v)} />)}
             </div>
           </details>
         )}
@@ -167,6 +176,49 @@ export function AnalysisPanel({ dataset, tier, plan, canRun, unsaved = 0, saving
             </> : <span className="type-support">You have read-only access to this project.</span>}
         </div>
       </section>
+    </div>
+  );
+}
+
+const ADJUST_KEYS = new Set(["adjustRule", "adjusted", "cutoff"]);
+
+/**
+ * "Adjust for" in a factors table: how the adjusted set is chosen, the set it gives now, and how much room the data give that model,
+ * counted before anything runs. The crude p-value rule reads the crude results, worked out here the way the analysis will.
+ */
+function AdjustFor({ dataset, method, def, p, roles, set }: { dataset: Dataset; method: string; def: MethodDef; p: Record<string, unknown>; roles: { exposures: string[]; covariates: string[] } | null; set: (k: string, v: unknown) => void }) {
+  const rule = ruleOf(p), measure = FACTOR_MEASURE[method], cut = (p.cutoff as number | undefined) ?? DEFAULT_CUTOFF;
+  const field = (k: string) => def.fields.find((f) => f.key === k)!;
+  const label = (n: string) => dataset.variables.find((v) => v.name === n)?.label?.trim() || n;
+  const factors = useMemo(() => (p.factors as string[] | undefined) ?? [], [p.factors]);
+  const byP = useMemo(() => {
+    if (rule !== "p" || !p.outcome || !factors.length) return null;
+    try {
+      const r = analyseFactors(dataset, { outcome: p.outcome as string, time: p.time as string | undefined, measure, event: p.event as string | undefined, factors, adjusted: [], categorical: p.asCategorical as string[] | undefined, references: p.references as Record<string, string> | undefined, conf: 0.95 });
+      return r.factors.filter((f) => !f.problem && f.test && f.test.p < cut).map((f) => f.name);
+    } catch { return null; }
+  }, [rule, dataset, measure, cut, factors, p.outcome, p.time, p.event, p.asCategorical, p.references]);
+  const chosen = useMemo(() => (rule === "p" ? byP ?? [] : adjustedFor(p, roles)), [rule, byP, p, roles]);
+  const room = useMemo(() => modelRoom(dataset, p, measure, chosen), [dataset, p, measure, chosen]);
+  const options = ADJUST_RULES.filter((o) => o.value !== "protocol" || roles || rule === "protocol");
+  return (
+    <div className="space-y-2 sm:col-span-2">
+      <label className="block"><span className="type-label">Adjust for</span>
+        <select value={rule} onChange={(e) => set("adjustRule", e.target.value)} className="mt-1 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm">
+          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </label>
+      {rule === "pick" && <FieldInput field={{ ...field("adjusted"), label: "Factors in the adjusted model" }} value={p.adjusted} params={p} dataset={dataset} onChange={(v) => set("adjusted", v)} />}
+      {rule === "p" && (
+        <label className="block max-w-40"><span className="type-label">Crude p-value below</span>
+          <input type="number" step="any" min={0} max={1} value={(p.cutoff as number | undefined) ?? ""} placeholder={String(DEFAULT_CUTOFF)} onChange={(e) => set("cutoff", e.target.value === "" ? undefined : Number(e.target.value))} className="mt-1 w-full rounded-control border border-line-strong px-3 py-2 text-sm" />
+        </label>
+      )}
+      {rule !== "pick" && factors.length > 0 && <p className="type-support">{chosen.length ? `Adjusting for ${chosen.map(label).join(", ")}.` : rule === "p" && byP ? "No factor is below the cut-off now, so only crude estimates will be shown." : "Nothing to adjust for yet."}</p>}
+      {room && <p className={room.per < PER_COEFFICIENT ? "rounded-control bg-warning-bg px-2 py-1 text-sm text-warning-ink" : "type-caption"}>{roomLine(room, measure)}</p>}
+      <Hint label="About adjusting">
+        <p>Choosing the confounders in the protocol, before seeing the data, is the stronger practice. A crude p-value screen can drop a real confounder. Each category factor takes one coefficient for each category after the first, and a model needs about 10 events for each coefficient. The result records the rule, so the methods text can say how the factors were chosen.</p>
+      </Hint>
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ClipboardCopy, FileText, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ClipboardCopy, FileText, Lightbulb, ShieldCheck } from "lucide-react";
 import { AiButton, AiError, AiLabel, AiModeSwitch } from "@/components/ai";
 import type { AiMode } from "@/lib/ai/modes";
 import type { AnalystTask } from "@/lib/datastudio/ai";
@@ -109,6 +109,14 @@ export function AnswerCard({ studyId, answer, objectiveRef, mode, onChange, canS
       ) : <p className="mt-3 flex gap-2 text-sm text-success-ink"><ShieldCheck className="h-4 w-4" aria-hidden="true" />Every number in this text was found in the computed results.</p>}
       <AiError message={error} className="mt-2" />
       <div className="mt-3 space-y-2 whitespace-pre-wrap text-sm leading-relaxed text-ink">{answer.text}</div>
+      {answer.suggested && (
+        <p className="mt-3 flex items-start gap-2 rounded-control border border-info-line bg-info-bg px-2 py-1.5 text-sm text-info-ink">
+          <Lightbulb className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
+          <span>{answer.suggested.saved
+            ? `Suggested for ${answer.suggested.to === "analyse" ? "the Statistical Laboratory" : "Prepare"}: ${answer.suggested.title}. It waits there for you to open or dismiss; nothing runs by itself.`
+            : `Suggested: ${answer.suggested.title}. It could not be saved to the analysis log yet, so set it up yourself.`}</span>
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" className="inline-flex items-center gap-1 text-xs text-primary hover:underline" onClick={() => navigator.clipboard.writeText(answer.text)}><ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />Copy</button>
         {canSend && <SendToWriting studyId={studyId} answer={answer} />}

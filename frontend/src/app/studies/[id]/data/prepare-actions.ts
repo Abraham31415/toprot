@@ -6,6 +6,7 @@ import { requireProject } from "@/lib/collab/access";
 import { isUuid } from "@/lib/collab/roles";
 import { UNTRUSTED_SYSTEM_NOTICE, runAiOperation, wrapUntrusted } from "@/lib/ai";
 import { callStructured } from "@/lib/ai/structured";
+import { loadLog } from "@/lib/datastudio/log-server";
 import { cleanRules } from "@/lib/datastudio/checks";
 import { PREPARE_SYSTEM, PlanSchema, readPlan, requestText, type Plan } from "@/lib/datastudio/prepare/plan";
 import { MAX_ANSWER_COLUMNS, MAX_REQUEST, whatIsSent, type ProtocolContext } from "@/lib/datastudio/prepare/send";
@@ -59,10 +60,11 @@ export async function prepareWithAi(studyId: string, datasetId: string, versionI
   const sent = whatIsSent(data, ask, protocol);
   if (!sent.columns.length) return { ok: false, error: "No column here can be used for this. Columns that look private, such as IDs, names and free text, are never sent to AI." };
   const system = PREPARE_SYSTEM + UNTRUSTED_SYSTEM_NOTICE;
-  const user = `${requestText(ask)}\n\nDATA:\n${wrapUntrusted(sent.text)}`;
+  const log = await loadLog(studyId, datasetId).then((l) => l.text).catch(() => "");
+  const user = `${requestText(ask)}\n\nDATA:\n${wrapUntrusted(sent.text)}${log ? `\n\nANALYSIS LOG (what was already done to this dataset and why, oldest first):\n${wrapUntrusted(log)}` : ""}`;
   const client = new Anthropic();
   const outcome = await runAiOperation({
-    db: createAdminClient(), userId: a.userId, feature: "data_prepare", idempotencyKey, studyId, inputChars: system.length + user.length, untrustedText: sent.text, timeoutMs: 55_000,
+    db: createAdminClient(), userId: a.userId, feature: "data_prepare", idempotencyKey, studyId, inputChars: system.length + user.length, untrustedText: `${sent.text}\n${log}`, timeoutMs: 55_000,
     call: async ({ model, maxOutputTokens, signal }) => {
       const r = await callStructured(client, { model, maxTokens: maxOutputTokens, system, user, schema: PlanSchema, effort: "medium", signal });
       return { value: readPlan(r.value, data, ask, cleanRules((row as { checks?: unknown } | null)?.checks)), usage: r.usage };

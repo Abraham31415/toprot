@@ -2,6 +2,7 @@
 // as odds ratios, prevalence ratios, differences in means or hazard ratios) and several yes/no variables in one frequency table.
 // Same contract as run.ts.
 
+import { DEFAULT_CUTOFF, ruleOf } from "./adjust";
 import { colIndex, isMissing, nRows } from "../types";
 import { yesNoOf } from "../prepare/columns";
 import { AnalysisError, completeRows, excludedNote, fmt, fmtP, groupRows, levelLabel, levels, type TableCell } from "./common";
@@ -39,11 +40,20 @@ export const runHazardRatios = (c: Ctx): Out => factorsTable(c, "hr");
 function factorsTable(c: Ctx, measure: Measure): Out {
   const { d, p, conf } = c;
   const W = WORDS[measure], ratio = measure !== "beta", binary = measure !== "beta";
-  const outcome = s(p.outcome), time = measure === "hr" ? s(p.time) : undefined, factors = p.factors as string[], adjusted = ((p.adjusted as string[]) ?? []).filter((n) => factors.includes(n));
+  const outcome = s(p.outcome), time = measure === "hr" ? s(p.time) : undefined, factors = p.factors as string[];
   if (factors.includes(outcome)) throw new AnalysisError("The outcome cannot also be one of the factors.");
   if (time && (factors.includes(time) || time === outcome)) throw new AnalysisError("The follow-up time cannot also be the outcome or one of the factors.");
   const median = new Set((p.medianVars as string[]) ?? []), dp = Math.round((p.decimals as number) ?? 2), sameRows = p.rows === "same";
-  const r = analyseFactors(d, { outcome, time, measure, event: binary ? (p.event as string | undefined) : undefined, factors, adjusted, categorical: p.asCategorical as string[] | undefined, references: p.references as Record<string, string> | undefined, sameRows, conf });
+  const base = { outcome, time, measure, event: binary ? (p.event as string | undefined) : undefined, factors, categorical: p.asCategorical as string[] | undefined, references: p.references as Record<string, string> | undefined, conf };
+  // "Adjust for": all factors, those below a crude p-value cut-off (read from a crude-only run, each factor with everyone who has it
+  // recorded), or the set chosen in the form. The set used is written back, so the saved settings show what the model held.
+  const rule = ruleOf(p), cutoff = rule === "p" ? ((p.cutoff as number | undefined) ?? DEFAULT_CUTOFF) : (p.cutoff as number | undefined);
+  let adjusted = ((p.adjusted as string[]) ?? []).filter((n) => factors.includes(n));
+  if (rule === "all") adjusted = [...factors];
+  if (rule === "p") { const crude = analyseFactors(d, { ...base, adjusted: [] }); adjusted = crude.factors.filter((f) => !f.problem && f.test && f.test.p < cutoff!).map((f) => f.name); }
+  p.adjusted = adjusted;
+  if (rule === "p") p.cutoff = cutoff;
+  const r = analyseFactors(d, { ...base, adjusted, sameRows });
   if (binary) p.event = r.event; // Recorded with the result, so a later run counts the same answer.
   const yv = d.variables[colIndex(d, outcome)], yLabel = yv.label?.trim() || outcome, col = p.percent === "column";
   const tv = time ? d.variables[colIndex(d, time)] : null, tLabel = tv ? tv.label?.trim() || tv.name : "";
@@ -140,7 +150,7 @@ function factorsTable(c: Ctx, measure: Measure): Out {
     const per = measure === "beta" ? m.n / m.coefficients : measure === "hr" ? m.events / m.coefficients : Math.min(m.events, m.n - m.events) / m.coefficients;
     const unit = measure === "beta" ? "people" : measure === "hr" ? "events" : "events (in the smaller outcome group)";
     c.assumptions.push({ name: measure === "beta" ? "People per variable" : "Events per variable", detail: `${fmt(per, 1)} ${unit} for each of the ${m.coefficients} coefficients in the adjusted model.${per < 10 ? " Fewer than 10: the adjusted estimates may be biased and unstable." : ""}`, status: per < 10 ? "violated" : "met" });
-    if (per < 10) c.warnings.push({ level: "warning", text: `The adjusted model has only ${fmt(per, 1)} ${measure === "beta" ? "people" : "events"} for each coefficient. About 10 is the usual minimum, so adjust for fewer factors or group categories.` });
+    if (per < 10) c.warnings.push({ level: "warning", text: `The adjusted model has only ${fmt(per, 1)} ${measure === "beta" ? "people" : "events"} for each coefficient. About 10 is the usual minimum, so your data support about ${Math.floor(per * m.coefficients / 10)} coefficient${Math.floor(per * m.coefficients / 10) === 1 ? "" : "s"}: adjust for fewer factors or group categories.` });
     if (m.hosmer) c.assumptions.push({ name: "Calibration (Hosmer-Lemeshow)", detail: Number.isFinite(m.hosmer.p) ? `Chi-square = ${fmt(m.hosmer.chi2)}, df = ${m.hosmer.df}, p = ${fmtP(m.hosmer.p)}. A small p suggests poor calibration.` : "Too few risk groups to compute.", status: Number.isFinite(m.hosmer.p) ? (m.hosmer.p < 0.05 ? "violated" : "met") : "check" });
     if (m.breuschPagan) c.assumptions.push({ name: "Constant variance (Breusch-Pagan)", detail: `LM = ${fmt(m.breuschPagan.stat)}, df = ${m.breuschPagan.df}, p = ${fmtP(m.breuschPagan.p)}.${m.breuschPagan.p < 0.05 ? " The spread of the residuals changes; Linear regression with robust (HC3) standard errors gives safer p-values." : ""}`, status: m.breuschPagan.p < 0.05 ? "violated" : "met" });
     if (measure === "hr") c.assumptions.push(m.ph ? { name: "Proportional hazards (Schoenfeld residuals)", detail: `Global chi-square = ${fmt(m.ph.chi2)}, df = ${m.ph.df}, p = ${fmtP(m.ph.p)}.${m.ph.worst && m.ph.worst.p < 0.05 ? ` ${m.ph.worst.label} departs most (p = ${fmtP(m.ph.worst.p)}); its hazard ratio changes over follow-up.` : ""}`, status: m.ph.p < 0.05 ? "violated" : "met" } : { name: "Proportional hazards", detail: "Could not be tested; check Kaplan-Meier curves for crossing.", status: "check" });
@@ -157,6 +167,7 @@ function factorsTable(c: Ctx, measure: Measure): Out {
     .flatMap(({ label, e }) => (isRatio(e) ? [{ label, est: e.est, lo: e.lo, hi: e.hi }] : []));
   const cap = `${W.many[0].toUpperCase()}${W.many.slice(1)}`;
   for (const [t, rows] of [[`Crude ${W.many}`, bars((x) => x.crude)], [`Adjusted ${W.many}`, bars((x) => x.adjusted)]] as const) if (rows.length) c.charts.push({ kind: "forest", title: t, rows, ref: ratio ? 1 : 0, log: ratio, xLabel: ratio ? `${cap.replace(/s$/, "")} (${cl}, log scale)` : `Difference in mean ${yLabel} (${cl})` });
+  c.key.adjust_rule = rule;
   Object.assign(c.key, { n: N, ...(binary ? { events: r.yes } : {}), ...(m ? { n_adjusted: m.n, ...(binary ? { events_adjusted: m.events } : {}) } : {}) });
   for (const f of r.factors) {
     c.key[`p_crude_${f.name}`] = f.test?.p ?? null;
@@ -169,9 +180,12 @@ function factorsTable(c: Ctx, measure: Measure): Out {
   }
 
   // --- Methods text, with how the adjusted factors were chosen read from the results, never taken on trust ---
-  const cut = p.cutoff as number | undefined, label = (n: string) => r.factors.find((f) => f.name === n)!.label;
+  const cut = cutoff, label = (n: string) => r.factors.find((f) => f.name === n)!.label;
   let chosen = "";
-  if (withAdj && cut !== undefined) {
+  if (rule === "protocol" && withAdj) chosen = ` The adjusted model held the main exposure and the confounders named in the study protocol, chosen before the data were analysed.`;
+  if (rule === "all" && withAdj) chosen = ` All factors were entered together in the adjusted model.`;
+  if (rule === "p" && !withAdj) chosen = ` No factor had a crude p-value below ${fmt(cut!, 2)}, so no adjusted model was fitted.`;
+  if (withAdj && cut !== undefined && (rule === "p" || rule === "pick")) {
     const under = r.factors.filter((f) => f.test && f.test.p < cut), inModel = new Set(adjusted);
     const byP = under.filter((f) => inModel.has(f.name)), kept = r.factors.filter((f) => inModel.has(f.name) && !byP.includes(f)), left = under.filter((f) => !inModel.has(f.name));
     chosen = `${byP.length ? ` Factors with a crude p-value below ${fmt(cut, 2)} were considered for the adjusted model, and ${names(byP.map((f) => f.label))} ${byP.length === 1 ? "was" : "were"} included.` : ""}${kept.length ? ` ${names(kept.map((f) => f.label))} ${kept.length === 1 ? "was" : "were"} included regardless of the crude p-value.` : ""}${left.length ? ` ${names(left.map((f) => f.label))} ${left.length === 1 ? "was" : "were"} below the cut-off but not included.` : ""}`;

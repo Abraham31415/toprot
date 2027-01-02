@@ -1,5 +1,7 @@
 "use client";
 
+import { SuggestionList } from "./log-view";
+import type { Suggestion } from "@/lib/datastudio/log";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, X } from "lucide-react";
 import { AiButton, AiError } from "@/components/ai";
@@ -71,6 +73,8 @@ export function PreparePanel(p: {
   open: boolean; onClose: () => void; studyId: string; datasetId: string; versionId: string; ops: Operation[]; dataset: Dataset; freePlan: boolean; found: Finding[];
   skips: SkipRule[]; rules: CheckRule[]; onRules: (r: CheckRule[]) => void; protocol: ProtocolVarsProp | null; plan: PlanProp | null;
   onAdd: (ops: Operation[], firstColumn: string) => void; onShowColumn: (name: string) => void; onShowRows: (label: string, rows: number[]) => void; onGo: (to: Exclude<Nearest, "none">) => void;
+  /** Requests other steps suggested for Prepare: Use puts one in the box, and the person presses Prepare themselves. */
+  suggestions?: Suggestion[]; onSuggestion?: (s: Suggestion, status: "opened" | "dismissed") => void;
 }) {
   const { dataset } = p;
   const [text, setText] = useState("");
@@ -168,7 +172,11 @@ export function PreparePanel(p: {
   const patch = (id: string, f: (i: Item) => Item | null) => setScreen((s) => (s.at === "work" ? { ...s, items: s.items.flatMap((i) => (i.id === id ? f(i) ?? [] : [i])) } : s));
   const go = (to: Exclude<Nearest, "none">) => { p.onGo(to); away(); };
   const showRows = (label: string, rows: number[]) => { p.onShowRows(label, rows); away(); };
-  const add = (ops: Operation[], name: string) => p.onAdd(ops, name);
+  // Each step keeps the request it answered, for the analysis log and the methods text.
+  const add = (ops: Operation[], name: string) => {
+    const asked = text.replace(/\s+/g, " ").trim(), note = asked ? `Asked in Prepare${screen.at === "work" && screen.ai ? " with AI" : ""}: "${asked.slice(0, 250)}"` : "";
+    p.onAdd(note ? ops.map((o) => (o.note ? o : { ...o, note })) : ops, name);
+  };
 
   const categories = screen.at === "column" ? describeColumns(dataset).filter((c) => c.kind === "category" && canSendAnswers(c)) : [];
   const info = new Map(describeColumns(dataset).map((c) => [c.name, c]));
@@ -205,6 +213,7 @@ export function PreparePanel(p: {
               {ready && <p className="type-caption">{free ? "No AI credits." : mine ? "Prepare uses AI credits. Doing it yourself does not." : "Uses AI credits."}</p>}
               <AiError message={error} />
             </div>
+            <SuggestionList items={p.suggestions ?? []} openLabel="Use" onOpen={(x) => { if (x.request) { restart(); setChosen(null); setText(x.request); } p.onSuggestion?.(x, "opened"); }} onDismiss={(x) => p.onSuggestion?.(x, "dismissed")} />
             {p.found.length > 0 && (
               <section className="space-y-1"><h3 className="type-eyebrow">Found in your data</h3>
                 <ul className="divide-y divide-line rounded-control border border-line">{p.found.map((f) => (

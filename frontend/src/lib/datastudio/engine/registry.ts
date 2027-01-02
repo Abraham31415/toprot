@@ -3,6 +3,7 @@
 // The interface is generated from these field definitions, and the server validates every request against the same definitions.
 
 import type { Tier } from "../entitlements";
+import { ADJUST_RULES } from "./adjust";
 export type { Tier };
 
 export type FieldKind = "variable" | "variables" | "level" | "number" | "select" | "boolean" | "pairs" | "levels";
@@ -32,13 +33,14 @@ const interactions: Field = { key: "interactions", label: "Interactions (pairs o
 function factorFields(many: string): Field[] {
   return [{ key: "outcome", label: "Outcome (yes/no)", kind: "variable", filter: "binary", required: true }, { key: "event", label: "Answer counted as having the outcome", kind: "level", levelOf: "outcome" },
     { key: "factors", label: "Factors (one row each)", kind: "variables", filter: "any", required: true, minItems: 1 },
+    { key: "adjustRule", label: "Adjust for", kind: "select", default: "pick", options: ADJUST_RULES },
     { key: "adjusted", label: "Adjust for these factors together (optional)", kind: "variables", filter: "any", within: "factors", help: `Leave empty for crude ${many} only.` },
     { key: "asCategorical", label: "Treat as categories", kind: "variables", filter: "measurement", within: "factors", more: true, help: "Text, nominal, ordinal and two-valued variables are categories automatically. Other numbers get one estimate per unit." },
     { key: "references", label: "Reference categories", kind: "levels", within: "factors", takes: "table", help: `Every other category is compared with this one. A large category gives steadier ${many}.` },
     { key: "medianVars", label: "Show as median [Q1, Q3] instead of mean (SD)", kind: "variables", filter: "measurement", within: "factors", more: true },
     { key: "percent", label: "Percentages", kind: "select", more: true, default: "row", options: [{ value: "row", label: "Of each row (how common the outcome is in each category)" }, { value: "column", label: "Of each column (who is in each outcome group)" }] },
     { key: "rows", label: "People used", kind: "select", more: true, default: "available", options: [{ value: "available", label: "Everyone with the factor recorded (crude), complete data (adjusted)" }, { value: "same", label: "The same people for crude and adjusted" }] },
-    { key: "cutoff", label: "Crude p-value cut-off used to choose them (optional)", kind: "number", min: 0, max: 1, more: true, help: "Only for the methods text, for example 0.2. It does not choose factors by itself." },
+    { key: "cutoff", label: "Crude p-value cut-off", kind: "number", min: 0, max: 1, more: true, help: "Chooses the adjusted factors when Adjust for is by crude p-value (0.2 if empty). Otherwise only for the methods text." },
     { key: "decimals", label: "Decimal places", kind: "number", default: 2, min: 0, max: 4, more: true }, { ...conf, more: true }];
 }
 
@@ -118,13 +120,14 @@ export const METHODS: MethodDef[] = [
     assumptions: ["The outcome has two values.", "Each row is a different person. Two eyes of one person, repeated visits or matched pairs need GEE.", "For a number, the log-odds change in a straight line.", "About 10 events for each coefficient in the adjusted model.", "Choosing factors by their crude p-value is common but can miss confounders. Keep those known to matter, such as age and sex."],
     fields: [{ key: "outcome", label: "Outcome (yes/no)", kind: "variable", filter: "binary", required: true }, { key: "event", label: "Answer counted as having the outcome", kind: "level", levelOf: "outcome" },
       { key: "factors", label: "Factors (one row each)", kind: "variables", filter: "any", required: true, minItems: 1 },
+      { key: "adjustRule", label: "Adjust for", kind: "select", default: "pick", options: ADJUST_RULES },
       { key: "adjusted", label: "Adjust for these factors together (optional)", kind: "variables", filter: "any", within: "factors", help: "Leave empty for crude odds ratios only." },
       { key: "asCategorical", label: "Treat as categories", kind: "variables", filter: "measurement", within: "factors", more: true, help: "Text, nominal, ordinal and two-valued variables are categories automatically. Other numbers get one odds ratio per unit." },
       { key: "references", label: "Reference categories", kind: "levels", within: "factors", takes: "table", help: "Every other category is compared with this one. A large category gives steadier odds ratios." },
       { key: "medianVars", label: "Show as median [Q1, Q3] instead of mean (SD)", kind: "variables", filter: "measurement", within: "factors", more: true },
       { key: "percent", label: "Percentages", kind: "select", more: true, default: "row", options: [{ value: "row", label: "Of each row (how common the outcome is in each category)" }, { value: "column", label: "Of each column (who is in each outcome group)" }] },
       { key: "rows", label: "People used", kind: "select", more: true, default: "available", options: [{ value: "available", label: "Everyone with the factor recorded (crude), complete data (adjusted)" }, { value: "same", label: "The same people for crude and adjusted" }] },
-      { key: "cutoff", label: "Crude p-value cut-off used to choose them (optional)", kind: "number", min: 0, max: 1, more: true, help: "Only for the methods text, for example 0.2. It does not choose factors by itself." },
+      { key: "cutoff", label: "Crude p-value cut-off", kind: "number", min: 0, max: 1, more: true, help: "Chooses the adjusted factors when Adjust for is by crude p-value (0.2 if empty). Otherwise only for the methods text." },
       { key: "decimals", label: "Decimal places", kind: "number", default: 2, min: 0, max: 4, more: true }, { ...conf, more: true }] },
   { id: "prevalence_ratios", label: "Factors associated with an outcome: prevalence ratios", category: "Regression", tier: "standard",
     summary: "The same table with prevalence (risk) ratios instead of odds ratios: Poisson regression with robust standard errors, crude and adjusted side by side. For a common outcome in a cross-sectional or cohort study.",

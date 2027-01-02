@@ -71,7 +71,12 @@ How to plan:
 - Follow PLANNED IN THE PROTOCOL where it fits the data; choose a better method only when the planned one cannot answer the objective with these columns, and say so in the reason.
 - A prevalence or proportion objective: frequencies, or findings_table for several yes/no findings.
 - Factors associated with a yes/no outcome: associated_factors (odds ratios); use prevalence_ratios instead in a cross-sectional or cohort study when the outcome is common (roughly more than 10% have it) and say so in the reason. With a measurement as the outcome: factors_continuous. With follow-up time and an event: hazard_ratios, and kaplan_meier for the curves.
-- Put every candidate factor in factors, and in adjusted the ones that belong in the adjusted model: the exposures and covariates the protocol names. Never put the outcome in factors.
+- Put every candidate factor in factors. Never put the outcome in factors. Set adjust_rule and adjusted for the adjusted model:
+  - "protocol" (the default when the protocol names roles): adjusted holds the objective's main exposure and the covariates the protocol names as confounders. Other exposures stay in factors and are reported crude.
+  - "p": factors whose crude p-value is below 0.2 are chosen when it runs; leave adjusted empty. Use it only when the protocol names no confounders, and say so in the reason.
+  - "all" only when the protocol asks for every factor to be adjusted together; "pick" when you chose the set yourself for another reason, given in the reason.
+  - Keep the adjusted model to about 10 events (people with the less common answer of the outcome; everyone for a measurement) for each coefficient. A category factor with k categories takes k - 1 coefficients, a number takes 1. Count from the column lines. When the protocol's set is larger than that, use "pick", keep the main exposure and the confounders most likely to matter (usually age and sex), and name in the reason what you left out.
+- For every other method leave adjust_rule as "".
 - Comparing a measurement between groups: ttest_ind (two groups) or anova_oneway (more), or mannwhitney and kruskal for skewed measurements or ordered categories. Two categories: crosstab.
 - Diagnostic accuracy of one or more tests against a reference standard: diagnostic_compare, with the reference in outcome and the tests in tests.
 - Fill only the fields the method uses: outcome (the outcome column; for kaplan_meier and cox the event column), time (follow-up time), exposure (the grouping column for crosstab rows and group comparisons), by (the column a descriptive table is split by), variables (for table1, describe, frequencies, findings_table, correlation), factors, adjusted, tests. Leave event empty. Leave every other field as "" or [].
@@ -80,6 +85,8 @@ How to plan:
 - check_first: one plain sentence naming the assumption or data check the researcher should look at first (for example, at least 10 events per factor, or whether the measurement is skewed), or "".
 - message: one or two plain sentences for the researcher: what the plan covers and anything it could not cover. Never report a result or a number from the data.
 - At most 14 items.
+
+Analysis log: when an ANALYSIS LOG is given, it lists what was already done to this dataset and why. Build on it: use the columns made for the objectives, keep an adjustment set the researcher chose, and do not propose again a suggestion the researcher dismissed.
 
 Figures:
 - In figures, propose at most one figure per objective, and only where a figure helps a reader more than the table, from these charts (kind: name. what it needs):

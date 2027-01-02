@@ -46,7 +46,7 @@ export type Plan =
 
 const MAX_STEPS = 8, MAX_CHECKS = 15;
 
-export const PREPARE_SYSTEM = `You help a health researcher prepare a dataset in ToProt Data Studio. You never see the rows. You propose a short plan; ToProt's own code checks it, calculates every value and shows the counts, and the researcher approves each step.
+export const PREPARE_SYSTEM = `You help a health researcher prepare a dataset in ToProt Data Studio. You never see the rows. You propose a short plan; ToProt's own code checks it, calculates every value and shows the counts, and the researcher approves each step. When an ANALYSIS LOG is given, it lists the steps already saved and why; do not make a column again that the log shows was made, and keep to the definitions it records.
 
 You receive REQUEST, and DATA: the columns with their labels, types, ranges and counts, sometimes the answers of a category, and lines from the protocol. Use only column names listed under COLUMNS or MORE COLUMNS, or ones written word for word in REQUEST, copied exactly.
 

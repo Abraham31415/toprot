@@ -20,6 +20,9 @@ import { PlannedList } from "./planned-list";
 import { FormSyncBanner } from "./form-sync";
 import { ProtocolLinks, type ProtocolVarsProp } from "./protocol-links";
 import { rolePrefill, roleColumns } from "@/lib/datastudio/protocol-vars";
+import { analysisLog, decideSuggestion } from "@/app/studies/[id]/data/log-actions";
+import type { LogEntry, Suggestion } from "@/lib/datastudio/log";
+import { LogView, SuggestionList } from "./log-view";
 import { placeSearch, readPlace } from "@/lib/datastudio/keep-place";
 import { plannedItems, prefillParams, type PlannedItem } from "@/lib/datastudio/planned";
 import { ResultAi } from "./analyst";
@@ -215,15 +218,36 @@ export function DataStudio(props: {
     setSection("analyze");
   }
   /** Runs one proposal of Analyse with AI as an ordinary analysis linked to its objective, staying on the panel. */
-  async function runProposal(x: { method: string; params: Record<string, unknown>; objectiveRef: string | null }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  async function runProposal(x: { method: string; params: Record<string, unknown>; objectiveRef: string | null; reason?: string }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
     if (!meta) return { ok: false, error: "The dataset is still loading." };
     if (ops.length) return { ok: false, error: "Save or discard your unsaved data changes first." };
-    const r = await runAnalysisAction(studyId, datasetId, meta.id, x.method, x.params, x.objectiveRef ? { objectiveRef: x.objectiveRef } : undefined);
+    const r = await runAnalysisAction(studyId, datasetId, meta.id, x.method, x.params, { ...(x.objectiveRef ? { objectiveRef: x.objectiveRef } : {}), ...(x.reason ? { why: x.reason } : {}) });
     if (!r.ok) return { ok: false, error: r.error };
     setAnalyses((a) => [r.data, ...a]); setCurrent(r.data);
     return { ok: true, id: r.data.id };
   }
   async function refreshAnalyses() { const r = await listAnalyses(studyId, datasetId); if (r.ok) setAnalyses(r.data); }
+
+  // The analysis log and the suggestions waiting in each step, read again when the person moves between steps or saves something.
+  const [log, setLog] = useState<{ entries: LogEntry[]; suggestions: Suggestion[] } | null>(null);
+  const logKey = `${section}|${preparing}|${analyses.length}|${props.versions.length}`;
+  useEffect(() => {
+    let live = true;
+    void analysisLog(studyId, datasetId).then((r) => { if (live && r.ok) setLog(r.data); }).catch(() => {});
+    return () => { live = false; };
+  }, [studyId, datasetId, logKey]);
+  const waiting = (to: Suggestion["to_step"]) => (props.canWrite ? (log?.suggestions ?? []).filter((x) => x.status === "open" && x.to_step === to) : []);
+  async function decide(x: Suggestion, status: "opened" | "dismissed") {
+    setLog((l) => (l ? { ...l, suggestions: l.suggestions.map((y) => (y.id === x.id ? { ...y, status } : y)) } : l));
+    const r = await decideSuggestion(studyId, x.id, status);
+    if (!r.ok) setMsg({ kind: "error", text: r.error });
+  }
+  function openSuggestion(x: Suggestion) {
+    if (!x.method || !x.params) return;
+    void decide(x, "opened");
+    setPanelKey((k) => k + 1);
+    setPreset({ method: x.method, params: x.params, objectiveRef: null, objectiveLabel: "", note: x.why || x.title, from: `Suggested by the results chat: ${x.title}` });
+  }
 
   const tier = normalizeTier(limits?.method_tier);
   const versionOf = (vid: string) => props.versions.find((v) => v.id === vid);
@@ -321,19 +345,22 @@ export function DataStudio(props: {
             </div>
           ) : section === "analyze" ? (
             <div className="space-y-4">
+              <SuggestionList items={waiting("analyse")} onOpen={openSuggestion} onDismiss={(x) => void decide(x, "dismissed")} />
               {editable && <AnalyseLine open={analyseOpen} planned={planned.filter((i) => i.state === "not_run").length} onToggle={() => setAnalysing(!analyseOpen)} />}
               <PlannedList items={planned} objectives={props.objectives ?? []} canRun={props.canWrite && !ops.length && !viewingOld} studyId={studyId}
                 onRun={runPlanned}
                 onOpen={(it) => { if (it.result) { const a = analyses.find((x) => x.id === it.result!.id); if (a) { setCurrent(a); setSection("results"); } } }}
                 onRerun={(it) => { const a = it.result && analyses.find((x) => x.id === it.result!.id); if (a) void run(a.method, a.config, { replaces: a.id }); }} />
               <AnalysisPanel key={panelKey} dataset={data} tier={tier} plan={limits?.plan} canRun={props.canWrite && !ops.length} unsaved={ops.length} saving={saving} onSave={save} running={running} onRun={run}
-                preset={preset} onClearPreset={() => setPreset(null)} roleDefaults={roles?.outcome ? (m) => rolePrefill(m, roles) : undefined}
+                preset={preset} onClearPreset={() => setPreset(null)} roleDefaults={roles?.outcome ? (m) => rolePrefill(m, roles) : undefined} roles={roles && (roles.exposures.length || roles.covariates.length) ? roles : null}
                 recent={[...analyses].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at.localeCompare(a.created_at)).map((a) => ({ id: a.id, title: a.title, method: a.method, config: a.config }))} />
             </div>
           ) : section === "visualize" ? (
             <Visualize key={vizPreset?.at ?? 0} preset={vizPreset} ai={editable && meta ? { studyId, datasetId, versionId: meta.id, freePlan: limits?.plan === "free" } : null} dataset={data} canExport={(f) => canExport(f, "chart")} canSave={props.canWrite && !!meta} objectives={props.objectives ?? []}
               onSave={async (spec, title, objectiveRef) => { const r = await saveChart(studyId, datasetId, meta!.id, spec.chart.kind, title, spec, objectiveRef); setMsg(r.ok ? { kind: "ok", text: "Chart saved to the project. In Writing, use Insert Data Studio chart to place it as a linked figure." } : { kind: "error", text: r.error }); }} />
           ) : (
+            <div className="space-y-4">
+            <LogView entries={log?.entries ?? null} />
             <Results studyId={studyId} analyses={analyses} current={current} setCurrent={setCurrent} report={report} setReport={setReport} canWrite={props.canWrite} isOwner={props.isOwner}
               versionOf={versionOf} latestId={latest?.id} canExport={canExport} datasetName={props.datasetName} variables={data?.variables}
               onPin={async (a) => { await updateAnalysis(studyId, a.id, { pinned: !a.pinned }); await refreshAnalyses(); }}
@@ -341,6 +368,7 @@ export function DataStudio(props: {
               onLink={async (a, ref) => { const r = await updateAnalysis(studyId, a.id, { objective_ref: ref }); if (!r.ok) setMsg({ kind: "error", text: r.error }); await refreshAnalyses(); }}
               onDelete={async (a) => { if (!confirm("Delete this saved result? This cannot be undone.")) return; const r = await deleteAnalysis(studyId, a.id); if (!r.ok) setMsg({ kind: "error", text: r.error }); else { setCurrent(null); await refreshAnalyses(); } }}
               onRerun={async (a) => { if (!meta) return; setSection("results"); await run(a.method, a.config, { replaces: a.id }); }} />
+            </div>
           )}
         </main>
         {data && editable && meta && (
@@ -353,6 +381,7 @@ export function DataStudio(props: {
           <PreparePanel key={meta.id} open={panelOpen} onClose={() => setPreparing(false)} studyId={studyId} datasetId={datasetId} versionId={meta.id} ops={ops} dataset={data} freePlan={limits?.plan === "free"} found={found}
             skips={props.checks?.skips ?? []} rules={rules} onRules={setRules} protocol={prepareProtocol} plan={preparePlan}
             onAdd={(o, name) => { addOps(o); showColumn(name); }} onShowColumn={showColumn} onShowRows={showRows}
+            suggestions={waiting("prepare")} onSuggestion={(x, status) => void decide(x, status)}
             onGo={(to) => {
               if (to === "analysis") { setSection("analyze"); return; }
               if (to === "variables" || to === "checks") { setView(to); return; }
