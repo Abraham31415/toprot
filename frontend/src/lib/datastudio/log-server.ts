@@ -18,11 +18,14 @@ export async function loadLog(studyId: string, datasetId: string): Promise<{ ent
   const db = createAdminClient();
   const [versions, analyses, suggestions] = await Promise.all([
     db.from("ds_versions").select("id, version_no, created_at, change_description, operations").eq("study_id", studyId).eq("dataset_id", datasetId).order("version_no"),
-    db.from("ds_analyses").select("id, title, method, created_at, version_id, config, status, why:result->>why").eq("study_id", studyId).eq("dataset_id", datasetId)
+    db.from("ds_analyses").select("id, title, method, created_at, version_id, config, status, why:result->>why, assumptions:result->assumptions").eq("study_id", studyId).eq("dataset_id", datasetId)
       .eq("status", "completed").order("created_at", { ascending: false }).limit(MAX_ANALYSES),
     loadSuggestions(studyId, datasetId),
   ]);
-  const runs = ((analyses.data ?? []) as (Omit<LogAnalysis, "result"> & { why: string | null })[]).map((a) => ({ ...a, result: { why: a.why ?? undefined } }));
+  // A factors table or model states its events per coefficient among its checks; the log carries it so a too-large model is seen.
+  const runs = ((analyses.data ?? []) as (Omit<LogAnalysis, "result"> & { why: string | null; assumptions: { name?: string; detail?: string }[] | null })[]).map(({ assumptions, why, ...a }) => ({
+    ...a, result: { why: why ?? undefined, modelCheck: (Array.isArray(assumptions) ? assumptions : []).find((x) => /per variable/i.test(x?.name ?? ""))?.detail },
+  }));
   const entries = buildLog((versions.data ?? []) as LogVersion[], runs, suggestions);
   return { entries, text: logText(entries) };
 }

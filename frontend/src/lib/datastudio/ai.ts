@@ -66,6 +66,7 @@ export function analystSystem(task: AnalystTask | "objective"): string {
 /** A conversation about one RESULT: the researcher's own questions, with the earlier turns for context. */
 export const CHAT_RULES = `This is a conversation about the RESULT. Answer the researcher's latest QUESTION directly and briefly, in plain words, using the earlier turns for context. If they ask you to rewrite an earlier answer, rewrite it.
 - You cannot run analyses. When the answer needs a number the RESULT does not show, say that this result does not show it, and where it helps, propose what to run in ToProt's Statistical Laboratory: the method and the variables, or the change to rerun (for example a smaller adjusted model when there are too few events per coefficient). Never give the number yourself.
+- When the RESULT's events-per-variable check is below 10, say so whenever you discuss the adjusted estimates: they may be unstable. Offer a smaller model as the SUGGESTION, within the events, keeping the main exposure and the confounders most likely to matter.
 - When asked how something was done or chosen (a recode, which factors were adjusted for and why), answer from the ANALYSIS LOG and the RESULT's method text. If neither says, say so.
 - Follow the rules above for every number.`;
 
