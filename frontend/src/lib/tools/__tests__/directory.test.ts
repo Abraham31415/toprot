@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ALL_TOOLS, toolHref } from "../registry";
 import { ENTRIES, DIRECTORY } from "../directory";
-import { DIR_CATEGORIES, FEATURED, categoryOf, countByCategory, dirStateToSearch, filterItems, groupItems, parseDirState, scoreItem, type DirItem } from "../directory-core";
+import { DIR_CATEGORIES, FEATURED, answeredAsQuestion, categoryOf, countByCategory, dirStateToSearch, filterItems, groupItems, parseDirState, scoreItem, type DirItem } from "../directory-core";
 import { CATEGORIES } from "../types";
 import { allPublicToolSlugs } from "../seo";
 import { TOOL_ICONS } from "@/components/tools/tool-icons";
@@ -178,8 +178,44 @@ describe("address state", () => {
 
   it("ignores unknown categories and caps the search length", () => {
     expect(parseDirState("?category=nonsense&q=abc")).toEqual({ category: "all", query: "abc" });
-    expect(parseDirState(`?q=${"x".repeat(500)}`).query.length).toBe(80);
+    expect(parseDirState(`?q=${"x".repeat(500)}`).query.length).toBe(300);
     expect(parseDirState("")).toEqual({ category: "all", query: "" });
+  });
+});
+
+describe("a study question typed in plain words", () => {
+  const top = (q: string, n = 3) => labels(q).slice(0, n);
+  it("finds the tools for it, though no tool is named", () => {
+    expect(top("compare retinopathy prevalence between two clinics")).toEqual(["Two Proportions", "Chi-Square Test", "Power: Two Proportions"]);
+    expect(top("how many participants do I need to estimate the prevalence of glaucoma", 1)).toEqual(["Sample Size Calculator"]);
+    expect(top("mean intraocular pressure before and after cataract surgery", 2)).toEqual(["Paired Means", "Paired t-Test"]);
+    expect(top("sensitivity of a smartphone test for diabetic retinopathy", 2)).toEqual(expect.arrayContaining(["Diagnostic Accuracy Study", "Diagnostic Accuracy"]));
+    expect(top("compare mean visual acuity between three hospitals", 1)).toEqual(["One-Way ANOVA"]);
+    expect(top("sample size for a trial comparing two eye drops on IOP", 1)).toEqual(["Two Means"]);
+    expect(top("correlation between age and visual acuity", 2)).toEqual(expect.arrayContaining(["Pearson Correlation", "Spearman Correlation"]));
+    expect(labels("is smoking associated with cataract")).toEqual(expect.arrayContaining(["Logistic Regression", "Odds Ratio", "Chi-Square Test"]));
+    expect(labels("risk factors for trachoma among children")).toContain("Logistic Regression");
+    expect(labels("I need a questionnaire for nurses")).toContain("Questionnaire Builder");
+  });
+  it("keeps to tools for the same kind of outcome, and lists one card per page", () => {
+    const prop = labels("compare retinopathy prevalence between two clinics");
+    expect(prop).not.toContain("Two Means");
+    expect(prop).not.toContain("Survival Analysis");
+    const hrefs = find("how many participants do I need to estimate the prevalence of glaucoma").map((i) => i.href);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+    expect(labels("correlation between age and visual acuity")).not.toContain("Two Means");
+  });
+  it("is told apart from a tool search, which still needs every word to match", () => {
+    expect(answeredAsQuestion(DIRECTORY, "compare retinopathy prevalence between two clinics")).toBe(true);
+    expect(answeredAsQuestion(DIRECTORY, "sample size mean")).toBe(false);
+    expect(answeredAsQuestion(DIRECTORY, "odds ratio")).toBe(false);
+    expect(labels("cataract surgery")).toEqual([]);
+  });
+  it("counts the same tools per category as it lists", () => {
+    const q = "compare retinopathy prevalence between two clinics";
+    const counts = countByCategory(DIRECTORY, q);
+    expect(counts.all).toBe(find(q).length);
+    expect(find(q, "statistics").map((i) => i.label)).toEqual(find(q).filter((i) => i.category === "statistics").map((i) => i.label));
   });
 });
 

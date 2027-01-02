@@ -68,3 +68,17 @@ test.describe("signed in", () => {
     await expect(page.getByText(/AI filled 1 input/)).toHaveCount(0);
   });
 });
+
+test.describe("a study question in the search", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("lists the tools that fit it, with AI offered above them", async ({ page }, info) => {
+    await page.goto("/tools");
+    await page.getByRole("searchbox", { name: "Search research tools" }).fill(QUESTION);
+    await expect(page.getByRole("status").filter({ hasText: /tools fit your question/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Two Proportions/ }).first()).toBeVisible();
+    await expect(page.getByText(/No tools match/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ask AI which tool fits" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("tools-question-results.png") });
+  });
+});

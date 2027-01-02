@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Search, SearchX, X } from "lucide-react";
 import {
-  DIR_CATEGORIES, FEATURED, countByCategory, dirStateToSearch, filterItems, groupItems, parseDirState,
+  DIR_CATEGORIES, FEATURED, answeredAsQuestion, countByCategory, dirStateToSearch, filterItems, groupItems, parseDirState,
   type DirCategoryId, type DirFilter, type DirItem,
 } from "@/lib/tools/directory-core";
 import { TOOL_ICONS } from "./tool-icons";
@@ -80,6 +80,8 @@ export function ToolDirectory({ items }: { items: DirItem[] }) {
   const counts = useMemo(() => countByCategory(items, filter.query), [items, filter.query]);
   const results = useMemo(() => filterItems(items, filter), [items, filter]);
   const elsewhere = searching && filter.category !== "all" ? counts.all - results.length : 0;
+  // A study question that names no tool: the results are the tools that fit what it is about, and AI is offered above them.
+  const asQuestion = useMemo(() => searching && answeredAsQuestion(items, filter.query), [items, filter.query, searching]);
   const toggle = (id: DirCategoryId) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const navButtons = (variant: "side" | "chip") => (
@@ -92,7 +94,9 @@ export function ToolDirectory({ items }: { items: DirItem[] }) {
   );
 
   const cat = filter.category === "all" ? null : catOf(filter.category);
-  const summary = searching
+  const summary = asQuestion
+    ? `${results.length} ${results.length === 1 ? "tool fits" : "tools fit"} your question${cat ? ` in ${cat.name}` : ""}`
+    : searching
     ? `${results.length} ${results.length === 1 ? "result" : "results"} for "${filter.query.trim()}"${cat ? ` in ${cat.name}` : ""}`
     : cat ? `${results.length} ${cat.name} tools` : `${results.length} tools in ${DIR_CATEGORIES.length} categories`;
 
@@ -117,7 +121,7 @@ export function ToolDirectory({ items }: { items: DirItem[] }) {
       </form>
 
       {!filter.query && <p className="mt-1.5 px-1 text-xs text-ink-soft">Try odds ratio, t-test or power, or describe your study question.</p>}
-      {searching && looksLikeQuestion(filter.query, counts.all) && <AiToolFinder query={filter.query} />}
+      {searching && (asQuestion || looksLikeQuestion(filter.query, counts.all)) && <AiToolFinder query={filter.query} />}
 
       <div className="mt-4 flex flex-wrap gap-2 lg:hidden" role="group" aria-label="Filter by category">{navButtons("chip")}</div>
 
@@ -152,6 +156,11 @@ export function ToolDirectory({ items }: { items: DirItem[] }) {
                   </p>
                 )}
               </div>
+            ) : asQuestion ? (
+              <p className="mt-4 text-sm text-ink-soft">
+                No tool matched the words in your question. Ask AI above, or{" "}
+                <button type="button" onClick={() => write({ category: "all", query: "" }, "push")} className="font-medium text-primary underline underline-offset-2">browse all tools</button>.
+              </p>
             ) : (
               <div className="mt-4 rounded-xl border border-dashed border-line-strong bg-surface px-6 py-10 text-center">
                 <SearchX className="mx-auto h-8 w-8 text-ink-muted" aria-hidden="true" />
